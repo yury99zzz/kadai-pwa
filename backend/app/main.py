@@ -115,7 +115,8 @@ app.include_router(push.router)
 app.include_router(admin.router)
 
 
-@app.get("/healthz")
+# UptimeRobot などの監視は既定で HEAD を投げてくるので、HEAD も受ける
+@app.api_route("/healthz", methods=["GET", "HEAD"])
 def healthz(response: Response, db: Session = Depends(get_db)) -> dict[str, object]:
     """死活監視用。最終取得が15分以上前なら 503 を返す。"""
     now = datetime.now(timezone.utc)

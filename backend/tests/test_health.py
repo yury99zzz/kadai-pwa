@@ -58,3 +58,12 @@ def test_トークンが無効なら503(client: TestClient, db: Session) -> None
     res = client.get("/healthz")
     assert res.status_code == 503
     assert res.json()["token_invalid"] is True
+
+
+def test_HEADでも答える(client: TestClient, db: Session) -> None:
+    """UptimeRobot は既定で HEAD を投げる。405 を返すと落ちていると誤判定される。"""
+    state.record_success(db, NOW - timedelta(minutes=1), 60)
+    assert client.head("/healthz").status_code == 200
+
+    state.record_success(db, NOW - timedelta(minutes=30), 60)
+    assert client.head("/healthz").status_code == 503
