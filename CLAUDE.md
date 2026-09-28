@@ -30,6 +30,6 @@ Canvas LMS の課題を取得し、各メンバーに「自分が未提出の課
 ## 環境変数（.env）
 - `CANVAS_BASE_URL`, `CANVAS_TOKEN`
 - `SYNC_INTERVAL_SEC`（初期値 60）
-- `CANVAS_TOKEN_KEY`（メンバーのトークンを暗号化する Fernet 鍵。空なら連携機能は無効）, `MEMBER_SYNC_INTERVAL_SEC`（初期値 900）
+- `CANVAS_TOKEN_KEY`（メンバーのトークンを暗号化する Fernet 鍵。空なら連携機能は無効）, `MEMBER_SYNC_INTERVAL_SEC`（初期値 900）, `UNDATED_CHECK_ALL`（初期値 true）
 - `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`
 - `SESSION_SECRET`, `DOMAIN`

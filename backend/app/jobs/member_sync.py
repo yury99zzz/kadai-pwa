@@ -6,7 +6,7 @@
      コースを絞って取る。1つのコースを取るのは代表の1人だけで、できるだけ少ない人数で
      全コースを覆うように選ぶ
   2. 締切のない課題の確認：Planner には締切のない課題が出てこないので、今のQのコースを
-     1回に1コースずつ順番に確認する
+     毎分確認する（UNDATED_CHECK_ALL=false なら1回に1コースずつ順番に）
   3. 通常取得：次の取得時刻を過ぎた人を1人だけ、その人の全コース・提出状況を取る（各人15分ごと）
 
 失敗した時は人ごとに再試行の時刻を延ばす（1分から2倍ずつ、最大2時間）。運用者の取得状態や
@@ -386,38 +386,24 @@ async def sync_link_full(
     out.results.append(result)
 
 
-async def check_undated(
+async def _check_undated_course(
     db: Session,
+    course: Course,
     now: datetime,
-    cur: CurrentQuarter | None,
     settings: Settings,
     client_factory: ClientFactory,
     out: MemberSyncResult,
+    *,
+    member_enabled: bool,
 ) -> None:
-    """締切のない課題を、今のQのコースから1回に1コースずつ順番に確認する。"""
-    if cur is None:
-        return
-    course_ids = sorted(
-        c.id
-        for c in db.execute(
-            select(Course).where(Course.is_hidden.is_(False), Course.is_active.is_(True))
-        ).scalars()
-        if is_in_quarter(course_term(c), cur)
-    )
-    if not course_ids:
-        return
-    last = state.get_int(db, UNDATED_CURSOR, 0)
-    course_id = next((c for c in course_ids if c > last), course_ids[0])
-    state.set_value(db, UNDATED_CURSOR, str(course_id))
-    course = db.get(Course, course_id)
-
+    """1コース分の締切のない課題を取る。"""
     # 運用者のコースは運用者のトークンで。延長中・無効なら今回は見送る
     if course.admin_enrolled and settings.canvas_token:
         if not state.may_run(db, now) or state.is_token_invalid(db):
             return
         async with client_factory(settings.canvas_base_url_clean, settings.canvas_token) as client:
             try:
-                items = await client.fetch_undated_items(course_id)
+                items = await client.fetch_undated_items(course.id)
                 out.results.append(
                     await _apply_with_details(
                         db, client, items, now, source=ADMIN_SOURCE,
@@ -426,20 +412,22 @@ async def check_undated(
                 )
             except CanvasError as e:
                 # 運用者の取得状態は sync.py が管理するので、ここではログだけ
-                logger.warning("締切のない課題の確認に失敗（運用者、コース%s）: %s", course_id, e)
+                logger.warning("締切のない課題の確認に失敗（運用者、コース%s）: %s", course.id, e)
         return
 
+    if not member_enabled:
+        return
     for link in db.execute(select(CanvasLink).order_by(CanvasLink.user_id)).scalars():
         if not _usable(link, now) or link.initial_synced_at is None:
             continue
-        if course_id not in _link_courses(db, link.user_id):
+        if course.id not in _link_courses(db, link.user_id):
             continue
         token = _decrypt(link, settings, out)
         if token is None:
             continue
         async with client_factory(settings.canvas_base_url_clean, token) as client:
             try:
-                items = await client.fetch_undated_items(course_id)
+                items = await client.fetch_undated_items(course.id)
                 out.results.append(
                     await _apply_with_details(
                         db, client, items, now, source=user_source(link.user_id),
@@ -451,6 +439,45 @@ async def check_undated(
         return
 
 
+async def check_undated(
+    db: Session,
+    now: datetime,
+    cur: CurrentQuarter | None,
+    settings: Settings,
+    client_factory: ClientFactory,
+    out: MemberSyncResult,
+    *,
+    member_enabled: bool = True,
+) -> None:
+    """締切のない課題を、今のQのコースについて確認する。
+
+    既定（UNDATED_CHECK_ALL=true）は全コースを毎分確認し、1分以内の要件を満たす。
+    偽にすると1回に1コースずつ順番に確認し、Canvas への問い合わせを減らす
+    （気づくまでの時間は「コース数」分以内になる）。
+    """
+    if cur is None:
+        return
+    course_ids = sorted(
+        c.id
+        for c in db.execute(
+            select(Course).where(Course.is_hidden.is_(False), Course.is_active.is_(True))
+        ).scalars()
+        if is_in_quarter(course_term(c), cur)
+    )
+    if not course_ids:
+        return
+    if not settings.undated_check_all:
+        last = state.get_int(db, UNDATED_CURSOR, 0)
+        course_id = next((c for c in course_ids if c > last), course_ids[0])
+        state.set_value(db, UNDATED_CURSOR, str(course_id))
+        course_ids = [course_id]
+    for course_id in course_ids:
+        await _check_undated_course(
+            db, db.get(Course, course_id), now, settings, client_factory, out,
+            member_enabled=member_enabled,
+        )
+
+
 async def run_member_sync(
     session_factory: Callable[[], Session],
     now: datetime | None = None,
@@ -459,26 +486,32 @@ async def run_member_sync(
 ) -> MemberSyncResult | None:
     """1分ごとの入口。運用者の取得の直後に呼ぶ。"""
     settings = get_settings()
-    if not settings.canvas_base_url or not is_available(settings.canvas_token_key):
+    if not settings.canvas_base_url:
         return None
+    # 鍵がなければ連携機能は無効。運用者のコースの締切なしの確認だけ行う
+    member_enabled = is_available(settings.canvas_token_key)
     now = now or datetime.now(timezone.utc)
     out = MemberSyncResult()
 
     with session_factory() as db:
         cur = current_quarter_from_db(db, now)
 
-        for user_id, course_ids in plan_fast_fetch(db, now, cur).items():
-            link = db.get(CanvasLink, user_id)
-            await fast_fetch(db, link, course_ids, now, settings, client_factory, out)
-            db.commit()
+        if member_enabled:
+            for user_id, course_ids in plan_fast_fetch(db, now, cur).items():
+                link = db.get(CanvasLink, user_id)
+                await fast_fetch(db, link, course_ids, now, settings, client_factory, out)
+                db.commit()
 
-        await check_undated(db, now, cur, settings, client_factory, out)
+        await check_undated(
+            db, now, cur, settings, client_factory, out, member_enabled=member_enabled
+        )
         db.commit()
 
-        link = pick_due_link(db, now)
-        if link is not None:
-            await sync_link_full(db, link, now, settings, client_factory, out)
-            db.commit()
+        if member_enabled:
+            link = pick_due_link(db, now)
+            if link is not None:
+                await sync_link_full(db, link, now, settings, client_factory, out)
+                db.commit()
 
     return out
 

@@ -21,6 +21,9 @@ class Settings(BaseSettings):
     # 鍵を差し替える時は「新しい鍵,古い鍵」とカンマで並べる（先頭で暗号化し、全部で復号を試す）
     canvas_token_key: str = ""
     member_sync_interval_sec: int = 900
+    # 締切のない課題の確認。true：今のQの全コースを毎分（1分以内に気づく）/
+    # false：1分に1コースずつ順番に（問い合わせは減るが、気づくまで「コース数」分かかる）
+    undated_check_all: bool = True
 
     # Web Push（VAPID）
     vapid_public_key: str = ""

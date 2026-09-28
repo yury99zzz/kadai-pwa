@@ -333,31 +333,56 @@ def test_復号できなければ切れた扱い(db: Session, session_factory: s
     assert [c for c in canvas.calls if c[0] == "tok-a"] == []
 
 
-def test_鍵が未設定なら何もしない(session_factory: sessionmaker, canvas: FakeCanvas, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(member_sync, "get_settings", lambda: Settings(canvas_base_url="https://x", canvas_token_key=""))
-    assert run(session_factory, canvas) is None
+def test_鍵が未設定ならメンバーの取得はせず運用者の締切なし確認だけ行う(
+    db: Session, session_factory: sessionmaker, canvas: FakeCanvas, base: dict,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        member_sync, "get_settings",
+        lambda: Settings(canvas_base_url="https://x", canvas_token="admin-token", canvas_token_key=""),
+    )
+    add_course(db, X)
+    link(db, base["a"], "tok-a", synced=True, courses=(X,))
+    run(session_factory, canvas)
+    assert [(c[0], c[1]) for c in canvas.calls] == [("admin-token", "undated")]
 
 
 # --- 締切のない課題の確認 ---
 
 
-def test_締切のない課題を1回に1コースずつ確認する(
+def test_締切のない課題は今のQの全コースを毎分確認する(
     db: Session, session_factory: sessionmaker, canvas: FakeCanvas, base: dict
 ) -> None:
     add_course(db, X)
-    link(db, base["a"], "tok-a", synced=True, courses=(X,))
+    add_course(db, OLD, 1)
+    link(db, base["a"], "tok-a", synced=True, courses=(X, OLD))
     canvas.undated[("admin-token", ADMIN_COURSE)] = [item(50, ADMIN_COURSE, due=False)]
     canvas.undated[("tok-a", X)] = [item(51, X, due=False, submitted=True)]
 
-    run(session_factory, canvas)
+    out = run(session_factory, canvas)
     run(session_factory, canvas, NOW + timedelta(minutes=1))
-    run(session_factory, canvas, NOW + timedelta(minutes=2))
     undated = [(c[0], c[2]) for c in canvas.calls if c[1] == "undated"]
-    # 運用者のコースは運用者のトークン、それ以外は受講している人のトークン。順番に回る
-    assert undated == [("admin-token", ADMIN_COURSE), ("tok-a", X), ("admin-token", ADMIN_COURSE)]
+    # 運用者のコースは運用者のトークン、それ以外は受講している人のトークン。終わったQは見ない
+    assert undated == [("admin-token", ADMIN_COURSE), ("tok-a", X)] * 2
+    assert out.needs_notify  # 新しく見つかったので、取得直後に通知判定する
     assert db.get(Assignment, "assignment:50").due_at is None
     st = db.get(UserAssignmentState, {"user_id": base["a"], "assignment_id": "assignment:51"})
     assert st is not None and st.done_source == "canvas"
+
+
+def test_設定で1分に1コースずつの巡回にできる(
+    db: Session, session_factory: sessionmaker, canvas: FakeCanvas, base: dict,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        member_sync, "get_settings", lambda: settings().model_copy(update={"undated_check_all": False})
+    )
+    add_course(db, X)
+    link(db, base["a"], "tok-a", synced=True, courses=(X,))
+    for m in range(3):
+        run(session_factory, canvas, NOW + timedelta(minutes=m))
+    undated = [(c[0], c[2]) for c in canvas.calls if c[1] == "undated"]
+    assert undated == [("admin-token", ADMIN_COURSE), ("tok-a", X), ("admin-token", ADMIN_COURSE)]
 
 
 def test_締切のない課題の確認では他の課題を消さない(
