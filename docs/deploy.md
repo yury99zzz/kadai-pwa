@@ -1,0 +1,174 @@
+# デプロイ手順（ステップ5・8）
+
+Oracle Cloud の VM に載せるまでの手順。`docs/spec.md` の「システム構成・技術スタック」と
+「運用・監視」に対応する。**VM でやる作業なので、手元の PC からは SSH でつなぐ。**
+
+## 1. VM を作る（Oracle Cloud コンソール）
+
+| 項目 | 値 |
+| --- | --- |
+| リージョン | 東京（Tokyo） |
+| Image | Canonical Ubuntu 24.04 |
+| Shape | VM.Standard.A1.Flex / 1 OCPU / 6GB（"Always Free-eligible" の表示を確認） |
+| Boot volume | 50GB |
+| SSH key | 手元で作った公開鍵を貼る |
+
+「Out of capacity」で作れない時は時間を置いて再試行する。どうしても通らなければ
+AMD の `VM.Standard.E2.1.Micro`（1GB）でも動くが、スワップを 2GB 足すこと。
+
+作成後：
+
+1. **従量課金（Pay As You Go）にアップグレード** — Always Free のままだとアイドルで回収される
+2. **予算アラートを 100円** で設定
+3. **パブリック IP を予約（Reserved）にする** — 再起動で IP が変わると DuckDNS の更新が要る
+4. **VCN のセキュリティリストで 80 と 443 を開ける**（0.0.0.0/0 からの TCP）
+
+## 2. VM 内のファイアウォール
+
+Ubuntu の iptables でも塞がっているので、**両方**開ける（spec「運用・監視」）。
+
+```sh
+sudo iptables -I INPUT 6 -m state --state NEW -p tcp --dport 80 -j ACCEPT
+sudo iptables -I INPUT 6 -m state --state NEW -p tcp --dport 443 -j ACCEPT
+sudo netfilter-persistent save
+```
+
+自動セキュリティ更新を有効にする：
+
+```sh
+sudo apt update && sudo apt install -y unattended-upgrades
+sudo dpkg-reconfigure --priority=low unattended-upgrades
+```
+
+## 3. DuckDNS
+
+1. https://www.duckdns.org/ で Google などでログインし、好きなサブドメインを取る
+2. 現在のトークンと VM のパブリック IP を登録する
+3. IP は予約済みなので基本は変わらないが、念のため更新用の cron を入れる：
+
+```sh
+mkdir -p ~/duckdns
+cat > ~/duckdns/duck.sh <<'EOF'
+#!/bin/sh
+curl -sk "https://www.duckdns.org/update?domains=<サブドメイン>&token=<トークン>&ip=" > ~/duckdns/duck.log
+EOF
+chmod 700 ~/duckdns/duck.sh
+( crontab -l 2>/dev/null; echo "*/5 * * * * ~/duckdns/duck.sh >/dev/null 2>&1" ) | crontab -
+```
+
+## 4. Docker を入れる
+
+```sh
+curl -fsSL https://get.docker.com | sudo sh
+sudo usermod -aG docker $USER
+exit   # いったんログアウトして入り直す
+```
+
+## 5. リポジトリを置いて .env を作る
+
+**scp でファイルを送らない**（所有者の問題で起動しなくなる。spec「旧botからの教訓」）。
+
+```sh
+git clone <リポジトリのURL> ~/kadai-pwa
+cd ~/kadai-pwa
+cp .env.example .env
+chmod 600 .env
+vi .env
+```
+
+`.env` に入れるもの：
+
+```
+CANVAS_BASE_URL=https://nu.instructure.com
+CANVAS_TOKEN=<Canvas のアクセストークン>
+SYNC_INTERVAL_SEC=60
+VAPID_PUBLIC_KEY=<手元の .env からコピー>
+VAPID_PRIVATE_KEY=<手元の .env からコピー>
+VAPID_SUBJECT=mailto:<自分のメール>
+SESSION_SECRET=<openssl rand -hex 32 の出力>
+DOMAIN=<サブドメイン>.duckdns.org
+```
+
+> **VAPID 鍵は作り直さない。** 作り直すと全員の通知登録が無効になる。
+> 手元の `.env` にあるものをそのまま使い、別の場所にもバックアップしておく。
+
+## 6. 起動
+
+```sh
+docker compose up -d --build
+docker compose logs -f
+```
+
+起動時に自動で `alembic upgrade head` が走り、画面もビルドされて Caddy が配信する。
+Caddy が Let's Encrypt の証明書を自動で取るので、数十秒待ってから
+`https://<サブドメイン>.duckdns.org/` を開く。
+
+**最初の招待コード**はログに出る（誰も登録していない時だけ作られる）：
+
+```sh
+docker compose logs backend | grep 招待コード
+```
+
+このコードで最初に登録した人が運用者になる。以後の招待コードは管理画面から発行する。
+
+## 7. 動作確認
+
+```sh
+curl https://<サブドメイン>.duckdns.org/healthz
+```
+
+- 200 と `{"status":"ok"}` が返れば取得も動いている
+- 最終取得が15分以上前、またはトークンが無効だと 503 を返す
+
+スマホの **4G 回線**（Wi-Fi を切って）で開けることを確認する。
+
+## 8. 監視（UptimeRobot）
+
+1. https://uptimerobot.com/ に無料登録
+2. Add New Monitor → HTTP(s)
+3. URL に `https://<サブドメイン>.duckdns.org/healthz`、間隔 5分（無料枠の最短）
+4. 通知先に自分のメールを設定
+
+これで「VM が落ちた」「Canvas の取得が止まった」の両方に気づける。
+
+## 9. バックアップ
+
+```sh
+chmod +x scripts/backup.sh
+./scripts/backup.sh          # 手動で1回試す
+ls -lh backups/
+```
+
+毎日 4:30 に流す：
+
+```sh
+( crontab -l 2>/dev/null; echo "30 4 * * * cd ~/kadai-pwa && ./scripts/backup.sh >> ~/kadai-backup.log 2>&1" ) | crontab -
+```
+
+Object Storage にも送る場合は、`oci` CLI を設定してから `OCI_BUCKET` を渡す：
+
+```sh
+OCI_BUCKET=kadai-backup ./scripts/backup.sh
+```
+
+### 復元
+
+```sh
+docker compose down
+gunzip -c backups/app-20260928-043000.db.gz > /tmp/app.db
+docker run --rm -v kadai-pwa_db_data:/data -v /tmp:/restore alpine \
+  sh -c "cp /restore/app.db /data/app.db && rm -f /data/app.db-wal /data/app.db-shm"
+docker compose up -d
+```
+
+`.env`（VAPID 鍵）も `backups/env-*.bak` から戻す。これがないと全員が通知を登録し直しになる。
+
+## 10. 更新のしかた
+
+```sh
+cd ~/kadai-pwa
+git pull
+docker compose up -d --build
+```
+
+マイグレーションは起動時に自動で当たる。画面も frontend コンテナが作り直す。
