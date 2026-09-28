@@ -24,3 +24,6 @@ venv/
 # OS / エディタ
 .DS_Store
 Thumbs.db
+
+# ステップ0の調査出力
+scripts/out/
