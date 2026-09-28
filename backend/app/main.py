@@ -19,6 +19,7 @@ from .api import admin, assignments, auth, me, push
 from .config import get_settings
 from .db import SessionLocal, get_db
 from .jobs import state
+from .jobs.notify import run_notify_job
 from .jobs.sync import run_sync_job
 from .models import Invite, User
 from .security import new_code
@@ -57,6 +58,14 @@ async def _sync_job(session_factory: Callable[[], Session]) -> None:
         logger.exception("取得ジョブで想定外の例外")
 
 
+def _notify_job(session_factory: Callable[[], Session]) -> None:
+    """1分ごとの通知判定。DB だけを見る（Canvas には問い合わせない）。"""
+    try:
+        run_notify_job(session_factory)
+    except Exception:  # noqa: BLE001 - ジョブが死ぬとスケジューラが止まるので握る
+        logger.exception("通知ジョブで想定外の例外")
+
+
 @asynccontextmanager
 async def lifespan(app_: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()
@@ -80,6 +89,15 @@ async def lifespan(app_: FastAPI) -> AsyncIterator[None]:
         coalesce=True,
         # 起動直後に1回走らせる
         next_run_time=datetime.now(timezone.utc),
+    )
+    scheduler.add_job(
+        _notify_job,
+        "interval",
+        args=[session_factory],
+        seconds=60,  # 通知の判定は1分ごと（spec「通知仕様」）
+        id="notify",
+        max_instances=1,
+        coalesce=True,
     )
     scheduler.start()
     try:

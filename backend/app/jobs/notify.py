@@ -1,0 +1,457 @@
+"""通知の判定ジョブ（spec「通知仕様」）。
+
+1分ごとに DB だけを見て判定する。Canvas への問い合わせはしない。
+
+判定のルール:
+  1. 段階の選択：1つの課題で送信時刻を過ぎた段階が複数あれば、一番締切に近い段階だけを
+     送り、残りは送信済み（skipped）にする
+  2. まとめ送信：1回の判定で同じ人に複数の通知が出たら、1つの通知にまとめる
+  3. 締切後は送らない：締切を過ぎた課題のリマインドは送らず、送信済みにする
+  4. 深夜：通知を保留（held）し、終了時刻に1つにまとめて送る。ただし保留すると締切に
+     間に合わなくなる通知（その夜の深夜時間帯が終わる前に締切が来るもの）は保留しない
+  5. 新しいコースの初回取得：そのコースの課題は新着扱いにしない
+  6. 二重送信の防止：人×課題×種類×締切のスナップショットで記録する
+
+現在時刻はすべて引数で渡す（テストで時刻をずらすため）。
+"""
+
+from __future__ import annotations
+
+import logging
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+from typing import Any, Callable, Literal
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from ..config import get_settings
+from ..models import (
+    Assignment,
+    Course,
+    Notification,
+    PushSubscription,
+    User,
+    UserAssignmentState,
+    UserCourse,
+)
+from ..push import send_to_user
+from . import state
+
+logger = logging.getLogger(__name__)
+
+JST = timezone(timedelta(hours=9))
+
+
+def jst_text(dt: datetime) -> str:
+    """日本時間の「9/29 23:59」形式（%-m は Windows で使えないので自前で組む）。"""
+    local = dt.astimezone(JST)
+    return f"{local.month}/{local.day} {local:%H:%M}"
+
+Kind = Literal["new", "unlock", "24h", "3h", "1h", "admin"]
+
+# 締切の何時間前に送る段階か。締切に近い順に並べる（段階の選択で先頭を優先）
+STAGES: tuple[tuple[Kind, int], ...] = (("1h", 1), ("3h", 3), ("24h", 24))
+
+STAGE_ENABLED_FIELD: dict[Kind, str] = {
+    "1h": "notify_1h",
+    "3h": "notify_3h",
+    "24h": "notify_24h",
+}
+
+STAGE_LABEL: dict[Kind, str] = {"1h": "1時間", "3h": "3時間", "24h": "24時間"}
+
+
+@dataclass(frozen=True)
+class Candidate:
+    """これから送る（または保留する）通知1件。"""
+
+    user_id: int
+    assignment_id: str
+    kind: Kind
+    due_at_snapshot: datetime | None
+    title: str
+    course_name: str
+    due_at: datetime | None
+
+
+@dataclass
+class NotifyResult:
+    sent_users: list[int]
+    sent_count: int = 0
+    skipped: int = 0
+    held: int = 0
+    removed_subscriptions: int = 0
+
+    def summary(self) -> str:
+        return (
+            f"送信{self.sent_count}人 保留{self.held} 送信済み扱い{self.skipped} "
+            f"無効な通知先の削除{self.removed_subscriptions}"
+        )
+
+
+# --- 深夜の判定 ---
+
+
+def in_quiet_hours(now: datetime, quiet_start: int, quiet_end: int) -> bool:
+    """日本時間で深夜の時間帯かどうか。開始と終了が同じなら深夜なしとする。"""
+    if quiet_start == quiet_end:
+        return False
+    hour = now.astimezone(JST).hour
+    if quiet_start < quiet_end:
+        return quiet_start <= hour < quiet_end
+    return hour >= quiet_start or hour < quiet_end  # 日をまたぐ場合
+
+
+def quiet_end_at(now: datetime, quiet_end: int) -> datetime:
+    """今の深夜時間帯が終わる時刻（日本時間の quiet_end 時）を UTC で返す。"""
+    local = now.astimezone(JST)
+    end = local.replace(hour=quiet_end, minute=0, second=0, microsecond=0)
+    if end <= local:
+        end += timedelta(days=1)
+    return end.astimezone(timezone.utc)
+
+
+def must_send_during_quiet(
+    now: datetime, due_at: datetime | None, quiet_end: int
+) -> bool:
+    """保留すると締切に間に合わなくなる通知か。
+
+    深夜が明ける前に締切が来る課題のリマインドは、保留せずにそのまま送る。
+    """
+    if due_at is None:
+        return False
+    return due_at <= quiet_end_at(now, quiet_end)
+
+
+# --- 候補の収集 ---
+
+
+def _already(db: Session, user_id: int, assignment_id: str | None, kind: str,
+             due_at_snapshot: datetime | None) -> Notification | None:
+    """同じ通知の記録があれば返す（二重送信の防止）。"""
+    stmt = select(Notification).where(
+        Notification.user_id == user_id,
+        Notification.assignment_id.is_(assignment_id) if assignment_id is None
+        else Notification.assignment_id == assignment_id,
+        Notification.kind == kind,
+    )
+    if due_at_snapshot is None:
+        stmt = stmt.where(Notification.due_at_snapshot.is_(None))
+    else:
+        stmt = stmt.where(Notification.due_at_snapshot == due_at_snapshot)
+    return db.execute(stmt).scalars().first()
+
+
+def _record(
+    db: Session,
+    candidate: Candidate,
+    status: str,
+    now: datetime,
+    *,
+    sent: bool = False,
+) -> Notification:
+    row = _already(db, candidate.user_id, candidate.assignment_id, candidate.kind,
+                   candidate.due_at_snapshot)
+    if row is None:
+        row = Notification(
+            user_id=candidate.user_id,
+            assignment_id=candidate.assignment_id,
+            kind=candidate.kind,
+            due_at_snapshot=candidate.due_at_snapshot,
+            status=status,
+            created_at=now,
+        )
+        db.add(row)
+    else:
+        row.status = status
+    if sent:
+        row.sent_at = now
+    db.flush()
+    return row
+
+
+def _visible_assignments(db: Session, user: User) -> list[tuple[Assignment, Course]]:
+    """その人が通知の対象にしている課題（選んだコース・未提出・ミュートなし）。"""
+    rows = db.execute(
+        select(Assignment, Course)
+        .join(Course, Course.id == Assignment.course_id)
+        .join(UserCourse, UserCourse.course_id == Assignment.course_id)
+        .outerjoin(
+            UserAssignmentState,
+            (UserAssignmentState.assignment_id == Assignment.id)
+            & (UserAssignmentState.user_id == user.id),
+        )
+        .where(
+            UserCourse.user_id == user.id,
+            Assignment.deleted_at.is_(None),
+            Course.is_hidden.is_(False),
+            UserAssignmentState.done_at.is_(None),
+            UserAssignmentState.muted_at.is_(None),
+        )
+    ).all()
+    return [(a, c) for a, c in rows]
+
+
+def collect_for_user(db: Session, user: User, now: datetime) -> list[Candidate]:
+    """その人に今出すべき通知の候補を作る。記録済みのものは除く。
+
+    締切を過ぎた段階や、より手前の段階は skipped として記録する（ルール1・3）。
+    """
+    candidates: list[Candidate] = []
+
+    for assignment, course in _visible_assignments(db, user):
+        course_name = course.display_name or course.name
+
+        # 新しい課題（ルール5：コースの初回取得分は出さない）
+        if user.notify_new and assignment.first_seen_at != course.first_synced_at:
+            # 自分が登録する前からあった課題は「新着」ではない
+            if assignment.first_seen_at > user.created_at:
+                if _already(db, user.id, assignment.id, "new", None) is None:
+                    candidates.append(
+                        Candidate(user.id, assignment.id, "new", None, assignment.title,
+                                  course_name, assignment.due_at)
+                    )
+
+        # ロック解除
+        if (
+            user.notify_new
+            and assignment.unlock_at is not None
+            and assignment.unlock_at <= now
+            and assignment.unlock_at > user.created_at
+            and _already(db, user.id, assignment.id, "unlock", None) is None
+        ):
+            candidates.append(
+                Candidate(user.id, assignment.id, "unlock", None, assignment.title,
+                          course_name, assignment.due_at)
+            )
+
+        if assignment.due_at is None:
+            continue  # 締切なしの課題はリマインドしない
+
+        # 締切リマインド。締切に近い段階から見て、最初の1つだけ送る（ルール1）
+        chosen: Candidate | None = None
+        for kind, hours in STAGES:
+            if not getattr(user, STAGE_ENABLED_FIELD[kind]):
+                continue
+            send_at = assignment.due_at - timedelta(hours=hours)
+            if now < send_at:
+                continue  # まだ送る時刻ではない
+            if _already(db, user.id, assignment.id, kind, assignment.due_at) is not None:
+                continue  # 送信済み
+
+            cand = Candidate(user.id, assignment.id, kind, assignment.due_at,
+                             assignment.title, course_name, assignment.due_at)
+            if assignment.due_at <= now:
+                # ルール3：締切を過ぎたリマインドは送らず、送信済みにする
+                _record(db, cand, "skipped", now)
+            elif chosen is None:
+                chosen = cand
+            else:
+                # ルール1：より手前の段階は送らずに送信済みにする
+                _record(db, cand, "skipped", now)
+
+        if chosen is not None:
+            candidates.append(chosen)
+
+    return candidates
+
+
+# --- 文面 ---
+
+
+def compose_message(candidates: list[Candidate], now: datetime) -> tuple[str, str, str]:
+    """(タイトル, 本文, 開くURL) を作る。複数なら1つにまとめる（ルール2）。"""
+    if len(candidates) == 1:
+        c = candidates[0]
+        url = f"/a/{c.assignment_id}"
+        if c.kind == "new":
+            return "新しい課題", f"{c.title}（{c.course_name}）", url
+        if c.kind == "unlock":
+            return "課題が公開されました", f"{c.title}（{c.course_name}）", url
+        due_text = jst_text(c.due_at) if c.due_at else ""
+        return (
+            f"あと{STAGE_LABEL[c.kind]}で締切",
+            f"{c.title}（{c.course_name}）{due_text} まで",
+            url,
+        )
+
+    reminders = [c for c in candidates if c.kind in ("1h", "3h", "24h")]
+    news = [c for c in candidates if c.kind == "new"]
+    unlocks = [c for c in candidates if c.kind == "unlock"]
+
+    parts: list[str] = []
+    if reminders:
+        parts.append(f"締切が近い課題が{len(reminders)}件")
+    if news:
+        parts.append(f"新しい課題が{len(news)}件")
+    if unlocks:
+        parts.append(f"公開された課題が{len(unlocks)}件")
+    title = "、".join(parts) + "あります"
+
+    # 締切が近い順に並べて、先頭3件を本文に出す
+    ordered = sorted(
+        candidates,
+        key=lambda c: (c.due_at is None, c.due_at or datetime.max.replace(tzinfo=timezone.utc)),
+    )
+    lines = []
+    for c in ordered[:3]:
+        due_text = jst_text(c.due_at) if c.due_at else "締切なし"
+        lines.append(f"・{c.title}（{due_text}）")
+    if len(ordered) > 3:
+        lines.append(f"ほか{len(ordered) - 3}件")
+    return title, "\n".join(lines), "/"
+
+
+# --- 判定の本体 ---
+
+
+def _held_candidates(db: Session, user: User, now: datetime) -> list[Candidate]:
+    """保留していた通知を Candidate に戻す。"""
+    rows = db.execute(
+        select(Notification).where(
+            Notification.user_id == user.id, Notification.status == "held"
+        )
+    ).scalars().all()
+
+    result: list[Candidate] = []
+    for row in rows:
+        assignment = db.get(Assignment, row.assignment_id) if row.assignment_id else None
+        if assignment is None or assignment.deleted_at is not None:
+            row.status = "skipped"
+            continue
+        # 保留している間に締切を過ぎたら送らない（ルール3）
+        if row.kind in ("1h", "3h", "24h") and assignment.due_at and assignment.due_at <= now:
+            row.status = "skipped"
+            continue
+        course = db.get(Course, assignment.course_id)
+        result.append(
+            Candidate(
+                user.id,
+                assignment.id,
+                row.kind,  # type: ignore[arg-type]
+                row.due_at_snapshot,
+                assignment.title,
+                (course.display_name or course.name) if course else "",
+                assignment.due_at,
+            )
+        )
+    return result
+
+
+def notify_once(
+    db: Session,
+    now: datetime,
+    sender: Callable[[Session, int, str, str, str], tuple[int, int]] | None = None,
+) -> NotifyResult:
+    """1回分の判定。sender を差し替えるとテストで送信を止められる。"""
+    result = NotifyResult(sent_users=[])
+
+    def default_sender(
+        db_: Session, user_id: int, title: str, body: str, url: str
+    ) -> tuple[int, int]:
+        return send_to_user(db_, user_id, title=title, body=body, url=url)
+
+    send = sender or default_sender
+
+    users = db.execute(select(User)).scalars().all()
+    for user in users:
+        quiet = in_quiet_hours(now, user.quiet_start, user.quiet_end)
+        fresh = collect_for_user(db, user, now)
+
+        to_send: list[Candidate] = []
+        if quiet:
+            # ルール4：保留する。ただし締切に間に合わなくなるものはそのまま送る
+            for c in fresh:
+                if must_send_during_quiet(now, c.due_at, user.quiet_end):
+                    to_send.append(c)
+                else:
+                    _record(db, c, "held", now)
+                    result.held += 1
+        else:
+            # 深夜が明けたので、保留していた分もまとめて送る
+            to_send = _held_candidates(db, user, now) + fresh
+
+        if not to_send:
+            continue
+
+        title, body, url = compose_message(to_send, now)
+        sent, removed = send(db, user.id, title, body, url)
+        result.removed_subscriptions += removed
+
+        status = "sent" if sent > 0 else "skipped"
+        for c in to_send:
+            _record(db, c, status, now, sent=sent > 0)
+        if sent > 0:
+            result.sent_count += 1
+            result.sent_users.append(user.id)
+        else:
+            result.skipped += len(to_send)
+
+    db.flush()
+    return result
+
+
+def notify_admins(db: Session, now: datetime, sender: Callable[..., tuple[int, int]] | None = None) -> int:
+    """取得が続けて失敗している時とトークンが無効な時に、運用者へ警告を送る。
+
+    同じ内容を何度も送らないよう、sync_state に最後に警告した時刻を残す。
+    """
+    fails = state.get_int(db, state.FAIL_COUNT)
+    token_invalid = state.is_token_invalid(db)
+    if not token_invalid and fails < state.FAIL_WARN_THRESHOLD:
+        return 0
+
+    last_warned = state.get_dt(db, state.ADMIN_WARNED_AT)
+    if last_warned is not None and (now - last_warned) < timedelta(hours=1):
+        return 0
+
+    title = "Canvas の取得が止まっています"
+    body = (
+        "トークンが無効です。.env を差し替えてください。"
+        if token_invalid
+        else f"取得の失敗が{fails}回続いています。"
+    )
+
+    def default_sender(db_: Session, user_id: int, **kw: Any) -> tuple[int, int]:
+        return send_to_user(db_, user_id, **kw)
+
+    send = sender or default_sender
+    admins = db.execute(select(User).where(User.is_admin.is_(True))).scalars().all()
+    count = 0
+    for admin in admins:
+        sent, _removed = send(db, admin.id, title=title, body=body, url="/admin")
+        db.add(
+            Notification(
+                user_id=admin.id,
+                assignment_id=None,
+                kind="admin",
+                due_at_snapshot=None,
+                status="sent" if sent else "skipped",
+                created_at=now,
+                sent_at=now if sent else None,
+            )
+        )
+        count += sent
+    state.set_dt(db, state.ADMIN_WARNED_AT, now)
+    db.flush()
+    return count
+
+
+def run_notify_job(session_factory: Any, now: datetime | None = None) -> NotifyResult | None:
+    """スケジューラから1分ごとに呼ばれる入口。"""
+    now = now or datetime.now(timezone.utc)
+    get_settings()  # .env の読み込みを起動時に済ませておく
+
+    with session_factory() as db:
+        result = notify_once(db, now)
+        notify_admins(db, now)
+        db.commit()
+        if result.sent_count or result.held or result.skipped:
+            logger.info("通知判定: %s", result.summary())
+        return result
+
+
+def has_push_targets(db: Session) -> bool:
+    """通知先が1つもなければ判定を省ける（開発時のログを静かにする）。"""
+    return db.execute(select(PushSubscription).limit(1)).scalars().first() is not None
