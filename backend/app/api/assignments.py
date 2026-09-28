@@ -53,6 +53,9 @@ def _to_out(
         html_url=assignment.html_url,
         form_urls=_form_urls(assignment.form_urls),
         done=state is not None and state.done_at is not None,
+        done_by_canvas=state is not None
+        and state.done_at is not None
+        and state.done_source == "canvas",
         muted=state is not None and state.muted_at is not None,
     )
 
@@ -128,6 +131,9 @@ def _set_flag(
         state = UserAssignmentState(user_id=user.id, assignment_id=assignment_id)
         db.add(state)
     setattr(state, field, value)
+    if field == "done_at":
+        # 手で付けた・外した記録は、Canvas の提出状況による自動判定より優先する
+        state.done_source = "manual"
     db.commit()
 
 

@@ -6,6 +6,7 @@ uvicorn は必ずワーカー1つで動かす。複数にするとスケジュ�
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
@@ -51,11 +52,18 @@ def ensure_bootstrap_invite(session_factory: Callable[[], Session]) -> None:
 
 
 async def _sync_job(session_factory: Callable[[], Session]) -> None:
-    """スケジューラから呼ぶ取得ジョブ。例外は必ず内側で処理する。"""
+    """スケジューラから呼ぶ取得ジョブ。例外は必ず内側で処理する。
+
+    新しい課題などを見つけたら、次の定期判定（最大1分後）を待たずにその場で通知判定を
+    行う（spec「課題の解放から1分以内に気づく」）。通知判定は同期処理なので別スレッドで回す。
+    """
     try:
-        await run_sync_job(session_factory)
+        result = await run_sync_job(session_factory)
     except Exception:  # noqa: BLE001 - ジョブが死ぬとスケジューラが止まるので握る
         logger.exception("取得ジョブで想定外の例外")
+        return
+    if result is not None and result.needs_notify:
+        await asyncio.to_thread(_notify_job, session_factory)
 
 
 def _notify_job(session_factory: Callable[[], Session]) -> None:

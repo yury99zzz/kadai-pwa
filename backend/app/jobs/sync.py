@@ -7,6 +7,10 @@
   - 消えた：取得範囲内なのに返ってこなくなった課題に deleted_at を立てる（物理削除しない）
   - ロック解除：詳細の unlock_at を保存する。解除の判定は通知ジョブが行う
 
+取得元が複数ある（運用者と、Canvas と連携したメンバー）。課題ごとにどの取得元に
+見えているかを assignment_sources に記録し、ある取得元に返ってこなくなったら
+その取得元の記録だけを消す。削除フラグは、どの取得元にも見えなくなった時にだけ立てる。
+
 新しいコースの初回取得では、そのコースの課題を全部「新着」扱いにしない。
 assignments.first_seen_at を courses.first_synced_at と同じ値にすることで印を付け、
 通知ジョブがこれを見て新着通知を出さない。
@@ -33,7 +37,14 @@ from ..canvas.client import (
 from ..canvas.forms import extract_form_urls
 from ..config import get_settings
 from ..course_selection import run_auto_selection
-from ..models import Assignment, Course
+from ..models import (
+    Assignment,
+    AssignmentSource,
+    CanvasLinkCourse,
+    Course,
+    User,
+    UserAssignmentState,
+)
 from ..terms import apply_course_term, course_term
 from . import state
 
@@ -41,6 +52,13 @@ logger = logging.getLogger(__name__)
 
 # Planner に渡す start_date を今日から何日戻すか
 PLANNER_DAYS_BACK = 1
+
+# 取得元の名前。運用者（.env のトークン）と、各メンバー（"user:<id>"）
+ADMIN_SOURCE = "admin"
+
+
+def user_source(user_id: int) -> str:
+    return f"user:{user_id}"
 
 
 @dataclass
@@ -55,11 +73,24 @@ class SyncResult:
     detail_fetched: list[str] = field(default_factory=list)
     new_courses: list[int] = field(default_factory=list)
     skipped_no_course: list[str] = field(default_factory=list)
+    # Canvas の提出状況から自動で付けた・外した提出済み
+    auto_done: list[str] = field(default_factory=list)
+    auto_undone: list[str] = field(default_factory=list)
+
+    @property
+    def needs_notify(self) -> bool:
+        """取得の直後に通知判定を走らせるべきか（spec「課題の解放から1分以内に気づく」）。
+
+        新しい課題・締切の変更・復活・公開日時が分かった課題があれば、次の定期判定を
+        待たずにその場で判定する。
+        """
+        return bool(self.created or self.due_changed or self.restored or self.detail_fetched)
 
     def summary(self) -> str:
         return (
             f"取得{self.fetched}件 新規{len(self.created)} 締切変更{len(self.due_changed)} "
-            f"削除{len(self.deleted)} 復活{len(self.restored)} 詳細取得{len(self.detail_fetched)}"
+            f"削除{len(self.deleted)} 復活{len(self.restored)} 詳細取得{len(self.detail_fetched)} "
+            f"自動提出済み{len(self.auto_done)}/解除{len(self.auto_undone)}"
         )
 
 
@@ -112,12 +143,15 @@ def upsert_courses(
             if classified is not None and not was_term_course and course_term(course).is_term_course:
                 classified.append(cid)
 
-    # 一覧から消えたコースは非アクティブにする（選択やデータは残す）
+    # 運用者の一覧から消えたコース。連携したメンバーの誰かに見えていればアクティブのまま
+    # （選択やデータは残す）
     if seen:
-        for course in db.execute(select(Course).where(Course.is_active.is_(True))).scalars():
+        linked = set(db.execute(select(CanvasLinkCourse.course_id)).scalars())
+        for course in db.execute(select(Course).where(Course.admin_enrolled.is_(True))).scalars():
             if course.id not in seen:
-                course.is_active = False
                 course.admin_enrolled = False
+                if course.id not in linked:
+                    course.is_active = False
     db.flush()
     return new_ids
 
@@ -136,6 +170,23 @@ def _ensure_course(db: Session, course_id: int, now: datetime, result: SyncResul
     return course
 
 
+def _touch_source(db: Session, item: PlannerItem, source: str, now: datetime) -> None:
+    """その取得元に課題が見えたことと、その人の提出状況を記録する。"""
+    row = db.get(AssignmentSource, {"assignment_id": item.assignment_id, "source": source})
+    if row is None:
+        db.add(
+            AssignmentSource(
+                assignment_id=item.assignment_id,
+                source=source,
+                submitted=item.submitted,
+                last_seen_at=now,
+            )
+        )
+    else:
+        row.submitted = item.submitted
+        row.last_seen_at = now
+
+
 def apply_planner_items(
     db: Session,
     items: list[PlannerItem],
@@ -143,11 +194,16 @@ def apply_planner_items(
     *,
     days_back: int = PLANNER_DAYS_BACK,
     new_course_ids: set[int] | None = None,
+    source: str = ADMIN_SOURCE,
+    scope_course_ids: set[int] | None = None,
 ) -> SyncResult:
     """Planner の結果を DB に反映する。現在時刻を引数で受けてテストしやすくする。
 
     new_course_ids にはこの回に初めて登録したコースのIDを渡す。そのコースの課題は
     新着通知の対象にしない。
+
+    source は取得元。scope_course_ids を渡すと、そのコースだけに絞って取った結果とみなし、
+    削除の判定もそのコースの課題だけで行う（高速取得）。
     """
     result = SyncResult(fetched=len(items))
     result.new_courses.extend(sorted(new_course_ids or ()))
@@ -189,23 +245,115 @@ def apply_planner_items(
             row.deleted_at = None
             result.restored.append(item.assignment_id)
 
-    # 取得範囲内なのに返ってこなくなった課題に削除フラグを立てる
-    returned = {i.assignment_id for i in items}
-    cutoff = _planner_cutoff(now, days_back)
-    stale = db.execute(
-        select(Assignment).where(
-            Assignment.deleted_at.is_(None),
-            Assignment.due_at.is_not(None),
-            Assignment.due_at >= cutoff,
-        )
-    ).scalars()
-    for row in stale:
-        if row.id not in returned:
-            row.deleted_at = now
-            result.deleted.append(row.id)
-
+    db.flush()
+    for item in items:
+        _touch_source(db, item, source, now)
+    db.flush()
+    _mark_lost(db, items, now, result, days_back=days_back, source=source, scope=scope_course_ids)
     db.flush()
     return result
+
+
+def _mark_lost(
+    db: Session,
+    items: list[PlannerItem],
+    now: datetime,
+    result: SyncResult,
+    *,
+    days_back: int,
+    source: str,
+    scope: set[int] | None,
+) -> None:
+    """取得範囲内なのに返ってこなくなった課題を処理する。
+
+    その取得元の記録だけを消し、どの取得元にも見えなくなった課題に削除フラグを立てる。
+    ある人のセクションにだけ出された課題が、見えない人の取得で消されないようにするため。
+    """
+    returned = {i.assignment_id for i in items}
+    cutoff = _planner_cutoff(now, days_back)
+    in_range = (
+        Assignment.deleted_at.is_(None),
+        Assignment.due_at.is_not(None),
+        Assignment.due_at >= cutoff,
+    )
+
+    query = (
+        select(AssignmentSource, Assignment)
+        .join(Assignment, Assignment.id == AssignmentSource.assignment_id)
+        .where(AssignmentSource.source == source, *in_range)
+    )
+    if scope is not None:
+        query = query.where(Assignment.course_id.in_(scope))
+    lost: list[Assignment] = []
+    for src, assignment in db.execute(query).all():
+        if assignment.id not in returned:
+            db.delete(src)
+            lost.append(assignment)
+
+    # どの取得元の記録もない課題（取得元の記録を始める前からあるもの）は、
+    # 運用者の全体の取得で返ってこなければ消えたとみなす
+    if source == ADMIN_SOURCE and scope is None:
+        has_source = select(AssignmentSource.assignment_id).where(
+            AssignmentSource.assignment_id == Assignment.id
+        )
+        orphans = db.execute(select(Assignment).where(*in_range, ~has_source.exists())).scalars()
+        lost.extend(a for a in orphans if a.id not in returned)
+    db.flush()
+
+    for assignment in lost:
+        remaining = db.execute(
+            select(AssignmentSource.source)
+            .where(AssignmentSource.assignment_id == assignment.id)
+            .limit(1)
+        ).first()
+        if remaining is None and assignment.deleted_at is None:
+            assignment.deleted_at = now
+            result.deleted.append(assignment.id)
+
+
+def apply_submissions(
+    db: Session, user_id: int, items: list[PlannerItem], now: datetime, result: SyncResult
+) -> None:
+    """Canvas の提出状況から、その人の提出済みを自動で付ける・外す。
+
+    本人が手で付けた・外した記録（done_source = manual）があれば触らない。
+    Canvas で未提出に戻った時は、自動で付けた分（canvas）だけ外す。
+    """
+    for item in items:
+        if db.get(Assignment, item.assignment_id) is None:
+            continue
+        row = db.get(
+            UserAssignmentState, {"user_id": user_id, "assignment_id": item.assignment_id}
+        )
+        if row is not None and row.done_source == "manual":
+            continue
+        if item.submitted:
+            if row is None:
+                db.add(
+                    UserAssignmentState(
+                        user_id=user_id,
+                        assignment_id=item.assignment_id,
+                        done_at=now,
+                        done_source="canvas",
+                    )
+                )
+                result.auto_done.append(item.assignment_id)
+            elif row.done_at is None:
+                row.done_at = now
+                row.done_source = "canvas"
+                result.auto_done.append(item.assignment_id)
+        elif row is not None and row.done_source == "canvas" and row.done_at is not None:
+            row.done_at = None
+            row.done_source = None
+            result.auto_undone.append(item.assignment_id)
+    db.flush()
+
+
+def admin_user_id(db: Session) -> int | None:
+    """.env のトークンの持ち主（運用者）。最初に登録した運用者とみなす。"""
+    return db.execute(
+        select(User.id).where(User.is_admin.is_(True)).order_by(User.id).limit(1)
+    ).scalar_one_or_none()
 
 
 def _needs_detail(row: Assignment, item: PlannerItem) -> bool:
@@ -284,6 +432,11 @@ async def sync_once(
         if row is not None and _needs_detail(row, item):
             targets.add(item.assignment_id)
     await fetch_details(db, client, items, targets, result)
+
+    # 運用者自身の提出状況を、運用者の提出済みに反映する
+    admin_id = admin_user_id(db)
+    if admin_id is not None:
+        apply_submissions(db, admin_id, items, now, result)
 
     # Q の切り替わり・新しく分かったコースに自動でチェックを入れる
     run_auto_selection(db, now, changed_course_ids=set(result.new_courses) | set(classified))

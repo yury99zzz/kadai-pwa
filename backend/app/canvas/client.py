@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
+import weakref
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
@@ -25,6 +26,23 @@ SUPPORTED_PLANNABLE_TYPES = frozenset({"assignment", "quiz", "discussion_topic",
 
 MAX_PAGES = 50  # 暴走防止
 _NEXT_LINK_RE = re.compile(r'<([^>]+)>\s*;\s*rel="?next"?')
+
+
+# Canvas へのリクエストはアプリ全体で1本ずつ（運用者とメンバーの取得が同時に走っても並行させない）。
+# asyncio.Lock はイベントループに結び付くので、ループごとに1つ持つ（本番はループが1つ）
+_REQUEST_LOCKS: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Lock]" = (
+    weakref.WeakKeyDictionary()
+)
+
+
+def request_lock() -> asyncio.Lock:
+    """今のイベントループで共有する、Canvas へのリクエストの錠。"""
+    loop = asyncio.get_running_loop()
+    lock = _REQUEST_LOCKS.get(loop)
+    if lock is None:
+        lock = asyncio.Lock()
+        _REQUEST_LOCKS[loop] = lock
+    return lock
 
 
 class CanvasError(Exception):
@@ -100,8 +118,6 @@ class CanvasClient:
         self._timeout = timeout
         self._client = client
         self._owns_client = client is None
-        # 同時に2本以上投げないための錠
-        self._lock = asyncio.Lock()
 
     async def __aenter__(self) -> CanvasClient:
         if self._client is None:
@@ -128,7 +144,7 @@ class CanvasClient:
         if not url.startswith("http"):
             url = f"{self.base_url}{url}"
 
-        async with self._lock:  # 同時に送らない
+        async with request_lock():  # アプリ全体で同時に送らない
             try:
                 res = await self._client.get(url, params=params, headers=headers)
             except httpx.HTTPError as e:

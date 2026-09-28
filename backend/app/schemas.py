@@ -82,6 +82,8 @@ class AssignmentOut(BaseModel):
     html_url: str | None
     form_urls: list[str]
     done: bool
+    # Canvas の提出状況から自動で付いた提出済み（画面に「Canvasで提出済み」と出す）
+    done_by_canvas: bool = False
     muted: bool
 
 

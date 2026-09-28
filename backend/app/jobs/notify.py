@@ -18,6 +18,7 @@
 from __future__ import annotations
 
 import logging
+import threading
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Literal
@@ -438,18 +439,25 @@ def notify_admins(db: Session, now: datetime, sender: Callable[..., tuple[int, i
     return count
 
 
+# 通知判定は同時に2つ走らせない。1分ごとの定期判定と、取得の直後の判定が重なると、
+# 両方が同じ候補を集めて二重に送ってしまう
+_NOTIFY_LOCK = threading.Lock()
+
+
 def run_notify_job(session_factory: Any, now: datetime | None = None) -> NotifyResult | None:
-    """スケジューラから1分ごとに呼ばれる入口。"""
-    now = now or datetime.now(timezone.utc)
+    """スケジューラから1分ごとに呼ばれる入口。取得の直後にも呼ばれる。"""
     get_settings()  # .env の読み込みを起動時に済ませておく
 
-    with session_factory() as db:
-        result = notify_once(db, now)
-        notify_admins(db, now)
-        db.commit()
-        if result.sent_count or result.held or result.skipped:
-            logger.info("通知判定: %s", result.summary())
-        return result
+    with _NOTIFY_LOCK:
+        # 錠を待った後の時刻で判定する
+        now = now or datetime.now(timezone.utc)
+        with session_factory() as db:
+            result = notify_once(db, now)
+            notify_admins(db, now)
+            db.commit()
+            if result.sent_count or result.held or result.skipped:
+                logger.info("通知判定: %s", result.summary())
+            return result
 
 
 def has_push_targets(db: Session) -> bool:
