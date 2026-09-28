@@ -201,9 +201,13 @@ class CanvasClient:
         return items
 
     async def fetch_courses(self) -> list[dict[str, Any]]:
-        """受講中のコース一覧。1時間ごとに取る。"""
+        """受講中のコース一覧。1時間ごとに取る。
+
+        学期（term）の名前から年度と前学期・後学期を取るので include[]=term を付ける。
+        """
         return await self._get_all_pages(
-            "/api/v1/courses", {"enrollment_state": "active", "per_page": 100}
+            "/api/v1/courses",
+            {"enrollment_state": "active", "include[]": "term", "per_page": 100},
         )
 
     async def fetch_assignment_detail(self, course_id: int, canvas_id: int) -> dict[str, Any]:

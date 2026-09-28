@@ -14,6 +14,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..config import get_settings
+from ..course_selection import auto_select_for_user
 from ..db import get_db
 from ..models import Course, DeviceCode, Invite, User, UserCourse, UserSession
 from ..schemas import DeviceCodeOut, DeviceLoginIn, MeOut, RegisterIn
@@ -26,6 +27,7 @@ from ..security import (
     register_limiter,
     set_session_cookie,
 )
+from ..terms import current_quarter_from_db
 from .deps import get_current_user
 from .me import build_me
 
@@ -89,6 +91,9 @@ def register(
     ).scalars()
     for course_id in defaults:
         db.add(UserCourse(user_id=user.id, course_id=course_id))
+    db.flush()
+    # 今のQのコースにも最初からチェックを入れる（運用者が初期選択にしていなくても）
+    auto_select_for_user(db, user, current_quarter_from_db(db, now))
 
     invite.used_count += 1
     _issue_session(db, user, response, request)

@@ -5,7 +5,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -60,6 +60,11 @@ class CourseOut(BaseModel):
     id: int
     name: str
     selected: bool
+    # 「2026年度 3Q」など。学科の連絡用などは None
+    term_label: str | None = None
+    # 今のQの授業か / 終わったQ・前年度以前か（画面で折りたたむ）
+    is_current: bool = False
+    is_past: bool = False
 
 
 class CoursesIn(BaseModel):
@@ -121,6 +126,8 @@ class AdminCourseOut(BaseModel):
     is_default: bool
     is_active: bool
     selected_count: int
+    term_label: str | None = None
+    is_current: bool = False
 
 
 class AdminCoursePatch(BaseModel):
@@ -150,3 +157,38 @@ class InviteOut(BaseModel):
 class InviteIn(BaseModel):
     expires_in_days: int | None = Field(default=14, ge=1, le=365)
     max_uses: int | None = Field(default=None, ge=1, le=1000)
+
+
+class QuarterPeriodOut(BaseModel):
+    year: int
+    quarter: int
+    start_date: date
+    end_date: date
+
+
+class QuarterPeriodIn(BaseModel):
+    quarter: int = Field(ge=1, le=4)
+    start_date: date
+    end_date: date
+
+
+class QuarterYearIn(BaseModel):
+    """1年度分の4つのQの期間。年度ごとにまとめて入れ替える。"""
+
+    year: int = Field(ge=2020, le=2100)
+    periods: list[QuarterPeriodIn] = Field(min_length=4, max_length=4)
+
+
+class CurrentQuarterOut(BaseModel):
+    year: int
+    quarter: int
+    start_date: date
+    end_date: date
+    # 来年度が未入力で、前年の月日から推定している
+    estimated: bool
+
+
+class QuartersOut(BaseModel):
+    periods: list[QuarterPeriodOut]
+    current: CurrentQuarterOut | None
+    next_year_entered: bool

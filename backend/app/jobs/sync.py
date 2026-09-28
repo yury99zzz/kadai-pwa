@@ -32,7 +32,9 @@ from ..canvas.client import (
 )
 from ..canvas.forms import extract_form_urls
 from ..config import get_settings
+from ..course_selection import run_auto_selection
 from ..models import Assignment, Course
+from ..terms import apply_course_term, course_term
 from . import state
 
 logger = logging.getLogger(__name__)
@@ -67,10 +69,17 @@ def _planner_cutoff(now: datetime, days_back: int = PLANNER_DAYS_BACK) -> dateti
     return datetime.combine(day, datetime.min.time(), tzinfo=timezone.utc)
 
 
-def upsert_courses(db: Session, raw_courses: list[dict[str, Any]], now: datetime) -> list[int]:
+def upsert_courses(
+    db: Session,
+    raw_courses: list[dict[str, Any]],
+    now: datetime,
+    *,
+    classified: list[int] | None = None,
+) -> list[int]:
     """コース一覧を反映する。運用者が付けた display_name などは上書きしない。
 
-    新しく登録したコースのIDを返す。
+    新しく登録したコースのIDを返す。classified を渡すと、年度・学期・Qが
+    この回に初めて分かったコース（既存のもの）のIDをそこに足す。どちらも自動チェックのきっかけになる。
     """
     seen: list[int] = []
     new_ids: list[int] = []
@@ -82,26 +91,33 @@ def upsert_courses(db: Session, raw_courses: list[dict[str, Any]], now: datetime
         seen.append(cid)
         course = db.get(Course, cid)
         if course is None:
-            db.add(
-                Course(
-                    id=cid,
-                    name=raw.get("name") or f"コース {cid}",
-                    course_code=raw.get("course_code"),
-                    first_synced_at=now,
-                    is_active=True,
-                )
+            course = Course(
+                id=cid,
+                name=raw.get("name") or f"コース {cid}",
+                course_code=raw.get("course_code"),
+                first_synced_at=now,
+                is_active=True,
+                admin_enrolled=True,
             )
+            apply_course_term(course, raw)
+            db.add(course)
             new_ids.append(cid)
         else:
+            was_term_course = course_term(course).is_term_course
             course.name = raw.get("name") or course.name
             course.course_code = raw.get("course_code") or course.course_code
             course.is_active = True
+            course.admin_enrolled = True
+            apply_course_term(course, raw)
+            if classified is not None and not was_term_course and course_term(course).is_term_course:
+                classified.append(cid)
 
     # 一覧から消えたコースは非アクティブにする（選択やデータは残す）
     if seen:
         for course in db.execute(select(Course).where(Course.is_active.is_(True))).scalars():
             if course.id not in seen:
                 course.is_active = False
+                course.admin_enrolled = False
     db.flush()
     return new_ids
 
@@ -246,11 +262,14 @@ async def sync_once(
 
     # コース一覧は1時間ごと
     new_course_ids: set[int] = set()
+    classified: list[int] = []
     if sync_courses is None:
         last = state.get_dt(db, state.LAST_COURSES_SYNC_AT)
         sync_courses = last is None or (now - last) >= timedelta(hours=1)
     if sync_courses:
-        new_course_ids = set(upsert_courses(db, await client.fetch_courses(), now))
+        new_course_ids = set(
+            upsert_courses(db, await client.fetch_courses(), now, classified=classified)
+        )
         state.set_dt(db, state.LAST_COURSES_SYNC_AT, now)
         logger.info("コース一覧を更新（新規 %d 件）", len(new_course_ids))
 
@@ -265,6 +284,9 @@ async def sync_once(
         if row is not None and _needs_detail(row, item):
             targets.add(item.assignment_id)
     await fetch_details(db, client, items, targets, result)
+
+    # Q の切り替わり・新しく分かったコースに自動でチェックを入れる
+    run_auto_selection(db, now, changed_course_ids=set(result.new_courses) | set(classified))
 
     return result
 

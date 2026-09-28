@@ -6,11 +6,12 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
 from sqlalchemy import (
     Boolean,
     CheckConstraint,
+    Date,
     DateTime,
     ForeignKey,
     Integer,
@@ -170,6 +171,35 @@ class Course(Base):
     # このコースを最初に取得した時刻。初回は新着通知を出さないための判定に使う
     first_synced_at: Mapped[datetime] = mapped_column(UtcDateTime, nullable=False, default=utcnow)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    # 運用者（.env のトークン）のコース一覧に出ているか。連携していない人の自動チェックに使う
+    admin_enrolled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    # コース名と学期名から解析した年度・学期（前 / 後 / 通年）・Q。学科の連絡用などは NULL
+    term_year: Mapped[int | None] = mapped_column(Integer)
+    term_half: Mapped[str | None] = mapped_column(String(8))
+    quarter: Mapped[int | None] = mapped_column(Integer)
+
+    __table_args__ = (
+        CheckConstraint("quarter IS NULL OR quarter BETWEEN 1 AND 4", name="quarter_range"),
+        CheckConstraint(
+            "term_half IS NULL OR term_half IN ('前', '後', '通年')", name="term_half_known"
+        ),
+    )
+
+
+class QuarterPeriod(Base):
+    """年度ごとのQの期間（日本時間の日付）。Canvas にないので運用者が大学の授業日程から入れる。"""
+
+    __tablename__ = "quarter_periods"
+
+    year: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    quarter: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    start_date: Mapped[date] = mapped_column(Date, nullable=False)
+    end_date: Mapped[date] = mapped_column(Date, nullable=False)
+
+    __table_args__ = (
+        CheckConstraint("quarter BETWEEN 1 AND 4", name="quarter_range"),
+        CheckConstraint("start_date <= end_date", name="start_before_end"),
+    )
 
 
 class UserCourse(Base):
@@ -370,4 +400,5 @@ ALL_TABLES = (
     "canvas_links",
     "canvas_link_courses",
     "assignment_sources",
+    "quarter_periods",
 )

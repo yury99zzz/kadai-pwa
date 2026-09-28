@@ -14,17 +14,40 @@ from sqlalchemy.orm import Session
 from ..config import get_settings
 from ..db import get_db
 from ..jobs import state
-from ..models import Assignment, Course, Invite, PushSubscription, User, UserCourse
+from ..models import (
+    Assignment,
+    Course,
+    Invite,
+    PushSubscription,
+    QuarterPeriod,
+    User,
+    UserCourse,
+)
 from ..schemas import (
     AdminCourseOut,
     AdminCoursePatch,
     AdminStatusOut,
     AdminUserOut,
     CoursesIn,
+    CurrentQuarterOut,
     InviteIn,
     InviteOut,
+    QuarterPeriodOut,
+    QuartersOut,
+    QuarterYearIn,
 )
 from ..security import new_code
+from ..terms import (
+    CurrentQuarter,
+    course_term,
+    current_quarter,
+    current_quarter_from_db,
+    is_in_quarter,
+    load_periods,
+    next_year_entered,
+    term_label,
+    today_jst,
+)
 from .deps import require_admin
 
 router = APIRouter(prefix="/api/admin", tags=["admin"], dependencies=[Depends(require_admin)])
@@ -53,6 +76,22 @@ def get_status(db: Session = Depends(get_db)) -> AdminStatusOut:
     )
 
 
+def _course_out(c: Course, selected_count: int, cur: CurrentQuarter | None) -> AdminCourseOut:
+    term = course_term(c)
+    return AdminCourseOut(
+        id=c.id,
+        name=c.name,
+        course_code=c.course_code,
+        display_name=c.display_name,
+        is_hidden=c.is_hidden,
+        is_default=c.is_default,
+        is_active=c.is_active,
+        selected_count=selected_count,
+        term_label=term_label(term),
+        is_current=cur is not None and is_in_quarter(term, cur),
+    )
+
+
 @router.get("/courses", response_model=list[AdminCourseOut])
 def list_all_courses(db: Session = Depends(get_db)) -> list[AdminCourseOut]:
     """非表示のコースも含めた全コースと、選択している人数。"""
@@ -62,19 +101,8 @@ def list_all_courses(db: Session = Depends(get_db)) -> list[AdminCourseOut]:
         ).all()
     )
     courses = db.execute(select(Course).order_by(Course.name)).scalars()
-    return [
-        AdminCourseOut(
-            id=c.id,
-            name=c.name,
-            course_code=c.course_code,
-            display_name=c.display_name,
-            is_hidden=c.is_hidden,
-            is_default=c.is_default,
-            is_active=c.is_active,
-            selected_count=counts.get(c.id, 0),
-        )
-        for c in courses
-    ]
+    cur = current_quarter_from_db(db)
+    return [_course_out(c, counts.get(c.id, 0), cur) for c in courses]
 
 
 @router.patch("/courses/{course_id}", response_model=AdminCourseOut)
@@ -97,16 +125,7 @@ def patch_course(
     selected = db.execute(
         select(func.count()).select_from(UserCourse).where(UserCourse.course_id == course_id)
     ).scalar_one()
-    return AdminCourseOut(
-        id=course.id,
-        name=course.name,
-        course_code=course.course_code,
-        display_name=course.display_name,
-        is_hidden=course.is_hidden,
-        is_default=course.is_default,
-        is_active=course.is_active,
-        selected_count=selected,
-    )
+    return _course_out(course, selected, current_quarter_from_db(db))
 
 
 @router.get("/users", response_model=list[AdminUserOut])
@@ -229,3 +248,69 @@ def revoke_invite(code: str, db: Session = Depends(get_db)) -> InviteOut:
         used_count=invite.used_count,
         revoked=invite.revoked,
     )
+
+
+def _quarters_out(db: Session) -> QuartersOut:
+    periods = load_periods(db)
+    cur = current_quarter(periods, today_jst())
+    return QuartersOut(
+        periods=[
+            QuarterPeriodOut(
+                year=p.year, quarter=p.quarter, start_date=p.start, end_date=p.end
+            )
+            for p in sorted(periods, key=lambda p: (p.year, p.quarter))
+        ],
+        current=None
+        if cur is None
+        else CurrentQuarterOut(
+            year=cur.year,
+            quarter=cur.quarter,
+            start_date=cur.start,
+            end_date=cur.end,
+            estimated=cur.estimated,
+        ),
+        next_year_entered=next_year_entered(periods, cur),
+    )
+
+
+@router.get("/quarters", response_model=QuartersOut)
+def get_quarters(db: Session = Depends(get_db)) -> QuartersOut:
+    """入力済みのQの期間と、今のQ。"""
+    return _quarters_out(db)
+
+
+@router.put("/quarters", response_model=QuartersOut)
+def put_quarters(payload: QuarterYearIn, db: Session = Depends(get_db)) -> QuartersOut:
+    """1年度分の4つのQの期間をまとめて入れ替える。
+
+    1Q〜4Qが1つずつあり、各Qの開始 <= 終了で、前のQが終わってから次のQが始まること。
+    """
+    by_q = {p.quarter: p for p in payload.periods}
+    if sorted(by_q) != [1, 2, 3, 4]:
+        raise HTTPException(status_code=400, detail="1Q〜4Qを1つずつ入力してください")
+    prev_end = None
+    for q in (1, 2, 3, 4):
+        p = by_q[q]
+        if p.start_date > p.end_date:
+            raise HTTPException(status_code=400, detail=f"{q}Qの開始日が終了日より後になっています")
+        if prev_end is not None and p.start_date <= prev_end:
+            raise HTTPException(status_code=400, detail=f"{q}Qが前のQと重なっています")
+        prev_end = p.end_date
+    if by_q[1].start_date.year != payload.year:
+        raise HTTPException(status_code=400, detail="1Qの開始日がその年度になっていません")
+
+    for row in db.execute(
+        select(QuarterPeriod).where(QuarterPeriod.year == payload.year)
+    ).scalars():
+        db.delete(row)
+    db.flush()
+    for q in (1, 2, 3, 4):
+        p = by_q[q]
+        db.add(
+            QuarterPeriod(
+                year=payload.year, quarter=q, start_date=p.start_date, end_date=p.end_date
+            )
+        )
+    db.commit()
+    # Q が変わった場合の自動チェックは、次の取得で run_auto_selection が行う
+    return _quarters_out(db)

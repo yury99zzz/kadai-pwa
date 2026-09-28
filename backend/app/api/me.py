@@ -10,6 +10,7 @@ from ..db import get_db
 from ..models import Course, PushSubscription, User, UserCourse
 from ..schemas import CourseOut, CoursesIn, MeOut, MePatch
 from ..security import clear_session_cookie
+from ..terms import course_term, current_quarter_from_db, is_in_quarter, is_past, term_label
 from .deps import get_current_user
 
 router = APIRouter(prefix="/api", tags=["me"])
@@ -88,14 +89,23 @@ def list_courses(
         .where(Course.is_hidden.is_(False), Course.is_active.is_(True))
         .order_by(Course.name)
     ).scalars()
-    return [
-        CourseOut(
-            id=c.id,
-            name=c.display_name or c.name,
-            selected=c.id in selected,
+    cur = current_quarter_from_db(db)
+    out = []
+    for c in courses:
+        term = course_term(c)
+        out.append(
+            CourseOut(
+                id=c.id,
+                name=c.display_name or c.name,
+                selected=c.id in selected,
+                term_label=term_label(term),
+                is_current=cur is not None and is_in_quarter(term, cur),
+                is_past=cur is not None and is_past(term, cur),
+            )
         )
-        for c in courses
-    ]
+    # 今のQを上に、終わったQ・前年度以前を下に。同じ段の中は名前順のまま
+    out.sort(key=lambda c: (not c.is_current, c.is_past))
+    return out
 
 
 @router.put("/me/courses", response_model=list[CourseOut])

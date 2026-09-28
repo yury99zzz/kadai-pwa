@@ -211,6 +211,7 @@ Canvasのドメインとトークンは環境変数（`CANVAS_BASE_URL`、`CANVA
 - コース取得時に、コース名（全角の`（３Ｑ）`も含む）と学期名から年度・前後学期・Qを解析して`courses`に保存する。Q表記のない前期・後期・通年のコースは学期単位で扱う。学期に属さないコースは自動チェックの対象外
 - **今のQ：** 今日がどれかのQの期間内ならそのQ。休みの間は次に始まるQ
 - **自動でチェックを入れる時：** 登録した時、Canvasと連携した時、新しく見つかったコースが今のQだった時。連携している人はその人が受講しているコースだけ、していない人は運用者側のコースから選ぶ
+- **自動チェックは「きっかけ」ごとに1回だけ：** 常に今のQのコースを入れ直すのではなく、上のきっかけの時だけ追加する。本人が手で外したコースに勝手にチェックが戻ることはない。Qの切り替わりは、最後に自動チェックをしたQを`sync_state`に記録して比べる（取得のたびに確認）
 - **外すことはしない：** 終わったQのコースもチェックは残し（遅れて出た課題の通知を落とさないため）、コース選択の画面で折りたたむだけにする
 - 次の年度の日程が未入力の間は、前年度と同じ月日と見なして動かし、管理画面に「来年度のQの日程が未入力」と出す
 
@@ -238,7 +239,7 @@ Canvasのドメインとトークンは環境変数（`CANVAS_BASE_URL`、`CANVA
 | `invites` | code, expires\_at, max\_uses, used\_count, revoked | 招待コード |
 | `device_codes` | code, user\_id, expires\_at | 別端末を追加するためのワンタイムコード（有効10分） |
 | `push_subscriptions` | id, user\_id, endpoint（一意）, p256dh, auth, user\_agent, created\_at, last\_success\_at | 通知の送り先。1人が複数持てる |
-| `courses` | id（CanvasのコースID）, name, course\_code, display\_name, is\_hidden, is\_default, first\_synced\_at, is\_active, term\_year, term\_half（前 / 後 / NULL）, quarter（1〜4 / NULL） | 取得できるコース。年度・学期・Qはコース名と学期名から解析する |
+| `courses` | id（CanvasのコースID）, name, course\_code, display\_name, is\_hidden, is\_default, first\_synced\_at, is\_active, admin\_enrolled, term\_year, term\_half（前 / 後 / 通年 / NULL）, quarter（1〜4 / NULL） | 取得できるコース。admin\_enrolledは運用者のCanvasに出ているか（連携していない人の自動チェックに使う）。年度・学期・Qはコース名と学期名から解析する |
 | `user_courses` | user\_id, course\_id | 各自が選んだコース |
 | `assignments` | id（種類＋CanvasのID）, course\_id, type, title, due\_at, unlock\_at, html\_url, form\_urls（JSON）, canvas\_updated\_at, first\_seen\_at, deleted\_at | 課題 |
 | `user_assignment_state` | user\_id, assignment\_id, done\_at, done\_source（manual / canvas）, muted\_at | 人ごとの提出済み・ミュート。done\_sourceで手動か自動判定かを区別する |
@@ -417,8 +418,8 @@ Oracle Cloudの設定：
 
 | # | やること | 完了条件 |
 | --- | --- | --- |
-| C-A | 仕様の更新、マイグレーション（`canvas_links`・`canvas_link_courses`・`assignment_sources`・`done_source`、`users.canvas_token_enc`の削除）、トークンの暗号化 | マイグレーションの上げ下げが通る。暗号化・復号のテスト |
-| C-A' | 学期（Q）の解析、`quarter_periods`と2026年度の初期値、今のQの判定、自動チェック | 本番の21コースの名前で解析のテスト。日付を渡して今のQを判定するテスト |
+| C-A | 仕様の更新、マイグレーション（`canvas_links`・`canvas_link_courses`・`assignment_sources`・`done_source`、`users.canvas_token_enc`の削除）、トークンの暗号化 | **完了（2026-09-29）**：上げ下げと暗号化のテストが通り、本番DBのコピーでも行数が変わらないことを確認 |
+| C-A' | 学期（Q）の解析、`quarter_periods`と2026年度の初期値、今のQの判定、自動チェック | **完了（2026-09-29）**：本番の20コースでQ・年度を解析し、学科の連絡用1つを対象外にするテスト。日付を渡して今のQを判定するテスト（休み中・年またぎ・来年度の推定） |
 | C-B | 取得を複数の取得元に対応（取得元ごとの削除判定、錠をアプリ全体で1つに）、運用者の提出済みの自動判定 | 既存のテストと、取得元がぶつかるケースのテストが通る |
 | C-C | メンバーの取得ジョブ（高速取得・通常取得・開いた時の取得・間隔の延長・401・連携直後は新着にしない）、取得直後の通知判定 | 現在時刻を渡す単体テスト。`context_codes[]`と締切なしの課題の扱いを実際のCanvasで確認 |
 | C-D | `/api/me/canvas`と管理用API、連続アクセスの制限 | 偽のCanvasを使ったAPIのテスト。トークンがレスポンスとログに出ない |
