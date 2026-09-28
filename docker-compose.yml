@@ -37,6 +37,8 @@ services:
     ports:
       - "80:80"
       - "443:443"
+      # Cloudflare Tunnel 用。外には出さず localhost だけに開ける
+      - "127.0.0.1:8080:8080"
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       # frontend コンテナがビルドした画面

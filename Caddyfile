@@ -1,6 +1,5 @@
-# HTTPS の証明書は Caddy が自動で取得・更新する。
 # /api と /healthz だけ FastAPI に渡し、それ以外は PWA の静的ファイルを返す。
-{$DOMAIN:localhost} {
+(app) {
 	encode gzip
 
 	handle /api/* {
@@ -19,4 +18,14 @@
 		try_files {path} /index.html
 		file_server
 	}
+}
+
+# 本番。HTTPS の証明書は Caddy が自動で取得・更新する
+{$DOMAIN:localhost} {
+	import app
+}
+
+# Cloudflare Tunnel 用（TLS はトンネル側が終端するので、ここは平文で受ける）
+:8080 {
+	import app
 }
