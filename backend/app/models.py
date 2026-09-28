@@ -20,6 +20,7 @@ from sqlalchemy import (
     UniqueConstraint,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+from sqlalchemy.types import TypeDecorator
 
 # SQLite で Alembic が制約を名前で扱えるようにする
 NAMING_CONVENTION = {
@@ -39,8 +40,27 @@ def utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
 
-# UTC の日時列
-UtcDateTime = DateTime(timezone=True)
+class UtcDateTime(TypeDecorator):
+    """UTC の日時列。
+
+    SQLite は timezone を保存しないので、書く時に UTC へ直し、読む時に UTC を付け直す。
+    これをしないと、読み出した値が naive になって通知の時刻判定で比較できない。
+    """
+
+    impl = DateTime(timezone=True)
+    cache_ok = True
+
+    def process_bind_param(self, value: datetime | None, _dialect: object) -> datetime | None:
+        if value is None:
+            return None
+        if value.tzinfo is None:
+            value = value.replace(tzinfo=timezone.utc)
+        return value.astimezone(timezone.utc)
+
+    def process_result_value(self, value: datetime | None, _dialect: object) -> datetime | None:
+        if value is None:
+            return None
+        return value if value.tzinfo is not None else value.replace(tzinfo=timezone.utc)
 
 
 class User(Base):

@@ -1,0 +1,223 @@
+"""Canvas API の呼び出し（spec「Canvas連携仕様」）。
+
+守ること:
+  - リクエストは同時に送らず、必ず1つずつ順番に送る
+  - 制限（403 の Rate Limit Exceeded / 429）やサーバーエラーでは、次の取得までの
+    間隔を2倍ずつ延ばす（最大10分）。成功したら元に戻す
+  - 401 はトークン無効。運用者に警告して取得を止める
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import re
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta, timezone
+from typing import Any
+
+import httpx
+
+logger = logging.getLogger(__name__)
+
+# 締切を持つ種類だけ扱う。announcement は due_at を持たないので除く
+SUPPORTED_PLANNABLE_TYPES = frozenset({"assignment", "quiz", "discussion_topic", "sub_assignment"})
+
+MAX_PAGES = 50  # 暴走防止
+_NEXT_LINK_RE = re.compile(r'<([^>]+)>\s*;\s*rel="?next"?')
+
+
+class CanvasError(Exception):
+    """取得に失敗した。間隔を延ばして次の回で再試行する。"""
+
+
+class CanvasAuthError(CanvasError):
+    """401。トークンが無効なので取得を止める。"""
+
+
+class CanvasRateLimited(CanvasError):
+    """403 の Rate Limit Exceeded または 429。"""
+
+
+@dataclass(frozen=True)
+class PlannerItem:
+    """Planner から取れる課題1件。説明文と unlock_at はここには入らない。"""
+
+    assignment_id: str  # "assignment:162549" の形
+    canvas_id: int
+    type: str
+    course_id: int
+    title: str
+    due_at: datetime | None
+    html_url: str | None
+    canvas_updated_at: datetime | None
+    submitted: bool
+
+
+def parse_dt(value: str | None) -> datetime | None:
+    """Canvas の ISO8601 を UTC の datetime にする。"""
+    if not value:
+        return None
+    try:
+        dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        logger.warning("日時として読めなかった: %r", value)
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
+def next_link(link_header: str | None) -> str | None:
+    """Link ヘッダから rel="next" の URL を取り出す。"""
+    if not link_header:
+        return None
+    for part in link_header.split(","):
+        m = _NEXT_LINK_RE.search(part)
+        if m:
+            return m.group(1)
+    return None
+
+
+def make_assignment_id(plannable_type: str, canvas_id: int | str) -> str:
+    """quiz と assignment で Canvas のIDが衝突するので種類を前に付ける。"""
+    return f"{plannable_type}:{canvas_id}"
+
+
+class CanvasClient:
+    """Canvas への問い合わせ。1インスタンスを使い回し、呼び出しは直列にする。"""
+
+    def __init__(
+        self,
+        base_url: str,
+        token: str,
+        *,
+        client: httpx.AsyncClient | None = None,
+        timeout: float = 30.0,
+    ) -> None:
+        self.base_url = base_url.rstrip("/")
+        self._token = token
+        self._timeout = timeout
+        self._client = client
+        self._owns_client = client is None
+        # 同時に2本以上投げないための錠
+        self._lock = asyncio.Lock()
+
+    async def __aenter__(self) -> CanvasClient:
+        if self._client is None:
+            self._client = httpx.AsyncClient(timeout=self._timeout)
+        return self
+
+    async def __aexit__(self, *_exc: object) -> None:
+        if self._owns_client and self._client is not None:
+            await self._client.aclose()
+            self._client = None
+
+    def absolute_url(self, url: str | None) -> str | None:
+        """Planner が返す "/courses/..." を絶対URLにする。"""
+        if not url:
+            return None
+        if url.startswith("http://") or url.startswith("https://"):
+            return url
+        return f"{self.base_url}{url}"
+
+    async def _get(self, url: str, params: dict[str, Any] | None = None) -> httpx.Response:
+        if self._client is None:
+            raise RuntimeError("async with で使うこと")
+        headers = {"Authorization": f"Bearer {self._token}", "Accept": "application/json"}
+        if not url.startswith("http"):
+            url = f"{self.base_url}{url}"
+
+        async with self._lock:  # 同時に送らない
+            try:
+                res = await self._client.get(url, params=params, headers=headers)
+            except httpx.HTTPError as e:
+                raise CanvasError(f"通信に失敗した: {e}") from e
+
+        if res.status_code == 401:
+            raise CanvasAuthError("401 Unauthorized。Canvas トークンが無効")
+        if res.status_code == 429 or (
+            res.status_code == 403 and "rate limit" in res.text.lower()
+        ):
+            raise CanvasRateLimited(f"レート制限: {res.status_code}")
+        if res.status_code >= 400:
+            raise CanvasError(f"{res.status_code} {url}: {res.text[:200]}")
+        return res
+
+    async def _get_all_pages(
+        self, path: str, params: dict[str, Any] | None = None
+    ) -> list[dict[str, Any]]:
+        """Link ヘッダを追って全ページ取る。ページも1つずつ順番に。"""
+        items: list[dict[str, Any]] = []
+        url: str = path
+        page_params = params
+        for _ in range(MAX_PAGES):
+            res = await self._get(url, page_params)
+            body = res.json()
+            if not isinstance(body, list):
+                raise CanvasError(f"配列が返らなかった: {str(body)[:200]}")
+            items.extend(body)
+            nxt = next_link(res.headers.get("Link"))
+            if not nxt:
+                return items
+            # next の URL にクエリが含まれるので params は渡さない
+            url, page_params = nxt, None
+        logger.warning("%s のページ送りが %d ページで打ち切られた", path, MAX_PAGES)
+        return items
+
+    async def fetch_planner_items(self, *, days_back: int = 1) -> list[PlannerItem]:
+        """課題を一括で取る。締切を持たない種類（announcement など）は捨てる。"""
+        start_date = (date.today() - timedelta(days=days_back)).isoformat()
+        raw = await self._get_all_pages(
+            "/api/v1/planner/items", {"start_date": start_date, "per_page": 100}
+        )
+
+        items: list[PlannerItem] = []
+        for entry in raw:
+            ptype = entry.get("plannable_type")
+            course_id = entry.get("course_id")
+            if ptype not in SUPPORTED_PLANNABLE_TYPES or not course_id:
+                continue
+            plannable = entry.get("plannable") or {}
+            canvas_id = entry.get("plannable_id") or plannable.get("id")
+            if canvas_id is None:
+                continue
+            submissions = entry.get("submissions")
+            items.append(
+                PlannerItem(
+                    assignment_id=make_assignment_id(ptype, canvas_id),
+                    canvas_id=int(canvas_id),
+                    type=ptype,
+                    course_id=int(course_id),
+                    title=plannable.get("title") or plannable.get("name") or "(無題)",
+                    due_at=parse_dt(plannable.get("due_at")),
+                    html_url=self.absolute_url(entry.get("html_url") or plannable.get("html_url")),
+                    canvas_updated_at=parse_dt(plannable.get("updated_at")),
+                    submitted=bool(
+                        isinstance(submissions, dict) and submissions.get("submitted")
+                    ),
+                )
+            )
+        return items
+
+    async def fetch_courses(self) -> list[dict[str, Any]]:
+        """受講中のコース一覧。1時間ごとに取る。"""
+        return await self._get_all_pages(
+            "/api/v1/courses", {"enrollment_state": "active", "per_page": 100}
+        )
+
+    async def fetch_assignment_detail(self, course_id: int, canvas_id: int) -> dict[str, Any]:
+        """説明文と公開日時（unlock_at）を取る。新規検出時と更新日時が変わった時だけ呼ぶ。"""
+        res = await self._get(f"/api/v1/courses/{course_id}/assignments/{canvas_id}")
+        body = res.json()
+        if not isinstance(body, dict):
+            raise CanvasError(f"オブジェクトが返らなかった: {str(body)[:200]}")
+        return body
+
+    async def fetch_quiz_detail(self, course_id: int, canvas_id: int) -> dict[str, Any]:
+        """クイズの詳細。説明文は description、公開日時は unlock_at。"""
+        res = await self._get(f"/api/v1/courses/{course_id}/quizzes/{canvas_id}")
+        body = res.json()
+        if not isinstance(body, dict):
+            raise CanvasError(f"オブジェクトが返らなかった: {str(body)[:200]}")
+        return body

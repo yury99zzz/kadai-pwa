@@ -7,25 +7,53 @@ uvicorn は必ずワーカー1つで動かす。複数にするとスケジュ�
 from __future__ import annotations
 
 import logging
-from contextlib import asynccontextmanager
 from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI, Response
+from sqlalchemy.orm import Session
 
 from .config import get_settings
+from .db import SessionLocal, get_db
+from .jobs import state
+from .jobs.sync import run_sync_job
 
 logger = logging.getLogger(__name__)
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
-# ジョブの登録はステップ2（取得）とステップ7（通知判定）で追加する。
-# 追加時は max_instances=1, coalesce=True を必ず付ける。
-scheduler = AsyncIOScheduler(timezone="UTC")
+# 最終取得がこれより古いと /healthz が 503 を返す。
+# 取得間隔の延長は最大10分なので、延長中に誤警告は出ない（spec「運用・監視」）
+HEALTH_STALE_SEC = 15 * 60
+
+async def _sync_job() -> None:
+    """スケジューラから呼ぶ取得ジョブ。例外は必ず内側で処理する。"""
+    try:
+        await run_sync_job(SessionLocal)
+    except Exception:  # noqa: BLE001 - ジョブが死ぬとスケジューラが止まるので握る
+        logger.exception("取得ジョブで想定外の例外")
 
 
 @asynccontextmanager
-async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+async def lifespan(app_: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()
-    logger.info("起動: sync_interval=%ss", settings.sync_interval_sec)
+    logger.info("起動: sync_interval=%s秒", settings.sync_interval_sec)
+
+    # スケジューラは起動ごとに作る（同じプロセスで2回起動してもジョブが衝突しない）
+    scheduler = AsyncIOScheduler(timezone="UTC")
+    app_.state.scheduler = scheduler
+    scheduler.add_job(
+        _sync_job,
+        "interval",
+        seconds=settings.sync_interval_sec,
+        id="sync",
+        # 処理が1分を超えても同じジョブが重ならないようにする
+        max_instances=1,
+        coalesce=True,
+        # 起動直後に1回走らせる
+        next_run_time=datetime.now(timezone.utc),
+    )
     scheduler.start()
     try:
         yield
@@ -37,9 +65,18 @@ app = FastAPI(title="課題リマインダーPWA", lifespan=lifespan)
 
 
 @app.get("/healthz")
-def healthz() -> dict[str, str]:
-    """死活監視用。
+def healthz(response: Response, db: Session = Depends(get_db)) -> dict[str, object]:
+    """死活監視用。最終取得が15分以上前なら 503 を返す。"""
+    now = datetime.now(timezone.utc)
+    stale = state.stale_seconds(db, now)
+    token_invalid = state.is_token_invalid(db)
 
-    ステップ2で sync_state の最終取得時刻を見て、15分以上前なら 503 を返すようにする。
-    """
-    return {"status": "ok"}
+    ok = not token_invalid and stale is not None and stale < HEALTH_STALE_SEC
+    if not ok:
+        response.status_code = 503
+    return {
+        "status": "ok" if ok else "stale",
+        "last_sync_age_sec": None if stale is None else int(stale),
+        "token_invalid": token_invalid,
+        "fail_count": state.get_int(db, state.FAIL_COUNT),
+    }

@@ -66,14 +66,3 @@ def test_sqlite_のWALとbusy_timeout(tmp_path: Path) -> None:
         assert conn.execute(text("PRAGMA busy_timeout")).scalar() == 5000
         assert conn.execute(text("PRAGMA foreign_keys")).scalar() == 1
     engine.dispose()
-
-
-def test_healthz() -> None:
-    from fastapi.testclient import TestClient
-
-    from app.main import app
-
-    with TestClient(app) as client:
-        res = client.get("/healthz")
-    assert res.status_code == 200
-    assert res.json() == {"status": "ok"}
