@@ -483,6 +483,36 @@ def test_公開前のロック解除は送らない(world) -> None:
     assert sender.calls == []
 
 
+def test_見つけた時にもう公開されていた課題にはロック解除を送らない(world) -> None:
+    """新しいコースの初回取得や連携直後の取得で、古い課題の「公開されました」が飛ばない。"""
+    db = world["db"]
+    now = jst(2026, 9, 28, 12)
+    add_assignment(
+        db,
+        due_at=jst(2026, 10, 20, 12),
+        first_seen_at=now - timedelta(minutes=1),
+        unlock_at=now - timedelta(days=3),  # 見つける前から公開されていた
+    )
+    # 新着も出さない印（連携直後の初回取得）
+    db.get(Assignment, "assignment:1").no_new_notice = True
+    db.flush()
+
+    sender = FakeSender()
+    notify_once(db, now, sender)
+    assert sender.calls == []
+
+
+def test_連携直後の初回取得で見つかった課題は新着にしない(world) -> None:
+    db = world["db"]
+    now = jst(2026, 9, 28, 12)
+    row = add_assignment(db, due_at=jst(2026, 10, 20, 12), first_seen_at=now - timedelta(minutes=1))
+    row.no_new_notice = True
+    db.flush()
+    sender = FakeSender()
+    notify_once(db, now, sender)
+    assert sender.calls == []
+
+
 def test_新着とリマインドも1つにまとまる(world) -> None:
     db = world["db"]
     now = jst(2026, 9, 28, 12)

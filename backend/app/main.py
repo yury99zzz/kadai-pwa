@@ -21,7 +21,9 @@ from .config import get_settings
 from .db import SessionLocal, get_db
 from .jobs import state
 from .jobs.notify import run_notify_job
+from .jobs.member_sync import run_member_sync
 from .jobs.sync import run_sync_job
+from .locks import sync_job_lock
 from .models import Invite, User
 from .security import new_code
 
@@ -57,12 +59,20 @@ async def _sync_job(session_factory: Callable[[], Session]) -> None:
     新しい課題などを見つけたら、次の定期判定（最大1分後）を待たずにその場で通知判定を
     行う（spec「課題の解放から1分以内に気づく」）。通知判定は同期処理なので別スレッドで回す。
     """
-    try:
-        result = await run_sync_job(session_factory)
-    except Exception:  # noqa: BLE001 - ジョブが死ぬとスケジューラが止まるので握る
-        logger.exception("取得ジョブで想定外の例外")
-        return
-    if result is not None and result.needs_notify:
+    needs_notify = False
+    async with sync_job_lock():
+        try:
+            result = await run_sync_job(session_factory)
+            needs_notify |= result is not None and result.needs_notify
+        except Exception:  # noqa: BLE001 - ジョブが死ぬとスケジューラが止まるので握る
+            logger.exception("取得ジョブで想定外の例外")
+        # メンバーの連携分（高速取得・締切なしの確認・通常取得）。運用者の取得が失敗していても行う
+        try:
+            member = await run_member_sync(session_factory)
+            needs_notify |= member is not None and member.needs_notify
+        except Exception:  # noqa: BLE001
+            logger.exception("メンバーの取得ジョブで想定外の例外")
+    if needs_notify:
         await asyncio.to_thread(_notify_job, session_factory)
 
 

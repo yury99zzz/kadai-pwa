@@ -29,6 +29,7 @@ from sqlalchemy.orm import Session
 from ..config import get_settings
 from ..models import (
     Assignment,
+    CanvasLink,
     Course,
     Notification,
     PushSubscription,
@@ -205,7 +206,11 @@ def collect_for_user(db: Session, user: User, now: datetime) -> list[Candidate]:
         course_name = course.display_name or course.name
 
         # 新しい課題（ルール5：コースの初回取得分は出さない）
-        if user.notify_new and assignment.first_seen_at != course.first_synced_at:
+        if (
+            user.notify_new
+            and assignment.first_seen_at != course.first_synced_at
+            and not assignment.no_new_notice
+        ):
             # 自分が登録する前からあった課題は「新着」ではない
             if assignment.first_seen_at > user.created_at:
                 if _already(db, user.id, assignment.id, "new", None) is None:
@@ -220,6 +225,9 @@ def collect_for_user(db: Session, user: User, now: datetime) -> list[Candidate]:
             and assignment.unlock_at is not None
             and assignment.unlock_at <= now
             and assignment.unlock_at > user.created_at
+            # 見つけた時にもう公開されていた課題は「新着」で足りる。ロックされていた状態を
+            # 見たことがある課題だけ「ロック解除」を送る
+            and assignment.unlock_at > assignment.first_seen_at
             and _already(db, user.id, assignment.id, "unlock", None) is None
         ):
             candidates.append(
@@ -439,6 +447,40 @@ def notify_admins(db: Session, now: datetime, sender: Callable[..., tuple[int, i
     return count
 
 
+def notify_invalid_links(
+    db: Session, now: datetime, sender: Callable[..., tuple[int, int]] | None = None
+) -> int:
+    """Canvas 連携が切れた人に、本人にだけ1回知らせる（spec「通知仕様」）。
+
+    深夜の時間帯は送らず、明けてから送る。
+    """
+    def default_sender(db_: Session, user_id: int, **kw: Any) -> tuple[int, int]:
+        return send_to_user(db_, user_id, **kw)
+
+    send = sender or default_sender
+    count = 0
+    links = db.execute(
+        select(CanvasLink).where(
+            CanvasLink.status == "invalid", CanvasLink.invalid_notified_at.is_(None)
+        )
+    ).scalars().all()
+    for link in links:
+        user = db.get(User, link.user_id)
+        if user is None or in_quiet_hours(now, user.quiet_start, user.quiet_end):
+            continue
+        sent, _removed = send(
+            db,
+            user.id,
+            title="Canvas連携が切れました",
+            body="トークンの期限切れか削除が原因です。設定画面からもう一度連携してください。",
+            url="/settings",
+        )
+        link.invalid_notified_at = now
+        count += sent
+    db.flush()
+    return count
+
+
 # 通知判定は同時に2つ走らせない。1分ごとの定期判定と、取得の直後の判定が重なると、
 # 両方が同じ候補を集めて二重に送ってしまう
 _NOTIFY_LOCK = threading.Lock()
@@ -454,6 +496,7 @@ def run_notify_job(session_factory: Any, now: datetime | None = None) -> NotifyR
         with session_factory() as db:
             result = notify_once(db, now)
             notify_admins(db, now)
+            notify_invalid_links(db, now)
             db.commit()
             if result.sent_count or result.held or result.skipped:
                 logger.info("通知判定: %s", result.summary())

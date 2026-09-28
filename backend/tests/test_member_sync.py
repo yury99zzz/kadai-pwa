@@ -1,0 +1,392 @@
+"""メンバーの取得ジョブ（spec「メンバーのCanvas連携」「課題の解放から1分以内に気づく」）。
+
+Canvas は偽物に差し替え、トークンごとに返す内容を決める。現在時刻は引数で渡す。
+"""
+
+from __future__ import annotations
+
+import asyncio
+from datetime import datetime, timedelta, timezone
+from typing import Any
+
+import pytest
+from cryptography.fernet import Fernet
+from sqlalchemy import select
+from sqlalchemy.orm import Session, sessionmaker
+
+from app.canvas.client import CanvasAuthError, CanvasError, PlannerItem
+from app.canvas.token_crypto import encrypt_token
+from app.config import Settings
+from app.jobs import member_sync, notify
+from app.jobs.member_sync import (
+    plan_fast_fetch,
+    run_member_sync,
+    sync_member_now,
+)
+from app.models import (
+    Assignment,
+    AssignmentSource,
+    CanvasLink,
+    CanvasLinkCourse,
+    Course,
+    User,
+    UserAssignmentState,
+    UserCourse,
+)
+from app.terms import current_quarter_from_db
+
+# 2026年度 3Q の中（日本時間 9/29 12:00）
+NOW = datetime(2026, 9, 29, 3, 0, tzinfo=timezone.utc)
+KEY = Fernet.generate_key().decode()
+ADMIN_COURSE = 100  # 運用者も受講している3Q
+X, Y, Z = 201, 202, 203  # 運用者が受講していない3Q
+OLD = 204  # 運用者が受講していない1Q
+
+
+def settings() -> Settings:
+    return Settings(
+        canvas_base_url="https://nu.instructure.com",
+        canvas_token="admin-token",
+        canvas_token_key=KEY,
+        member_sync_interval_sec=900,
+    )
+
+
+def raw_course(cid: int, q: int) -> dict[str, Any]:
+    half = "前" if q <= 2 else "後"
+    return {"id": cid, "name": f"科目{cid}({q}Q)", "course_code": f"nu-2026-{cid}",
+            "term": {"name": f"2026{half}学期"}}
+
+
+def item(cid: int, course_id: int, *, submitted: bool = False, due: bool = True) -> PlannerItem:
+    return PlannerItem(
+        assignment_id=f"assignment:{cid}", canvas_id=cid, type="assignment", course_id=course_id,
+        title=f"課題{cid}", due_at=NOW + timedelta(days=2) if due else None, html_url=None,
+        canvas_updated_at=NOW, submitted=submitted,
+    )
+
+
+class FakeCanvas:
+    """トークンごとの応答を持つ偽の Canvas。呼ばれた内容を calls に残す。"""
+
+    def __init__(self) -> None:
+        self.courses: dict[str, list[dict]] = {}
+        self.planner: dict[str, list[PlannerItem]] = {}
+        self.undated: dict[tuple[str, int], list[PlannerItem]] = {}
+        self.errors: dict[str, Exception] = {}
+        self.calls: list[tuple[str, str, Any]] = []
+
+    def factory(self, _base: str, token: str) -> FakeClient:
+        return FakeClient(self, token)
+
+
+class FakeClient:
+    def __init__(self, canvas: FakeCanvas, token: str) -> None:
+        self.c, self.token = canvas, token
+
+    async def __aenter__(self) -> FakeClient:
+        return self
+
+    async def __aexit__(self, *_a: object) -> None:
+        pass
+
+    def _check(self, name: str, arg: Any = None) -> None:
+        self.c.calls.append((self.token, name, arg))
+        if self.token in self.c.errors:
+            raise self.c.errors[self.token]
+
+    async def fetch_courses(self) -> list[dict]:
+        self._check("courses")
+        return self.c.courses.get(self.token, [])
+
+    async def fetch_planner_items(self, *, days_back: int = 1, course_ids: list[int] | None = None) -> list[PlannerItem]:
+        self._check("planner", course_ids)
+        items = self.c.planner.get(self.token, [])
+        return [i for i in items if course_ids is None or i.course_id in course_ids]
+
+    async def fetch_undated_items(self, course_id: int) -> list[PlannerItem]:
+        self._check("undated", course_id)
+        return self.c.undated.get((self.token, course_id), [])
+
+    async def fetch_assignment_detail(self, _course_id: int, _cid: int) -> dict:
+        return {"description": "<p>説明</p>", "unlock_at": None}
+
+    async def fetch_quiz_detail(self, _course_id: int, _cid: int) -> dict:
+        return {"description": "", "unlock_at": None}
+
+
+@pytest.fixture(autouse=True)
+def _settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(member_sync, "get_settings", settings)
+
+
+@pytest.fixture
+def canvas() -> FakeCanvas:
+    return FakeCanvas()
+
+
+@pytest.fixture
+def base(db: Session) -> dict[str, int]:
+    """運用者1人（運用者のコース1つ）と、友人3人（未連携の状態）。"""
+    admin = User(display_name="運用者", is_admin=True, created_at=NOW - timedelta(days=10))
+    db.add(admin)
+    c = Course(id=ADMIN_COURSE, name="運用者の科目(3Q)", first_synced_at=NOW - timedelta(days=10),
+               term_year=2026, term_half="後", quarter=3, admin_enrolled=True)
+    db.add(c)
+    ids = {"admin": 0}
+    db.flush()
+    ids["admin"] = admin.id
+    for name in ("a", "b", "c"):
+        u = User(display_name=name, created_at=NOW - timedelta(days=10))
+        db.add(u)
+        db.flush()
+        ids[name] = u.id
+    return ids
+
+
+def link(db: Session, user_id: int, token: str, *, synced: bool = False, courses: tuple[int, ...] = ()) -> CanvasLink:
+    lk = CanvasLink(user_id=user_id, token_enc=encrypt_token(token, KEY), canvas_user_id=user_id * 1000)
+    if synced:
+        lk.initial_synced_at = NOW - timedelta(days=1)
+        lk.last_sync_at = NOW - timedelta(minutes=1)
+        lk.next_sync_at = NOW + timedelta(minutes=14)
+        lk.courses_synced_at = NOW - timedelta(minutes=1)
+    db.add(lk)
+    db.flush()
+    for cid in courses:
+        db.add(CanvasLinkCourse(user_id=user_id, course_id=cid))
+    db.flush()
+    return lk
+
+
+def add_course(db: Session, cid: int, q: int = 3, *, admin: bool = False) -> None:
+    db.add(Course(id=cid, name=f"科目{cid}", first_synced_at=NOW - timedelta(days=10),
+                  term_year=2026, term_half="前" if q <= 2 else "後", quarter=q, admin_enrolled=admin))
+    db.flush()
+
+
+def run(sf: sessionmaker, canvas: FakeCanvas, now: datetime = NOW):  # noqa: ANN201
+    return asyncio.run(run_member_sync(sf, now, client_factory=canvas.factory))
+
+
+# --- 連携直後の初回取得（通常取得） ---
+
+
+def test_連携直後の初回取得(db: Session, session_factory: sessionmaker, canvas: FakeCanvas, base: dict) -> None:
+    uid = base["a"]
+    link(db, uid, "tok-a")
+    canvas.courses["tok-a"] = [raw_course(ADMIN_COURSE, 3), raw_course(X, 3), raw_course(OLD, 1)]
+    canvas.planner["tok-a"] = [item(1, X, submitted=True), item(2, X), item(3, ADMIN_COURSE)]
+
+    out = run(session_factory, canvas)
+    assert out is not None and out.needs_notify
+
+    lk = db.get(CanvasLink, uid)
+    assert lk.initial_synced_at == NOW and lk.last_sync_at == NOW
+    assert lk.next_sync_at == NOW + timedelta(seconds=900)
+    # 運用者が受講していないコースは作って全員の一覧に出す
+    x = db.get(Course, X)
+    assert (x.admin_enrolled, x.is_active, x.quarter) == (False, True, 3)
+    # 今のQの受講コースに自動でチェックが入る（1Q の OLD は入らない）
+    sel = set(db.execute(select(UserCourse.course_id).where(UserCourse.user_id == uid)).scalars())
+    assert sel == {ADMIN_COURSE, X}
+    # 初回取得で見つかった課題は新着にしない。提出済みは自動で付く
+    assert db.get(Assignment, "assignment:1").no_new_notice is True
+    st = db.get(UserAssignmentState, {"user_id": uid, "assignment_id": "assignment:1"})
+    assert st.done_source == "canvas"
+    # 運用者のコースの課題も、取得元として記録される
+    assert db.get(AssignmentSource, {"assignment_id": "assignment:3", "source": f"user:{uid}"})
+
+
+def test_通常取得は15分ごと(db: Session, session_factory: sessionmaker, canvas: FakeCanvas, base: dict) -> None:
+    link(db, base["a"], "tok-a")
+    canvas.courses["tok-a"] = [raw_course(X, 3)]
+    run(session_factory, canvas)
+    n = len(canvas.calls)
+
+    run(session_factory, canvas, NOW + timedelta(minutes=1))
+    run(session_factory, canvas, NOW + timedelta(minutes=14))
+    normal = [c for c in canvas.calls[n:] if c[1] == "planner" and c[2] is None]
+    assert normal == []
+
+    run(session_factory, canvas, NOW + timedelta(minutes=15))
+    normal = [c for c in canvas.calls[n:] if c[1] == "planner" and c[2] is None]
+    assert len(normal) == 1
+
+
+def test_2回目以降に見つかった課題は新着になる(db: Session, session_factory: sessionmaker, canvas: FakeCanvas, base: dict) -> None:
+    link(db, base["a"], "tok-a")
+    canvas.courses["tok-a"] = [raw_course(X, 3)]
+    run(session_factory, canvas)
+    canvas.planner["tok-a"] = [item(9, X)]
+    run(session_factory, canvas, NOW + timedelta(minutes=15))
+    assert db.get(Assignment, "assignment:9").no_new_notice is False
+
+
+def test_通常取得は1回に1人だけ(db: Session, session_factory: sessionmaker, canvas: FakeCanvas, base: dict) -> None:
+    for name in ("a", "b", "c"):
+        link(db, base[name], f"tok-{name}")
+    run(session_factory, canvas)
+    tokens = {c[0] for c in canvas.calls if c[1] == "courses"}
+    assert len(tokens) == 1
+
+
+# --- 高速取得 ---
+
+
+def test_代表はできるだけ少ない人数で全コースを覆う(db: Session, base: dict) -> None:
+    for cid in (X, Y, Z):
+        add_course(db, cid)
+    add_course(db, OLD, 1)
+    link(db, base["a"], "tok-a", synced=True, courses=(X, Y, OLD))
+    link(db, base["b"], "tok-b", synced=True, courses=(Y, Z))
+    link(db, base["c"], "tok-c", synced=True, courses=(Z,))
+    plan = plan_fast_fetch(db, NOW, current_quarter_from_db(db, NOW))
+    # a が X,Y を、残りの Z は b と c が同数なので user_id の小さい b。終わったQの OLD は対象外
+    assert plan == {base["a"]: [X, Y], base["b"]: [Z]}
+
+
+def test_運用者のコースは高速取得しない(db: Session, base: dict) -> None:
+    link(db, base["a"], "tok-a", synced=True, courses=(ADMIN_COURSE,))
+    assert plan_fast_fetch(db, NOW, current_quarter_from_db(db, NOW)) == {}
+
+
+def test_高速取得は1分ごとに運用者の受講していないコースだけを取る(
+    db: Session, session_factory: sessionmaker, canvas: FakeCanvas, base: dict
+) -> None:
+    add_course(db, X)
+    link(db, base["a"], "tok-a", synced=True, courses=(ADMIN_COURSE, X))
+    canvas.planner["tok-a"] = [item(1, X), item(2, ADMIN_COURSE)]
+
+    out = run(session_factory, canvas)
+    fast = [c for c in canvas.calls if c[1] == "planner" and c[2] is not None]
+    assert fast == [("tok-a", "planner", [X])]
+    # 新しい課題なので、取得直後の通知判定の対象
+    assert out.needs_notify
+    a1 = db.get(Assignment, "assignment:1")
+    assert a1 is not None and a1.no_new_notice is False
+    assert db.get(Assignment, "assignment:2") is None  # 運用者のコースは高速取得では取らない
+
+    run(session_factory, canvas, NOW + timedelta(minutes=1))
+    fast = [c for c in canvas.calls if c[1] == "planner" and c[2] is not None]
+    assert len(fast) == 2
+
+
+def test_失敗したら再試行を延ばし_代表を別の人に替える(
+    db: Session, session_factory: sessionmaker, canvas: FakeCanvas, base: dict
+) -> None:
+    add_course(db, X)
+    link(db, base["a"], "tok-a", synced=True, courses=(X,))
+    link(db, base["b"], "tok-b", synced=True, courses=(X,))
+    canvas.errors["tok-a"] = CanvasError("500")
+
+    run(session_factory, canvas)
+    a = db.get(CanvasLink, base["a"])
+    assert a.fail_count == 1 and a.retry_after == NOW + timedelta(seconds=60)
+
+    # 次の分は a が延長中なので b が代表になる
+    run(session_factory, canvas, NOW + timedelta(seconds=30))
+    fast = [c[0] for c in canvas.calls if c[1] == "planner" and c[2] is not None]
+    assert fast == ["tok-a", "tok-b"]
+
+    # 失敗が続くと 1分・2分・4分…と延び、最大2時間
+    for _ in range(12):
+        member_sync.record_failure(a, NOW, "x")
+    assert a.retry_after == NOW + timedelta(hours=2)
+
+
+def test_401なら連携を切れた扱いにして本人に1回だけ知らせる(
+    db: Session, session_factory: sessionmaker, canvas: FakeCanvas, base: dict
+) -> None:
+    uid = base["a"]
+    link(db, uid, "tok-a")
+    canvas.errors["tok-a"] = CanvasAuthError("401")
+    out = run(session_factory, canvas)
+    assert out.invalidated == [uid] and out.needs_notify
+    lk = db.get(CanvasLink, uid)
+    assert lk.status == "invalid"
+
+    sent: list[tuple[int, str]] = []
+
+    def sender(_db: Session, user_id: int, **kw: Any) -> tuple[int, int]:
+        sent.append((user_id, kw["title"]))
+        return 1, 0
+
+    # 深夜（日本時間 2時）は送らない
+    night = datetime(2026, 9, 29, 17, 0, tzinfo=timezone.utc)
+    assert notify.notify_invalid_links(db, night, sender) == 0
+    assert notify.notify_invalid_links(db, NOW, sender) == 1
+    assert notify.notify_invalid_links(db, NOW, sender) == 0
+    assert sent == [(uid, "Canvas連携が切れました")]
+
+    # 切れた人は取得しない
+    run(session_factory, canvas, NOW + timedelta(hours=1))
+    assert [c for c in canvas.calls if c[0] == "tok-a"] == [("tok-a", "courses", None)]
+
+
+def test_復号できなければ切れた扱い(db: Session, session_factory: sessionmaker, canvas: FakeCanvas, base: dict) -> None:
+    lk = link(db, base["a"], "tok-a")
+    lk.token_enc = encrypt_token("tok-a", Fernet.generate_key().decode())  # 別の鍵
+    db.flush()
+    out = run(session_factory, canvas)
+    assert out.invalidated == [base["a"]]
+    assert [c for c in canvas.calls if c[0] == "tok-a"] == []
+
+
+def test_鍵が未設定なら何もしない(session_factory: sessionmaker, canvas: FakeCanvas, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(member_sync, "get_settings", lambda: Settings(canvas_base_url="https://x", canvas_token_key=""))
+    assert run(session_factory, canvas) is None
+
+
+# --- 締切のない課題の確認 ---
+
+
+def test_締切のない課題を1回に1コースずつ確認する(
+    db: Session, session_factory: sessionmaker, canvas: FakeCanvas, base: dict
+) -> None:
+    add_course(db, X)
+    link(db, base["a"], "tok-a", synced=True, courses=(X,))
+    canvas.undated[("admin-token", ADMIN_COURSE)] = [item(50, ADMIN_COURSE, due=False)]
+    canvas.undated[("tok-a", X)] = [item(51, X, due=False, submitted=True)]
+
+    run(session_factory, canvas)
+    run(session_factory, canvas, NOW + timedelta(minutes=1))
+    run(session_factory, canvas, NOW + timedelta(minutes=2))
+    undated = [(c[0], c[2]) for c in canvas.calls if c[1] == "undated"]
+    # 運用者のコースは運用者のトークン、それ以外は受講している人のトークン。順番に回る
+    assert undated == [("admin-token", ADMIN_COURSE), ("tok-a", X), ("admin-token", ADMIN_COURSE)]
+    assert db.get(Assignment, "assignment:50").due_at is None
+    st = db.get(UserAssignmentState, {"user_id": base["a"], "assignment_id": "assignment:51"})
+    assert st is not None and st.done_source == "canvas"
+
+
+def test_締切のない課題の確認では他の課題を消さない(
+    db: Session, session_factory: sessionmaker, canvas: FakeCanvas, base: dict
+) -> None:
+    canvas.undated[("admin-token", ADMIN_COURSE)] = []
+    db.add(Assignment(id="assignment:7", course_id=ADMIN_COURSE, type="assignment", title="t",
+                      due_at=NOW + timedelta(days=1), first_seen_at=NOW))
+    db.flush()
+    db.add(AssignmentSource(assignment_id="assignment:7", source="admin", last_seen_at=NOW))
+    db.flush()
+    link(db, base["a"], "tok-a", synced=True)
+    run(session_factory, canvas)
+    assert db.get(Assignment, "assignment:7").deleted_at is None
+
+
+# --- アプリを開いた時の取得 ---
+
+
+def test_開いた時の取得は2分に1回まで(db: Session, session_factory: sessionmaker, canvas: FakeCanvas, base: dict) -> None:
+    uid = base["a"]
+    link(db, uid, "tok-a")
+    canvas.courses["tok-a"] = [raw_course(X, 3)]
+
+    def now_sync(t: datetime):  # noqa: ANN202
+        return asyncio.run(sync_member_now(session_factory, uid, t, client_factory=canvas.factory))
+
+    assert now_sync(NOW) is not None
+    assert now_sync(NOW + timedelta(seconds=90)) is None
+    assert now_sync(NOW + timedelta(minutes=2)) is not None
+    # 連携していない人は何もしない
+    assert asyncio.run(sync_member_now(session_factory, base["b"], NOW, client_factory=canvas.factory)) is None

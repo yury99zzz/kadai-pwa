@@ -156,14 +156,22 @@ def upsert_courses(
     return new_ids
 
 
-def _ensure_course(db: Session, course_id: int, now: datetime, result: SyncResult) -> Course:
+def _ensure_course(
+    db: Session, course_id: int, now: datetime, result: SyncResult, source: str = "admin"
+) -> Course:
     """課題のコースが未登録なら、最低限の行を作る。
 
     コース一覧の取得は1時間ごとなので、間に増えたコースはここで拾う。
     """
     course = db.get(Course, course_id)
     if course is None:
-        course = Course(id=course_id, name=f"コース {course_id}", first_synced_at=now, is_active=True)
+        course = Course(
+            id=course_id,
+            name=f"コース {course_id}",
+            first_synced_at=now,
+            is_active=True,
+            admin_enrolled=source == ADMIN_SOURCE,
+        )
         db.add(course)
         db.flush()
         result.new_courses.append(course_id)
@@ -196,6 +204,8 @@ def apply_planner_items(
     new_course_ids: set[int] | None = None,
     source: str = ADMIN_SOURCE,
     scope_course_ids: set[int] | None = None,
+    no_new_notice: bool = False,
+    detect_lost: bool = True,
 ) -> SyncResult:
     """Planner の結果を DB に反映する。現在時刻を引数で受けてテストしやすくする。
 
@@ -204,12 +214,15 @@ def apply_planner_items(
 
     source は取得元。scope_course_ids を渡すと、そのコースだけに絞って取った結果とみなし、
     削除の判定もそのコースの課題だけで行う（高速取得）。
+
+    no_new_notice は、新しく作った課題に新着通知を出さない印を付ける（連携直後の初回取得）。
+    detect_lost を偽にすると削除の判定をしない（締切のない課題だけを取った時）。
     """
     result = SyncResult(fetched=len(items))
     result.new_courses.extend(sorted(new_course_ids or ()))
 
     for item in items:
-        course = _ensure_course(db, item.course_id, now, result)
+        course = _ensure_course(db, item.course_id, now, result, source)
         row = db.get(Assignment, item.assignment_id)
 
         if row is None:
@@ -226,6 +239,7 @@ def apply_planner_items(
                     html_url=item.html_url,
                     canvas_updated_at=item.canvas_updated_at,
                     first_seen_at=course.first_synced_at if is_first_sync_of_course else now,
+                    no_new_notice=no_new_notice,
                 )
             )
             result.created.append(item.assignment_id)
@@ -249,8 +263,11 @@ def apply_planner_items(
     for item in items:
         _touch_source(db, item, source, now)
     db.flush()
-    _mark_lost(db, items, now, result, days_back=days_back, source=source, scope=scope_course_ids)
-    db.flush()
+    if detect_lost:
+        _mark_lost(
+            db, items, now, result, days_back=days_back, source=source, scope=scope_course_ids
+        )
+        db.flush()
     return result
 
 

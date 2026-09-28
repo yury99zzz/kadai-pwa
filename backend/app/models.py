@@ -243,6 +243,9 @@ class Assignment(Base):
     first_seen_at: Mapped[datetime] = mapped_column(UtcDateTime, nullable=False, default=utcnow)
     # 物理削除はせず、取得できなくなった課題に時刻を入れて非表示にする
     deleted_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    # 新着通知を出さない課題。メンバーが連携した直後の初回取得で見つかったもの
+    # （連携した瞬間に全員へ新着通知が飛ぶのを防ぐ）
+    no_new_notice: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
 
 
 class UserAssignmentState(Base):
@@ -331,7 +334,11 @@ class CanvasLink(Base):
     last_sync_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
     next_sync_at: Mapped[datetime | None] = mapped_column(UtcDateTime, index=True)
     fail_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    # 失敗した時の再試行の時刻。1分から2倍ずつ延ばし最大2時間。高速取得と通常取得の両方で見る
+    retry_after: Mapped[datetime | None] = mapped_column(UtcDateTime)
     last_error: Mapped[str | None] = mapped_column(Text)
+    # 連携が切れた（invalid）ことを本人に通知した時刻。通知ジョブが送る
+    invalid_notified_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
     # コース一覧を最後に取った時刻（1時間ごと）
     courses_synced_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
 

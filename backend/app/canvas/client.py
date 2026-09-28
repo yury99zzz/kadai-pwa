@@ -12,12 +12,13 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
-import weakref
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
 import httpx
+
+from ..locks import canvas_request_lock
 
 logger = logging.getLogger(__name__)
 
@@ -26,23 +27,6 @@ SUPPORTED_PLANNABLE_TYPES = frozenset({"assignment", "quiz", "discussion_topic",
 
 MAX_PAGES = 50  # 暴走防止
 _NEXT_LINK_RE = re.compile(r'<([^>]+)>\s*;\s*rel="?next"?')
-
-
-# Canvas へのリクエストはアプリ全体で1本ずつ（運用者とメンバーの取得が同時に走っても並行させない）。
-# asyncio.Lock はイベントループに結び付くので、ループごとに1つ持つ（本番はループが1つ）
-_REQUEST_LOCKS: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Lock]" = (
-    weakref.WeakKeyDictionary()
-)
-
-
-def request_lock() -> asyncio.Lock:
-    """今のイベントループで共有する、Canvas へのリクエストの錠。"""
-    loop = asyncio.get_running_loop()
-    lock = _REQUEST_LOCKS.get(loop)
-    if lock is None:
-        lock = asyncio.Lock()
-        _REQUEST_LOCKS[loop] = lock
-    return lock
 
 
 class CanvasError(Exception):
@@ -137,14 +121,14 @@ class CanvasClient:
             return url
         return f"{self.base_url}{url}"
 
-    async def _get(self, url: str, params: dict[str, Any] | None = None) -> httpx.Response:
+    async def _get(self, url: str, params: Any = None) -> httpx.Response:
         if self._client is None:
             raise RuntimeError("async with で使うこと")
         headers = {"Authorization": f"Bearer {self._token}", "Accept": "application/json"}
         if not url.startswith("http"):
             url = f"{self.base_url}{url}"
 
-        async with request_lock():  # アプリ全体で同時に送らない
+        async with canvas_request_lock():  # アプリ全体で同時に送らない
             try:
                 res = await self._client.get(url, params=params, headers=headers)
             except httpx.HTTPError as e:
@@ -160,9 +144,7 @@ class CanvasClient:
             raise CanvasError(f"{res.status_code} {url}: {res.text[:200]}")
         return res
 
-    async def _get_all_pages(
-        self, path: str, params: dict[str, Any] | None = None
-    ) -> list[dict[str, Any]]:
+    async def _get_all_pages(self, path: str, params: Any = None) -> list[dict[str, Any]]:
         """Link ヘッダを追って全ページ取る。ページも1つずつ順番に。"""
         items: list[dict[str, Any]] = []
         url: str = path
@@ -181,12 +163,21 @@ class CanvasClient:
         logger.warning("%s のページ送りが %d ページで打ち切られた", path, MAX_PAGES)
         return items
 
-    async def fetch_planner_items(self, *, days_back: int = 1) -> list[PlannerItem]:
-        """課題を一括で取る。締切を持たない種類（announcement など）は捨てる。"""
+    async def fetch_planner_items(
+        self, *, days_back: int = 1, course_ids: list[int] | None = None
+    ) -> list[PlannerItem]:
+        """課題を一括で取る。締切を持たない種類（announcement など）は捨てる。
+
+        course_ids を渡すとそのコースだけに絞る（context_codes[]。日大の Canvas で効くことを
+        2026-09-29 に確認）。運用者が受講していないコースの高速取得で使う。
+        """
         start_date = (date.today() - timedelta(days=days_back)).isoformat()
-        raw = await self._get_all_pages(
-            "/api/v1/planner/items", {"start_date": start_date, "per_page": 100}
-        )
+        params: dict[str, Any] | list[tuple[str, Any]] = {"start_date": start_date, "per_page": 100}
+        if course_ids:
+            params = [("start_date", start_date), ("per_page", 100)] + [
+                ("context_codes[]", f"course_{cid}") for cid in course_ids
+            ]
+        raw = await self._get_all_pages("/api/v1/planner/items", params)
 
         items: list[PlannerItem] = []
         for entry in raw:
@@ -241,3 +232,45 @@ class CanvasClient:
         if not isinstance(body, dict):
             raise CanvasError(f"オブジェクトが返らなかった: {str(body)[:200]}")
         return body
+
+    async def fetch_self(self) -> dict[str, Any]:
+        """トークンの持ち主。メンバーが連携する時に、トークンが有効かを確かめるのに使う。"""
+        res = await self._get("/api/v1/users/self")
+        body = res.json()
+        if not isinstance(body, dict) or "id" not in body:
+            raise CanvasError("users/self の形が想定と違う")
+        return body
+
+    async def fetch_undated_items(self, course_id: int) -> list[PlannerItem]:
+        """締切のない課題。Planner には締切のない課題が出てこないので、コースごとに取る。"""
+        raw = await self._get_all_pages(
+            f"/api/v1/courses/{course_id}/assignments",
+            {"bucket": "undated", "include[]": "submission", "per_page": 100},
+        )
+        items: list[PlannerItem] = []
+        for a in raw:
+            if a.get("due_at") or a.get("published") is False or a.get("id") is None:
+                continue
+            # Planner と同じ ID の付け方にそろえる（quiz と discussion は別系列）
+            if a.get("is_quiz_assignment") and a.get("quiz_id"):
+                ptype, pid = "quiz", a["quiz_id"]
+            elif isinstance(a.get("discussion_topic"), dict) and a["discussion_topic"].get("id"):
+                ptype, pid = "discussion_topic", a["discussion_topic"]["id"]
+            else:
+                ptype, pid = "assignment", a["id"]
+            sub = a.get("submission") or {}
+            items.append(
+                PlannerItem(
+                    assignment_id=make_assignment_id(ptype, pid),
+                    canvas_id=int(pid),
+                    type=ptype,
+                    course_id=course_id,
+                    title=a.get("name") or "(無題)",
+                    due_at=None,
+                    html_url=self.absolute_url(a.get("html_url")),
+                    canvas_updated_at=parse_dt(a.get("updated_at")),
+                    submitted=bool(sub.get("submitted_at"))
+                    or sub.get("workflow_state") in ("submitted", "graded"),
+                )
+            )
+        return items

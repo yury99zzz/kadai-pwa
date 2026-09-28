@@ -300,6 +300,7 @@ def test_通知判定は同時に2つ走らない(monkeypatch: pytest.MonkeyPatc
 
     monkeypatch.setattr(notify, "notify_once", slow_notify_once)
     monkeypatch.setattr(notify, "notify_admins", lambda _db, _now: 0)
+    monkeypatch.setattr(notify, "notify_invalid_links", lambda _db, _now: 0)
     threads = [threading.Thread(target=notify.run_notify_job, args=(DummySession,)) for _ in range(3)]
     for t in threads:
         t.start()
