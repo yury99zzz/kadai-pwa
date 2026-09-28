@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { NavLink, Navigate, Route, Routes } from 'react-router-dom'
 
 import { ApiError, api, type Me } from './api'
+import { refreshPushSubscription } from './push'
 import AdminPage from './pages/AdminPage'
 import AssignmentDetailPage from './pages/AssignmentDetailPage'
 import CoursesPage from './pages/CoursesPage'
@@ -27,6 +28,11 @@ export default function App() {
   useEffect(() => {
     void reload()
   }, [reload])
+
+  // アプリを開いた時に通知の送り先を確認し、サーバー側で消えていたら登録し直す
+  useEffect(() => {
+    if (me) void refreshPushSubscription()
+  }, [me])
 
   if (loading) {
     return (

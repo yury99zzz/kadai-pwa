@@ -1,11 +1,47 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
+import { VitePWA } from 'vite-plugin-pwa'
 
-// PWA 化（manifest と Service Worker）はステップ6で vite-plugin-pwa を足す
 export default defineConfig({
-  plugins: [react()],
+  plugins: [
+    react(),
+    VitePWA({
+      // プッシュ通知を自分で書くので、Service Worker は src/sw.ts を使う
+      strategies: 'injectManifest',
+      srcDir: 'src',
+      filename: 'sw.ts',
+      registerType: 'autoUpdate',
+      injectRegister: 'auto',
+      includeAssets: ['apple-touch-icon.png', 'favicon.png'],
+      manifest: {
+        name: '課題リマインダー',
+        short_name: '課題',
+        description: '未提出の課題だけを締切前に知らせます',
+        lang: 'ja',
+        start_url: '/',
+        scope: '/',
+        display: 'standalone',
+        background_color: '#f6f7f9',
+        theme_color: '#1f6feb',
+        icons: [
+          { src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' },
+          { src: '/pwa-512x512.png', sizes: '512x512', type: 'image/png' },
+          {
+            src: '/maskable-512x512.png',
+            sizes: '512x512',
+            type: 'image/png',
+            purpose: 'maskable',
+          },
+        ],
+      },
+      injectManifest: {
+        // API は絶対にキャッシュしない
+        globPatterns: ['**/*.{js,css,html,png,svg,woff2}'],
+      },
+      devOptions: { enabled: false },
+    }),
+  ],
   server: {
-    // 開発中は API をバックエンドのコンテナに転がす
     proxy: {
       '/api': { target: 'http://127.0.0.1:8000', changeOrigin: true },
       '/healthz': { target: 'http://127.0.0.1:8000', changeOrigin: true },

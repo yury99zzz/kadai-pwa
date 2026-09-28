@@ -1,6 +1,7 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 
 import { api, type Me } from './../api'
+import { currentPushState, disablePush, enablePush, type PushState } from './../push'
 
 const HOURS = Array.from({ length: 24 }, (_, i) => i)
 
@@ -10,6 +11,28 @@ export default function SettingsPage({ me, onChange }: { me: Me; onChange: (me: 
   const [notice, setNotice] = useState<string | null>(null)
   const [deviceCode, setDeviceCode] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [pushState, setPushState] = useState<PushState | null>(null)
+
+  useEffect(() => {
+    void currentPushState().then(setPushState)
+  }, [])
+
+  async function togglePush(on: boolean) {
+    setError(null)
+    setNotice(null)
+    setBusy(true)
+    try {
+      if (on) await enablePush()
+      else await disablePush()
+      setPushState(await currentPushState())
+      onChange(await api.me())
+      setNotice(on ? '通知を許可しました。テスト通知を送ってみてください。' : 'この端末の通知を止めました。')
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '通知を設定できませんでした')
+    } finally {
+      setBusy(false)
+    }
+  }
 
   async function patch(patchBody: Partial<Me>) {
     setError(null)
@@ -141,14 +164,42 @@ export default function SettingsPage({ me, onChange }: { me: Me; onChange: (me: 
 
       <div className="card">
         <p className="muted" style={{ marginTop: 0 }}>
-          通知（この端末：{me.push_count > 0 ? `${me.push_count}台 登録済み` : '未登録'}）
+          通知（登録済みの端末：{me.push_count}台）
         </p>
+
+        {pushState === 'needs-home-screen' && (
+          <p>
+            iPhone では、<strong>ホーム画面に追加したアイコンから開いた時だけ</strong>通知を
+            受け取れます。共有ボタン →「ホーム画面に追加」をしてから、もう一度開いてください。
+          </p>
+        )}
+        {pushState === 'unsupported' && <p>この端末のブラウザは通知に対応していません。</p>}
+        {pushState === 'denied' && (
+          <p>
+            通知が拒否されています。端末の設定（iPhone：設定 → 通知 → 課題）から許可してください。
+          </p>
+        )}
+
         <div className="btn-row" style={{ marginBottom: 0 }}>
-          <button onClick={() => void testPush()}>テスト通知を送る</button>
+          {pushState === 'granted' ? (
+            <>
+              <button onClick={() => void testPush()} disabled={busy}>
+                テスト通知を送る
+              </button>
+              <button onClick={() => void togglePush(false)} disabled={busy}>
+                この端末の通知を止める
+              </button>
+            </>
+          ) : (
+            <button
+              className="primary"
+              disabled={busy || pushState === 'unsupported' || pushState === 'needs-home-screen'}
+              onClick={() => void togglePush(true)}
+            >
+              通知を許可する
+            </button>
+          )}
         </div>
-        <p className="muted" style={{ marginBottom: 0 }}>
-          通知の許可はステップ6で組み込みます。
-        </p>
       </div>
 
       <div className="card">
