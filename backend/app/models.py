@@ -1,0 +1,258 @@
+"""SQLAlchemy のモデル（spec「データモデル」の10テーブル）。
+
+時刻はすべて UTC で保存する。画面と通知文で日本時間に直す。
+テーブルの作成・変更は必ず Alembic のマイグレーションで行う。
+"""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Integer,
+    MetaData,
+    String,
+    Text,
+    UniqueConstraint,
+)
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+# SQLite で Alembic が制約を名前で扱えるようにする
+NAMING_CONVENTION = {
+    "ix": "ix_%(table_name)s_%(column_0_N_name)s",
+    "uq": "uq_%(table_name)s_%(column_0_N_name)s",
+    "ck": "ck_%(table_name)s_%(constraint_name)s",
+    "fk": "fk_%(table_name)s_%(column_0_name)s_%(referred_table_name)s",
+    "pk": "pk_%(table_name)s",
+}
+
+
+class Base(DeclarativeBase):
+    metadata = MetaData(naming_convention=NAMING_CONVENTION)
+
+
+def utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+# UTC の日時列
+UtcDateTime = DateTime(timezone=True)
+
+
+class User(Base):
+    """登録メンバーと個人設定。"""
+
+    __tablename__ = "users"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    display_name: Mapped[str] = mapped_column(String(64), nullable=False)
+    is_admin: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    # セッショントークンは平文を保存せず、ハッシュだけ持つ
+    session_token_hash: Mapped[str | None] = mapped_column(String(64), unique=True)
+
+    notify_24h: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    notify_3h: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    notify_1h: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    notify_new: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+
+    # 深夜の通知を止める時間帯。日本時間の「時」で持つ（初期値 0時〜7時）
+    quiet_start: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    quiet_end: Mapped[int] = mapped_column(Integer, nullable=False, default=7)
+
+    # 次の版：任意で預かるメンバーの Canvas トークン（暗号化して保存）
+    canvas_token_enc: Mapped[str | None] = mapped_column(Text)
+
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, nullable=False, default=utcnow)
+    last_seen_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+
+    __table_args__ = (
+        CheckConstraint("quiet_start BETWEEN 0 AND 23", name="quiet_start_hour"),
+        CheckConstraint("quiet_end BETWEEN 0 AND 23", name="quiet_end_hour"),
+    )
+
+
+class Invite(Base):
+    """招待コード。これがないと登録できない。"""
+
+    __tablename__ = "invites"
+
+    code: Mapped[str] = mapped_column(String(16), primary_key=True)
+    expires_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    max_uses: Mapped[int | None] = mapped_column(Integer)
+    used_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    revoked: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, nullable=False, default=utcnow)
+
+
+class DeviceCode(Base):
+    """別端末を追加するためのワンタイムコード（有効10分）。"""
+
+    __tablename__ = "device_codes"
+
+    code: Mapped[str] = mapped_column(String(16), primary_key=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    expires_at: Mapped[datetime] = mapped_column(UtcDateTime, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, nullable=False, default=utcnow)
+
+
+class PushSubscription(Base):
+    """通知の送り先。1人が複数の端末を持てる。"""
+
+    __tablename__ = "push_subscriptions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    endpoint: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
+    p256dh: Mapped[str] = mapped_column(Text, nullable=False)
+    auth: Mapped[str] = mapped_column(Text, nullable=False)
+    user_agent: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, nullable=False, default=utcnow)
+    last_success_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+
+
+class Course(Base):
+    """取得できるコース。id は Canvas のコースID。"""
+
+    __tablename__ = "courses"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    course_code: Mapped[str | None] = mapped_column(Text)
+    # 運用者が付ける短い表示名。未設定なら name を使う
+    display_name: Mapped[str | None] = mapped_column(Text)
+    is_hidden: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    is_default: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    # このコースを最初に取得した時刻。初回は新着通知を出さないための判定に使う
+    first_synced_at: Mapped[datetime] = mapped_column(UtcDateTime, nullable=False, default=utcnow)
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+
+
+class UserCourse(Base):
+    """各自が選んだコース。"""
+
+    __tablename__ = "user_courses"
+
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    course_id: Mapped[int] = mapped_column(
+        ForeignKey("courses.id", ondelete="CASCADE"), primary_key=True
+    )
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, nullable=False, default=utcnow)
+
+
+class Assignment(Base):
+    """課題。id は種類と Canvas のIDを組み合わせた文字列（例 "assignment:162549"）。
+
+    quiz の plannable_id は assignment のIDと衝突しうるため種類を前に付ける
+    （spec「Canvas連携仕様」の確認結果）。
+    """
+
+    __tablename__ = "assignments"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    course_id: Mapped[int] = mapped_column(
+        ForeignKey("courses.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    # assignment / quiz / discussion_topic
+    type: Mapped[str] = mapped_column(String(32), nullable=False)
+    title: Mapped[str] = mapped_column(Text, nullable=False)
+    due_at: Mapped[datetime | None] = mapped_column(UtcDateTime, index=True)
+    unlock_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    # Planner は相対パスで返すので、絶対URLに直して保存する
+    html_url: Mapped[str | None] = mapped_column(Text)
+    description: Mapped[str | None] = mapped_column(Text)
+    # 説明文から抽出したフォームURLの配列を JSON 文字列で持つ
+    form_urls: Mapped[str | None] = mapped_column(Text)
+    canvas_updated_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    first_seen_at: Mapped[datetime] = mapped_column(UtcDateTime, nullable=False, default=utcnow)
+    # 物理削除はせず、取得できなくなった課題に時刻を入れて非表示にする
+    deleted_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+
+
+class UserAssignmentState(Base):
+    """人ごとの提出済み・ミュート。課題そのものには付けない（旧botの教訓）。"""
+
+    __tablename__ = "user_assignment_state"
+
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    assignment_id: Mapped[str] = mapped_column(
+        ForeignKey("assignments.id", ondelete="CASCADE"), primary_key=True
+    )
+    done_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    muted_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+
+
+class Notification(Base):
+    """送信記録。二重送信の防止と、深夜に保留した通知の保持に使う。
+
+    (user_id, assignment_id, kind, due_at_snapshot) を一意キーにする。締切が変わると
+    due_at_snapshot が変わるので、記録を消さなくても新しい締切に対して再通知される。
+    運用者への警告は assignment_id が NULL で、SQLite は NULL を別物として扱うため
+    この一意キーでは重複を防げない。警告の間隔は sync_state で管理する。
+    """
+
+    __tablename__ = "notifications"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    # 運用者への警告では NULL
+    assignment_id: Mapped[str | None] = mapped_column(
+        ForeignKey("assignments.id", ondelete="CASCADE"), index=True
+    )
+    # new / unlock / 24h / 3h / 1h / admin
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    due_at_snapshot: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    # sent / skipped / held
+    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, nullable=False, default=utcnow)
+    sent_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+
+    __table_args__ = (
+        UniqueConstraint(
+            "user_id", "assignment_id", "kind", "due_at_snapshot", name="user_assignment_kind_due"
+        ),
+        CheckConstraint(
+            "kind IN ('new', 'unlock', '24h', '3h', '1h', 'admin')", name="kind_known"
+        ),
+        CheckConstraint("status IN ('sent', 'skipped', 'held')", name="status_known"),
+    )
+
+
+class SyncState(Base):
+    """最終取得時刻、失敗回数、現在の取得間隔などを入れる key-value。"""
+
+    __tablename__ = "sync_state"
+
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    value: Mapped[str | None] = mapped_column(Text)
+    updated_at: Mapped[datetime] = mapped_column(
+        UtcDateTime, nullable=False, default=utcnow, onupdate=utcnow
+    )
+
+
+# spec「データモデル」の10テーブル。テストで数と名前を確認する
+ALL_TABLES = (
+    "users",
+    "invites",
+    "device_codes",
+    "push_subscriptions",
+    "courses",
+    "user_courses",
+    "assignments",
+    "user_assignment_state",
+    "notifications",
+    "sync_state",
+)

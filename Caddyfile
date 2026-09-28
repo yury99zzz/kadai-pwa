@@ -1,0 +1,22 @@
+# HTTPS の証明書は Caddy が自動で取得・更新する。
+# /api と /healthz だけ FastAPI に渡し、それ以外は PWA の静的ファイルを返す。
+{$DOMAIN:localhost} {
+	encode gzip
+
+	handle /api/* {
+		reverse_proxy backend:8000
+	}
+
+	handle /healthz {
+		reverse_proxy backend:8000
+	}
+
+	handle {
+		root * /srv
+		# Service Worker は毎回確認させる（古い SW が残らないように）
+		@sw path /sw.js /registerSW.js
+		header @sw Cache-Control "no-cache"
+		try_files {path} /index.html
+		file_server
+	}
+}

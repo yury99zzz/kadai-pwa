@@ -27,3 +27,10 @@ Thumbs.db
 
 # ステップ0の調査出力
 scripts/out/
+
+# ローカルの Python 仮想環境
+.venv/
+
+# ステップ4で作るまでの仮の置き場
+!frontend/dist/
+!frontend/dist/index.html

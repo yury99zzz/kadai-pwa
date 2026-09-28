@@ -1,0 +1,46 @@
+services:
+  backend:
+    build: ./backend
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      # DB はボリュームの中に置く（バックアップはこのファイルをコピーする）
+      DATABASE_URL: sqlite:////data/app.db
+    volumes:
+      - db_data:/data
+    # 公開するのは Caddy だけ。開発時に直接叩けるようローカルにだけ出す
+    ports:
+      - "127.0.0.1:8000:8000"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      - backend
+    environment:
+      # .env の DOMAIN を Caddyfile が読む。未設定なら localhost
+      DOMAIN: ${DOMAIN:-localhost}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # ステップ4で作る画面のビルド結果
+      - ./frontend/dist:/srv:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  db_data:
+  caddy_data:
+  caddy_config:
