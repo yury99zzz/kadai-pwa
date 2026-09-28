@@ -117,6 +117,9 @@ class AdminStatusOut(BaseModel):
     push_count: int
     course_count: int
     assignment_count: int
+    # Canvas 連携している人数と、切れている人数（誰かは出さない）
+    canvas_linked_count: int = 0
+    canvas_invalid_count: int = 0
 
 
 class AdminCourseOut(BaseModel):
@@ -194,3 +197,23 @@ class QuartersOut(BaseModel):
     periods: list[QuarterPeriodOut]
     current: CurrentQuarterOut | None
     next_year_entered: bool
+
+
+class CanvasLinkOut(BaseModel):
+    """自分の Canvas 連携の状態。トークンは含めない。"""
+
+    # 連携機能が使えるか（CANVAS_TOKEN_KEY が設定されているか）
+    available: bool
+    linked: bool
+    # ok / invalid（切れた）
+    status: str | None
+    linked_at: datetime | None
+    # 連携直後の初回取得が終わったか（画面で「取得中…」を出す）
+    initial_synced: bool
+    last_sync_at: datetime | None
+    # トークンを発行する Canvas の設定ページ
+    token_page_url: str | None
+
+
+class CanvasRefreshOut(BaseModel):
+    refreshed: bool

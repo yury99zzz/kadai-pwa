@@ -16,7 +16,7 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from fastapi import Depends, FastAPI, Response
 from sqlalchemy.orm import Session
 
-from .api import admin, assignments, auth, me, push
+from .api import admin, assignments, auth, canvas_link, me, push
 from .config import get_settings
 from .db import SessionLocal, get_db
 from .jobs import state
@@ -128,6 +128,7 @@ app = FastAPI(title="課題リマインダーPWA", lifespan=lifespan)
 
 app.include_router(auth.router)
 app.include_router(me.router)
+app.include_router(canvas_link.router)
 app.include_router(assignments.router)
 app.include_router(push.router)
 app.include_router(admin.router)

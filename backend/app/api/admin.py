@@ -14,8 +14,10 @@ from sqlalchemy.orm import Session
 from ..config import get_settings
 from ..db import get_db
 from ..jobs import state
+from ..jobs.member_sync import remove_link
 from ..models import (
     Assignment,
+    CanvasLink,
     Course,
     Invite,
     PushSubscription,
@@ -72,6 +74,12 @@ def get_status(db: Session = Depends(get_db)) -> AdminStatusOut:
         ).scalar_one(),
         assignment_count=db.execute(
             select(func.count()).select_from(Assignment).where(Assignment.deleted_at.is_(None))
+        ).scalar_one(),
+        canvas_linked_count=db.execute(
+            select(func.count()).select_from(CanvasLink).where(CanvasLink.status == "ok")
+        ).scalar_one(),
+        canvas_invalid_count=db.execute(
+            select(func.count()).select_from(CanvasLink).where(CanvasLink.status == "invalid")
         ).scalar_one(),
     )
 
@@ -192,6 +200,7 @@ def delete_user(
     user = db.get(User, user_id)
     if user is None:
         raise HTTPException(status_code=404, detail="メンバーが見つかりません")
+    remove_link(db, user.id)
     db.delete(user)
     db.commit()
 

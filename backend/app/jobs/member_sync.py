@@ -28,7 +28,14 @@ from ..canvas.token_crypto import TokenDecryptError, decrypt_token, is_available
 from ..config import Settings, get_settings
 from ..course_selection import auto_select_for_user
 from ..locks import sync_job_lock
-from ..models import Assignment, CanvasLink, CanvasLinkCourse, Course, User
+from ..models import (
+    Assignment,
+    AssignmentSource,
+    CanvasLink,
+    CanvasLinkCourse,
+    Course,
+    User,
+)
 from ..terms import (
     CurrentQuarter,
     apply_course_term,
@@ -543,3 +550,23 @@ async def sync_member_now(
             await sync_link_full(db, link, now, settings, client_factory, out)
             db.commit()
             return out
+
+
+def remove_link(db: Session, user_id: int) -> None:
+    """連携を消す（解除・登録の削除・別アカウントへの付け替え）。
+
+    トークン・受講コース・取得元の記録をすぐ消す。その人しか受講していなかったコースは
+    一覧から外れる。自動で付いた提出済みの記録は事実なので残す。
+    """
+    course_ids = _link_courses(db, user_id)
+    # 外部キーの CASCADE に頼らず明示的に消す（PRAGMA foreign_keys が無効な接続でも確実に）
+    db.execute(CanvasLinkCourse.__table__.delete().where(CanvasLinkCourse.user_id == user_id))
+    link = db.get(CanvasLink, user_id)
+    if link is not None:
+        db.delete(link)
+    db.flush()
+    db.execute(
+        AssignmentSource.__table__.delete().where(AssignmentSource.source == user_source(user_id))
+    )
+    db.flush()
+    deactivate_orphan_courses(db, course_ids)

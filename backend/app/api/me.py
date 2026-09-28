@@ -7,6 +7,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..db import get_db
+from ..jobs.member_sync import remove_link
 from ..models import Course, PushSubscription, User, UserCourse
 from ..schemas import CourseOut, CoursesIn, MeOut, MePatch
 from ..security import clear_session_cookie
@@ -68,6 +69,8 @@ def delete_me(
     sessions / user_courses / user_assignment_state / push_subscriptions /
     device_codes / notifications は外部キーの ON DELETE CASCADE で一緒に消える。
     """
+    # Canvas 連携のトークン・取得元の記録も消す（取得元の記録は外部キーでつながっていない）
+    remove_link(db, user.id)
     db.delete(user)
     db.commit()
     clear_session_cookie(response)
