@@ -1,4 +1,4 @@
-"""SQLAlchemy のモデル（spec「データモデル」の10テーブル）。
+"""SQLAlchemy のモデル（spec「データモデル」）。
 
 時刻はすべて UTC で保存する。画面と通知文で日本時間に直す。
 テーブルの作成・変更は必ず Alembic のマイグレーションで行う。
@@ -80,9 +80,6 @@ class User(Base):
     # 深夜の通知を止める時間帯。日本時間の「時」で持つ（初期値 0時〜7時）
     quiet_start: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     quiet_end: Mapped[int] = mapped_column(Integer, nullable=False, default=7)
-
-    # 次の版：任意で預かるメンバーの Canvas トークン（暗号化して保存）
-    canvas_token_enc: Mapped[str | None] = mapped_column(Text)
 
     created_at: Mapped[datetime] = mapped_column(UtcDateTime, nullable=False, default=utcnow)
     last_seen_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
@@ -230,7 +227,16 @@ class UserAssignmentState(Base):
         ForeignKey("assignments.id", ondelete="CASCADE"), primary_key=True
     )
     done_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    # manual：本人が付けた・外した / canvas：Canvas の提出状況から自動で付けた
+    # 手で触った記録（manual）があれば自動判定より優先する
+    done_source: Mapped[str | None] = mapped_column(String(16))
     muted_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+
+    __table_args__ = (
+        CheckConstraint(
+            "done_source IS NULL OR done_source IN ('manual', 'canvas')", name="done_source_known"
+        ),
+    )
 
 
 class Notification(Base):
@@ -271,6 +277,71 @@ class Notification(Base):
     )
 
 
+class CanvasLink(Base):
+    """メンバーの Canvas 連携と取得の状態（spec「メンバーのCanvas連携」）。
+
+    トークンは暗号化して token_enc に入れる。API・画面・ログのどこにも出さない。
+    """
+
+    __tablename__ = "canvas_links"
+
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True, autoincrement=False
+    )
+    # token：本人が発行したアクセストークン / oauth：開発者キーが取れたら使う
+    auth_kind: Mapped[str] = mapped_column(String(16), nullable=False, default="token")
+    token_enc: Mapped[str] = mapped_column(Text, nullable=False)
+    # 同じ Canvas アカウントを2人が連携できないようにする
+    canvas_user_id: Mapped[int] = mapped_column(Integer, nullable=False, unique=True)
+    # ok / invalid（401 が返った、復号できない）
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="ok")
+    linked_at: Mapped[datetime] = mapped_column(UtcDateTime, nullable=False, default=utcnow)
+    # 連携直後の初回取得が終わった時刻。NULL の間に見つかった課題は新着にしない
+    initial_synced_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    last_sync_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    next_sync_at: Mapped[datetime | None] = mapped_column(UtcDateTime, index=True)
+    fail_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    last_error: Mapped[str | None] = mapped_column(Text)
+    # コース一覧を最後に取った時刻（1時間ごと）
+    courses_synced_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+
+    __table_args__ = (
+        CheckConstraint("auth_kind IN ('token', 'oauth')", name="auth_kind_known"),
+        CheckConstraint("status IN ('ok', 'invalid')", name="status_known"),
+    )
+
+
+class CanvasLinkCourse(Base):
+    """連携した人が受講しているコース。どのトークンでそのコースが取れるかの判断に使う。"""
+
+    __tablename__ = "canvas_link_courses"
+
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("canvas_links.user_id", ondelete="CASCADE"), primary_key=True
+    )
+    course_id: Mapped[int] = mapped_column(
+        ForeignKey("courses.id", ondelete="CASCADE"), primary_key=True
+    )
+
+
+class AssignmentSource(Base):
+    """どの取得元に課題が見えているか（spec「取得元が複数になることへの対応」）。
+
+    source は "admin"（.env のトークン）か "user:<id>"（メンバーのトークン）。
+    どの取得元にも見えなくなった時にだけ、課題に削除フラグを立てる。
+    """
+
+    __tablename__ = "assignment_sources"
+
+    assignment_id: Mapped[str] = mapped_column(
+        ForeignKey("assignments.id", ondelete="CASCADE"), primary_key=True
+    )
+    source: Mapped[str] = mapped_column(String(32), primary_key=True, index=True)
+    # その取得元の人が Canvas で提出済みか
+    submitted: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    last_seen_at: Mapped[datetime] = mapped_column(UtcDateTime, nullable=False, default=utcnow)
+
+
 class SyncState(Base):
     """最終取得時刻、失敗回数、現在の取得間隔などを入れる key-value。"""
 
@@ -283,7 +354,7 @@ class SyncState(Base):
     )
 
 
-# spec「データモデル」の10テーブル。テストで数と名前を確認する
+# spec「データモデル」のテーブル。テストで数と名前を確認する
 ALL_TABLES = (
     "users",
     "sessions",
@@ -296,4 +367,7 @@ ALL_TABLES = (
     "user_assignment_state",
     "notifications",
     "sync_state",
+    "canvas_links",
+    "canvas_link_courses",
+    "assignment_sources",
 )

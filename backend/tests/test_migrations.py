@@ -17,17 +17,21 @@ from app.models import ALL_TABLES
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 
 
-def _alembic_upgrade(db_path: Path) -> None:
+def _alembic(db_path: Path, *args: str) -> None:
     url = f"sqlite:///{db_path.as_posix()}"
     result = subprocess.run(
-        [sys.executable, "-m", "alembic", "-x", f"db_url={url}", "upgrade", "head"],
+        [sys.executable, "-m", "alembic", "-x", f"db_url={url}", *args],
         cwd=BACKEND_DIR,
         capture_output=True,
         text=True,
         encoding="utf-8",
         errors="replace",
     )
-    assert result.returncode == 0, f"alembic upgrade head が失敗した:\n{result.stderr}"
+    assert result.returncode == 0, f"alembic {' '.join(args)} が失敗した:\n{result.stderr}"
+
+
+def _alembic_upgrade(db_path: Path) -> None:
+    _alembic(db_path, "upgrade", "head")
 
 
 @pytest.fixture(scope="module")
@@ -45,8 +49,8 @@ def test_全テーブルができる(migrated_db: str) -> None:
     assert not missing, f"できていないテーブル: {sorted(missing)}"
     # alembic_version 以外に余計なテーブルがないこと
     assert names - {"alembic_version"} == set(ALL_TABLES)
-    # spec のデータモデル10個 + 端末ごとの sessions
-    assert len(ALL_TABLES) == 11
+    # MVP の11個 + メンバーのCanvas連携の3個
+    assert len(ALL_TABLES) == 14
 
 
 def test_notifications_の一意キー(migrated_db: str) -> None:
@@ -66,4 +70,61 @@ def test_sqlite_のWALとbusy_timeout(tmp_path: Path) -> None:
         assert conn.execute(text("PRAGMA journal_mode")).scalar() == "wal"
         assert conn.execute(text("PRAGMA busy_timeout")).scalar() == 5000
         assert conn.execute(text("PRAGMA foreign_keys")).scalar() == 1
+    engine.dispose()
+
+
+def test_0003_既存データを埋めてから上げ下げできる(tmp_path: Path) -> None:
+    """既存の課題は取得元 admin、既存の提出済みは manual になる。下げて上げ直せる。"""
+    db_path = tmp_path / "data.db"
+    _alembic(db_path, "upgrade", "0002")
+    engine = create_engine(f"sqlite:///{db_path.as_posix()}")
+    with engine.begin() as conn:
+        conn.execute(text(
+            "INSERT INTO users (id, display_name, is_admin, notify_24h, notify_3h, notify_1h,"
+            " notify_new, quiet_start, quiet_end, created_at)"
+            " VALUES (1, 'a', 1, 1, 1, 1, 1, 0, 7, '2026-09-28 00:00:00')"
+        ))
+        conn.execute(text(
+            "INSERT INTO courses (id, name, is_hidden, is_default, first_synced_at, is_active)"
+            " VALUES (10, 'c', 0, 0, '2026-09-28 00:00:00', 1)"
+        ))
+        for aid, deleted in (("assignment:1", None), ("assignment:2", "2026-09-28 01:00:00")):
+            conn.execute(
+                text(
+                    "INSERT INTO assignments (id, course_id, type, title, first_seen_at, deleted_at)"
+                    " VALUES (:id, 10, 'assignment', 't', '2026-09-28 00:00:00', :d)"
+                ),
+                {"id": aid, "d": deleted},
+            )
+        conn.execute(text(
+            "INSERT INTO user_assignment_state (user_id, assignment_id, done_at)"
+            " VALUES (1, 'assignment:1', '2026-09-28 02:00:00')"
+        ))
+    engine.dispose()
+
+    _alembic(db_path, "upgrade", "head")
+    engine = create_engine(f"sqlite:///{db_path.as_posix()}")
+    with engine.connect() as conn:
+        sources = conn.execute(text("SELECT assignment_id, source FROM assignment_sources")).all()
+        # 削除済みの課題には取得元を付けない
+        assert sources == [("assignment:1", "admin")]
+        assert conn.execute(text("SELECT done_source FROM user_assignment_state")).scalar() == "manual"
+        user_cols = {c["name"] for c in inspect(conn).get_columns("users")}
+        assert "canvas_token_enc" not in user_cols
+    engine.dispose()
+
+    _alembic(db_path, "downgrade", "0002")
+    _alembic(db_path, "upgrade", "head")
+
+
+def test_done_source_は決まった値だけ(migrated_db: str) -> None:
+    from sqlalchemy.exc import IntegrityError
+
+    engine = create_engine(migrated_db)
+    with engine.connect() as conn:
+        with pytest.raises(IntegrityError):
+            conn.execute(text(
+                "INSERT INTO user_assignment_state (user_id, assignment_id, done_source)"
+                " VALUES (1, 'x', 'unknown')"
+            ))
     engine.dispose()

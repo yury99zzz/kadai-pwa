@@ -17,6 +17,11 @@ class Settings(BaseSettings):
     # 取得間隔。大学から指摘があった時にすぐ延ばせるようにする
     sync_interval_sec: int = 60
 
+    # メンバーの Canvas 連携。鍵が空なら連携機能は無効
+    # 鍵を差し替える時は「新しい鍵,古い鍵」とカンマで並べる（先頭で暗号化し、全部で復号を試す）
+    canvas_token_key: str = ""
+    member_sync_interval_sec: int = 900
+
     # Web Push（VAPID）
     vapid_public_key: str = ""
     vapid_private_key: str = ""

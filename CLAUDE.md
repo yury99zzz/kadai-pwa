@@ -21,13 +21,15 @@ Canvas LMS の課題を取得し、各メンバーに「自分が未提出の課
 - uvicorn は **ワーカー 1 つ**。APScheduler のジョブは `max_instances=1`, `coalesce=True`
 - 時刻は DB ではすべて UTC、画面と通知文では日本時間（Asia/Tokyo）
 - 通知判定は「1 回の判定で同じ人への通知は 1 つにまとめる」。現在時刻を引数で渡せるようにし、単体テストを書く
-- Canvas へのリクエストは同時に送らず 1 つずつ。制限・エラー時は間隔を 2 倍ずつ延長（最大 10 分）
-- 秘密情報（CANVAS_TOKEN, VAPID 鍵など）は `.env` のみ。`.env` は絶対にコミットしない。`.env.example` を最新に保つ
+- Canvas へのリクエストは同時に送らず 1 つずつ。制限・エラー時は間隔を 2 倍ずつ延長（運用者の取得は最大 10 分、メンバーの取得は人ごとに最大 2 時間）。錠はアプリ全体で 1 つ
+- 秘密情報（CANVAS_TOKEN, CANVAS_TOKEN_KEY, VAPID 鍵など）は `.env` のみ。`.env` は絶対にコミットしない。`.env.example` を最新に保つ
 - 他のメンバーの提出状況や名前は、本人以外の画面・通知に出さない
+- メンバーの Canvas トークンは暗号化して保存し、API・画面・ログのどこにも出さない。大学の ID・パスワードを預かる機能は作らない
 - UI の文言は日本語
 
 ## 環境変数（.env）
 - `CANVAS_BASE_URL`, `CANVAS_TOKEN`
 - `SYNC_INTERVAL_SEC`（初期値 60）
+- `CANVAS_TOKEN_KEY`（メンバーのトークンを暗号化する Fernet 鍵。空なら連携機能は無効）, `MEMBER_SYNC_INTERVAL_SEC`（初期値 900）
 - `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`
 - `SESSION_SECRET`, `DOMAIN`

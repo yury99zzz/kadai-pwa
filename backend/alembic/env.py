@@ -47,6 +47,12 @@ def run_migrations_offline() -> None:
 def run_migrations_online() -> None:
     engine = create_db_engine(_url())
     with engine.connect() as connection:
+        # SQLite の batch はテーブルを作り直す（DROP TABLE → 作成 → コピー）。外部キーが
+        # 有効なままだと DROP TABLE users で ON DELETE CASCADE が働き、sessions や
+        # user_assignment_state などが全員分消える。マイグレーションの間だけ切る。
+        # PRAGMA foreign_keys はトランザクションの外でしか効かないので、ここで実行して確定する
+        connection.exec_driver_sql("PRAGMA foreign_keys=OFF")
+        connection.commit()
         context.configure(
             connection=connection,
             target_metadata=target_metadata,
@@ -56,6 +62,11 @@ def run_migrations_online() -> None:
         )
         with context.begin_transaction():
             context.run_migrations()
+            # 外部キーを切っている間に壊れた参照ができていないか確かめる
+            broken = connection.exec_driver_sql("PRAGMA foreign_key_check").fetchall()
+            if broken:
+                raise RuntimeError(f"マイグレーション後に外部キーの不整合: {broken[:10]}")
+        connection.exec_driver_sql("PRAGMA foreign_keys=ON")
     engine.dispose()
 
 
