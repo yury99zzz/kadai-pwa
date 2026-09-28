@@ -7,7 +7,7 @@ uvicorn は必ずワーカー1つで動かす。複数にするとスケジュ�
 from __future__ import annotations
 
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 
@@ -15,10 +15,13 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from fastapi import Depends, FastAPI, Response
 from sqlalchemy.orm import Session
 
+from .api import admin, assignments, auth, me, push
 from .config import get_settings
 from .db import SessionLocal, get_db
 from .jobs import state
 from .jobs.sync import run_sync_job
+from .models import Invite, User
+from .security import new_code
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -27,10 +30,29 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 # 取得間隔の延長は最大10分なので、延長中に誤警告は出ない（spec「運用・監視」）
 HEALTH_STALE_SEC = 15 * 60
 
-async def _sync_job() -> None:
+def ensure_bootstrap_invite(session_factory: Callable[[], Session]) -> None:
+    """まだ誰も登録していなければ、最初の招待コードを1つ作ってログに出す。
+
+    最初に登録した人が運用者になる。コードはログにしか出さないので、
+    公開前に docker compose logs で確認して使う。
+    """
+    from sqlalchemy import func, select
+
+    with session_factory() as db:
+        has_user = db.execute(select(func.count()).select_from(User)).scalar_one() > 0
+        has_invite = db.execute(select(func.count()).select_from(Invite)).scalar_one() > 0
+        if has_user or has_invite:
+            return
+        code = new_code()
+        db.add(Invite(code=code, max_uses=1))
+        db.commit()
+        logger.warning("最初の招待コード（運用者用、1回だけ使える）: %s", code)
+
+
+async def _sync_job(session_factory: Callable[[], Session]) -> None:
     """スケジューラから呼ぶ取得ジョブ。例外は必ず内側で処理する。"""
     try:
-        await run_sync_job(SessionLocal)
+        await run_sync_job(session_factory)
     except Exception:  # noqa: BLE001 - ジョブが死ぬとスケジューラが止まるので握る
         logger.exception("取得ジョブで想定外の例外")
 
@@ -40,12 +62,17 @@ async def lifespan(app_: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()
     logger.info("起動: sync_interval=%s秒", settings.sync_interval_sec)
 
+    # テストから差し替えられるようにする（既定は本番の SessionLocal）
+    session_factory = getattr(app_.state, "session_factory", SessionLocal)
+    ensure_bootstrap_invite(session_factory)
+
     # スケジューラは起動ごとに作る（同じプロセスで2回起動してもジョブが衝突しない）
     scheduler = AsyncIOScheduler(timezone="UTC")
     app_.state.scheduler = scheduler
     scheduler.add_job(
         _sync_job,
         "interval",
+        args=[session_factory],
         seconds=settings.sync_interval_sec,
         id="sync",
         # 処理が1分を超えても同じジョブが重ならないようにする
@@ -62,6 +89,12 @@ async def lifespan(app_: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(title="課題リマインダーPWA", lifespan=lifespan)
+
+app.include_router(auth.router)
+app.include_router(me.router)
+app.include_router(assignments.router)
+app.include_router(push.router)
+app.include_router(admin.router)
 
 
 @app.get("/healthz")

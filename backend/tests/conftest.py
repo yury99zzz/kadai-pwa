@@ -12,7 +12,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-from sqlalchemy import Engine, create_engine
+from sqlalchemy import Connection, Engine, create_engine
 from sqlalchemy.orm import Session, sessionmaker
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
@@ -38,13 +38,27 @@ def migrated_engine(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Engine
 
 
 @pytest.fixture
-def db(migrated_engine: Engine) -> Iterator[Session]:
+def db_connection(migrated_engine: Engine) -> Iterator[Connection]:
+    """1テスト = 1トランザクション。最後に巻き戻すのでテスト同士が影響しない。"""
     connection = migrated_engine.connect()
     transaction = connection.begin()
-    session = sessionmaker(bind=connection, autoflush=False, expire_on_commit=False)()
+    try:
+        yield connection
+    finally:
+        transaction.rollback()
+        connection.close()
+
+
+@pytest.fixture
+def db(db_connection: Connection) -> Iterator[Session]:
+    session = sessionmaker(bind=db_connection, autoflush=False, expire_on_commit=False)()
     try:
         yield session
     finally:
         session.close()
-        transaction.rollback()
-        connection.close()
+
+
+@pytest.fixture
+def session_factory(db_connection: Connection) -> sessionmaker:
+    """アプリの起動処理やジョブに渡す、テスト用のセッション工場。"""
+    return sessionmaker(bind=db_connection, autoflush=False, expire_on_commit=False)

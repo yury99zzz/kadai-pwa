@@ -71,8 +71,6 @@ class User(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     display_name: Mapped[str] = mapped_column(String(64), nullable=False)
     is_admin: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
-    # セッショントークンは平文を保存せず、ハッシュだけ持つ
-    session_token_hash: Mapped[str | None] = mapped_column(String(64), unique=True)
 
     notify_24h: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     notify_3h: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
@@ -93,6 +91,28 @@ class User(Base):
         CheckConstraint("quiet_start BETWEEN 0 AND 23", name="quiet_start_hour"),
         CheckConstraint("quiet_end BETWEEN 0 AND 23", name="quiet_end_hour"),
     )
+
+
+class UserSession(Base):
+    """端末ごとのセッション（テーブル名は sessions）。
+
+    クラス名を UserSession にしているのは、SQLAlchemy の Session と混ざらないようにするため。
+
+    1人が複数の端末を持てるので、users に1つ持たせるのではなく別の行にする
+    （こうしないと別端末でログインした時に前の端末のセッションが切れる）。
+    平文のトークンは保存せず、ハッシュだけを持つ。
+    """
+
+    __tablename__ = "sessions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    token_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    user_agent: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, nullable=False, default=utcnow)
+    last_seen_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
 
 
 class Invite(Base):
@@ -266,6 +286,7 @@ class SyncState(Base):
 # spec「データモデル」の10テーブル。テストで数と名前を確認する
 ALL_TABLES = (
     "users",
+    "sessions",
     "invites",
     "device_codes",
     "push_subscriptions",

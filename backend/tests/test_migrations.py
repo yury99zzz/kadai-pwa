@@ -1,4 +1,4 @@
-"""マイグレーションで spec「データモデル」の10テーブルができることを確認する。
+"""マイグレーションで spec「データモデル」のテーブルができることを確認する。
 
 手動でテーブルを作らず、必ず Alembic 経由で作られることをここで担保する。
 """
@@ -45,7 +45,8 @@ def test_全テーブルができる(migrated_db: str) -> None:
     assert not missing, f"できていないテーブル: {sorted(missing)}"
     # alembic_version 以外に余計なテーブルがないこと
     assert names - {"alembic_version"} == set(ALL_TABLES)
-    assert len(ALL_TABLES) == 10
+    # spec のデータモデル10個 + 端末ごとの sessions
+    assert len(ALL_TABLES) == 11
 
 
 def test_notifications_の一意キー(migrated_db: str) -> None:

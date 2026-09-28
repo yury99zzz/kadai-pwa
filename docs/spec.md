@@ -146,11 +146,14 @@ Canvasのドメインとトークンは環境変数（`CANVAS_BASE_URL`、`CANVA
 
 ## データモデル
 
-テーブルは10個。テーブルの作成と変更はすべてAlembicのマイグレーションで行い、手動でのテーブル作成はしない。
+テーブルは11個。テーブルの作成と変更はすべてAlembicのマイグレーションで行い、手動でのテーブル作成はしない。
+
+セッションは`users`の列ではなく`sessions`テーブルに分けている。1人が複数の端末を使うため、`users`に1つだけ持たせると別の端末でログインした時に前の端末のセッションが切れてしまう（実装時に判明。2026-09-28にこの形へ変更）。
 
 | テーブル | 主な列 | 役割 |
 | --- | --- | --- |
-| `users` | id, display\_name, is\_admin, session\_token\_hash, notify\_24h, notify\_3h, notify\_1h, notify\_new, quiet\_start, quiet\_end, canvas\_token\_enc（次の版、NULL可）, created\_at, last\_seen\_at | 登録メンバーと個人設定 |
+| `users` | id, display\_name, is\_admin, notify\_24h, notify\_3h, notify\_1h, notify\_new, quiet\_start, quiet\_end, canvas\_token\_enc（次の版、NULL可）, created\_at, last\_seen\_at | 登録メンバーと個人設定 |
+| `sessions` | id, user\_id, token\_hash（一意）, user\_agent, created\_at, last\_seen\_at | 端末ごとのセッション。平文のトークンは保存しない |
 | `invites` | code, expires\_at, max\_uses, used\_count, revoked | 招待コード |
 | `device_codes` | code, user\_id, expires\_at | 別端末を追加するためのワンタイムコード（有効10分） |
 | `push_subscriptions` | id, user\_id, endpoint（一意）, p256dh, auth, user\_agent, created\_at, last\_success\_at | 通知の送り先。1人が複数持てる |
@@ -250,8 +253,8 @@ kadai-pwa/
 
 - **Canvasトークン（運用者）：** サーバーの`.env`にだけ置き、ファイルの権限は600にする。Gitには`.env.example`だけを入れる
 - **VAPIDの秘密鍵：** 同じく`.env`で管理する。作り直すと全員の通知登録が無効になるので、バックアップしておく
-- **セッション：** ランダムな32バイトのトークンを発行し、DBにはハッシュだけを保存する。CookieはHttpOnly・Secure・SameSite=Lax、有効期限は1年
-- **招待コード：** コードがないと登録できないようにし、有効期限と無効化を付ける。URLが外部に漏れた時はコードを無効化して作り直す
+- **セッション：** ランダムな32バイトのトークンを発行し、DBには`sessions`にハッシュだけを保存する（端末ごとに1行）。CookieはHttpOnly・Secure・SameSite=Lax、有効期限は1年
+- **招待コード：** コードがないと登録できないようにし、有効期限と無効化を付ける。URLが外部に漏れた時はコードを無効化して作り直す。最初の1つは、誰も登録していない状態で起動した時にサーバーが自動で作り、ログにだけ出す（`docker compose logs backend`で確認する）。**最初に登録した人が運用者になる**
 - **権限の確認：** すべてのAPIで「自分のデータか」を確認する。運用者用のAPIは`is_admin`の人だけに許可する
 - **連続アクセスの制限：** 登録とワンタイムコードのログインは、同じIPから1分に10回までにする
 - **他人の状況は見せない：** 他のメンバーの提出状況や名前は、画面にも通知にも出さない
@@ -300,9 +303,9 @@ Oracle Cloudの設定：
 | # | やること | 完了条件 |
 | --- | --- | --- |
 | 0 | Planner APIを日大のCanvasで試す | **完了（2026-09-28）**：締切・コースID・URLが38/38件で返ることを確認。Planner方式で進める |
-| 1 | バックエンドの土台：FastAPI、SQLAlchemyのモデル、Alembic、Docker Compose | `docker compose up`で起動し、マイグレーションで全テーブルができる |
-| 2 | Canvasの取得ジョブ：差分の反映、フォームURL抽出、失敗時の間隔延長 | 1分ごとに課題がDBに入り、締切の変更や削除も反映される |
-| 3 | 登録とAPI：招待コード、セッション、コース選択、提出済み・ミュート | APIを直接叩いて一通り操作できる |
+| 1 | バックエンドの土台：FastAPI、SQLAlchemyのモデル、Alembic、Docker Compose | **完了（2026-09-28）**：`docker compose up`で起動し、マイグレーションで全テーブルができた |
+| 2 | Canvasの取得ジョブ：差分の反映、フォームURL抽出、失敗時の間隔延長 | **完了（2026-09-28）**：1分ごとに課題37件がDBに入り、締切の変更と削除の反映も確認 |
+| 3 | 登録とAPI：招待コード、セッション、コース選択、提出済み・ミュート | **完了（2026-09-28）**：登録→コース選択→提出済み/ミュート→管理→端末追加まで実データで確認 |
 | 4 | 画面：一覧、詳細、コース選択、設定、管理画面（React＋Vite） | PCのブラウザで全画面が動く |
 | 5 | Oracleに仮デプロイ：VM作成、IP予約、ポート開放、Caddy、DuckDNS | スマホの4G回線からHTTPSで開ける |
 | 6 | PWA化とプッシュ通知：manifest、Service Worker、VAPID、テスト通知 | ホーム画面に追加した自分のiPhoneにテスト通知が届く |

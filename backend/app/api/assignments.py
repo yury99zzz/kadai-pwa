@@ -1,0 +1,167 @@
+"""課題の一覧・詳細と、提出済み・ミュートの操作（spec「API設計」）。
+
+提出済みとミュートは人ごとに記録する。他のメンバーの状況は一切返さない。
+"""
+
+from __future__ import annotations
+
+import json
+from datetime import datetime, timezone
+from typing import Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from ..db import get_db
+from ..models import Assignment, Course, User, UserAssignmentState, UserCourse
+from ..schemas import AssignmentDetailOut, AssignmentOut
+from .deps import get_current_user
+
+router = APIRouter(prefix="/api", tags=["assignments"])
+
+Status = Literal["pending", "done", "muted"]
+
+
+def _form_urls(raw: str | None) -> list[str]:
+    if not raw:
+        return []
+    try:
+        value = json.loads(raw)
+    except json.JSONDecodeError:
+        return []
+    return [u for u in value if isinstance(u, str)] if isinstance(value, list) else []
+
+
+def _course_name(course: Course | None) -> str:
+    if course is None:
+        return "(不明なコース)"
+    return course.display_name or course.name
+
+
+def _to_out(
+    assignment: Assignment, course: Course | None, state: UserAssignmentState | None
+) -> AssignmentOut:
+    return AssignmentOut(
+        id=assignment.id,
+        course_id=assignment.course_id,
+        course_name=_course_name(course),
+        type=assignment.type,
+        title=assignment.title,
+        due_at=assignment.due_at,
+        unlock_at=assignment.unlock_at,
+        html_url=assignment.html_url,
+        form_urls=_form_urls(assignment.form_urls),
+        done=state is not None and state.done_at is not None,
+        muted=state is not None and state.muted_at is not None,
+    )
+
+
+def _my_state(db: Session, user_id: int, assignment_id: str) -> UserAssignmentState | None:
+    return db.get(UserAssignmentState, {"user_id": user_id, "assignment_id": assignment_id})
+
+
+@router.get("/assignments", response_model=list[AssignmentOut])
+def list_assignments(
+    status_filter: Status = Query("pending", alias="status"),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> list[AssignmentOut]:
+    """自分が選んだコースの課題を、締切が近い順に返す。締切なしは末尾。"""
+    rows = db.execute(
+        select(Assignment, Course, UserAssignmentState)
+        .join(Course, Course.id == Assignment.course_id)
+        .join(UserCourse, UserCourse.course_id == Assignment.course_id)
+        .outerjoin(
+            UserAssignmentState,
+            (UserAssignmentState.assignment_id == Assignment.id)
+            & (UserAssignmentState.user_id == user.id),
+        )
+        .where(
+            UserCourse.user_id == user.id,
+            Assignment.deleted_at.is_(None),
+            Course.is_hidden.is_(False),
+        )
+    ).all()
+
+    result: list[AssignmentOut] = []
+    for assignment, course, state in rows:
+        done = state is not None and state.done_at is not None
+        muted = state is not None and state.muted_at is not None
+        if status_filter == "pending" and (done or muted):
+            continue
+        if status_filter == "done" and not done:
+            continue
+        if status_filter == "muted" and not muted:
+            continue
+        result.append(_to_out(assignment, course, state))
+
+    # 締切が近い順。締切なしは末尾に回す
+    result.sort(key=lambda a: (a.due_at is None, a.due_at or datetime.max.replace(tzinfo=timezone.utc)))
+    return result
+
+
+@router.get("/assignments/{assignment_id}", response_model=AssignmentDetailOut)
+def get_assignment(
+    assignment_id: str,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> AssignmentDetailOut:
+    assignment = db.get(Assignment, assignment_id)
+    if assignment is None or assignment.deleted_at is not None:
+        raise HTTPException(status_code=404, detail="課題が見つかりません")
+
+    course = db.get(Course, assignment.course_id)
+    state = _my_state(db, user.id, assignment_id)
+    base = _to_out(assignment, course, state)
+    return AssignmentDetailOut(**base.model_dump(), description=assignment.description)
+
+
+def _set_flag(
+    db: Session, user: User, assignment_id: str, field: str, value: datetime | None
+) -> None:
+    if db.get(Assignment, assignment_id) is None:
+        raise HTTPException(status_code=404, detail="課題が見つかりません")
+
+    state = _my_state(db, user.id, assignment_id)
+    if state is None:
+        state = UserAssignmentState(user_id=user.id, assignment_id=assignment_id)
+        db.add(state)
+    setattr(state, field, value)
+    db.commit()
+
+
+@router.put("/assignments/{assignment_id}/done", status_code=status.HTTP_204_NO_CONTENT, response_model=None)
+def mark_done(
+    assignment_id: str,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> None:
+    _set_flag(db, user, assignment_id, "done_at", datetime.now(timezone.utc))
+
+
+@router.delete("/assignments/{assignment_id}/done", status_code=status.HTTP_204_NO_CONTENT, response_model=None)
+def unmark_done(
+    assignment_id: str,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> None:
+    _set_flag(db, user, assignment_id, "done_at", None)
+
+
+@router.put("/assignments/{assignment_id}/mute", status_code=status.HTTP_204_NO_CONTENT, response_model=None)
+def mute(
+    assignment_id: str,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> None:
+    _set_flag(db, user, assignment_id, "muted_at", datetime.now(timezone.utc))
+
+
+@router.delete("/assignments/{assignment_id}/mute", status_code=status.HTTP_204_NO_CONTENT, response_model=None)
+def unmute(
+    assignment_id: str,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> None:
+    _set_flag(db, user, assignment_id, "muted_at", None)

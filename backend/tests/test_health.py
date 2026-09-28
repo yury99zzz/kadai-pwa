@@ -17,8 +17,9 @@ NOW = datetime.now(timezone.utc)
 
 
 @pytest.fixture
-def client(db: Session) -> Iterator[TestClient]:
-    # テスト用の DB を使わせる。スケジューラは lifespan を通さないので起動しない
+def client(db: Session, session_factory: object) -> Iterator[TestClient]:
+    # テスト用の DB を使わせる
+    app.state.session_factory = session_factory
     app.dependency_overrides[get_db] = lambda: db
     with TestClient(app) as c:
         yield c
