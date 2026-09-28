@@ -31,6 +31,8 @@ scripts/out/
 # ローカルの Python 仮想環境
 .venv/
 
-# ステップ4で作るまでの仮の置き場
-!frontend/dist/
-!frontend/dist/index.html
+# ブラウザでの動作確認用（コミットしない）
+.uitest/
+
+# tsc の中間ファイル
+*.tsbuildinfo

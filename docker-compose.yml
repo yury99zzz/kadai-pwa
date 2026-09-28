@@ -17,11 +17,20 @@ services:
         max-size: "10m"
         max-file: "3"
 
+  # 画面をビルドして web ボリュームに置いたら終了するコンテナ
+  frontend:
+    build: ./frontend
+    volumes:
+      - web:/out
+
   caddy:
     image: caddy:2-alpine
     restart: unless-stopped
     depends_on:
-      - backend
+      backend:
+        condition: service_started
+      frontend:
+        condition: service_completed_successfully
     environment:
       # .env の DOMAIN を Caddyfile が読む。未設定なら localhost
       DOMAIN: ${DOMAIN:-localhost}
@@ -30,8 +39,8 @@ services:
       - "443:443"
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
-      # ステップ4で作る画面のビルド結果
-      - ./frontend/dist:/srv:ro
+      # frontend コンテナがビルドした画面
+      - web:/srv:ro
       - caddy_data:/data
       - caddy_config:/config
     logging:
@@ -42,5 +51,6 @@ services:
 
 volumes:
   db_data:
+  web:
   caddy_data:
   caddy_config:
