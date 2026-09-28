@@ -135,7 +135,14 @@ Canvasのドメインとトークンは環境変数（`CANVAS_BASE_URL`、`CANVA
 - 401が返ったらトークン無効と判断し、運用者に警告通知を送って取得を止める
 - 取得に失敗しても、DBにある課題のリマインドは送り続ける
 
-実装前の確認事項：日大のCanvasでPlanner APIが使えるか、返ってくる項目に締切・コースID・URLが含まれるかを実際に叩いて確かめる。使えない場合は、旧botと同じくコースごとの`GET /api/v1/courses/:id/assignments`で取得する。
+確認済み（2026-09-28、`scripts/check_planner.py`）：日大のCanvas（`https://nu.instructure.com`）でPlanner APIが使え、締切・コースID・URLがすべて揃って返ることを確認した。**Planner API方式で実装する**（コースごとの`GET /api/v1/courses/:id/assignments`へのフォールバックは不要）。確認で分かった実装上の注意：
+
+- **`html_url`は相対パス：** `/courses/108166/assignments/162549`の形で返るので、`CANVAS_BASE_URL`を前に付けて絶対URLにする
+- **説明文と公開日時はPlannerに含まれない：** `plannable`には`title`, `due_at`, `lock_at`, `points_possible`, `updated_at`しか入らない。`description`と`unlock_at`は課題の詳細を個別に取る必要があり、フォームURLの抽出もそこで行う
+- **締切のない種類が混ざる：** `plannable_type`には`assignment`・`quiz`のほかに`announcement`が入り、これには`due_at`がない。取得時に締切を持つ種類（`assignment`, `quiz`, `discussion_topic`）だけに絞る（お知らせの通知は将来の拡張6）
+- **課題のIDは種類ごとに別系列：** `quiz`の`plannable_id`は`assignment`のIDと衝突しうる（`quiz`は`plannable.assignment_id`も持つ）。`assignments.id`は`"assignment:162549"`のように種類とCanvasのIDを組み合わせる
+- **運用者自身の提出状況は取れる：** 各項目に`submissions.submitted`が返る。メンバーの分は取れないので手動マークのままだが、将来の拡張1（メンバーのトークン登録）で使える
+- **Plannerに出るのは今後の予定があるコースだけ：** 21コース中3コースの課題しか返らなかった（他クォーターの科目に締切が残っていないため）。コース一覧は`GET /api/v1/courses?enrollment_state=active`で別に取る必要がある
 
 ## データモデル
 
@@ -292,7 +299,7 @@ Oracle Cloudの設定：
 
 | # | やること | 完了条件 |
 | --- | --- | --- |
-| 0 | Planner APIを日大のCanvasで試す | 締切・コースID・URLが返ることを確認。ダメならコースごとの取得に切り替え |
+| 0 | Planner APIを日大のCanvasで試す | **完了（2026-09-28）**：締切・コースID・URLが38/38件で返ることを確認。Planner方式で進める |
 | 1 | バックエンドの土台：FastAPI、SQLAlchemyのモデル、Alembic、Docker Compose | `docker compose up`で起動し、マイグレーションで全テーブルができる |
 | 2 | Canvasの取得ジョブ：差分の反映、フォームURL抽出、失敗時の間隔延長 | 1分ごとに課題がDBに入り、締切の変更や削除も反映される |
 | 3 | 登録とAPI：招待コード、セッション、コース選択、提出済み・ミュート | APIを直接叩いて一通り操作できる |
