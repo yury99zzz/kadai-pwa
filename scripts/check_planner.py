@@ -118,7 +118,7 @@ def fetch_planner_items(client: httpx.Client, base_url: str) -> list[dict[str, A
     return items
 
 
-def summarize(items: list[dict[str, Any]]) -> bool:
+def summarize(items: list[dict[str, Any]], base_url: str) -> bool:
     print("== 3. 返ってくる項目の確認（完了条件：締切・コースID・URL）==")
     if not items:
         print("  0 件だった。学期の切り替わりなどで課題が無い可能性がある。")
@@ -136,7 +136,9 @@ def summarize(items: list[dict[str, Any]]) -> bool:
         # 締切は plannable.due_at（課題）/ todo_date（予定）のどちらかに入る
         due = plannable.get("due_at") or i.get("plannable_date") or plannable.get("todo_date")
         course_id = i.get("course_id")
-        html_url = i.get("html_url") or plannable.get("html_url")
+        # Planner は "/courses/.../assignments/..." の相対パスで返すので絶対URLにする
+        raw_url = i.get("html_url") or plannable.get("html_url")
+        html_url = f"{base_url}{raw_url}" if raw_url and raw_url.startswith("/") else raw_url
         has_due += bool(due)
         has_course += bool(course_id)
         has_url += bool(html_url)
@@ -198,6 +200,13 @@ def save_raw(items: list[dict[str, Any]], courses: list[dict[str, Any]]) -> None
 
 
 def main() -> None:
+    # Windows のコンソールは既定が cp932 で日本語が化けるため UTF-8 に固定する
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8")
+        except (AttributeError, OSError):
+            pass
+
     base_url, token = load_config()
     print(f"Canvas: {base_url}\n")
 
@@ -205,15 +214,15 @@ def main() -> None:
     with httpx.Client(headers=headers, timeout=30.0) as client:
         check_self(client, base_url)
         items = fetch_planner_items(client, base_url)
-        ok = summarize(items)
+        ok = summarize(items, base_url)
         courses = check_courses(client, base_url)
 
     save_raw(items, courses)
     print()
     if ok:
-        print("判定: OK — Planner API で締切・コースID・URL が取れる。この方式で進める")
+        print("判定: OK / Planner API で締切・コースID・URL が取れる。この方式で進める")
     else:
-        print("判定: 要検討 — Planner API だけでは足りない。"
+        print("判定: 要検討 / Planner API だけでは足りない。"
               "GET /api/v1/courses/:id/assignments への切り替えを検討する")
         sys.exit(2)
 
