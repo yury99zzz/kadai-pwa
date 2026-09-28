@@ -59,6 +59,7 @@ export default function AssignmentDetailPage() {
             <div className="meta">
               <span>{item.course_name}</span>
               <span>{item.type === 'quiz' ? 'クイズ' : '課題'}</span>
+              {item.done_by_canvas && <span className="badge ok">Canvasで提出済み</span>}
             </div>
             <p style={{ marginBottom: 0 }}>
               締切：{formatFull(item.due_at)}

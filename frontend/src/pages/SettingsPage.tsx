@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 
 import { api, type Me } from './../api'
 import { currentPushState, disablePush, enablePush, type PushState } from './../push'
+import CanvasLinkCard from './CanvasLinkCard'
 
 const HOURS = Array.from({ length: 24 }, (_, i) => i)
 
@@ -99,6 +100,8 @@ export default function SettingsPage({ me, onChange }: { me: Me; onChange: (me: 
           表示名を保存
         </button>
       </div>
+
+      <CanvasLinkCard />
 
       <div className="card">
         <p className="muted" style={{ marginTop: 0 }}>
@@ -224,7 +227,7 @@ export default function SettingsPage({ me, onChange }: { me: Me; onChange: (me: 
           登録の削除
         </p>
         <p className="muted">
-          自分のデータ（表示名、選んだコース、提出済み・ミュート、通知の送り先）をすべて消します。
+          自分のデータ（表示名、選んだコース、提出済み・ミュート、通知の送り先、Canvas連携のトークン）をすべて消します。
         </p>
         <button className="danger" onClick={() => void removeMe()}>
           登録を削除する

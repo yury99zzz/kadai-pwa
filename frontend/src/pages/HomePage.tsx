@@ -33,24 +33,51 @@ export default function HomePage() {
     [],
   )
 
+  // Canvas と連携している人は、自分の分を Canvas から取り直す（サーバー側で2分に1回まで）。
+  // 取れたら一覧を読み直す。連携していなければ何もしない
+  const refreshFromCanvas = useCallback(
+    async (which: Tab) => {
+      try {
+        const r = await api.canvasRefresh()
+        if (r.refreshed) await load(which)
+      } catch {
+        // 取れなくても一覧はそのまま使える
+      }
+    },
+    [load],
+  )
+
   useEffect(() => {
     void load(tab)
   }, [tab, load])
 
+  useEffect(() => {
+    void refreshFromCanvas('pending')
+  }, [refreshFromCanvas])
+
   // アプリに戻ってきたら読み直す（引っ張って更新の代わりにもなる）
   useEffect(() => {
     const onVisible = () => {
-      if (document.visibilityState === 'visible') void load(tab)
+      if (document.visibilityState === 'visible') {
+        void load(tab)
+        void refreshFromCanvas(tab)
+      }
     }
     document.addEventListener('visibilitychange', onVisible)
     return () => document.removeEventListener('visibilitychange', onVisible)
-  }, [tab, load])
+  }, [tab, load, refreshFromCanvas])
 
   return (
     <>
       <header className="top">
         <h1>課題</h1>
-        <button onClick={() => void load(tab)} disabled={refreshing}>
+        <button
+          onClick={() => {
+            void load(tab)
+            void refreshFromCanvas(tab)
+          }}
+          disabled={refreshing}
+        >
           {refreshing ? '更新中…' : '更新'}
         </button>
       </header>
@@ -93,6 +120,7 @@ export default function HomePage() {
                 {a.due_at && <span>{remainingText(a.due_at)}</span>}
                 <span>{a.course_name}</span>
                 {a.form_urls.length > 0 && <span>📝 フォームあり</span>}
+                {a.done_by_canvas && <span className="badge ok">Canvasで提出済み</span>}
               </div>
             </Link>
           )

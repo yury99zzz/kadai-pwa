@@ -329,3 +329,30 @@ table.admin td {
 .steps li {
   margin-bottom: 8px;
 }
+
+.badge {
+  display: inline-block;
+  font-size: 12px;
+  line-height: 1.4;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  color: var(--muted);
+}
+
+.badge.ok {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+details.fold > summary {
+  cursor: pointer;
+  color: var(--muted);
+  margin: 6px 0 10px;
+}
+
+.section-label {
+  font-size: 13px;
+  color: var(--muted);
+  margin: 14px 0 6px;
+}

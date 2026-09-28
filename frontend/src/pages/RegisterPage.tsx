@@ -153,6 +153,7 @@ export default function RegisterPage({ onRegistered }: { onRegistered: (me: Me) 
           保存するのは <strong>表示名</strong>、<strong>選んだコース</strong>、
           <strong>提出済み・ミュートの記録</strong>、<strong>通知の送り先</strong> だけです。
           Canvas の ID やパスワードは預かりません。他の人の提出状況は表示されません。
+          提出済みを自動で付けたい人は、登録後に設定画面から Canvas と連携できます（任意）。
         </p>
       </div>
     </>

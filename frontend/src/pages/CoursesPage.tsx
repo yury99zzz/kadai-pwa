@@ -41,7 +41,9 @@ export default function CoursesPage() {
       <header className="top">
         <h1>受講しているコース</h1>
       </header>
-      <p className="muted">チェックしたコースの課題だけが一覧と通知に出ます。</p>
+      <p className="muted">
+        チェックしたコースの課題だけが一覧と通知に出ます。Qが変わると、新しいQのコースに自動でチェックが入ります（外したものはそのまま）。
+      </p>
 
       {error && <div className="error">{error}</div>}
       {saved && <div className="notice">保存しました。</div>}
@@ -51,25 +53,63 @@ export default function CoursesPage() {
       ) : courses.length === 0 ? (
         <div className="card">まだコースを取得できていません。少し待ってから開き直してください。</div>
       ) : (
-        <div className="card">
-          {courses.map((c) => (
-            <div className="row" key={c.id}>
-              <input
-                id={`course-${c.id}`}
-                type="checkbox"
-                checked={c.selected}
-                onChange={() => toggle(c.id)}
-              />
-              <label htmlFor={`course-${c.id}`}>{c.name}</label>
-            </div>
-          ))}
-        </div>
+        <>
+          <CourseGroup
+            label="今のQ"
+            courses={courses.filter((c) => c.is_current)}
+            onToggle={toggle}
+          />
+          <CourseGroup
+            label="そのほか"
+            courses={courses.filter((c) => !c.is_current && !c.is_past)}
+            onToggle={toggle}
+          />
+          {courses.some((c) => c.is_past) && (
+            <details className="fold">
+              <summary>終わったQ・前年度のコース（{courses.filter((c) => c.is_past).length}件）</summary>
+              <CourseGroup courses={courses.filter((c) => c.is_past)} onToggle={toggle} />
+            </details>
+          )}
+        </>
       )}
 
       <div className="btn-row">
         <button className="primary" onClick={() => void save()} disabled={busy || !courses}>
           {busy ? '保存中…' : '保存する'}
         </button>
+      </div>
+    </>
+  )
+}
+
+function CourseGroup({
+  label,
+  courses,
+  onToggle,
+}: {
+  label?: string
+  courses: Course[]
+  onToggle: (id: number) => void
+}) {
+  if (courses.length === 0) return null
+  return (
+    <>
+      {label && <p className="section-label">{label}</p>}
+      <div className="card">
+        {courses.map((c) => (
+          <div className="row" key={c.id}>
+            <input
+              id={`course-${c.id}`}
+              type="checkbox"
+              checked={c.selected}
+              onChange={() => onToggle(c.id)}
+            />
+            <label htmlFor={`course-${c.id}`}>
+              {c.name}
+              {c.term_label && <span className="muted"> （{c.term_label}）</span>}
+            </label>
+          </div>
+        ))}
       </div>
     </>
   )

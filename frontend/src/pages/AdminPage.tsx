@@ -6,10 +6,11 @@ import {
   type AdminStatus,
   type AdminUser,
   type Invite,
+  type Quarters,
 } from './../api'
 import { formatFull } from './../time'
 
-type Tab = 'status' | 'courses' | 'users' | 'invites'
+type Tab = 'status' | 'courses' | 'users' | 'invites' | 'quarters'
 
 export default function AdminPage() {
   const [tab, setTab] = useState<Tab>('status')
@@ -17,6 +18,7 @@ export default function AdminPage() {
   const [courses, setCourses] = useState<AdminCourse[] | null>(null)
   const [users, setUsers] = useState<AdminUser[] | null>(null)
   const [invites, setInvites] = useState<Invite[] | null>(null)
+  const [quarters, setQuarters] = useState<Quarters | null>(null)
   const [error, setError] = useState<string | null>(null)
 
   const load = useCallback(async (which: Tab) => {
@@ -29,6 +31,7 @@ export default function AdminPage() {
         setCourses(await api.adminCourses())
       }
       if (which === 'invites') setInvites(await api.adminInvites())
+      if (which === 'quarters' || which === 'status') setQuarters(await api.adminQuarters())
     } catch (e) {
       setError(e instanceof Error ? e.message : '読み込めませんでした')
     }
@@ -89,6 +92,7 @@ export default function AdminPage() {
             ['courses', 'コース'],
             ['users', 'メンバー'],
             ['invites', '招待'],
+            ['quarters', 'Q日程'],
           ] as const
         ).map(([key, label]) => (
           <button key={key} aria-selected={tab === key} onClick={() => setTab(key)}>
@@ -141,7 +145,29 @@ export default function AdminPage() {
                 <label>課題</label>
                 <span>{status.assignment_count}件</span>
               </div>
+              <div className="row">
+                <label>Canvas連携</label>
+                <span>
+                  {status.canvas_linked_count}人
+                  {status.canvas_invalid_count > 0 && `（切れている：${status.canvas_invalid_count}人）`}
+                </span>
+              </div>
+              {quarters?.current && (
+                <div className="row">
+                  <label>今のQ</label>
+                  <span>
+                    {quarters.current.year}年度 {quarters.current.quarter}Q
+                    {quarters.current.estimated && '（推定）'}
+                  </span>
+                </div>
+              )}
             </div>
+            {quarters && !quarters.next_year_entered && new Date().getMonth() + 1 >= 2 &&
+              new Date().getMonth() + 1 <= 4 && (
+                <div className="error">
+                  来年度のQの日程が未入力です。大学の授業日程を見て「Q日程」から入力してください。
+                </div>
+              )}
             {status.last_error && (
               <div className="card">
                 <p className="muted" style={{ marginTop: 0 }}>
@@ -153,6 +179,8 @@ export default function AdminPage() {
           </>
         ))}
 
+      {tab === 'quarters' && <QuartersTab quarters={quarters} onSaved={setQuarters} onError={setError} />}
+
       {tab === 'courses' &&
         (courses === null ? (
           <p className="muted">読み込み中…</p>
@@ -162,6 +190,8 @@ export default function AdminPage() {
               <p className="title">{c.name}</p>
               <div className="meta">
                 <span>{c.course_code ?? '—'}</span>
+                {c.term_label && <span>{c.term_label}</span>}
+                {c.is_current && <span className="badge ok">今のQ</span>}
                 <span>{c.selected_count}人が選択</span>
                 {!c.is_active && <span>（一覧から消えたコース）</span>}
               </div>
@@ -300,6 +330,120 @@ export default function AdminPage() {
           )}
         </>
       )}
+    </>
+  )
+}
+
+// 年度ごとのQの期間。Canvas にないので、大学の授業日程（毎年3月に公開）を見て入れる
+function QuartersTab({
+  quarters,
+  onSaved,
+  onError,
+}: {
+  quarters: Quarters | null
+  onSaved: (q: Quarters) => void
+  onError: (msg: string | null) => void
+}) {
+  const latest = quarters?.periods.reduce((y, p) => Math.max(y, p.year), 0) ?? 0
+  const [year, setYear] = useState<number>(latest ? latest + 1 : new Date().getFullYear())
+  const [rows, setRows] = useState(
+    [1, 2, 3, 4].map((q) => ({ quarter: q, start_date: '', end_date: '' })),
+  )
+  const [busy, setBusy] = useState(false)
+  const [saved, setSaved] = useState(false)
+
+  // 選んだ年度が入力済みなら、その値を入れておく
+  useEffect(() => {
+    const existing = quarters?.periods.filter((p) => p.year === year) ?? []
+    setRows(
+      [1, 2, 3, 4].map((q) => {
+        const p = existing.find((e) => e.quarter === q)
+        return { quarter: q, start_date: p?.start_date ?? '', end_date: p?.end_date ?? '' }
+      }),
+    )
+  }, [year, quarters])
+
+  if (quarters === null) return <p className="muted">読み込み中…</p>
+
+  const years = Array.from(new Set(quarters.periods.map((p) => p.year))).sort()
+
+  async function save() {
+    onError(null)
+    setSaved(false)
+    setBusy(true)
+    try {
+      onSaved(await api.putAdminQuarters(year, rows))
+      setSaved(true)
+    } catch (e) {
+      onError(e instanceof Error ? e.message : '保存できませんでした')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <>
+      <div className="card">
+        <p className="muted" style={{ marginTop: 0 }}>
+          今のQ：
+          {quarters.current
+            ? `${quarters.current.year}年度 ${quarters.current.quarter}Q（${quarters.current.start_date}〜${quarters.current.end_date}）${quarters.current.estimated ? '・前年の日付から推定' : ''}`
+            : '未設定'}
+        </p>
+        {years.map((y) => (
+          <div key={y} className="meta" style={{ marginBottom: 4 }}>
+            <strong>{y}年度</strong>
+            {quarters.periods
+              .filter((p) => p.year === y)
+              .map((p) => (
+                <span key={p.quarter}>
+                  {p.quarter}Q {p.start_date.slice(5)}〜{p.end_date.slice(5)}
+                </span>
+              ))}
+          </div>
+        ))}
+      </div>
+
+      <div className="card">
+        <label className="field">
+          <span>入力する年度（4月始まり）</span>
+          <input
+            type="number"
+            value={year}
+            min={2020}
+            max={2100}
+            onChange={(e) => setYear(Number(e.target.value))}
+          />
+        </label>
+        {rows.map((r, i) => (
+          <div key={r.quarter} style={{ display: 'flex', gap: 8, alignItems: 'flex-end' }}>
+            <span style={{ width: 28, paddingBottom: 18 }}>{r.quarter}Q</span>
+            {(['start_date', 'end_date'] as const).map((k) => (
+              <label className="field" style={{ flex: 1 }} key={k}>
+                <span>{k === 'start_date' ? '最初の授業' : '最後の授業'}</span>
+                <input
+                  type="date"
+                  value={r[k]}
+                  onChange={(e) =>
+                    setRows((prev) => prev.map((x, j) => (j === i ? { ...x, [k]: e.target.value } : x)))
+                  }
+                />
+              </label>
+            ))}
+          </div>
+        ))}
+        {saved && <div className="notice">保存しました。</div>}
+        <button
+          className="primary"
+          disabled={busy || rows.some((r) => !r.start_date || !r.end_date)}
+          onClick={() => void save()}
+        >
+          {year}年度の日程を保存
+        </button>
+        <p className="muted" style={{ marginBottom: 0 }}>
+          日程は生産工学部の「授業日程」PDF（毎年3月ごろ公開）で確認できます。
+        </p>
+      </div>
     </>
   )
 }

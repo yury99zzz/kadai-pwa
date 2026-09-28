@@ -14,7 +14,15 @@ export type Me = {
   push_count: number
 }
 
-export type Course = { id: number; name: string; selected: boolean }
+export type Course = {
+  id: number
+  name: string
+  selected: boolean
+  // 「2026年度 3Q」など。学科の連絡用などは null
+  term_label: string | null
+  is_current: boolean
+  is_past: boolean
+}
 
 export type Assignment = {
   id: string
@@ -27,6 +35,8 @@ export type Assignment = {
   html_url: string | null
   form_urls: string[]
   done: boolean
+  // Canvas の提出状況から自動で付いた提出済み
+  done_by_canvas: boolean
   muted: boolean
 }
 
@@ -44,6 +54,8 @@ export type AdminStatus = {
   push_count: number
   course_count: number
   assignment_count: number
+  canvas_linked_count: number
+  canvas_invalid_count: number
 }
 
 export type AdminCourse = {
@@ -55,6 +67,8 @@ export type AdminCourse = {
   is_default: boolean
   is_active: boolean
   selected_count: number
+  term_label: string | null
+  is_current: boolean
 }
 
 export type AdminUser = {
@@ -73,6 +87,31 @@ export type Invite = {
   max_uses: number | null
   used_count: number
   revoked: boolean
+}
+
+// 自分の Canvas 連携の状態。トークンは返ってこない
+export type CanvasLink = {
+  available: boolean
+  linked: boolean
+  status: 'ok' | 'invalid' | null
+  linked_at: string | null
+  initial_synced: boolean
+  last_sync_at: string | null
+  token_page_url: string | null
+}
+
+export type QuarterPeriod = { year: number; quarter: number; start_date: string; end_date: string }
+
+export type Quarters = {
+  periods: QuarterPeriod[]
+  current: {
+    year: number
+    quarter: number
+    start_date: string
+    end_date: string
+    estimated: boolean
+  } | null
+  next_year_entered: boolean
 }
 
 export class ApiError extends Error {
@@ -164,6 +203,14 @@ export const api = {
 
   testPush: () => request<{ sent: number; removed: number }>('/api/push/test', { method: 'POST' }),
 
+  canvasLink: () => request<CanvasLink>('/api/me/canvas'),
+  putCanvasLink: (token: string) =>
+    request<CanvasLink>('/api/me/canvas', { method: 'PUT', body: JSON.stringify({ token }) }),
+  deleteCanvasLink: () => request<void>('/api/me/canvas', { method: 'DELETE' }),
+  // 開いた時・更新した時に自分の分をすぐ取る（サーバー側で2分に1回まで）
+  canvasRefresh: () =>
+    request<{ refreshed: boolean }>('/api/me/canvas/refresh', { method: 'POST' }),
+
   adminStatus: () => request<AdminStatus>('/api/admin/status'),
   adminCourses: () => request<AdminCourse[]>('/api/admin/courses'),
   patchAdminCourse: (id: number, patch: Partial<AdminCourse>) =>
@@ -184,6 +231,15 @@ export const api = {
     request<Invite>('/api/admin/invites', {
       method: 'POST',
       body: JSON.stringify({ expires_in_days: expiresInDays, max_uses: maxUses }),
+    }),
+  adminQuarters: () => request<Quarters>('/api/admin/quarters'),
+  putAdminQuarters: (
+    year: number,
+    periods: { quarter: number; start_date: string; end_date: string }[],
+  ) =>
+    request<Quarters>('/api/admin/quarters', {
+      method: 'PUT',
+      body: JSON.stringify({ year, periods }),
     }),
   revokeInvite: (code: string) =>
     request<Invite>(`/api/admin/invites/${encodeURIComponent(code)}`, { method: 'DELETE' }),
