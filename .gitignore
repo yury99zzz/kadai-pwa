@@ -1,0 +1,26 @@
+# 秘密情報
+.env
+.env.*
+!.env.example
+
+# DB
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+
+# Node
+node_modules/
+dist/
+
+# Python
+__pycache__/
+*.py[cod]
+venv/
+.venv/
+.pytest_cache/
+
+# OS / エディタ
+.DS_Store
+Thumbs.db
