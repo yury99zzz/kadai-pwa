@@ -172,3 +172,8 @@ docker compose up -d --build
 ```
 
 マイグレーションは起動時に自動で当たる。画面も frontend コンテナが作り直す。
+
+- **Caddyfile を変えた時は `docker compose restart caddy` も行う。** Caddyfile はファイル1つだけをコンテナに渡しているので、`git pull` でファイルが置き換わるとコンテナは古い中身を見たままになる（`caddy reload` だけでは反映されない。2026-09-29 に発生）
+- 手元からの push は `GIT_SSH_COMMAND="ssh -i ~/.ssh/oracle_kadai_pwa" git push oracle master`
+- 画面の古い版のファイル（assets）は14日残る。デプロイ前から開いている画面が、PDF を作る部品などを読み込めるように
+- 大きな変更の前は `sudo ./scripts/backup.sh` でバックアップを取る（backups/ は root 所有なので sudo が必要）

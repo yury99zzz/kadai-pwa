@@ -130,6 +130,9 @@ async def lifespan(app_: FastAPI) -> AsyncIterator[None]:
         # 処理が1分を超えても同じジョブが重ならないようにする
         max_instances=1,
         coalesce=True,
+        # 既定の1秒では、VM が忙しい時（画面のビルド中など）に1秒遅れただけで
+        # その回が飛ばされていた。1分以内に気づく要件のため、30秒までの遅れなら実行する
+        misfire_grace_time=30,
         # 起動直後に1回走らせる
         next_run_time=datetime.now(timezone.utc),
     )
@@ -141,6 +144,9 @@ async def lifespan(app_: FastAPI) -> AsyncIterator[None]:
         id="notify",
         max_instances=1,
         coalesce=True,
+        # 既定の1秒では、VM が忙しい時（画面のビルド中など）に1秒遅れただけで
+        # その回が飛ばされていた。1分以内に気づく要件のため、30秒までの遅れなら実行する
+        misfire_grace_time=30,
     )
     scheduler.start()
     try:
