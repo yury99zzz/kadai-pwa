@@ -77,6 +77,8 @@ class User(Base):
     notify_3h: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     notify_1h: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     notify_new: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    # 採点・コメント・再提出の依頼の通知（Canvas と連携している人だけ）
+    notify_feedback: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
 
     # 深夜の通知を止める時間帯。日本時間の「時」で持つ（初期値 0時〜7時）
     quiet_start: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
@@ -243,6 +245,8 @@ class Assignment(Base):
     first_seen_at: Mapped[datetime] = mapped_column(UtcDateTime, nullable=False, default=utcnow)
     # 物理削除はせず、取得できなくなった課題に時刻を入れて非表示にする
     deleted_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    # Canvas の提出方法（["online_upload"] など）の JSON。「出したつもり」を判定できる課題かに使う
+    submission_types: Mapped[str | None] = mapped_column(Text)
     # 新着通知を出さない課題。メンバーが連携した直後の初回取得で見つかったもの
     # （連携した瞬間に全員へ新着通知が飛ぶのを防ぐ）
     no_new_notice: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
@@ -304,7 +308,7 @@ class Notification(Base):
             "user_id", "assignment_id", "kind", "due_at_snapshot", name="user_assignment_kind_due"
         ),
         CheckConstraint(
-            "kind IN ('new', 'unlock', '24h', '3h', '1h', 'admin')", name="kind_known"
+            "kind IN ('new', 'unlock', '24h', '3h', '1h', 'admin', 'mismatch')", name="kind_known"
         ),
         CheckConstraint("status IN ('sent', 'skipped', 'held')", name="status_known"),
     )
@@ -376,7 +380,38 @@ class AssignmentSource(Base):
     source: Mapped[str] = mapped_column(String(32), primary_key=True, index=True)
     # その取得元の人が Canvas で提出済みか
     submitted: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    # 採点結果が公開されたか・先生のコメントがあるか・再提出を求められているか
+    graded: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    has_feedback: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    redo_request: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    # 上の3つを一度でも記録したか。最初の記録では通知を出さない（既にある採点で一斉に通知しない）
+    flags_initialized: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     last_seen_at: Mapped[datetime] = mapped_column(UtcDateTime, nullable=False, default=utcnow)
+
+
+class FeedbackEvent(Base):
+    """採点・コメント・再提出の依頼が新しく付いたこと（spec「採点・コメント・再提出の通知」）。
+
+    取得で「なし→あり」に変わった時に作り、通知ジョブが本人に送ったら notified_at を入れる。
+    """
+
+    __tablename__ = "feedback_events"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    assignment_id: Mapped[str] = mapped_column(
+        ForeignKey("assignments.id", ondelete="CASCADE"), nullable=False
+    )
+    # graded / feedback / redo
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, nullable=False, default=utcnow)
+    notified_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+
+    __table_args__ = (
+        CheckConstraint("kind IN ('graded', 'feedback', 'redo')", name="kind_known"),
+    )
 
 
 class SyncState(Base):
@@ -408,4 +443,5 @@ ALL_TABLES = (
     "canvas_link_courses",
     "assignment_sources",
     "quarter_periods",
+    "feedback_events",
 )

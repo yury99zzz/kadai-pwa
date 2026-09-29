@@ -8,6 +8,7 @@ export type Me = {
   notify_3h: boolean
   notify_1h: boolean
   notify_new: boolean
+  notify_feedback: boolean
   quiet_start: number
   quiet_end: number
   course_count: number
@@ -37,10 +38,23 @@ export type Assignment = {
   done: boolean
   // Canvas の提出状況から自動で付いた提出済み
   done_by_canvas: boolean
+  // 手で提出済みにしたのに Canvas では未提出のまま（出したつもり）
+  canvas_unsubmitted: boolean
   muted: boolean
 }
 
 export type AssignmentDetail = Assignment & { description: string | null }
+
+// Canvas での自分の提出（本人の分だけ）。見られない時は available が false
+export type MySubmission = {
+  available: boolean
+  submitted_at: string | null
+  attempt: number | null
+  files: { name: string; size: number | null }[]
+  grade: string | null
+  score: number | null
+  comments: { author: string; comment: string; created_at: string | null }[]
+}
 
 export type AdminStatus = {
   last_sync_at: string | null
@@ -202,6 +216,9 @@ export const api = {
 
   assignment: (id: string) =>
     request<AssignmentDetail>(`/api/assignments/${encodeURIComponent(id)}`),
+
+  mySubmission: (id: string) =>
+    request<MySubmission>(`/api/assignments/${encodeURIComponent(id)}/my-submission`),
 
   setDone: (id: string, done: boolean) =>
     request<void>(`/api/assignments/${encodeURIComponent(id)}/done`, {

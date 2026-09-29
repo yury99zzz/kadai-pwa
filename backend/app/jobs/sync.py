@@ -43,6 +43,7 @@ from ..models import (
     CanvasLinkCourse,
     Course,
     User,
+    FeedbackEvent,
     UserAssignmentState,
 )
 from ..terms import apply_course_term, course_term
@@ -52,6 +53,8 @@ logger = logging.getLogger(__name__)
 
 # Planner に渡す start_date を今日から何日戻すか
 PLANNER_DAYS_BACK = 1
+# 1回の取得で詳細を取る最大件数（新しい課題を先に。残りは次の回）
+MAX_DETAILS_PER_SYNC = 10
 
 # 取得元の名前。運用者（.env のトークン）と、各メンバー（"user:<id>"）
 ADMIN_SOURCE = "admin"
@@ -178,8 +181,24 @@ def _ensure_course(
     return course
 
 
-def _touch_source(db: Session, item: PlannerItem, source: str, now: datetime) -> None:
-    """その取得元に課題が見えたことと、その人の提出状況を記録する。"""
+# 採点などの状態と、通知の種類
+_FEEDBACK_FLAGS = (("graded", "graded"), ("has_feedback", "feedback"), ("redo_request", "redo"))
+
+
+def _touch_source(
+    db: Session,
+    item: PlannerItem,
+    source: str,
+    now: datetime,
+    owner_user_id: int | None = None,
+) -> None:
+    """その取得元に課題が見えたことと、その人の提出状況を記録する。
+
+    採点・コメント・再提出の依頼が「なし→あり」に変わったら、持ち主（owner_user_id）に
+    通知する出来事を作る。最初の記録（flags_initialized が偽）では作らない。すでに採点
+    されている課題で、連携した瞬間やこの機能を入れた瞬間に一斉に通知しないため。
+    クイズは受けた直後に自動で採点されるので、採点の通知は出さない。
+    """
     row = db.get(AssignmentSource, {"assignment_id": item.assignment_id, "source": source})
     if row is None:
         db.add(
@@ -187,12 +206,46 @@ def _touch_source(db: Session, item: PlannerItem, source: str, now: datetime) ->
                 assignment_id=item.assignment_id,
                 source=source,
                 submitted=item.submitted,
+                graded=item.graded,
+                has_feedback=item.has_feedback,
+                redo_request=item.redo_request,
+                flags_initialized=True,
                 last_seen_at=now,
             )
         )
-    else:
-        row.submitted = item.submitted
-        row.last_seen_at = now
+        return
+
+    if row.flags_initialized and owner_user_id is not None:
+        for attr, kind in _FEEDBACK_FLAGS:
+            if kind == "graded" and item.type == "quiz":
+                continue
+            if getattr(item, attr) and not getattr(row, attr):
+                # 同じ人に別の取得元（運用者が自分でも連携している時など）から同じ出来事が
+                # 来ることがあるので、1日以内に同じものがあれば作らない
+                dup = db.execute(
+                    select(FeedbackEvent.id).where(
+                        FeedbackEvent.user_id == owner_user_id,
+                        FeedbackEvent.assignment_id == item.assignment_id,
+                        FeedbackEvent.kind == kind,
+                        FeedbackEvent.created_at > now - timedelta(days=1),
+                    ).limit(1)
+                ).first()
+                if dup is not None:
+                    continue
+                db.add(
+                    FeedbackEvent(
+                        user_id=owner_user_id,
+                        assignment_id=item.assignment_id,
+                        kind=kind,
+                        created_at=now,
+                    )
+                )
+    row.submitted = item.submitted
+    row.graded = item.graded
+    row.has_feedback = item.has_feedback
+    row.redo_request = item.redo_request
+    row.flags_initialized = True
+    row.last_seen_at = now
 
 
 def apply_planner_items(
@@ -206,6 +259,7 @@ def apply_planner_items(
     scope_course_ids: set[int] | None = None,
     no_new_notice: bool = False,
     detect_lost: bool = True,
+    owner_user_id: int | None = None,
 ) -> SyncResult:
     """Planner の結果を DB に反映する。現在時刻を引数で受けてテストしやすくする。
 
@@ -261,7 +315,7 @@ def apply_planner_items(
 
     db.flush()
     for item in items:
-        _touch_source(db, item, source, now)
+        _touch_source(db, item, source, now, owner_user_id)
     db.flush()
     if detect_lost:
         _mark_lost(
@@ -377,6 +431,9 @@ def _needs_detail(row: Assignment, item: PlannerItem) -> bool:
     """説明文を取り直すか。新規と、Canvas 側の更新日時が変わった時だけ取る。"""
     if row.description is None and row.form_urls is None:
         return True
+    if row.submission_types is None:
+        # 提出方法をまだ知らない（この項目を足す前に取った課題）
+        return True
     return row.canvas_updated_at != item.canvas_updated_at
 
 
@@ -387,12 +444,16 @@ async def fetch_details(
     targets: set[str],
     result: SyncResult,
 ) -> None:
-    """指定された課題の詳細（説明文・unlock_at・フォームURL）を1件ずつ取る。
+    """指定された課題の詳細（説明文・unlock_at・フォームURL・提出方法）を1件ずつ取る。
 
     1件の失敗で取得全体を止めない。次の回でまた試す。
+    1回に取るのは MAX_DETAILS_PER_SYNC 件まで（新しい課題を先に）。一度に何十件も取ると、その間
+    DB の書き込みの錠を持ち続け、画面の操作が待たされて失敗するため。残りは次の回に取る。
     """
     by_id = {i.assignment_id: i for i in items}
-    for assignment_id in targets:
+    created = set(result.created)
+    ordered = sorted(targets, key=lambda a: (a not in created, a))[:MAX_DETAILS_PER_SYNC]
+    for assignment_id in ordered:
         item = by_id.get(assignment_id)
         row = db.get(Assignment, assignment_id)
         if item is None or row is None:
@@ -412,6 +473,10 @@ async def fetch_details(
         row.description = description
         row.form_urls = json.dumps(extract_form_urls(description), ensure_ascii=False)
         row.unlock_at = parse_dt(detail.get("unlock_at"))
+        types = detail.get("submission_types")
+        if item.type == "quiz":
+            types = ["online_quiz"]
+        row.submission_types = json.dumps(types if isinstance(types, list) else [])
         result.detail_fetched.append(assignment_id)
 
 
@@ -440,7 +505,10 @@ async def sync_once(
 
     items = await client.fetch_planner_items(days_back=PLANNER_DAYS_BACK)
     # コース一覧で新しく作ったコースも「初回取得」として扱う
-    result = apply_planner_items(db, items, now, new_course_ids=new_course_ids)
+    admin_id = admin_user_id(db)
+    result = apply_planner_items(
+        db, items, now, new_course_ids=new_course_ids, owner_user_id=admin_id
+    )
 
     # 新規と、Canvas 側で更新されたものだけ詳細を取る
     targets = set(result.created)
@@ -451,7 +519,6 @@ async def sync_once(
     await fetch_details(db, client, items, targets, result)
 
     # 運用者自身の提出状況を、運用者の提出済みに反映する
-    admin_id = admin_user_id(db)
     if admin_id is not None:
         apply_submissions(db, admin_id, items, now, result)
 

@@ -3,6 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom'
 
 import { api, type AssignmentDetail } from './../api'
 import { sanitizeHtml } from './../sanitize'
+import MySubmissionCard from './MySubmissionCard'
 import SubmissionPdfCard from './SubmissionPdfCard'
 import { formatFull, remainingText, urgency } from './../time'
 
@@ -61,7 +62,13 @@ export default function AssignmentDetailPage() {
               <span>{item.course_name}</span>
               <span>{item.type === 'quiz' ? 'クイズ' : '課題'}</span>
               {item.done_by_canvas && <span className="badge ok">Canvasで提出済み</span>}
+              {item.canvas_unsubmitted && <span className="badge warn">Canvasでは未提出</span>}
             </div>
+            {item.canvas_unsubmitted && (
+              <p className="muted" style={{ marginBottom: 0 }}>
+                提出済みにしていますが、Canvasでは未提出のままです。提出できているか確認してください。
+              </p>
+            )}
             <p style={{ marginBottom: 0 }}>
               締切：{formatFull(item.due_at)}
               {item.due_at && <> （{remainingText(item.due_at)}）</>}
@@ -81,6 +88,8 @@ export default function AssignmentDetailPage() {
               {item.muted ? 'ミュートを外す' : 'ミュートする'}
             </button>
           </div>
+
+          <MySubmissionCard key={`sub-${item.id}-${item.done}`} item={item} />
 
           <SubmissionPdfCard key={item.id} item={item} onSubmitted={() => void load()} />
 

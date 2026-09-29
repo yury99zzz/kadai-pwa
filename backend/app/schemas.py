@@ -40,6 +40,7 @@ class MeOut(BaseModel):
     notify_3h: bool
     notify_1h: bool
     notify_new: bool
+    notify_feedback: bool
     quiet_start: int
     quiet_end: int
     course_count: int
@@ -52,6 +53,7 @@ class MePatch(BaseModel):
     notify_3h: bool | None = None
     notify_1h: bool | None = None
     notify_new: bool | None = None
+    notify_feedback: bool | None = None
     quiet_start: int | None = Field(default=None, ge=0, le=23)
     quiet_end: int | None = Field(default=None, ge=0, le=23)
 
@@ -84,6 +86,8 @@ class AssignmentOut(BaseModel):
     done: bool
     # Canvas の提出状況から自動で付いた提出済み（画面に「Canvasで提出済み」と出す）
     done_by_canvas: bool = False
+    # 手で提出済みにしたのに Canvas では未提出のまま（出したつもり）
+    canvas_unsubmitted: bool = False
     muted: bool
 
 
@@ -222,3 +226,27 @@ class CanvasRefreshOut(BaseModel):
 class SubmitOut(BaseModel):
     submitted_files: int
     submitted_at: datetime
+
+
+class SubmittedFileOut(BaseModel):
+    name: str
+    size: int | None
+
+
+class SubmissionCommentOut(BaseModel):
+    author: str
+    comment: str
+    created_at: datetime | None
+
+
+class MySubmissionOut(BaseModel):
+    """Canvas での自分の提出（本人の分だけ）。見られない時は available が偽。"""
+
+    available: bool
+    submitted_at: datetime | None = None
+    attempt: int | None = None
+    files: list[SubmittedFileOut] = []
+    # 採点結果（公開されている時だけ）
+    grade: str | None = None
+    score: float | None = None
+    comments: list[SubmissionCommentOut] = []

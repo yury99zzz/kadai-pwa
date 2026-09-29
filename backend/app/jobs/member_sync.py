@@ -207,6 +207,7 @@ async def _apply_with_details(
         new_course_ids=new_course_ids,
         no_new_notice=no_new_notice,
         detect_lost=detect_lost,
+        owner_user_id=user_id,
     )
     # 説明文がまだない課題だけ詳細を取る（運用者側で取れていれば取らない）
     targets = set(result.created)

@@ -12,11 +12,16 @@
   5. 新しいコースの初回取得：そのコースの課題は新着扱いにしない
   6. 二重送信の防止：人×課題×種類×締切のスナップショットで記録する
 
+Canvas と連携している人（と運用者）には、さらに次の2つを送る：
+  - 出したつもり（mismatch）：手で提出済みにしたのに Canvas では未提出の課題を、締切3時間前に
+  - 採点・コメント・再提出の依頼（feedback_events）：取得で「なし→あり」に変わったもの
+
 現在時刻はすべて引数で渡す（テストで時刻をずらすため）。
 """
 
 from __future__ import annotations
 
+import json
 import logging
 import threading
 from dataclasses import dataclass
@@ -29,7 +34,9 @@ from sqlalchemy.orm import Session
 from ..config import get_settings
 from ..models import (
     Assignment,
+    AssignmentSource,
     CanvasLink,
+    FeedbackEvent,
     Course,
     Notification,
     PushSubscription,
@@ -37,6 +44,7 @@ from ..models import (
     UserAssignmentState,
     UserCourse,
 )
+from .sync import ADMIN_SOURCE, admin_user_id, user_source
 from ..push import send_to_user
 from . import state
 
@@ -50,7 +58,24 @@ def jst_text(dt: datetime) -> str:
     local = dt.astimezone(JST)
     return f"{local.month}/{local.day} {local:%H:%M}"
 
-Kind = Literal["new", "unlock", "24h", "3h", "1h", "admin"]
+Kind = Literal["new", "unlock", "24h", "3h", "1h", "admin", "mismatch", "graded", "feedback", "redo"]
+
+# feedback_events から作る通知。notifications には記録せず、出来事の notified_at で管理する
+EVENT_KINDS = frozenset({"graded", "feedback", "redo"})
+EVENT_LABEL = {
+    "graded": "採点結果が公開されました",
+    "feedback": "先生からコメントが届きました",
+    "redo": "再提出を求められています",
+}
+# これより古い出来事は送らない（通知を許可する前にたまった分が一度に届かないように）
+EVENT_MAX_AGE = timedelta(days=7)
+# 「出したつもり」を知らせる、締切の何時間前か
+MISMATCH_HOURS = 3
+# Canvas で提出状況が分かる提出方法。紙・外部ツール・Googleフォームなどは対象外
+TRACKABLE_TYPES = frozenset({
+    "online_upload", "online_text_entry", "online_url", "media_recording",
+    "student_annotation", "online_quiz",
+})
 
 # 締切の何時間前に送る段階か。締切に近い順に並べる（段階の選択で先頭を優先）
 STAGES: tuple[tuple[Kind, int], ...] = (("1h", 1), ("3h", 3), ("24h", 24))
@@ -197,6 +222,108 @@ def _visible_assignments(db: Session, user: User) -> list[tuple[Assignment, Cour
     return [(a, c) for a, c in rows]
 
 
+def _source_keys(db: Session, user: User) -> list[str]:
+    """その人の提出状況を持っている取得元。運用者は .env のトークン、ほかは連携しているトークン。"""
+    keys: list[str] = []
+    if user.is_admin and admin_user_id(db) == user.id:
+        keys.append(ADMIN_SOURCE)
+    link = db.get(CanvasLink, user.id)
+    if link is not None and link.status == "ok":
+        keys.append(user_source(user.id))
+    return keys
+
+
+def _trackable(assignment: Assignment) -> bool:
+    try:
+        types = json.loads(assignment.submission_types or "[]")
+    except ValueError:
+        return False
+    return isinstance(types, list) and bool(TRACKABLE_TYPES.intersection(types))
+
+
+def canvas_unsubmitted(db: Session, user: User, assignment: Assignment, state: UserAssignmentState | None) -> bool:
+    """手で提出済みにしたのに、Canvas では未提出のままか（「出したつもり」）。
+
+    本人の提出状況が分かる取得元があり、そのどれにも提出済みとして見えていない時だけ真。
+    """
+    if state is None or state.done_at is None or state.done_source != "manual":
+        return False
+    if not _trackable(assignment):
+        return False
+    keys = _source_keys(db, user)
+    if not keys:
+        return False
+    rows = db.execute(
+        select(AssignmentSource.submitted).where(
+            AssignmentSource.assignment_id == assignment.id, AssignmentSource.source.in_(keys)
+        )
+    ).scalars().all()
+    return bool(rows) and not any(rows)
+
+
+def collect_mismatch(db: Session, user: User, now: datetime) -> list[Candidate]:
+    """出したつもりの課題を、締切の3時間前から締切までの間に1回だけ知らせる。"""
+    if not _source_keys(db, user):
+        return []
+    rows = db.execute(
+        select(Assignment, Course, UserAssignmentState)
+        .join(Course, Course.id == Assignment.course_id)
+        .join(
+            UserAssignmentState,
+            (UserAssignmentState.assignment_id == Assignment.id)
+            & (UserAssignmentState.user_id == user.id),
+        )
+        .where(
+            Assignment.deleted_at.is_(None),
+            Assignment.due_at.is_not(None),
+            Assignment.due_at > now,
+            Assignment.due_at <= now + timedelta(hours=MISMATCH_HOURS),
+            UserAssignmentState.done_source == "manual",
+            UserAssignmentState.done_at.is_not(None),
+            UserAssignmentState.muted_at.is_(None),
+        )
+    ).all()
+    out: list[Candidate] = []
+    for assignment, course, state in rows:
+        if not canvas_unsubmitted(db, user, assignment, state):
+            continue
+        if _already(db, user.id, assignment.id, "mismatch", assignment.due_at) is not None:
+            continue
+        out.append(
+            Candidate(user.id, assignment.id, "mismatch", assignment.due_at, assignment.title,
+                      course.display_name or course.name, assignment.due_at)
+        )
+    return out
+
+
+def collect_events(db: Session, user: User, now: datetime) -> tuple[list[Candidate], list[FeedbackEvent]]:
+    """まだ送っていない採点・コメント・再提出の依頼。古いもの・通知オフの人の分は送らずに済ませる。"""
+    events = db.execute(
+        select(FeedbackEvent).where(
+            FeedbackEvent.user_id == user.id, FeedbackEvent.notified_at.is_(None)
+        ).order_by(FeedbackEvent.id)
+    ).scalars().all()
+    candidates: list[Candidate] = []
+    pending: list[FeedbackEvent] = []
+    for ev in events:
+        assignment = db.get(Assignment, ev.assignment_id)
+        if (
+            not user.notify_feedback
+            or assignment is None
+            or assignment.deleted_at is not None
+            or now - ev.created_at > EVENT_MAX_AGE
+        ):
+            ev.notified_at = now  # 送らずに済ませる
+            continue
+        course = db.get(Course, assignment.course_id)
+        candidates.append(
+            Candidate(user.id, assignment.id, ev.kind, None, assignment.title,  # type: ignore[arg-type]
+                      (course.display_name or course.name) if course else "", assignment.due_at)
+        )
+        pending.append(ev)
+    return candidates, pending
+
+
 def collect_for_user(db: Session, user: User, now: datetime) -> list[Candidate]:
     """その人に今出すべき通知の候補を作る。記録済みのものは除く。
 
@@ -280,6 +407,16 @@ def compose_message(candidates: list[Candidate], now: datetime) -> tuple[str, st
             return "新しい課題", f"{c.title}（{c.course_name}）", url
         if c.kind == "unlock":
             return "課題が公開されました", f"{c.title}（{c.course_name}）", url
+        if c.kind in EVENT_KINDS:
+            return EVENT_LABEL[c.kind], f"{c.title}（{c.course_name}）", url
+        if c.kind == "mismatch":
+            due_text = jst_text(c.due_at) if c.due_at else ""
+            return (
+                "Canvasでは未提出です",
+                f"{c.title}（{c.course_name}）は提出済みにしていますが、Canvasでは未提出のままです。"
+                f"{due_text} まで",
+                url,
+            )
         due_text = jst_text(c.due_at) if c.due_at else ""
         return (
             f"あと{STAGE_LABEL[c.kind]}で締切",
@@ -290,14 +427,20 @@ def compose_message(candidates: list[Candidate], now: datetime) -> tuple[str, st
     reminders = [c for c in candidates if c.kind in ("1h", "3h", "24h")]
     news = [c for c in candidates if c.kind == "new"]
     unlocks = [c for c in candidates if c.kind == "unlock"]
+    mismatches = [c for c in candidates if c.kind == "mismatch"]
+    events = [c for c in candidates if c.kind in EVENT_KINDS]
 
     parts: list[str] = []
+    if mismatches:
+        parts.append(f"Canvasでは未提出の課題が{len(mismatches)}件")
     if reminders:
         parts.append(f"締切が近い課題が{len(reminders)}件")
     if news:
         parts.append(f"新しい課題が{len(news)}件")
     if unlocks:
         parts.append(f"公開された課題が{len(unlocks)}件")
+    if events:
+        parts.append(f"採点・コメントなどが{len(events)}件")
     title = "、".join(parts) + "あります"
 
     # 締切が近い順に並べて、先頭3件を本文に出す
@@ -332,9 +475,15 @@ def _held_candidates(db: Session, user: User, now: datetime) -> list[Candidate]:
             row.status = "skipped"
             continue
         # 保留している間に締切を過ぎたら送らない（ルール3）
-        if row.kind in ("1h", "3h", "24h") and assignment.due_at and assignment.due_at <= now:
+        if row.kind in ("1h", "3h", "24h", "mismatch") and assignment.due_at and assignment.due_at <= now:
             row.status = "skipped"
             continue
+        # 出したつもり：保留している間に Canvas で提出していたら送らない
+        if row.kind == "mismatch":
+            state = db.get(UserAssignmentState, {"user_id": user.id, "assignment_id": assignment.id})
+            if not canvas_unsubmitted(db, user, assignment, state):
+                row.status = "skipped"
+                continue
         course = db.get(Course, assignment.course_id)
         result.append(
             Candidate(
@@ -373,7 +522,9 @@ def notify_once(
         if user.id not in with_targets:
             continue
         quiet = in_quiet_hours(now, user.quiet_start, user.quiet_end)
-        fresh = collect_for_user(db, user, now)
+        fresh = collect_for_user(db, user, now) + collect_mismatch(db, user, now)
+        # 採点などの出来事は深夜は送らず、出来事のまま残して明けてから送る
+        event_cands, events = ([], []) if quiet else collect_events(db, user, now)
 
         to_send: list[Candidate] = []
         if quiet:
@@ -387,6 +538,7 @@ def notify_once(
         else:
             # 深夜が明けたので、保留していた分もまとめて送る
             to_send = _held_candidates(db, user, now) + fresh
+        to_send += event_cands
 
         if not to_send:
             continue
@@ -401,7 +553,10 @@ def notify_once(
             result.failed += 1
             continue
         for c in to_send:
-            _record(db, c, "sent", now, sent=True)
+            if c.kind not in EVENT_KINDS:
+                _record(db, c, "sent", now, sent=True)
+        for ev in events:
+            ev.notified_at = now
         result.sent_count += 1
         result.sent_users.append(user.id)
 

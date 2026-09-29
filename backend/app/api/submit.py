@@ -16,13 +16,14 @@ from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from sqlalchemy.orm import Session
 
-from ..canvas.client import CanvasAuthError, CanvasClient, CanvasError
+from ..canvas.client import CanvasAuthError, CanvasClient, CanvasError, parse_dt
 from ..canvas.token_crypto import TokenDecryptError, decrypt_token, is_available
 from ..config import get_settings
 from ..db import get_db
 from ..jobs.member_sync import invalidate
 from ..models import Assignment, CanvasLink, User, UserAssignmentState
-from ..schemas import SubmitOut
+from ..jobs.sync import admin_user_id
+from ..schemas import MySubmissionOut, SubmissionCommentOut, SubmitOut, SubmittedFileOut
 from ..security import RateLimiter
 from .deps import get_current_user
 
@@ -35,6 +36,9 @@ MAX_TOTAL_BYTES = 20 * 1024 * 1024
 # 1分ごとの取得ジョブは同じイベントループの上で、Canvas を待つ間も書き込みの錠を持っている。
 # ここでループを止めたまま書き込もうとすると、ジョブが先に進めず錠も外れないので、
 # busy_timeout（5秒）まで待って「database is locked」になる。別スレッドなら待つ間もジョブが進む
+
+# 自分の提出を見るのは1分に30回まで（詳細を開くたびに1回）
+my_submission_limiter = RateLimiter(max_calls=30)
 
 # 同じ人の提出は1分に10回まで（連打・誤操作で履歴が増えないように）
 submit_limiter = RateLimiter(max_calls=10)
@@ -138,3 +142,66 @@ async def submit(
     await run_in_threadpool(mark_done)
     logger.info("アプリから提出: user_id=%s assignment=%s files=%d", user.id, assignment_id, len(payload))
     return SubmitOut(submitted_files=len(payload), submitted_at=now)
+
+
+@router.get("/{assignment_id}/my-submission", response_model=MySubmissionOut)
+async def my_submission(
+    assignment_id: str,
+    request: Request,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> MySubmissionOut:
+    """Canvas での自分の提出（ファイル名・提出時刻・採点結果・コメント）。本人の分だけ。
+
+    Canvas と連携している人は本人のトークン、運用者は .env のトークンで見る。
+    どちらもない時・クイズなど対象外の時は available=False を返す。
+    """
+    my_submission_limiter.check(f"user:{user.id}")
+    settings = get_settings()
+    assignment = db.get(Assignment, assignment_id)
+    if assignment is None or assignment.deleted_at is not None:
+        raise HTTPException(status_code=404, detail="課題が見つかりません")
+    kind, _, canvas_id = assignment_id.partition(":")
+    if kind != "assignment" or not canvas_id.isdigit():
+        return MySubmissionOut(available=False)
+
+    token: str | None = None
+    link = db.get(CanvasLink, user.id)
+    if link is not None and link.status == "ok" and is_available(settings.canvas_token_key):
+        try:
+            token = decrypt_token(link.token_enc, settings.canvas_token_key)
+        except TokenDecryptError:
+            token = None
+    if token is None and user.is_admin and settings.canvas_token and admin_user_id(db) == user.id:
+        token = settings.canvas_token
+    if token is None:
+        return MySubmissionOut(available=False)
+
+    try:
+        async with _client_factory(request)(
+            settings.canvas_base_url_clean, token, priority=True
+        ) as client:
+            sub = await client.fetch_my_submission(assignment.course_id, int(canvas_id))
+    except CanvasError:
+        raise HTTPException(status_code=502, detail="Canvasから提出を読めませんでした") from None
+
+    posted = bool(sub.get("posted_at")) or sub.get("grade") is not None
+    return MySubmissionOut(
+        available=True,
+        submitted_at=parse_dt(sub.get("submitted_at")),
+        attempt=sub.get("attempt"),
+        files=[
+            SubmittedFileOut(name=a.get("display_name") or a.get("filename") or "", size=a.get("size"))
+            for a in (sub.get("attachments") or [])
+        ],
+        grade=sub.get("grade") if posted else None,
+        score=sub.get("score") if posted else None,
+        comments=[
+            SubmissionCommentOut(
+                author=c.get("author_name") or "",
+                comment=c.get("comment") or "",
+                created_at=parse_dt(c.get("created_at")),
+            )
+            for c in (sub.get("submission_comments") or [])
+        ][-5:],
+    )

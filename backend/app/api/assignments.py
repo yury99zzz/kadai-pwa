@@ -14,6 +14,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..db import get_db
+from ..jobs.notify import canvas_unsubmitted
 from ..models import Assignment, Course, User, UserAssignmentState, UserCourse
 from ..schemas import AssignmentDetailOut, AssignmentOut
 from .deps import get_current_user
@@ -40,7 +41,10 @@ def _course_name(course: Course | None) -> str:
 
 
 def _to_out(
-    assignment: Assignment, course: Course | None, state: UserAssignmentState | None
+    assignment: Assignment,
+    course: Course | None,
+    state: UserAssignmentState | None,
+    unsubmitted: bool = False,
 ) -> AssignmentOut:
     return AssignmentOut(
         id=assignment.id,
@@ -56,6 +60,7 @@ def _to_out(
         done_by_canvas=state is not None
         and state.done_at is not None
         and state.done_source == "canvas",
+        canvas_unsubmitted=unsubmitted,
         muted=state is not None and state.muted_at is not None,
     )
 
@@ -97,7 +102,9 @@ def list_assignments(
             continue
         if status_filter == "muted" and not muted:
             continue
-        result.append(_to_out(assignment, course, state))
+        result.append(
+            _to_out(assignment, course, state, canvas_unsubmitted(db, user, assignment, state))
+        )
 
     # 締切が近い順。締切なしは末尾に回す
     result.sort(key=lambda a: (a.due_at is None, a.due_at or datetime.max.replace(tzinfo=timezone.utc)))
@@ -116,7 +123,7 @@ def get_assignment(
 
     course = db.get(Course, assignment.course_id)
     state = _my_state(db, user.id, assignment_id)
-    base = _to_out(assignment, course, state)
+    base = _to_out(assignment, course, state, canvas_unsubmitted(db, user, assignment, state))
     return AssignmentDetailOut(**base.model_dump(), description=assignment.description)
 
 

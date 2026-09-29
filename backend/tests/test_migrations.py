@@ -49,8 +49,8 @@ def test_全テーブルができる(migrated_db: str) -> None:
     assert not missing, f"できていないテーブル: {sorted(missing)}"
     # alembic_version 以外に余計なテーブルがないこと
     assert names - {"alembic_version"} == set(ALL_TABLES)
-    # MVP の11個 + メンバーのCanvas連携の4個
-    assert len(ALL_TABLES) == 15
+    # MVP の11個 + メンバーのCanvas連携の4個 + 採点などの通知の1個
+    assert len(ALL_TABLES) == 16
 
 
 def test_notifications_の一意キー(migrated_db: str) -> None:

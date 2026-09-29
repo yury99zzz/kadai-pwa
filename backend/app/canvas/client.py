@@ -54,6 +54,10 @@ class PlannerItem:
     html_url: str | None
     canvas_updated_at: datetime | None
     submitted: bool
+    # 採点結果が公開された（graded かつ posted_at あり）・先生のコメントあり・再提出の依頼
+    graded: bool = False
+    has_feedback: bool = False
+    redo_request: bool = False
 
 
 def parse_dt(value: str | None) -> datetime | None:
@@ -217,6 +221,17 @@ class CanvasClient:
                     submitted=bool(
                         isinstance(submissions, dict) and submissions.get("submitted")
                     ),
+                    graded=bool(
+                        isinstance(submissions, dict)
+                        and submissions.get("graded")
+                        and submissions.get("posted_at")
+                    ),
+                    has_feedback=bool(
+                        isinstance(submissions, dict) and submissions.get("has_feedback")
+                    ),
+                    redo_request=bool(
+                        isinstance(submissions, dict) and submissions.get("redo_request")
+                    ),
                 )
             )
         return items
@@ -253,6 +268,17 @@ class CanvasClient:
         body = res.json()
         if not isinstance(body, dict) or "id" not in body:
             raise CanvasError("users/self の形が想定と違う")
+        return body
+
+    async def fetch_my_submission(self, course_id: int, assignment_id: int) -> dict[str, Any]:
+        """自分の提出（添付ファイル名・提出時刻・点数・コメント）。本人の分だけ。"""
+        res = await self._get(
+            f"/api/v1/courses/{course_id}/assignments/{assignment_id}/submissions/self",
+            {"include[]": ["submission_comments"]},
+        )
+        body = res.json()
+        if not isinstance(body, dict):
+            raise CanvasError("提出の形が想定と違う")
         return body
 
     async def upload_submission_file(

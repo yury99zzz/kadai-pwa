@@ -356,3 +356,8 @@ details.fold > summary {
   color: var(--muted);
   margin: 14px 0 6px;
 }
+
+.badge.warn {
+  border-color: var(--red);
+  color: var(--red);
+}

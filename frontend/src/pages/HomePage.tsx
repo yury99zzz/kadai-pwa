@@ -121,6 +121,7 @@ export default function HomePage() {
                 <span>{a.course_name}</span>
                 {a.form_urls.length > 0 && <span>📝 フォームあり</span>}
                 {a.done_by_canvas && <span className="badge ok">Canvasで提出済み</span>}
+                {a.canvas_unsubmitted && <span className="badge warn">Canvasでは未提出</span>}
               </div>
             </Link>
           )
