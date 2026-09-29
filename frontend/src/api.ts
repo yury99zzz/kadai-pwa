@@ -235,9 +235,6 @@ export const api = {
     request<CanvasLink>('/api/me/canvas', { method: 'PUT', body: JSON.stringify({ token }) }),
   deleteCanvasLink: () => request<void>('/api/me/canvas', { method: 'DELETE' }),
   // 開いた時・更新した時に自分の分をすぐ取る（サーバー側で2分に1回まで）
-  // Canvas 連携している人の学生番号の下5桁（メールアドレスの数字）。分からなければ null
-  studentNumber: () =>
-    request<{ student_number: string | null }>('/api/me/canvas/student-number'),
   canvasRefresh: () =>
     request<{ refreshed: boolean }>('/api/me/canvas/refresh', { method: 'POST' }),
 

@@ -1,13 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 
 import { api, type AssignmentDetail } from './../api'
 import { photoToPdf } from './../pdf'
 import {
   buildFileNames,
-  autoFillDone,
   isStudentNumber,
   loadStudentNumber,
-  markAutoFillDone,
   maxPhotos,
   parseSubmission,
   saveStudentNumber,
@@ -28,8 +26,6 @@ export default function SubmissionPdfCard({
   )
   const [open, setOpen] = useState(false)
   const [studentNumber, setStudentNumber] = useState(loadStudentNumber)
-  // 手で触ったら、Canvas からの自動入力を二度としない（消した時に戻らないように）
-  const autoFillTried = useRef(false)
   const [photos, setPhotos] = useState<File[]>([])
   const [pdfs, setPdfs] = useState<File[] | null>(null)
   const [busy, setBusy] = useState(false)
@@ -49,23 +45,6 @@ export default function SubmissionPdfCard({
       .catch(() => setLinked(false))
   }, [open])
 
-  // 学生番号が未入力なら、Canvas と連携している人はメールアドレスの数字5桁から埋める
-  useEffect(() => {
-    // 自動で入れるのは、この端末で最初の1回だけ（番号が未入力で、まだ試していない時）
-    if (!open || autoFillTried.current || autoFillDone() || loadStudentNumber()) return
-    autoFillTried.current = true
-    api
-      .studentNumber()
-      .then((r) => {
-        // 問い合わせ中に手で入力し始めていたら上書きしない
-        if (r.student_number && !autoFillDone()) {
-          setStudentNumber(r.student_number)
-          saveStudentNumber(r.student_number)
-        }
-        markAutoFillDone()
-      })
-      .catch(() => undefined)
-  }, [open])
 
   const previews = useMemo(() => photos.map((p) => URL.createObjectURL(p)), [photos])
   useEffect(() => () => previews.forEach((u) => URL.revokeObjectURL(u)), [previews])
@@ -190,17 +169,15 @@ export default function SubmissionPdfCard({
       {notice && <div className="notice">{notice}</div>}
 
       <label className="field">
-        <span>学生番号（下5桁・この端末にだけ保存）</span>
+        <span>学生番号の下5桁（例：25B31203 なら 31203。この端末にだけ保存）</span>
         <input
           type="text"
           inputMode="numeric"
           maxLength={5}
           value={studentNumber}
-          placeholder="31356"
+          placeholder="31203"
           onChange={(e) => {
             const v = e.target.value.replace(/\D/g, '').slice(0, 5)
-            // 手で書き換えたので、以後は自動で上書きしない。空にした時も保存を消す
-            markAutoFillDone()
             setStudentNumber(v)
             saveStudentNumber(v)
             setPdfs(null)

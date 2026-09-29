@@ -56,7 +56,6 @@ class FakeCanvas:
     def __init__(self) -> None:
         self.users: dict[str, int] = {TOKEN: 111, TOKEN2: 222}
         self.error: Exception | None = None
-        self.login_id = "abcd12345@example.ac.jp"
         self.calls: list[str] = []
 
     def __call__(self, _base: str, token: str) -> FakeClient:
@@ -80,12 +79,6 @@ class FakeClient:
         if self.token not in self.c.users:
             raise CanvasAuthError("401 Unauthorized")
         return {"id": self.c.users[self.token], "name": "テスト"}
-
-    async def fetch_profile(self) -> dict:
-        self.c.calls.append("profile")
-        if self.c.error:
-            raise self.c.error
-        return {"login_id": self.c.login_id, "primary_email": self.c.login_id}
 
     async def fetch_courses(self) -> list[dict]:
         self.c.calls.append("courses")
@@ -316,22 +309,3 @@ def test_トークンはログにも出ない(
         text = rec.getMessage()
         assert TOKEN not in text and TOKEN2 not in text
         assert "AbCdEfGh" not in text
-
-
-def test_学生番号はログインIDの数字5桁(
-    client: TestClient, canvas: FakeCanvas, started: list[int], caplog: pytest.LogCaptureFixture
-) -> None:
-    caplog.set_level(logging.DEBUG)
-    register(client)
-    # 未連携なら分からない
-    assert client.get("/api/me/canvas/student-number").json() == {"student_number": None}
-
-    client.put("/api/me/canvas", json={"token": TOKEN})
-    assert client.get("/api/me/canvas/student-number").json() == {"student_number": "12345"}
-    assert all("12345" not in r.getMessage() for r in caplog.records)
-
-    canvas.login_id = "someone@example.ac.jp"  # 形が違えば手入力してもらう
-    assert client.get("/api/me/canvas/student-number").json() == {"student_number": None}
-
-    canvas.error = CanvasError("500")
-    assert client.get("/api/me/canvas/student-number").json() == {"student_number": None}

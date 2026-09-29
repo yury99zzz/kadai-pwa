@@ -255,14 +255,6 @@ class CanvasClient:
             raise CanvasError("users/self の形が想定と違う")
         return body
 
-    async def fetch_profile(self) -> dict[str, Any]:
-        """本人のプロフィール（login_id など）。学生番号の下5桁を埋めるのに使う。"""
-        res = await self._get("/api/v1/users/self/profile")
-        body = res.json()
-        if not isinstance(body, dict):
-            raise CanvasError("users/self/profile の形が想定と違う")
-        return body
-
     async def upload_submission_file(
         self, course_id: int, assignment_id: int, name: str, data: bytes, content_type: str
     ) -> int:

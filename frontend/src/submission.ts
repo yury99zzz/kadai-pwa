@@ -65,28 +65,23 @@ export function maxPhotos(sub: SubmissionKind): number {
   return sub.kind === 'kadai' ? 1 : 20
 }
 
-// 学生番号はこの端末の中にだけ保存する（サーバーには送らない）
-const STORAGE_KEY = 'kadai.studentNumber'
-// Canvas から自動で入れるのは、その端末で最初の1回だけ。一度でも手で書き換えたら二度と上書きしない
-const AUTO_DONE_KEY = 'kadai.studentNumber.autoDone'
+// 学生番号はこの端末の中にだけ保存する（サーバーには送らない）。本人が手で入力する。
+// 2026-09-29 まで Canvas のメールアドレスの数字から自動で入れていたが、メールの数字は
+// 「入学年2桁＋学生番号の末尾3桁」で下5桁ではなかった（25B31203 → メールは25203、正しくは31203）。
+// 自動で入った間違った番号が残らないよう、保存場所を新しくして全員に入れ直してもらう
+const STORAGE_KEY = 'kadai.studentNumber.v2'
+const OLD_KEYS = ['kadai.studentNumber', 'kadai.studentNumber.autoDone']
 
-export function autoFillDone(): boolean {
+function dropOldKeys(): void {
   try {
-    return localStorage.getItem(AUTO_DONE_KEY) === '1'
+    for (const k of OLD_KEYS) localStorage.removeItem(k)
   } catch {
-    return false
-  }
-}
-
-export function markAutoFillDone(): void {
-  try {
-    localStorage.setItem(AUTO_DONE_KEY, '1')
-  } catch {
-    // 保存できない環境では、この画面を開いている間だけ覚える
+    // 消せなくても新しい保存場所は使わないので問題ない
   }
 }
 
 export function loadStudentNumber(): string {
+  dropOldKeys()
   try {
     return localStorage.getItem(STORAGE_KEY) ?? ''
   } catch {
