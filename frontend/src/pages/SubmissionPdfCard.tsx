@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 
 import { api, type AssignmentDetail } from './../api'
-import { photoToPdf } from './../pdf'
+import { StaleAppError, photoToPdf } from './../pdf'
 import {
   buildFileNames,
   isStudentNumber,
@@ -91,6 +91,10 @@ export default function SubmissionPdfCard({
       setPdfs(out)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'PDFを作れませんでした')
+      if (e instanceof StaleAppError) {
+        // 古い版のまま開いていた。少し待って新しい版に読み込み直す（写真は選び直しになる）
+        window.setTimeout(() => window.location.reload(), 2500)
+      }
     } finally {
       setBusy(false)
     }

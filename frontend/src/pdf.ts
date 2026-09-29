@@ -68,9 +68,17 @@ async function toJpeg(file: Blob): Promise<{ bytes: ArrayBuffer; width: number; 
 }
 
 /** 写真1枚から、1ページの PDF を作る。 */
+/** 画面が古い版のままで、部品を読み込めなかった（アプリを読み込み直せば直る）。 */
+export class StaleAppError extends Error {}
+
 export async function photoToPdf(photo: Blob, fileName: string): Promise<File> {
   // PDF を作る部品はこの時だけ読み込む（普段の起動を重くしない）
-  const { PDFDocument } = await import('pdf-lib')
+  let PDFDocument: typeof import('pdf-lib').PDFDocument
+  try {
+    ;({ PDFDocument } = await import('pdf-lib'))
+  } catch {
+    throw new StaleAppError('アプリの新しい版があります。読み込み直すので、もう一度お試しください。')
+  }
   const { bytes, width, height } = await toJpeg(photo)
 
   const pdf = await PDFDocument.create()
