@@ -241,6 +241,14 @@ class CanvasClient:
             raise CanvasError("users/self の形が想定と違う")
         return body
 
+    async def fetch_profile(self) -> dict[str, Any]:
+        """本人のプロフィール（login_id など）。学生番号の下5桁を埋めるのに使う。"""
+        res = await self._get("/api/v1/users/self/profile")
+        body = res.json()
+        if not isinstance(body, dict):
+            raise CanvasError("users/self/profile の形が想定と違う")
+        return body
+
     async def fetch_undated_items(self, course_id: int) -> list[PlannerItem]:
         """締切のない課題。Planner には締切のない課題が出てこないので、コースごとに取る。"""
         raw = await self._get_all_pages(

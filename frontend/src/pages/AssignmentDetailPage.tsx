@@ -3,6 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom'
 
 import { api, type AssignmentDetail } from './../api'
 import { sanitizeHtml } from './../sanitize'
+import SubmissionPdfCard from './SubmissionPdfCard'
 import { formatFull, remainingText, urgency } from './../time'
 
 export default function AssignmentDetailPage() {
@@ -80,6 +81,8 @@ export default function AssignmentDetailPage() {
               {item.muted ? 'ミュートを外す' : 'ミュートする'}
             </button>
           </div>
+
+          <SubmissionPdfCard key={item.id} item={item} />
 
           {item.form_urls.length > 0 && (
             <div className="card">

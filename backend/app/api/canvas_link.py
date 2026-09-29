@@ -18,12 +18,12 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..canvas.client import CanvasAuthError, CanvasClient, CanvasError
-from ..canvas.token_crypto import encrypt_token, is_available
+from ..canvas.token_crypto import TokenDecryptError, decrypt_token, encrypt_token, is_available
 from ..config import get_settings
 from ..db import SessionLocal, get_db
 from ..jobs.member_sync import remove_link, sync_member_now
 from ..models import CanvasLink, User
-from ..schemas import CanvasLinkOut, CanvasRefreshOut
+from ..schemas import CanvasLinkOut, CanvasRefreshOut, StudentNumberOut
 from ..security import RateLimiter, client_ip
 from .deps import get_current_user
 
@@ -177,3 +177,36 @@ async def refresh(
         _session_factory(request), user.id, client_factory=_client_factory(request)
     )
     return CanvasRefreshOut(refreshed=result is not None)
+
+
+# 大学のメールアドレス（例：abcd12345@...）の数字5桁が学生番号の下5桁
+_LOGIN_DIGITS_RE = re.compile(r"^[A-Za-z]*(\d{5})@")
+
+
+@router.get("/student-number", response_model=StudentNumberOut)
+async def student_number(
+    request: Request,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> StudentNumberOut:
+    """連携している人の学生番号の下5桁（提出用PDFのファイル名に使う）。
+
+    Canvas のプロフィールを1回だけ見て、数字5桁だけを返す。DB にもログにも残さない。
+    分からない時（未連携・形が違う・Canvas に繋がらない）は None で、画面で手入力してもらう。
+    """
+    settings = get_settings()
+    link = db.get(CanvasLink, user.id)
+    if link is None or link.status != "ok" or not is_available(settings.canvas_token_key):
+        return StudentNumberOut(student_number=None)
+    try:
+        token = decrypt_token(link.token_enc, settings.canvas_token_key)
+    except TokenDecryptError:
+        return StudentNumberOut(student_number=None)
+    try:
+        async with _client_factory(request)(settings.canvas_base_url_clean, token) as client:
+            profile = await client.fetch_profile()
+    except CanvasError:
+        return StudentNumberOut(student_number=None)
+    login = profile.get("login_id") or profile.get("primary_email") or ""
+    m = _LOGIN_DIGITS_RE.match(login) if isinstance(login, str) else None
+    return StudentNumberOut(student_number=m.group(1) if m else None)

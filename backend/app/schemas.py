@@ -217,3 +217,9 @@ class CanvasLinkOut(BaseModel):
 
 class CanvasRefreshOut(BaseModel):
     refreshed: bool
+
+
+class StudentNumberOut(BaseModel):
+    """Canvas のログインID（大学のメールアドレス）の数字5桁。分からなければ None。"""
+
+    student_number: str | None
