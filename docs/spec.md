@@ -91,6 +91,7 @@ Canvas公式アプリとの差別化：
 | 運用者への警告 | Canvas取得の失敗が続いた時、トークンが無効になった時 | 運用者のみ |
 | Canvasでは未提出 | 手で提出済みにしたがCanvasでは未提出のまま、締切3時間前（「提出の確認と、採点・コメントの通知」） | 本人のみ（連携している人・運用者） |
 | 採点・コメント・再提出の依頼 | Canvasで採点結果の公開・コメント・再提出の依頼が付いた時 | 本人のみ（連携している人・運用者） |
+| トークンの期限が近い | 期限の7日前と1日前（「トークンの期限」） | 本人のみ（運用者のトークンは運用者） |
 | Canvas連携が切れた | メンバーのトークンで401が返った時（期限切れ・Canvas側で削除） | その本人のみ |
 
 判定のルール：
@@ -270,6 +271,17 @@ Canvasと連携している人（と、.envのトークンを持つ運用者）�
   - 深夜は送らず明けてから送る。7日より古い出来事は送らない。設定でオフにできる（`users.notify_feedback`）
 - 1回の取得で課題の詳細を取るのは10件まで（新しい課題を先に）。一度に何十件も取ると、その間DBの書き込みの錠を持ち続け、画面の操作が待たされて失敗するため
 
+## トークンの期限
+
+日大のCanvasでは、アクセストークンの期限は最長3か月（3か月以内なら本人が自由に決められる）。期限が切れると、友人は連携が切れ（提出済みの自動判定やアプリからの提出が止まる）、運用者のトークンが切れると運用者のコースの1分ごとの取得が止まる（2026-09-29追加）。
+
+- **期限はトークン自身から読める：** `GET /api/v1/users/self/tokens/<ヒント>`（ヒントは「ID~先頭5文字」。`~`の前の数字だけでは見つからない）。`expires_at`・`created_at`・`purpose`が返る（2026-09-29に運用者のトークンで確認）
+- 連携した時と、その後は1日1回だけ読み直す（友人は通常取得の後、運用者は取得ジョブの中）。友人の分は`canvas_links.expires_at`、運用者の分は`sync_state`に持つ
+- **期限の7日前と1日前に1回ずつ知らせる**（深夜は明けてから）。友人には「設定からトークンを発行し直して貼り付けて」、運用者には「新しいトークンを発行して.envのCANVAS_TOKENを差し替えて」。貼り直して期限が変わったら、知らせた段階をやり直す
+- 設定の連携欄と管理画面の状況に、期限と残り日数を出す。連携の手順では、有効期限をできるだけ先（最長3か月）にするよう案内する
+- **運用者のトークンが使えない時の予備：** 運用者のトークンがない・無効（401）の時は、運用者のコースも高速取得と締切なしの確認の対象にし、受講している友人のトークンで1分ごとに取る。友人が1人でも連携していれば、課題の取得が止まらない（運用者への警告と/healthzの503は今までどおり出る）
+- 根本的には、大学のOAuth開発者キーが取れればトークンの貼り直しが不要になる（将来の拡張1）
+
 ## 画面の更新
 
 新しい版を受け取ったら自動で読み込み直す（2026-09-29追加。以前はiPhoneで2回開き直さないと新しい版にならなかった）。使っている最中に読み込み直すと入力（選んだ写真など）が消えるので、開いた直後（10秒以内）か、アプリを裏に回した・戻ってきた時だけ読み込み直す。戻ってきた時に新しい版がないかも確かめる。
@@ -293,7 +305,7 @@ Canvasと連携している人（と、.envのトークンを持つ運用者）�
 | `user_courses` | user\_id, course\_id | 各自が選んだコース |
 | `assignments` | id（種類＋CanvasのID）, course\_id, type, title, due\_at, unlock\_at, html\_url, form\_urls（JSON）, canvas\_updated\_at, first\_seen\_at, deleted\_at | 課題 |
 | `user_assignment_state` | user\_id, assignment\_id, done\_at, done\_source（manual / canvas）, muted\_at | 人ごとの提出済み・ミュート。done\_sourceで手動か自動判定かを区別する |
-| `canvas_links` | user\_id（主キー）, auth\_kind（token、将来oauth）, token\_enc, canvas\_user\_id（一意）, status（ok / invalid）, linked\_at, initial\_synced\_at, last\_sync\_at, next\_sync\_at, fail\_count, last\_error, courses\_synced\_at | メンバーのCanvas連携と取得の状態。トークンは暗号化して保存 |
+| `canvas_links` | user\_id（主キー）, auth\_kind（token、将来oauth）, token\_enc, canvas\_user\_id（一意）, status（ok / invalid）, linked\_at, initial\_synced\_at, last\_sync\_at, next\_sync\_at, fail\_count, retry\_after, last\_error, invalid\_notified\_at, courses\_synced\_at, expires\_at, expiry\_checked\_at, expiry\_notified\_stage | メンバーのCanvas連携と取得の状態。トークンは暗号化して保存 |
 | `canvas_link_courses` | user\_id, course\_id | 連携した人が受講しているコース。どのトークンでそのコースが取れるかの判断に使う |
 | `assignment_sources` | assignment\_id, source（`admin` または `user:<id>`）, submitted, last\_seen\_at | どの取得元に課題が見えているか。削除の判定と提出済みの自動判定に使う |
 | `feedback_events` | id, user\_id, assignment\_id, kind（graded / feedback / redo）, created\_at, notified\_at | 採点・コメント・再提出の依頼が新しく付いたこと。通知ジョブが送ったらnotified\_atを入れる |

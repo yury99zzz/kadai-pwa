@@ -28,6 +28,7 @@ from ..canvas.token_crypto import TokenDecryptError, decrypt_token, is_available
 from ..config import Settings, get_settings
 from ..course_selection import auto_select_for_user
 from ..locks import sync_job_lock
+from .token_expiry import link_needs_check, read_expiry, set_link_expiry
 from ..models import (
     Assignment,
     AssignmentSource,
@@ -124,8 +125,13 @@ def _link_courses(db: Session, user_id: int) -> set[int]:
 # --- 高速取得の計画 ---
 
 
-def plan_fast_fetch(db: Session, now: datetime, cur: CurrentQuarter | None) -> dict[int, list[int]]:
+def plan_fast_fetch(
+    db: Session, now: datetime, cur: CurrentQuarter | None, *, include_admin_courses: bool = False
+) -> dict[int, list[int]]:
     """運用者が受講していない今のQのコースを、誰のトークンで取るかを決める。
+
+    include_admin_courses が真なら、運用者のコースも対象にする（運用者のトークンが切れた・
+    無効な時の予備。友人が1人でも連携していれば、課題の取得が止まらない）。
 
     1つのコースは代表の1人だけが取る。できるだけ少ない人数で全コースを覆うように、
     まだ覆えていないコースを一番多く持つ人から順に選ぶ（同数なら user_id の小さい人）。
@@ -137,9 +143,9 @@ def plan_fast_fetch(db: Session, now: datetime, cur: CurrentQuarter | None) -> d
         c.id
         for c in db.execute(
             select(Course).where(
-                Course.admin_enrolled.is_(False),
                 Course.is_hidden.is_(False),
                 Course.is_active.is_(True),
+                *(() if include_admin_courses else (Course.admin_enrolled.is_(False),)),
             )
         ).scalars()
         if is_in_quarter(course_term(c), cur)
@@ -386,6 +392,13 @@ async def sync_link_full(
     if user is not None and added:
         auto_select_for_user(db, user, current_quarter_from_db(db, now), only=added)
 
+    # トークンの期限を1日1回読み直す（通常取得と同じクライアントは閉じたので、開き直す）
+    if link_needs_check(link, now):
+        async with client_factory(settings.canvas_base_url_clean, token) as client:
+            known, expires_at = await read_expiry(client)
+        if known:
+            set_link_expiry(link, expires_at, now)
+
     record_success(link)
     link.last_sync_at = now
     link.next_sync_at = now + timedelta(seconds=settings.member_sync_interval_sec)
@@ -403,10 +416,12 @@ async def _check_undated_course(
     out: MemberSyncResult,
     *,
     member_enabled: bool,
+    admin_down: bool = False,
 ) -> None:
     """1コース分の締切のない課題を取る。"""
-    # 運用者のコースは運用者のトークンで。延長中・無効なら今回は見送る
-    if course.admin_enrolled and settings.canvas_token:
+    # 運用者のコースは運用者のトークンで。延長中なら今回は見送る。
+    # 運用者のトークンが無効な時は、受講している友人のトークンで取る
+    if course.admin_enrolled and settings.canvas_token and not admin_down:
         if not state.may_run(db, now) or state.is_token_invalid(db):
             return
         async with client_factory(settings.canvas_base_url_clean, settings.canvas_token) as client:
@@ -456,6 +471,7 @@ async def check_undated(
     out: MemberSyncResult,
     *,
     member_enabled: bool = True,
+    admin_down: bool = False,
 ) -> None:
     """締切のない課題を、今のQのコースについて確認する。
 
@@ -482,7 +498,7 @@ async def check_undated(
     for course_id in course_ids:
         await _check_undated_course(
             db, db.get(Course, course_id), now, settings, client_factory, out,
-            member_enabled=member_enabled,
+            member_enabled=member_enabled, admin_down=admin_down,
         )
         # 1コースごとに確定する（次のコースを Canvas に聞いている間、書き込みの錠を持たない）
         db.commit()
@@ -505,15 +521,19 @@ async def run_member_sync(
 
     with session_factory() as db:
         cur = current_quarter_from_db(db, now)
+        # 運用者のトークンがない・無効なら、友人のトークンで運用者のコースも1分ごとに取る
+        admin_down = not settings.canvas_token or state.is_token_invalid(db)
 
         if member_enabled:
-            for user_id, course_ids in plan_fast_fetch(db, now, cur).items():
+            plan = plan_fast_fetch(db, now, cur, include_admin_courses=admin_down)
+            for user_id, course_ids in plan.items():
                 link = db.get(CanvasLink, user_id)
                 await fast_fetch(db, link, course_ids, now, settings, client_factory, out)
                 db.commit()
 
         await check_undated(
-            db, now, cur, settings, client_factory, out, member_enabled=member_enabled
+            db, now, cur, settings, client_factory, out,
+            member_enabled=member_enabled, admin_down=admin_down,
         )
         db.commit()
 

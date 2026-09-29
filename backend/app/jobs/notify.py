@@ -660,6 +660,9 @@ def run_notify_job(session_factory: Any, now: datetime | None = None) -> NotifyR
             result = notify_once(db, now)
             notify_admins(db, now)
             notify_invalid_links(db, now)
+            from .token_expiry import notify_token_expiry
+
+            notify_token_expiry(db, now)
             db.commit()
             if result.sent_count or result.held or result.skipped or result.failed:
                 logger.info("通知判定: %s", result.summary())

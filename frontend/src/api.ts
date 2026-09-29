@@ -70,6 +70,7 @@ export type AdminStatus = {
   assignment_count: number
   canvas_linked_count: number
   canvas_invalid_count: number
+  admin_token_expires_at: string | null
 }
 
 export type AdminCourse = {
@@ -111,6 +112,8 @@ export type CanvasLink = {
   linked_at: string | null
   initial_synced: boolean
   last_sync_at: string | null
+  // トークンの期限（期限なし・まだ読めていなければ null）
+  expires_at: string | null
   token_page_url: string | null
 }
 

@@ -124,6 +124,8 @@ class AdminStatusOut(BaseModel):
     # Canvas 連携している人数と、切れている人数（誰かは出さない）
     canvas_linked_count: int = 0
     canvas_invalid_count: int = 0
+    # 運用者（.env）のトークンの期限
+    admin_token_expires_at: datetime | None = None
 
 
 class AdminCourseOut(BaseModel):
@@ -215,6 +217,8 @@ class CanvasLinkOut(BaseModel):
     # 連携直後の初回取得が終わったか（画面で「取得中…」を出す）
     initial_synced: bool
     last_sync_at: datetime | None
+    # トークンの期限（期限なし・まだ読めていなければ None）
+    expires_at: datetime | None = None
     # トークンを発行する Canvas の設定ページ
     token_page_url: str | None
 

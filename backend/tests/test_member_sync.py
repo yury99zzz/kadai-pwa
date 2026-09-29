@@ -74,6 +74,7 @@ class FakeCanvas:
         self.planner: dict[str, list[PlannerItem]] = {}
         self.undated: dict[tuple[str, int], list[PlannerItem]] = {}
         self.errors: dict[str, Exception] = {}
+        self.expires: dict[str, str] = {}
         self.calls: list[tuple[str, str, Any]] = []
 
     def factory(self, _base: str, token: str) -> FakeClient:
@@ -94,6 +95,10 @@ class FakeClient:
         self.c.calls.append((self.token, name, arg))
         if self.token in self.c.errors:
             raise self.c.errors[self.token]
+
+    async def fetch_token_info(self) -> dict | None:
+        self._check("token")
+        return {"expires_at": self.c.expires.get(self.token)}
 
     async def fetch_courses(self) -> list[dict]:
         self._check("courses")

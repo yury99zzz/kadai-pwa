@@ -23,6 +23,7 @@ from ..canvas.token_crypto import encrypt_token, is_available
 from ..config import get_settings
 from ..db import SessionLocal, get_db
 from ..jobs.member_sync import remove_link, sync_member_now
+from ..jobs.token_expiry import read_expiry, set_link_expiry
 from ..models import CanvasLink, User
 from ..schemas import CanvasLinkOut, CanvasRefreshOut
 from ..security import RateLimiter, client_ip
@@ -64,6 +65,7 @@ def _to_out(link: CanvasLink | None) -> CanvasLinkOut:
         linked_at=None if link is None else link.linked_at,
         initial_synced=link is not None and link.initial_synced_at is not None,
         last_sync_at=None if link is None else link.last_sync_at,
+        expires_at=None if link is None else link.expires_at,
         token_page_url=f"{settings.canvas_base_url_clean}/profile/settings"
         if settings.canvas_base_url
         else None,
@@ -121,6 +123,8 @@ async def put_link(
     try:
         async with _client_factory(request)(settings.canvas_base_url_clean, token) as client:
             me = await client.fetch_self()
+            # トークンの期限（3か月以内で本人が決める）。読めなくても連携はできる
+            expiry_known, expires_at = await read_expiry(client)
     except CanvasAuthError:
         raise HTTPException(
             status_code=400, detail="トークンが正しくないか、期限が切れています"
@@ -161,6 +165,10 @@ async def put_link(
         link.last_error = None
         link.invalid_notified_at = None
         link.next_sync_at = None  # すぐ取得する
+        if expiry_known:
+            set_link_expiry(link, expires_at, now)
+        else:
+            link.expiry_notified_stage = None
         db.commit()
         return link
 

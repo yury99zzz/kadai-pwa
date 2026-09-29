@@ -15,6 +15,7 @@ from ..config import get_settings
 from ..db import get_db
 from ..jobs import state
 from ..jobs.member_sync import remove_link
+from ..jobs.token_expiry import admin_expires_at
 from ..models import (
     Assignment,
     CanvasLink,
@@ -81,6 +82,7 @@ def get_status(db: Session = Depends(get_db)) -> AdminStatusOut:
         canvas_invalid_count=db.execute(
             select(func.count()).select_from(CanvasLink).where(CanvasLink.status == "invalid")
         ).scalar_one(),
+        admin_token_expires_at=admin_expires_at(db),
     )
 
 

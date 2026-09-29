@@ -57,6 +57,7 @@ class FakeCanvas:
         self.users: dict[str, int] = {TOKEN: 111, TOKEN2: 222}
         self.error: Exception | None = None
         self.calls: list[str] = []
+        self.expires_at: str | None = "2026-12-26T15:00:00Z"
 
     def __call__(self, _base: str, token: str) -> FakeClient:
         return FakeClient(self, token)
@@ -79,6 +80,10 @@ class FakeClient:
         if self.token not in self.c.users:
             raise CanvasAuthError("401 Unauthorized")
         return {"id": self.c.users[self.token], "name": "テスト"}
+
+    async def fetch_token_info(self) -> dict | None:
+        self.c.calls.append("token")
+        return {"expires_at": self.c.expires_at}
 
     async def fetch_courses(self) -> list[dict]:
         self.c.calls.append("courses")

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { api, type CanvasLink } from './../api'
-import { formatFull } from './../time'
+import { daysLeftText, formatFull } from './../time'
 
 // 設定画面の「Canvasと連携」。預かるのはアクセストークンだけで、画面にもAPIにも二度と出さない。
 export default function CanvasLinkCard() {
@@ -108,6 +108,17 @@ export default function CanvasLinkCard() {
               <span className="muted"> 最終取得：{formatFull(link.last_sync_at)}</span>
             )}
           </p>
+          {link.expires_at && (
+            <p
+              className={
+                new Date(link.expires_at).getTime() - Date.now() < 7 * 86_400_000 ? 'error' : 'muted'
+              }
+              style={{ marginTop: 0 }}
+            >
+              連携の期限：{formatFull(link.expires_at)}（{daysLeftText(link.expires_at)}）。
+              期限が近づくと通知でお知らせします。切れる前にトークンを発行し直して貼り付けてください。
+            </p>
+          )}
           <p className="muted">
             Canvasで提出した課題は自動で「提出済み」になり、リマインドが止まります。
             あなたが受講していて運用者が受講していないコースも、1分ごとに取得されます。
@@ -149,7 +160,7 @@ export default function CanvasLinkCard() {
           </div>
           <ol className="steps">
             <li>開いたページの「新しいアクセストークン」を押す</li>
-            <li>目的に「課題リマインダー」と入れて「トークンを生成」を押す（有効期限は空欄でOK）</li>
+            <li>目的に「課題リマインダー」と入れ、有効期限をできるだけ先（最長3か月）にして「トークンを生成」を押す</li>
             <li>表示されたトークンをコピーして、このアプリに戻って下に貼り付ける</li>
           </ol>
 

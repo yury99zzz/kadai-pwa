@@ -522,6 +522,11 @@ async def sync_once(
     if admin_id is not None:
         apply_submissions(db, admin_id, items, now, result)
 
+    # 運用者のトークンの期限を1日1回読み直す（切れる前に知らせるため）
+    from .token_expiry import refresh_admin_expiry
+
+    await refresh_admin_expiry(db, client, now)
+
     # Q の切り替わり・新しく分かったコースに自動でチェックを入れる
     run_auto_selection(db, now, changed_course_ids=set(result.new_courses) | set(classified))
 

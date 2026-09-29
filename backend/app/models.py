@@ -345,6 +345,11 @@ class CanvasLink(Base):
     invalid_notified_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
     # コース一覧を最後に取った時刻（1時間ごと）
     courses_synced_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    # トークンの期限（Canvas から読む。期限なしなら NULL）と、最後に読んだ時刻（1日1回）
+    expires_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    expiry_checked_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    # 期限が近いことを知らせた段階（7d / 1d）。貼り直して期限が変わったら NULL に戻す
+    expiry_notified_stage: Mapped[str | None] = mapped_column(String(8))
 
     __table_args__ = (
         CheckConstraint("auth_kind IN ('token', 'oauth')", name="auth_kind_known"),

@@ -8,7 +8,7 @@ import {
   type Invite,
   type Quarters,
 } from './../api'
-import { formatFull } from './../time'
+import { daysLeftText, formatFull } from './../time'
 
 type Tab = 'status' | 'courses' | 'users' | 'invites' | 'quarters'
 
@@ -145,6 +145,14 @@ export default function AdminPage() {
                 <label>課題</label>
                 <span>{status.assignment_count}件</span>
               </div>
+              {status.admin_token_expires_at && (
+                <div className="row">
+                  <label>運用者のトークンの期限</label>
+                  <span>
+                    {formatFull(status.admin_token_expires_at)}（{daysLeftText(status.admin_token_expires_at)}）
+                  </span>
+                </div>
+              )}
               <div className="row">
                 <label>Canvas連携</label>
                 <span>

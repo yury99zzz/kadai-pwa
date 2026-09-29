@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
+from urllib.parse import quote
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
@@ -83,6 +84,14 @@ def next_link(link_header: str | None) -> str | None:
         if m:
             return m.group(1)
     return None
+
+
+def token_hint(token: str) -> str | None:
+    """トークンの情報を Canvas に聞くためのヒント（「ID~先頭5文字」）。形が違えば None。"""
+    prefix, sep, secret = token.partition("~")
+    if not sep or not prefix.isdigit() or len(secret) < 5:
+        return None
+    return f"{prefix}~{secret[:5]}"
 
 
 def make_assignment_id(plannable_type: str, canvas_id: int | str) -> str:
@@ -269,6 +278,20 @@ class CanvasClient:
         if not isinstance(body, dict) or "id" not in body:
             raise CanvasError("users/self の形が想定と違う")
         return body
+
+    async def fetch_token_info(self) -> dict[str, Any] | None:
+        """このトークン自身の情報（expires_at など）。形が違う・見つからない時は None。"""
+        hint = token_hint(self._token)
+        if hint is None:
+            return None
+        try:
+            res = await self._get(f"/api/v1/users/self/tokens/{quote(hint, safe='')}")
+        except CanvasAuthError:
+            raise
+        except CanvasError:
+            return None
+        body = res.json()
+        return body if isinstance(body, dict) else None
 
     async def fetch_my_submission(self, course_id: int, assignment_id: int) -> dict[str, Any]:
         """自分の提出（添付ファイル名・提出時刻・点数・コメント）。本人の分だけ。"""

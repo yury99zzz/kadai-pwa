@@ -58,3 +58,12 @@ export function urgency(iso: string | null, now: Date = new Date()): Urgency {
   if (hours <= 72) return 'near'
   return 'normal'
 }
+
+/** 期限までの残り日数の表示（「あと12日」「あと5時間」「期限切れ」）。 */
+export function daysLeftText(iso: string, now: Date = new Date()): string {
+  const ms = new Date(iso).getTime() - now.getTime()
+  if (ms <= 0) return '期限切れ'
+  const days = Math.floor(ms / 86_400_000)
+  if (days >= 1) return `あと${days}日`
+  return `あと${Math.max(1, Math.floor(ms / 3_600_000))}時間`
+}
