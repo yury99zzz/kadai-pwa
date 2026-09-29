@@ -534,16 +534,51 @@ def test_新着とリマインドも1つにまとまる(world) -> None:
 # --- 送信できなかった場合 ---
 
 
-def test_送信できなければ送信済みにしない(world) -> None:
-    """通知先が無い（0台に送った）時は sent にせず、次の機会に送れるようにする。"""
+def test_送信できなければ送信済みにせず次の判定で送り直す(world) -> None:
+    """全端末への送信に失敗した時は記録せず、次の判定で送れるようにする。"""
     db = world["db"]
     due = jst(2026, 9, 29, 12)
     add_assignment(db, due_at=due)
+    now = due - timedelta(hours=23)
 
     failing = FakeSender(sent_per_user=0)
-    result = notify_once(db, due - timedelta(hours=23), failing)
-    assert result.sent_count == 0
-    assert {n.status for n in db.query(Notification).all()} == {"skipped"}
+    result = notify_once(db, now, failing)
+    assert result.sent_count == 0 and result.failed == 1
+    assert db.query(Notification).all() == []
+
+    # 次の判定（1分後）で送れた
+    sender = FakeSender()
+    result = notify_once(db, now + timedelta(minutes=1), sender)
+    assert result.sent_count == 1 and len(sender.calls) == 1
+    assert {(n.kind, n.status) for n in db.query(Notification).all()} == {("24h", "sent")}
+
+
+def test_通知の送り先がない人は判定しない_許可した後に届く(db: Session) -> None:
+    """登録した直後、「通知を許可する」の前に判定が走ってもリマインドを使い切らない。
+
+    2026-09-29 の本番で、登録から2秒後の判定で24時間前のリマインドが
+    送れないまま送信済み扱いになり、届かなかった。
+    """
+    created = jst(2026, 9, 29, 9, 40)
+    db.add(Course(id=1, name="測量学(3Q)", first_synced_at=jst(2026, 9, 1)))
+    user = User(display_name="友人", created_at=created)
+    db.add(user)
+    db.flush()
+    db.add(UserCourse(user_id=user.id, course_id=1))
+    due = jst(2026, 9, 29, 23, 59)
+    add_assignment(db, due_at=due)
+
+    sender = FakeSender()
+    notify_once(db, created + timedelta(seconds=2), sender)
+    assert sender.calls == []
+    assert db.query(Notification).all() == []
+
+    # 通知を許可した（送り先ができた）後の判定で、24時間前のリマインドが届く
+    db.add(PushSubscription(user_id=user.id, endpoint="https://example.test/f", p256dh="k", auth="a"))
+    db.flush()
+    notify_once(db, created + timedelta(minutes=2), sender)
+    assert len(sender.calls) == 1
+    assert {(n.kind, n.status) for n in db.query(Notification).all()} == {("24h", "sent")}
 
 
 # --- 文面 ---

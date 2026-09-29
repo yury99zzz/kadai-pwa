@@ -84,11 +84,13 @@ class NotifyResult:
     skipped: int = 0
     held: int = 0
     removed_subscriptions: int = 0
+    # 全端末への送信に失敗した人数。記録せず、次の判定で送り直す
+    failed: int = 0
 
     def summary(self) -> str:
         return (
             f"送信{self.sent_count}人 保留{self.held} 送信済み扱い{self.skipped} "
-            f"無効な通知先の削除{self.removed_subscriptions}"
+            f"送信失敗{self.failed}人 無効な通知先の削除{self.removed_subscriptions}"
         )
 
 
@@ -364,7 +366,12 @@ def notify_once(
     send = sender or default_sender
 
     users = db.execute(select(User)).scalars().all()
+    # 通知の送り先がまだない人（登録した直後で「通知を許可する」の前など）は判定しない。
+    # 判定すると送れないまま候補を使い切ってしまい、許可した後に届かなくなる
+    with_targets = set(db.execute(select(PushSubscription.user_id).distinct()).scalars())
     for user in users:
+        if user.id not in with_targets:
+            continue
         quiet = in_quiet_hours(now, user.quiet_start, user.quiet_end)
         fresh = collect_for_user(db, user, now)
 
@@ -388,14 +395,15 @@ def notify_once(
         sent, removed = send(db, user.id, title, body, url)
         result.removed_subscriptions += removed
 
-        status = "sent" if sent > 0 else "skipped"
+        if sent == 0:
+            # 1台にも届かなかった。送信済みにせず、次の判定で送り直す
+            # （保留していた分は held のまま残る。締切を過ぎれば通常のルールで送信済みになる）
+            result.failed += 1
+            continue
         for c in to_send:
-            _record(db, c, status, now, sent=sent > 0)
-        if sent > 0:
-            result.sent_count += 1
-            result.sent_users.append(user.id)
-        else:
-            result.skipped += len(to_send)
+            _record(db, c, "sent", now, sent=True)
+        result.sent_count += 1
+        result.sent_users.append(user.id)
 
     db.flush()
     return result
@@ -498,7 +506,7 @@ def run_notify_job(session_factory: Any, now: datetime | None = None) -> NotifyR
             notify_admins(db, now)
             notify_invalid_links(db, now)
             db.commit()
-            if result.sent_count or result.held or result.skipped:
+            if result.sent_count or result.held or result.skipped or result.failed:
                 logger.info("通知判定: %s", result.summary())
             return result
 
