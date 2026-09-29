@@ -13,7 +13,13 @@ import {
 
 // 課題の詳細画面の「提出用PDFを作る」。写真1枚を PDF 1つにし、ルールどおりの名前を付けて共有する。
 // 写真も PDF も学生番号も、この端末の中だけで扱う（サーバーには送らない）。
-export default function SubmissionPdfCard({ item }: { item: AssignmentDetail }) {
+export default function SubmissionPdfCard({
+  item,
+  onSubmitted,
+}: {
+  item: AssignmentDetail
+  onSubmitted: () => void
+}) {
   const sub = useMemo(
     () => parseSubmission(item.course_name, item.title, item.type),
     [item.course_name, item.title, item.type],
@@ -25,6 +31,19 @@ export default function SubmissionPdfCard({ item }: { item: AssignmentDetail }) 
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  // Canvas と連携していれば、アプリから直接提出できる
+  const [linked, setLinked] = useState(false)
+  const [submitting, setSubmitting] = useState(false)
+  // 提出が終わった PDF は二度出さない（出し直す時は写真を選び直す）
+  const [submitted, setSubmitted] = useState(false)
+
+  useEffect(() => {
+    if (!open) return
+    api
+      .canvasLink()
+      .then((l) => setLinked(l.linked && l.status === 'ok'))
+      .catch(() => setLinked(false))
+  }, [open])
 
   // 学生番号が未入力なら、Canvas と連携している人はメールアドレスの数字5桁から埋める
   useEffect(() => {
@@ -52,6 +71,7 @@ export default function SubmissionPdfCard({ item }: { item: AssignmentDetail }) 
   function changePhotos(next: File[]) {
     setPhotos(next)
     setPdfs(null)
+    setSubmitted(false)
     setNotice(null)
     setError(null)
   }
@@ -99,6 +119,37 @@ export default function SubmissionPdfCard({ item }: { item: AssignmentDetail }) 
       // 共有をキャンセルした時は何も出さない
       if (e instanceof DOMException && e.name === 'AbortError') return
       setError('共有できませんでした。下の「保存」から1つずつ保存してください。')
+    }
+  }
+
+  async function submitToCanvas() {
+    if (!pdfs) return
+    // 提出は取り消せない（出し直しはできる）ので、提出先とファイルを見せてから出す
+    const ok = window.confirm(
+      `「${item.title}」（${item.course_name}）に、次の${pdfs.length}ファイルを提出します。\n\n` +
+        pdfs.map((f) => `・${f.name}`).join('\n') +
+        '\n\n提出は取り消せません（出し直しはできます）。よろしいですか？',
+    )
+    if (!ok) return
+    setSubmitting(true)
+    setError(null)
+    setNotice(null)
+    try {
+      const r = await api.submitAssignment(item.id, pdfs)
+      const at = new Date(r.submitted_at).toLocaleTimeString('ja-JP', {
+        hour: '2-digit',
+        minute: '2-digit',
+      })
+      setNotice(
+        `${at}に${r.submitted_files}ファイルを提出しました。Canvasでも提出を確認できます。` +
+          '出し直す時は写真を選び直してください。',
+      )
+      setSubmitted(true)
+      onSubmitted()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '提出できませんでした')
+    } finally {
+      setSubmitting(false)
     }
   }
 
@@ -204,12 +255,22 @@ export default function SubmissionPdfCard({ item }: { item: AssignmentDetail }) 
         >
           {busy ? 'PDFを作成中…' : `① PDFを作る（${photos.length}ファイル）`}
         </button>
+        {pdfs && linked && !submitted && (
+          <button className="primary" disabled={submitting} onClick={() => void submitToCanvas()}>
+            {submitting ? '提出中…' : '② Canvasに提出する'}
+          </button>
+        )}
         {canShare && (
-          <button className="primary" onClick={() => void share()}>
-            ② 共有する（Canvasへ）
+          <button className={linked ? '' : 'primary'} disabled={submitting} onClick={() => void share()}>
+            {linked ? '共有する' : '② 共有する（Canvasへ）'}
           </button>
         )}
       </div>
+      {pdfs && !linked && (
+        <p className="muted" style={{ marginBottom: 0 }}>
+          設定でCanvasと連携すると、アプリから直接提出できます。
+        </p>
+      )}
 
       {pdfs && (
         <div style={{ marginTop: 10 }}>

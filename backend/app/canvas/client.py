@@ -96,12 +96,15 @@ class CanvasClient:
         *,
         client: httpx.AsyncClient | None = None,
         timeout: float = 30.0,
+        priority: bool = False,
     ) -> None:
         self.base_url = base_url.rstrip("/")
         self._token = token
         self._timeout = timeout
         self._client = client
         self._owns_client = client is None
+        # 提出など、1分ごとの取得より先に通したいリクエスト
+        self._priority = priority
 
     async def __aenter__(self) -> CanvasClient:
         if self._client is None:
@@ -122,15 +125,26 @@ class CanvasClient:
         return f"{self.base_url}{url}"
 
     async def _get(self, url: str, params: Any = None) -> httpx.Response:
+        return await self._request("GET", url, params=params)
+
+    async def _post(self, url: str, data: Any = None) -> httpx.Response:
+        return await self._request("POST", url, data=data)
+
+    async def _request(
+        self, method: str, url: str, *, params: Any = None, data: Any = None
+    ) -> httpx.Response:
         if self._client is None:
             raise RuntimeError("async with で使うこと")
         headers = {"Authorization": f"Bearer {self._token}", "Accept": "application/json"}
         if not url.startswith("http"):
             url = f"{self.base_url}{url}"
 
-        async with canvas_request_lock():  # アプリ全体で同時に送らない
+        # アプリ全体で同時に送らない。提出は優先して通す
+        async with canvas_request_lock().hold(priority=self._priority):
             try:
-                res = await self._client.get(url, params=params, headers=headers)
+                res = await self._client.request(
+                    method, url, params=params, data=data, headers=headers
+                )
             except httpx.HTTPError as e:
                 raise CanvasError(f"通信に失敗した: {e}") from e
 
@@ -247,6 +261,74 @@ class CanvasClient:
         body = res.json()
         if not isinstance(body, dict):
             raise CanvasError("users/self/profile の形が想定と違う")
+        return body
+
+    async def upload_submission_file(
+        self, course_id: int, assignment_id: int, name: str, data: bytes, content_type: str
+    ) -> int:
+        """提出用のファイルを Canvas にアップロードし、ファイルIDを返す（Canvas の3段階の手順）。
+
+        1. 提出用のアップロード先を Canvas に聞く
+        2. 返ってきた保存用サーバーにファイルを送る（Canvas の API ではないので錠を取らない。
+           トークンも付けない）
+        3. 保存用サーバーの応答からファイルIDを取る（確認用の URL が返った時は Canvas に聞く）
+        """
+        res = await self._post(
+            f"/api/v1/courses/{course_id}/assignments/{assignment_id}/submissions/self/files",
+            data={"name": name, "size": str(len(data)), "content_type": content_type},
+        )
+        body = res.json()
+        upload_url = body.get("upload_url") if isinstance(body, dict) else None
+        if not upload_url:
+            raise CanvasError("アップロード先が返らなかった")
+        params = body.get("upload_params") or {}
+
+        if self._client is None:
+            raise RuntimeError("async with で使うこと")
+        try:
+            up = await self._client.post(
+                upload_url,
+                data={k: str(v) for k, v in params.items()},
+                files={"file": (name, data, content_type)},
+                timeout=120.0,
+            )
+        except httpx.HTTPError as e:
+            raise CanvasError(f"ファイルを送れなかった: {e}") from e
+        if up.status_code >= 400:
+            raise CanvasError(f"ファイルを送れなかった: {up.status_code}")
+
+        # 3xx なら確認用の URL（Canvas）を、2xx でも location だけなら同じく Canvas に聞く
+        location = up.headers.get("Location") if 300 <= up.status_code < 400 else None
+        info: Any = None
+        if location is None:
+            try:
+                info = up.json()
+            except ValueError:
+                info = None
+            if isinstance(info, dict) and "id" not in info and info.get("location"):
+                location = info["location"]
+        if location is not None:
+            info = (await self._get(location)).json()
+        if not isinstance(info, dict) or "id" not in info:
+            raise CanvasError("アップロードしたファイルのIDが分からなかった")
+        return int(info["id"])
+
+    async def submit_files(
+        self, course_id: int, assignment_id: int, file_ids: list[int]
+    ) -> dict[str, Any]:
+        """アップロードしたファイルで課題を提出する。"""
+        # 同じ名前の項目を並べる時は、値をリストにした dict で渡す
+        # （httpx はタプルのリストをフォームではなく生の本文として扱ってしまう）
+        data = {
+            "submission[submission_type]": "online_upload",
+            "submission[file_ids][]": [str(fid) for fid in file_ids],
+        }
+        res = await self._post(
+            f"/api/v1/courses/{course_id}/assignments/{assignment_id}/submissions", data=data
+        )
+        body = res.json()
+        if not isinstance(body, dict):
+            raise CanvasError("提出の応答の形が想定と違う")
         return body
 
     async def fetch_undated_items(self, course_id: int) -> list[PlannerItem]:

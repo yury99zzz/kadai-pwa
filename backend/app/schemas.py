@@ -223,3 +223,8 @@ class StudentNumberOut(BaseModel):
     """Canvas のログインID（大学のメールアドレス）の数字5桁。分からなければ None。"""
 
     student_number: str | None
+
+
+class SubmitOut(BaseModel):
+    submitted_files: int
+    submitted_at: datetime

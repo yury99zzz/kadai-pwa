@@ -142,7 +142,34 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return (await res.json()) as T
 }
 
+// PDF を Canvas の課題に提出する（連携している人だけ）。本文は FormData なので request を通さない
+async function submitAssignment(
+  id: string,
+  files: File[],
+): Promise<{ submitted_files: number; submitted_at: string }> {
+  const form = new FormData()
+  for (const f of files) form.append('files', f, f.name)
+  const res = await fetch(`/api/assignments/${encodeURIComponent(id)}/submit`, {
+    method: 'POST',
+    body: form,
+    credentials: 'include',
+  })
+  if (!res.ok) {
+    let detail = `提出に失敗しました（${res.status}）`
+    try {
+      const body = await res.json()
+      if (typeof body?.detail === 'string') detail = body.detail
+    } catch {
+      // JSON でないときはそのまま
+    }
+    throw new ApiError(res.status, detail)
+  }
+  return res.json()
+}
+
 export const api = {
+  submitAssignment,
+
   register: (inviteCode: string, displayName: string) =>
     request<Me>('/api/register', {
       method: 'POST',

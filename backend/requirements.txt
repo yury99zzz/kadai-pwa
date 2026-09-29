@@ -6,5 +6,6 @@ SQLAlchemy==2.0.36
 alembic==1.14.0
 APScheduler==3.11.0
 httpx==0.28.1
+python-multipart==0.0.20
 pywebpush==2.0.0
 cryptography==50.0.1

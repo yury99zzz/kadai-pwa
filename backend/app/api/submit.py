@@ -1,0 +1,130 @@
+"""アプリから Canvas に課題を提出する API（spec「提出用PDFの作成」）。
+
+連携している本人のトークンで、Canvas のアプリと同じ手順（アップロード→提出）で出す。
+- PDF はメモリ（大きい時は一時ファイル）で中継するだけで、保存もログ出力もしない
+- 提出のリクエストは1分ごとの取得より優先して Canvas に送る
+- 提出は取り消せない（出し直しはできる）ので、画面で確認してから呼ぶ
+"""
+
+from __future__ import annotations
+
+import logging
+import posixpath
+from datetime import datetime, timezone
+
+from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
+from sqlalchemy.orm import Session
+
+from ..canvas.client import CanvasAuthError, CanvasClient, CanvasError
+from ..canvas.token_crypto import TokenDecryptError, decrypt_token, is_available
+from ..config import get_settings
+from ..db import get_db
+from ..jobs.member_sync import invalidate
+from ..models import Assignment, CanvasLink, User, UserAssignmentState
+from ..schemas import SubmitOut
+from ..security import RateLimiter
+from .deps import get_current_user
+
+logger = logging.getLogger(__name__)
+router = APIRouter(prefix="/api/assignments", tags=["submit"])
+
+MAX_FILES = 20
+MAX_TOTAL_BYTES = 20 * 1024 * 1024
+# 同じ人の提出は1分に10回まで（連打・誤操作で履歴が増えないように）
+submit_limiter = RateLimiter(max_calls=10)
+
+
+def _client_factory(request: Request):  # noqa: ANN202
+    return getattr(request.app.state, "canvas_client_factory", None) or CanvasClient
+
+
+def _safe_name(name: str | None) -> str:
+    """ファイル名からフォルダの部分を落とし、長すぎる名前を弾く。"""
+    base = posixpath.basename((name or "").replace("\\", "/")).strip()
+    if not base.lower().endswith(".pdf") or len(base) > 200 or base in {".pdf"}:
+        raise HTTPException(status_code=400, detail="PDFのファイル名が正しくありません")
+    return base
+
+
+@router.post("/{assignment_id}/submit", response_model=SubmitOut)
+async def submit(
+    assignment_id: str,
+    request: Request,
+    files: list[UploadFile] = File(...),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> SubmitOut:
+    """PDF を Canvas の課題に提出する。"""
+    submit_limiter.check(f"user:{user.id}")
+    settings = get_settings()
+
+    assignment = db.get(Assignment, assignment_id)
+    if assignment is None or assignment.deleted_at is not None:
+        raise HTTPException(status_code=404, detail="課題が見つかりません")
+    kind, _, canvas_id = assignment_id.partition(":")
+    if kind != "assignment" or not canvas_id.isdigit():
+        raise HTTPException(status_code=400, detail="この課題はアプリから提出できません")
+
+    link = db.get(CanvasLink, user.id)
+    if link is None or link.status != "ok" or not is_available(settings.canvas_token_key):
+        raise HTTPException(
+            status_code=400,
+            detail="アプリから提出するにはCanvasとの連携が必要です（設定から連携できます）",
+        )
+
+    if not files or len(files) > MAX_FILES:
+        raise HTTPException(status_code=400, detail=f"ファイルは1〜{MAX_FILES}個にしてください")
+    payload: list[tuple[str, bytes]] = []
+    total = 0
+    for f in files:
+        name = _safe_name(f.filename)
+        data = await f.read(MAX_TOTAL_BYTES + 1 - total)
+        total += len(data)
+        if total > MAX_TOTAL_BYTES:
+            raise HTTPException(status_code=413, detail="ファイルが大きすぎます（合計20MBまで）")
+        if not data.startswith(b"%PDF-"):
+            raise HTTPException(status_code=400, detail="PDFではないファイルが含まれています")
+        payload.append((name, data))
+
+    try:
+        token = decrypt_token(link.token_enc, settings.canvas_token_key)
+    except TokenDecryptError:
+        invalidate(link, "トークンを復号できない（鍵が変わった可能性）")
+        db.commit()
+        raise HTTPException(status_code=400, detail="Canvasとの連携が切れています。設定から連携し直してください") from None
+
+    course_id, aid = assignment.course_id, int(canvas_id)
+    try:
+        async with _client_factory(request)(
+            settings.canvas_base_url_clean, token, priority=True
+        ) as client:
+            file_ids = [
+                await client.upload_submission_file(course_id, aid, name, data, "application/pdf")
+                for name, data in payload
+            ]
+            await client.submit_files(course_id, aid, file_ids)
+    except CanvasAuthError:
+        invalidate(link, "401：トークンが無効（提出時）")
+        db.commit()
+        raise HTTPException(
+            status_code=400, detail="Canvasとの連携が切れています。設定から連携し直してください"
+        ) from None
+    except CanvasError as e:
+        logger.warning("提出に失敗: user_id=%s assignment=%s: %s", user.id, assignment_id, str(e)[:120])
+        raise HTTPException(
+            status_code=502,
+            detail="Canvasに提出できませんでした（締切後で受け付けていない、ファイル形式の制限など）。"
+            "Canvasで提出状況を確認してください",
+        ) from None
+
+    # 提出できたので、その場で提出済みにする（Canvas の提出状況と同じ扱い）
+    now = datetime.now(timezone.utc)
+    state = db.get(UserAssignmentState, {"user_id": user.id, "assignment_id": assignment_id})
+    if state is None:
+        state = UserAssignmentState(user_id=user.id, assignment_id=assignment_id)
+        db.add(state)
+    state.done_at = now
+    state.done_source = "canvas"
+    db.commit()
+    logger.info("アプリから提出: user_id=%s assignment=%s files=%d", user.id, assignment_id, len(payload))
+    return SubmitOut(submitted_files=len(payload), submitted_at=now)

@@ -82,7 +82,7 @@ export default function AssignmentDetailPage() {
             </button>
           </div>
 
-          <SubmissionPdfCard key={item.id} item={item} />
+          <SubmissionPdfCard key={item.id} item={item} onSubmitted={() => void load()} />
 
           {item.form_urls.length > 0 && (
             <div className="card">
