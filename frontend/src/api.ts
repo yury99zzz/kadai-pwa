@@ -114,6 +114,8 @@ export type CanvasLink = {
   last_sync_at: string | null
   // トークンの期限（期限なし・まだ読めていなければ null）
   expires_at: string | null
+  // 運用者は .env のトークンで提出などができる（連携しなくてよい）
+  admin_token: boolean
   token_page_url: string | null
 }
 

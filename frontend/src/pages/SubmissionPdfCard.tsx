@@ -41,7 +41,7 @@ export default function SubmissionPdfCard({
     if (!open) return
     api
       .canvasLink()
-      .then((l) => setLinked(l.linked && l.status === 'ok'))
+      .then((l) => setLinked((l.linked && l.status === 'ok') || l.admin_token))
       .catch(() => setLinked(false))
   }, [open])
 

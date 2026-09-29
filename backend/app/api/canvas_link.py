@@ -24,6 +24,7 @@ from ..config import get_settings
 from ..db import SessionLocal, get_db
 from ..jobs.member_sync import remove_link, sync_member_now
 from ..jobs.token_expiry import read_expiry, set_link_expiry
+from .submit import uses_admin_token
 from ..models import CanvasLink, User
 from ..schemas import CanvasLinkOut, CanvasRefreshOut
 from ..security import RateLimiter, client_ip
@@ -56,7 +57,7 @@ def _session_factory(request: Request) -> Any:
     return getattr(request.app.state, "session_factory", None) or SessionLocal
 
 
-def _to_out(link: CanvasLink | None) -> CanvasLinkOut:
+def _to_out(link: CanvasLink | None, admin_token: bool = False) -> CanvasLinkOut:
     settings = get_settings()
     return CanvasLinkOut(
         available=bool(settings.canvas_base_url) and is_available(settings.canvas_token_key),
@@ -66,6 +67,7 @@ def _to_out(link: CanvasLink | None) -> CanvasLinkOut:
         initial_synced=link is not None and link.initial_synced_at is not None,
         last_sync_at=None if link is None else link.last_sync_at,
         expires_at=None if link is None else link.expires_at,
+        admin_token=admin_token,
         token_page_url=f"{settings.canvas_base_url_clean}/profile/settings"
         if settings.canvas_base_url
         else None,
@@ -92,7 +94,7 @@ def start_initial_sync(request: Request, user_id: int) -> None:
 def get_link(
     db: Session = Depends(get_db), user: User = Depends(get_current_user)
 ) -> CanvasLinkOut:
-    return _to_out(db.get(CanvasLink, user.id))
+    return _to_out(db.get(CanvasLink, user.id), uses_admin_token(db, user, get_settings()))
 
 
 @router.put("", response_model=CanvasLinkOut)

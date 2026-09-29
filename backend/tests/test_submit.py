@@ -147,9 +147,11 @@ class FakeCanvas:
         self.submits: list[tuple[int, int, list[int]]] = []
         self.error: Exception | None = None
         self.priority: list[bool] = []
+        self.tokens: list[str] = []
 
-    def __call__(self, _base: str, _token: str, priority: bool = False) -> FakeClient:
+    def __call__(self, _base: str, token: str, priority: bool = False) -> FakeClient:
         self.priority.append(priority)
+        self.tokens.append(token)
         return FakeClient(self)
 
 
@@ -297,3 +299,66 @@ def test_未登録では提出できない(client: TestClient) -> None:
     assert client.post("/api/assignments/assignment:20/submit", files=_files("a.pdf")).status_code == 401
 
 
+# --- 運用者は .env のトークンで提出できる（連携しなくてよい） ---
+
+
+def _admin_settings(monkeypatch: pytest.MonkeyPatch, token: str = "9999~envtokenenvtoken") -> None:
+    settings = lambda: Settings(  # noqa: E731
+        canvas_base_url="https://nu.instructure.com", canvas_token=token, canvas_token_key=KEY)
+    monkeypatch.setattr(submit_api, "get_settings", settings)
+    from app.api import canvas_link
+
+    monkeypatch.setattr(canvas_link, "get_settings", settings)
+
+
+def test_運用者は連携しなくてもenvのトークンで提出できる(
+    client: TestClient, db: Session, canvas: FakeCanvas, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _admin_settings(monkeypatch)  # client の最初の登録者が運用者
+    assert client.get("/api/me/canvas").json()["admin_token"] is True
+    res = client.post("/api/assignments/assignment:20/submit", files=_files("31203－Ｎｏ．１.pdf"))
+    assert res.status_code == 200, res.text
+    assert canvas.tokens == ["9999~envtokenenvtoken"]
+    assert db.get(CanvasLink, client.uid) is None  # type: ignore[attr-defined]
+
+
+def test_連携していれば運用者でも連携のトークンを使う(
+    client: TestClient, db: Session, canvas: FakeCanvas, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _admin_settings(monkeypatch)
+    _link(db, client.uid)  # type: ignore[attr-defined]
+    assert client.post("/api/assignments/assignment:20/submit", files=_files("a.pdf")).status_code == 200
+    assert canvas.tokens == [TOKEN]
+
+
+def test_メンバーはenvのトークンを使えない(
+    client: TestClient, db: Session, canvas: FakeCanvas, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _admin_settings(monkeypatch)
+    client.cookies.clear()
+    client.post("/api/register", json={"invite_code": "ABC123", "display_name": "友人"})
+    assert client.get("/api/me/canvas").json()["admin_token"] is False
+    res = client.post("/api/assignments/assignment:20/submit", files=_files("a.pdf"))
+    assert res.status_code == 400 and "連携" in res.json()["detail"]
+    assert canvas.tokens == []
+
+
+def test_運用者のトークンが無効ならenvでは提出しない(
+    client: TestClient, db: Session, canvas: FakeCanvas, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.jobs import state
+
+    _admin_settings(monkeypatch)
+    state.mark_token_invalid(db, True)
+    db.flush()
+    assert client.post("/api/assignments/assignment:20/submit", files=_files("a.pdf")).status_code == 400
+    assert canvas.tokens == []
+
+
+def test_envのトークンで401なら差し替えを案内する(
+    client: TestClient, db: Session, canvas: FakeCanvas, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _admin_settings(monkeypatch)
+    canvas.error = CanvasAuthError("401")
+    res = client.post("/api/assignments/assignment:20/submit", files=_files("a.pdf"))
+    assert res.status_code == 400 and ".env" in res.json()["detail"]

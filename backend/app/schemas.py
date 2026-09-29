@@ -219,6 +219,8 @@ class CanvasLinkOut(BaseModel):
     last_sync_at: datetime | None
     # トークンの期限（期限なし・まだ読めていなければ None）
     expires_at: datetime | None = None
+    # 運用者は .env のトークンで提出などができる（連携しなくてよい）
+    admin_token: bool = False
     # トークンを発行する Canvas の設定ページ
     token_page_url: str | None
 

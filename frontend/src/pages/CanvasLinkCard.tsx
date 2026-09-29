@@ -138,7 +138,13 @@ export default function CanvasLinkCard() {
         </div>
       )}
 
-      {showForm && (
+      {showForm && link.admin_token && (
+        <p className="notice" style={{ marginTop: 0 }}>
+          運用者は .env のCanvasトークンで、提出済みの自動判定やアプリからの提出ができます。連携は不要です。
+        </p>
+      )}
+
+      {showForm && !link.admin_token && (
         <>
           <p style={{ marginTop: 0 }}>
             連携すると、Canvasで提出した課題が自動で「提出済み」になります。

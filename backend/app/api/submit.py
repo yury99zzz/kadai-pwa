@@ -18,7 +18,8 @@ from sqlalchemy.orm import Session
 
 from ..canvas.client import CanvasAuthError, CanvasClient, CanvasError, parse_dt
 from ..canvas.token_crypto import TokenDecryptError, decrypt_token, is_available
-from ..config import get_settings
+from ..config import Settings, get_settings
+from ..jobs import state
 from ..db import get_db
 from ..jobs.member_sync import invalidate
 from ..models import Assignment, CanvasLink, User, UserAssignmentState
@@ -48,6 +49,33 @@ def _client_factory(request: Request):  # noqa: ANN202
     return getattr(request.app.state, "canvas_client_factory", None) or CanvasClient
 
 
+def uses_admin_token(db: Session, user: User, settings: Settings) -> bool:
+    """運用者が .env のトークン（本人の Canvas アカウント）を使えるか。連携しなくても提出できる。"""
+    return (
+        user.is_admin
+        and bool(settings.canvas_token)
+        and admin_user_id(db) == user.id
+        and not state.is_token_invalid(db)
+    )
+
+
+def _own_token(db: Session, user: User, settings: Settings) -> tuple[str | None, CanvasLink | None]:
+    """本人の Canvas のトークン。連携していればそのトークン、運用者なら .env のトークン。
+
+    戻り値は（トークン, 連携）。.env のトークンを使う時は連携が None。
+    連携のトークンを復号できなければ、その連携を切れた扱いにする（呼び出し側で確定する）。
+    """
+    link = db.get(CanvasLink, user.id)
+    if link is not None and link.status == "ok" and is_available(settings.canvas_token_key):
+        try:
+            return decrypt_token(link.token_enc, settings.canvas_token_key), link
+        except TokenDecryptError:
+            invalidate(link, "トークンを復号できない（鍵が変わった可能性）")
+    if uses_admin_token(db, user, settings):
+        return settings.canvas_token, None
+    return None, None
+
+
 def _safe_name(name: str | None) -> str:
     """ファイル名からフォルダの部分を落とし、長すぎる名前を弾く。"""
     base = posixpath.basename((name or "").replace("\\", "/")).strip()
@@ -75,8 +103,9 @@ async def submit(
     if kind != "assignment" or not canvas_id.isdigit():
         raise HTTPException(status_code=400, detail="この課題はアプリから提出できません")
 
-    link = db.get(CanvasLink, user.id)
-    if link is None or link.status != "ok" or not is_available(settings.canvas_token_key):
+    token, link = _own_token(db, user, settings)
+    if token is None:
+        await run_in_threadpool(db.commit)  # 復号できず切れた扱いにした時の記録
         raise HTTPException(
             status_code=400,
             detail="アプリから提出するにはCanvasとの連携が必要です（設定から連携できます）",
@@ -96,13 +125,6 @@ async def submit(
             raise HTTPException(status_code=400, detail="PDFではないファイルが含まれています")
         payload.append((name, data))
 
-    try:
-        token = decrypt_token(link.token_enc, settings.canvas_token_key)
-    except TokenDecryptError:
-        invalidate(link, "トークンを復号できない（鍵が変わった可能性）")
-        await run_in_threadpool(db.commit)
-        raise HTTPException(status_code=400, detail="Canvasとの連携が切れています。設定から連携し直してください") from None
-
     course_id, aid = assignment.course_id, int(canvas_id)
     try:
         async with _client_factory(request)(
@@ -114,6 +136,12 @@ async def submit(
             ]
             await client.submit_files(course_id, aid, file_ids)
     except CanvasAuthError:
+        if link is None:
+            # 運用者の .env のトークン。1分ごとの取得でも 401 になり、運用者に警告が届く
+            raise HTTPException(
+                status_code=400,
+                detail="運用者のCanvasトークンが無効です。.env の CANVAS_TOKEN を差し替えてください",
+            ) from None
         invalidate(link, "401：トークンが無効（提出時）")
         await run_in_threadpool(db.commit)
         raise HTTPException(
@@ -165,15 +193,7 @@ async def my_submission(
     if kind != "assignment" or not canvas_id.isdigit():
         return MySubmissionOut(available=False)
 
-    token: str | None = None
-    link = db.get(CanvasLink, user.id)
-    if link is not None and link.status == "ok" and is_available(settings.canvas_token_key):
-        try:
-            token = decrypt_token(link.token_enc, settings.canvas_token_key)
-        except TokenDecryptError:
-            token = None
-    if token is None and user.is_admin and settings.canvas_token and admin_user_id(db) == user.id:
-        token = settings.canvas_token
+    token, _ = _own_token(db, user, settings)
     if token is None:
         return MySubmissionOut(available=False)
 
