@@ -38,6 +38,10 @@ class CanvasAuthError(CanvasError):
     """401。トークンが無効なので取得を止める。"""
 
 
+class CanvasForbidden(CanvasError):
+    """403（レート制限以外）。先生が公開していない資料・見る権限がないもの。"""
+
+
 class CanvasRateLimited(CanvasError):
     """403 の Rate Limit Exceeded または 429。"""
 
@@ -167,6 +171,8 @@ class CanvasClient:
             res.status_code == 403 and "rate limit" in res.text.lower()
         ):
             raise CanvasRateLimited(f"レート制限: {res.status_code}")
+        if res.status_code == 403:
+            raise CanvasForbidden(f"403 {url}")
         if res.status_code >= 400:
             raise CanvasError(f"{res.status_code} {url}: {res.text[:200]}")
         return res
@@ -292,6 +298,20 @@ class CanvasClient:
             return None
         body = res.json()
         return body if isinstance(body, dict) else None
+
+    async def fetch_course_files(self, course_id: int) -> list[dict[str, Any]]:
+        """コースの「ファイル」（授業資料）。先生が公開していなければ CanvasForbidden。"""
+        return await self._get_all_pages(
+            f"/api/v1/courses/{course_id}/files", {"per_page": 100}
+        )
+
+    async def fetch_file(self, file_id: int) -> dict[str, Any]:
+        """ファイル1つの情報（期限付きのダウンロード URL を含む）。"""
+        res = await self._get(f"/api/v1/files/{file_id}")
+        body = res.json()
+        if not isinstance(body, dict):
+            raise CanvasError("ファイルの形が想定と違う")
+        return body
 
     async def fetch_my_submission(self, course_id: int, assignment_id: int) -> dict[str, Any]:
         """自分の提出（添付ファイル名・提出時刻・点数・コメント）。本人の分だけ。"""

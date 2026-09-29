@@ -45,6 +45,35 @@ export type Assignment = {
 
 export type AssignmentDetail = Assignment & { description: string | null }
 
+// 授業資料（Canvas のコースのファイル）
+export type Material = {
+  id: number
+  name: string
+  size: number | null
+  content_type: string | null
+  updated_at: string | null
+  locked: boolean
+}
+
+export type Materials = { available: boolean; reason: string | null; files: Material[] }
+
+// 資料を1つ取り出して File にする（共有メニューに渡すため）
+async function downloadMaterial(id: number, name: string): Promise<File> {
+  const res = await fetch(`/api/materials/${id}`, { credentials: 'include' })
+  if (!res.ok) {
+    let detail = `取り出せませんでした（${res.status}）`
+    try {
+      const body = await res.json()
+      if (typeof body?.detail === 'string') detail = body.detail
+    } catch {
+      // JSON でないときはそのまま
+    }
+    throw new ApiError(res.status, detail)
+  }
+  const blob = await res.blob()
+  return new File([blob], name, { type: blob.type || 'application/octet-stream' })
+}
+
 // Canvas での自分の提出（本人の分だけ）。見られない時は available が false
 export type MySubmission = {
   available: boolean
@@ -188,6 +217,8 @@ async function submitAssignment(
 
 export const api = {
   submitAssignment,
+  downloadMaterial,
+  materials: (courseId: number) => request<Materials>(`/api/courses/${courseId}/materials`),
 
   register: (inviteCode: string, displayName: string) =>
     request<Me>('/api/register', {

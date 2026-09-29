@@ -6,6 +6,7 @@ import { refreshPushSubscription } from './push'
 import AdminPage from './pages/AdminPage'
 import AssignmentDetailPage from './pages/AssignmentDetailPage'
 import CoursesPage from './pages/CoursesPage'
+import MaterialsPage from './pages/MaterialsPage'
 import HomePage from './pages/HomePage'
 import RegisterPage from './pages/RegisterPage'
 import SettingsPage from './pages/SettingsPage'
@@ -59,6 +60,7 @@ export default function App() {
           <Route path="/" element={<HomePage />} />
           <Route path="/a/:id" element={<AssignmentDetailPage />} />
           <Route path="/courses" element={<CoursesPage />} />
+          <Route path="/materials" element={<MaterialsPage />} />
           <Route path="/settings" element={<SettingsPage me={me} onChange={setMe} />} />
           <Route
             path="/admin"
@@ -76,6 +78,10 @@ export default function App() {
         <NavLink to="/courses">
           <span className="icon">🎓</span>
           コース
+        </NavLink>
+        <NavLink to="/materials">
+          <span className="icon">📄</span>
+          資料
         </NavLink>
         <NavLink to="/settings">
           <span className="icon">⚙️</span>

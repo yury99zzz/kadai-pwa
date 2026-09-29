@@ -256,3 +256,21 @@ class MySubmissionOut(BaseModel):
     grade: str | None = None
     score: float | None = None
     comments: list[SubmissionCommentOut] = []
+
+
+class MaterialOut(BaseModel):
+    id: int
+    name: str
+    size: int | None
+    content_type: str | None
+    updated_at: datetime | None
+    # 先生がロックしている・公開前で取り出せない
+    locked: bool
+
+
+class MaterialsOut(BaseModel):
+    """コースの授業資料。見られない時は available が偽で、理由を reason に入れる。"""
+
+    available: bool
+    reason: str | None = None
+    files: list[MaterialOut] = []
