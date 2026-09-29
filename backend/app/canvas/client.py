@@ -305,6 +305,21 @@ class CanvasClient:
             f"/api/v1/courses/{course_id}/files", {"per_page": 100}
         )
 
+    async def fetch_course_modules(self, course_id: int) -> list[dict[str, Any]]:
+        """コースのモジュール（講義ごとの資料の置き場所）と中の項目。
+
+        授業の配布資料はモジュールにだけ置かれ、「ファイル」の一覧には出てこないことがある。
+        項目が多いモジュールは items が省かれるので、その時は items_url から取る。
+        """
+        params = [("include[]", "items"), ("include[]", "content_details"), ("per_page", 50)]
+        modules = await self._get_all_pages(f"/api/v1/courses/{course_id}/modules", params)
+        for m in modules:
+            if m.get("items") is None and m.get("items_url"):
+                m["items"] = await self._get_all_pages(
+                    m["items_url"], [("include[]", "content_details"), ("per_page", 100)]
+                )
+        return modules
+
     async def fetch_file(self, file_id: int) -> dict[str, Any]:
         """ファイル1つの情報（期限付きのダウンロード URL を含む）。"""
         res = await self._get(f"/api/v1/files/{file_id}")

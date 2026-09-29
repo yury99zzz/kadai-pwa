@@ -29,6 +29,7 @@ PDF = "%PDF-1.7 資料".encode("utf-8")
 class FakeCanvas:
     def __init__(self) -> None:
         self.files: list[dict] = []
+        self.modules: list[dict] = []
         self.file: dict = {}
         self.forbidden = False
         self.tokens: list[str] = []
@@ -52,6 +53,11 @@ class FakeClient:
         if self.c.forbidden:
             raise CanvasForbidden("403")
         return self.c.files
+
+    async def fetch_course_modules(self, _cid: int) -> list[dict]:
+        if self.c.forbidden:
+            raise CanvasForbidden("403")
+        return self.c.modules
 
     async def fetch_file(self, _fid: int) -> dict:
         if self.c.forbidden:
@@ -117,8 +123,8 @@ def test_資料の一覧を新しい順に出し_ロック中は取り出せな�
     ]
     got = client.get("/api/courses/10/materials").json()
     assert got["available"] is True
-    assert [(f["name"], f["locked"]) for f in got["files"]] == [
-        ("未公開.docx", True), ("第01回.pdf", False), ("公式集.pdf", False)]
+    assert [(g["name"], [(f["name"], f["locked"]) for f in g["files"]]) for g in got["groups"]] == [
+        ("ファイル", [("未公開.docx", True), ("第01回.pdf", False), ("公式集.pdf", False)])]
     assert canvas.tokens == ["1234~tokentoken"]
 
 
@@ -174,3 +180,43 @@ def test_資料は1分に30回まで(client: TestClient, db: Session, canvas: Fa
     _link(db, client.uid)  # type: ignore[attr-defined]
     codes = [client.get("/api/courses/10/materials").status_code for _ in range(31)]
     assert codes[:30] == [200] * 30 and codes[30] == 429
+
+
+def test_モジュールにだけある配布資料も講義ごとに新しい順で出る(client: TestClient, db: Session, canvas: FakeCanvas) -> None:
+    """授業の配布資料は「ファイル」の一覧に出ず、モジュールにだけ置かれている（構造力学で確認）。"""
+    _link(db, client.uid)  # type: ignore[attr-defined]
+    canvas.files = [
+        {"id": 1, "display_name": "公式集.pdf", "size": 100, "url": "https://x/1", "updated_at": "2026-09-01T00:00:00Z"},
+        {"id": 2, "display_name": "提出の注意.pdf", "size": 50, "url": "https://x/2", "updated_at": "2026-09-02T00:00:00Z"},
+    ]
+    canvas.modules = [
+        {"name": "第０１回講義（09/25）", "items": [
+            {"type": "File", "content_id": 101, "title": "第０１回（学生配布）", "content_details": {"locked_for_user": False}},
+            {"type": "File", "content_id": 1, "title": "公式集", "content_details": {}},
+            {"type": "Quiz", "content_id": 5, "title": "テスト"},
+        ]},
+        {"name": "第０２回講義（09/29）", "items": [
+            {"type": "File", "content_id": 102, "title": "第０２回（学生配布）", "content_details": {}},
+            {"type": "File", "content_id": 103, "title": "第２－ｃ回解答", "content_details": {"locked_for_user": True}},
+        ]},
+    ]
+    got = client.get("/api/courses/10/materials").json()
+    assert [(g["name"], [(f["name"], f["locked"]) for f in g["files"]]) for g in got["groups"]] == [
+        ("第０２回講義（09/29）", [("第０２回（学生配布）", False), ("第２－ｃ回解答", True)]),
+        ("第０１回講義（09/25）", [("第０１回（学生配布）", False), ("公式集.pdf", False)]),
+        ("その他のファイル", [("提出の注意.pdf", False)]),
+    ]
+
+
+def test_ファイルの一覧が非公開でもモジュールは出す(client: TestClient, db: Session, canvas: FakeCanvas) -> None:
+    _link(db, client.uid)  # type: ignore[attr-defined]
+
+    class PartlyForbidden(FakeClient):
+        async def fetch_course_files(self, _cid: int) -> list[dict]:
+            raise CanvasForbidden("403")
+
+    canvas.modules = [{"name": "第０１回", "items": [{"type": "File", "content_id": 7, "title": "配布", "content_details": {}}]}]
+    app.state.canvas_client_factory = lambda _b, _t, priority=False: PartlyForbidden(canvas)
+    got = client.get("/api/courses/10/materials").json()
+    assert got["available"] is True
+    assert [g["name"] for g in got["groups"]] == ["第０１回"]

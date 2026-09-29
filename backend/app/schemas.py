@@ -268,9 +268,16 @@ class MaterialOut(BaseModel):
     locked: bool
 
 
+class MaterialGroupOut(BaseModel):
+    """モジュール（講義ごと）か「その他のファイル」。"""
+
+    name: str
+    files: list[MaterialOut]
+
+
 class MaterialsOut(BaseModel):
     """コースの授業資料。見られない時は available が偽で、理由を reason に入れる。"""
 
     available: bool
     reason: str | None = None
-    files: list[MaterialOut] = []
+    groups: list[MaterialGroupOut] = []

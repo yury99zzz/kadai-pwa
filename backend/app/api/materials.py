@@ -23,7 +23,7 @@ from ..canvas.client import CanvasAuthError, CanvasError, CanvasForbidden, parse
 from ..config import get_settings
 from ..db import get_db
 from ..models import Course, User
-from ..schemas import MaterialOut, MaterialsOut
+from ..schemas import MaterialGroupOut, MaterialOut, MaterialsOut
 from ..security import RateLimiter
 from .deps import get_current_user
 from .submit import _client_factory, _own_token
@@ -37,6 +37,35 @@ MAX_FILE_BYTES = 50 * 1024 * 1024
 materials_limiter = RateLimiter(max_calls=30)
 
 
+def _file_out(f: dict[str, Any]) -> MaterialOut:
+    return MaterialOut(
+        id=int(f["id"]),
+        name=f.get("display_name") or f.get("filename") or "(無題)",
+        size=f.get("size"),
+        content_type=f.get("content-type"),
+        updated_at=parse_dt(f.get("updated_at")),
+        # 先生がロックしている・公開前のファイルは取り出せない
+        locked=bool(f.get("locked_for_user") or f.get("locked") or not f.get("url")),
+    )
+
+
+def _module_file_out(item: dict[str, Any], known: dict[int, MaterialOut]) -> MaterialOut:
+    """モジュールの中のファイル。「ファイル」の一覧にもあれば、その詳しい情報を使う。"""
+    fid = int(item["content_id"])
+    if fid in known:
+        base = known[fid]
+        return base.model_copy(update={"locked": base.locked or bool((item.get("content_details") or {}).get("locked_for_user"))})
+    details = item.get("content_details") or {}
+    return MaterialOut(
+        id=fid,
+        name=item.get("title") or "(無題)",
+        size=details.get("size"),
+        content_type=None,
+        updated_at=None,
+        locked=bool(details.get("locked_for_user")),
+    )
+
+
 @router.get("/courses/{course_id}/materials", response_model=MaterialsOut)
 async def list_materials(
     course_id: int,
@@ -44,7 +73,11 @@ async def list_materials(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ) -> MaterialsOut:
-    """そのコースの資料（Canvas の「ファイル」）の一覧。新しい順。"""
+    """そのコースの資料。モジュール（講義ごと、新しい順）と、モジュールにない「ファイル」。
+
+    授業の配布資料はモジュールにだけ置かれることが多い（2026-09-29 構造力学で確認）ので、
+    両方を見る。どちらかを先生が公開していなくても、見られる方だけ出す。
+    """
     materials_limiter.check(f"user:{user.id}")
     settings = get_settings()
     course = db.get(Course, course_id)
@@ -54,33 +87,43 @@ async def list_materials(
     if token is None:
         return MaterialsOut(available=False, reason="Canvasと連携すると、授業資料を見られます（設定から連携できます）")
 
+    files: list[dict[str, Any]] | None = None
+    modules: list[dict[str, Any]] | None = None
     try:
         async with _client_factory(request)(
             settings.canvas_base_url_clean, token, priority=True
         ) as client:
-            raw = await client.fetch_course_files(course_id)
-    except CanvasForbidden:
-        return MaterialsOut(available=False, reason="このコースの資料は、先生が公開していないため見られません")
+            try:
+                files = await client.fetch_course_files(course_id)
+            except CanvasForbidden:
+                files = None
+            try:
+                modules = await client.fetch_course_modules(course_id)
+            except CanvasForbidden:
+                modules = None
     except CanvasAuthError:
         raise HTTPException(status_code=400, detail="Canvasとの連携が切れています。設定から連携し直してください") from None
     except CanvasError:
         raise HTTPException(status_code=502, detail="Canvasから資料の一覧を読めませんでした") from None
+    if files is None and modules is None:
+        return MaterialsOut(available=False, reason="このコースの資料は、先生が公開していないため見られません")
 
-    files = [
-        MaterialOut(
-            id=int(f["id"]),
-            name=f.get("display_name") or f.get("filename") or "(無題)",
-            size=f.get("size"),
-            content_type=f.get("content-type"),
-            updated_at=parse_dt(f.get("updated_at")),
-            # 先生がロックしている・公開前のファイルは取り出せない
-            locked=bool(f.get("locked_for_user") or f.get("locked") or not f.get("url")),
-        )
-        for f in raw
-        if f.get("id") is not None
-    ]
-    files.sort(key=lambda m: (m.updated_at is None, -(m.updated_at.timestamp() if m.updated_at else 0)))
-    return MaterialsOut(available=True, files=files)
+    known = {int(f["id"]): _file_out(f) for f in (files or []) if f.get("id") is not None}
+    groups: list[MaterialGroupOut] = []
+    in_modules: set[int] = set()
+    # 新しい講義が上に来るよう、モジュールは逆順（Canvas では古い順に並んでいる）
+    for m in reversed(modules or []):
+        items = [i for i in (m.get("items") or []) if i.get("type") == "File" and i.get("content_id")]
+        if not items:
+            continue
+        out = [_module_file_out(i, known) for i in items]
+        in_modules.update(f.id for f in out)
+        groups.append(MaterialGroupOut(name=m.get("name") or "モジュール", files=out))
+    rest = [f for fid, f in known.items() if fid not in in_modules]
+    rest.sort(key=lambda m: (m.updated_at is None, -(m.updated_at.timestamp() if m.updated_at else 0)))
+    if rest:
+        groups.append(MaterialGroupOut(name="その他のファイル" if groups else "ファイル", files=rest))
+    return MaterialsOut(available=True, groups=groups)
 
 
 async def _stream(url: str) -> AsyncIterator[bytes]:

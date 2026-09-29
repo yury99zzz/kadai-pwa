@@ -65,8 +65,16 @@ function CourseMaterials({ course }: { course: Course }) {
       {error && <div className="error">{error}</div>}
       {open && data === null && !error && <p className="muted">読み込み中…</p>}
       {data && !data.available && <p className="muted">{data.reason}</p>}
-      {data && data.available && data.files.length === 0 && <p className="muted">資料はありません。</p>}
-      {data?.available && data.files.map((f) => <MaterialRow key={f.id} file={f} />)}
+      {data && data.available && data.groups.length === 0 && <p className="muted">資料はありません。</p>}
+      {data?.available &&
+        data.groups.map((g) => (
+          <div key={g.name}>
+            <p className="section-label">{g.name}</p>
+            {g.files.map((f) => (
+              <MaterialRow key={`${g.name}-${f.id}`} file={f} />
+            ))}
+          </div>
+        ))}
     </details>
   )
 }

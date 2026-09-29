@@ -55,7 +55,12 @@ export type Material = {
   locked: boolean
 }
 
-export type Materials = { available: boolean; reason: string | null; files: Material[] }
+export type Materials = {
+  available: boolean
+  reason: string | null
+  // モジュール（講義ごと、新しい順）と、モジュールにない「その他のファイル」
+  groups: { name: string; files: Material[] }[]
+}
 
 // 資料を1つ取り出して File にする（共有メニューに渡すため）
 async function downloadMaterial(id: number, name: string): Promise<File> {
@@ -71,7 +76,11 @@ async function downloadMaterial(id: number, name: string): Promise<File> {
     throw new ApiError(res.status, detail)
   }
   const blob = await res.blob()
-  return new File([blob], name, { type: blob.type || 'application/octet-stream' })
+  // モジュールの項目名は拡張子がないことがあるので、サーバーが付けた本当のファイル名を使う
+  const cd = res.headers.get('Content-Disposition') ?? ''
+  const m = /filename\*=UTF-8''([^;]+)/i.exec(cd)
+  const fileName = m ? decodeURIComponent(m[1]) : name
+  return new File([blob], fileName, { type: blob.type || 'application/octet-stream' })
 }
 
 // Canvas での自分の提出（本人の分だけ）。見られない時は available が false
