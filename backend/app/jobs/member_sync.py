@@ -483,6 +483,8 @@ async def check_undated(
             db, db.get(Course, course_id), now, settings, client_factory, out,
             member_enabled=member_enabled,
         )
+        # 1コースごとに確定する（次のコースを Canvas に聞いている間、書き込みの錠を持たない）
+        db.commit()
 
 
 async def run_member_sync(

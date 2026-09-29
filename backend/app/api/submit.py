@@ -13,6 +13,7 @@ import posixpath
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from sqlalchemy.orm import Session
 
 from ..canvas.client import CanvasAuthError, CanvasClient, CanvasError
@@ -30,6 +31,11 @@ router = APIRouter(prefix="/api/assignments", tags=["submit"])
 
 MAX_FILES = 20
 MAX_TOTAL_BYTES = 20 * 1024 * 1024
+# async の API では、DB への書き込みを別スレッドで行う（run_in_threadpool）。
+# 1分ごとの取得ジョブは同じイベントループの上で、Canvas を待つ間も書き込みの錠を持っている。
+# ここでループを止めたまま書き込もうとすると、ジョブが先に進めず錠も外れないので、
+# busy_timeout（5秒）まで待って「database is locked」になる。別スレッドなら待つ間もジョブが進む
+
 # 同じ人の提出は1分に10回まで（連打・誤操作で履歴が増えないように）
 submit_limiter = RateLimiter(max_calls=10)
 
@@ -90,7 +96,7 @@ async def submit(
         token = decrypt_token(link.token_enc, settings.canvas_token_key)
     except TokenDecryptError:
         invalidate(link, "トークンを復号できない（鍵が変わった可能性）")
-        db.commit()
+        await run_in_threadpool(db.commit)
         raise HTTPException(status_code=400, detail="Canvasとの連携が切れています。設定から連携し直してください") from None
 
     course_id, aid = assignment.course_id, int(canvas_id)
@@ -105,7 +111,7 @@ async def submit(
             await client.submit_files(course_id, aid, file_ids)
     except CanvasAuthError:
         invalidate(link, "401：トークンが無効（提出時）")
-        db.commit()
+        await run_in_threadpool(db.commit)
         raise HTTPException(
             status_code=400, detail="Canvasとの連携が切れています。設定から連携し直してください"
         ) from None
@@ -119,12 +125,16 @@ async def submit(
 
     # 提出できたので、その場で提出済みにする（Canvas の提出状況と同じ扱い）
     now = datetime.now(timezone.utc)
-    state = db.get(UserAssignmentState, {"user_id": user.id, "assignment_id": assignment_id})
-    if state is None:
-        state = UserAssignmentState(user_id=user.id, assignment_id=assignment_id)
-        db.add(state)
-    state.done_at = now
-    state.done_source = "canvas"
-    db.commit()
+
+    def mark_done() -> None:
+        state = db.get(UserAssignmentState, {"user_id": user.id, "assignment_id": assignment_id})
+        if state is None:
+            state = UserAssignmentState(user_id=user.id, assignment_id=assignment_id)
+            db.add(state)
+        state.done_at = now
+        state.done_source = "canvas"
+        db.commit()
+
+    await run_in_threadpool(mark_done)
     logger.info("アプリから提出: user_id=%s assignment=%s files=%d", user.id, assignment_id, len(payload))
     return SubmitOut(submitted_files=len(payload), submitted_at=now)

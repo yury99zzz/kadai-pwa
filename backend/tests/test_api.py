@@ -39,6 +39,7 @@ def seed(db: Session) -> dict[str, object]:
     db.add(Invite(code="ABC123", max_uses=5))
     db.add(Course(id=1, name="測量学(3Q)", first_synced_at=NOW, is_default=True))
     db.add(Course(id=2, name="ガイダンス", first_synced_at=NOW, is_hidden=True))
+    db.flush()  # 課題より先にコースを入れる（外部キー）
     db.add(
         Assignment(
             id="assignment:10",

@@ -32,7 +32,10 @@ def migrated_engine(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Engine
     )
     assert result.returncode == 0, f"alembic upgrade head が失敗した:\n{result.stderr}"
 
-    engine = create_engine(url)
+    # 本番と同じ PRAGMA（外部キー有効・WAL・busy_timeout）で接続する
+    from app.db import create_db_engine
+
+    engine = create_db_engine(url)
     yield engine
     engine.dispose()
 

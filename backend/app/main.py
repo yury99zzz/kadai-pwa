@@ -28,7 +28,32 @@ from .models import Invite, User
 from .security import new_code
 
 logger = logging.getLogger(__name__)
-logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"
+logging.basicConfig(level=logging.INFO, format=LOG_FORMAT)
+
+
+def _setup_file_log() -> None:
+    """LOG_FILE があれば、ボリュームの中にもログを残す（5MB×5世代）。
+
+    Docker のログはコンテナを作り直すと消えるので、デプロイの前に起きたことを後から調べられるように。
+    """
+    import os
+    from logging.handlers import RotatingFileHandler
+
+    path = os.environ.get("LOG_FILE")
+    if not path:
+        return
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        handler = RotatingFileHandler(path, maxBytes=5 * 1024 * 1024, backupCount=5, encoding="utf-8")
+    except OSError:
+        logger.warning("ログのファイルを開けなかった: %s", path)
+        return
+    handler.setFormatter(logging.Formatter(LOG_FORMAT))
+    logging.getLogger().addHandler(handler)
+
+
+_setup_file_log()
 
 # 最終取得がこれより古いと /healthz が 503 を返す。
 # 取得間隔の延長は最大10分なので、延長中に誤警告は出ない（spec「運用・監視」）

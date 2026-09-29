@@ -205,6 +205,7 @@ def _linked_with_data(client: TestClient, db: Session) -> int:
     uid = register(client)
     client.put("/api/me/canvas", json={"token": TOKEN})
     db.add(Course(id=900, name="友人だけの科目", first_synced_at=NOW, admin_enrolled=False))
+    db.flush()  # 課題より先にコースを入れる（外部キー）
     from app.models import Assignment
 
     db.add(Assignment(id="assignment:900", course_id=900, type="assignment", title="t", first_seen_at=NOW))

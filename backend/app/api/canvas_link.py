@@ -14,6 +14,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi.concurrency import run_in_threadpool
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -29,6 +30,11 @@ from .deps import get_current_user
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/me/canvas", tags=["canvas"])
+
+# async の API では、DB への書き込みを別スレッドで行う（run_in_threadpool）。
+# 1分ごとの取得ジョブは同じイベントループの上で、Canvas を待つ間も書き込みの錠を持っている。
+# ここでループを止めたまま書き込もうとすると、ジョブが先に進めず錠も外れないので、
+# busy_timeout（5秒）まで待って「database is locked」になる。別スレッドなら待つ間もジョブが進む
 
 # 連携（トークンの確認）は同じIPから1分に10回まで。有効なトークンかを試す道具にさせない
 canvas_link_limiter = RateLimiter()
@@ -135,24 +141,30 @@ async def put_link(
             status_code=409, detail="このCanvasアカウントは別の人が連携しています"
         )
 
-    now = datetime.now(timezone.utc)
-    link = db.get(CanvasLink, user.id)
-    if link is not None and link.canvas_user_id != canvas_user_id:
-        # 別の Canvas アカウントに付け替える時は、前の受講コースと取得元の記録を消して最初から
-        remove_link(db, user.id)
-        link = None
-    if link is None:
-        link = CanvasLink(user_id=user.id, canvas_user_id=canvas_user_id, linked_at=now)
-        db.add(link)
-    link.token_enc = encrypt_token(token, settings.canvas_token_key)
-    link.auth_kind = "token"
-    link.status = "ok"
-    link.fail_count = 0
-    link.retry_after = None
-    link.last_error = None
-    link.invalid_notified_at = None
-    link.next_sync_at = None  # すぐ取得する
-    db.commit()
+    token_enc = encrypt_token(token, settings.canvas_token_key)
+
+    def save() -> CanvasLink:
+        now = datetime.now(timezone.utc)
+        link = db.get(CanvasLink, user.id)
+        if link is not None and link.canvas_user_id != canvas_user_id:
+            # 別の Canvas アカウントに付け替える時は、前の受講コースと取得元の記録を消して最初から
+            remove_link(db, user.id)
+            link = None
+        if link is None:
+            link = CanvasLink(user_id=user.id, canvas_user_id=canvas_user_id, linked_at=now)
+            db.add(link)
+        link.token_enc = token_enc
+        link.auth_kind = "token"
+        link.status = "ok"
+        link.fail_count = 0
+        link.retry_after = None
+        link.last_error = None
+        link.invalid_notified_at = None
+        link.next_sync_at = None  # すぐ取得する
+        db.commit()
+        return link
+
+    link = await run_in_threadpool(save)
     logger.info("Canvas と連携した: user_id=%s", user.id)
 
     start_initial_sync(request, user.id)
