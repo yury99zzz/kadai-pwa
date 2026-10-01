@@ -154,6 +154,8 @@ class AdminUserOut(BaseModel):
     created_at: datetime
     last_seen_at: datetime | None
     push_count: int
+    # 最後に通知が届いた日時（どの端末でも）。一度も届いていなければ None
+    last_push_at: datetime | None = None
     course_ids: list[int]
 
 

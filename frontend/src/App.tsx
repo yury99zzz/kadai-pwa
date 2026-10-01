@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { NavLink, Navigate, Route, Routes } from 'react-router-dom'
 
 import { ApiError, api, type Me } from './api'
+import NotifyBanner from './NotifyBanner'
 import { refreshPushSubscription } from './push'
 import AdminPage from './pages/AdminPage'
 import AssignmentDetailPage from './pages/AssignmentDetailPage'
@@ -14,10 +15,13 @@ import SettingsPage from './pages/SettingsPage'
 export default function App() {
   const [me, setMe] = useState<Me | null>(null)
   const [loading, setLoading] = useState(true)
+  // 登録済みの人がアプリを開いたか（登録した直後は「通知を許可する」の手順があるのでバナーを出さない）
+  const [openedRegistered, setOpenedRegistered] = useState(false)
 
   const reload = useCallback(async () => {
     try {
       setMe(await api.me())
+      setOpenedRegistered(true)
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) setMe(null)
       else throw e
@@ -30,10 +34,26 @@ export default function App() {
     void reload()
   }, [reload])
 
-  // アプリを開いた時に通知の送り先を確認し、サーバー側で消えていたら登録し直す
+  // アプリを開いた時に通知の送り先を確認し、サーバー側で消えていたら登録し直す。
+  // その後も送り先が1つもなければ、通知がオフになっていることを小さく知らせる
+  const [pushOff, setPushOff] = useState(false)
+  const meId = me?.id
   useEffect(() => {
-    if (me) void refreshPushSubscription()
-  }, [me])
+    if (meId === undefined || !openedRegistered) return
+    let cancelled = false
+    void (async () => {
+      try {
+        await refreshPushSubscription()
+        const fresh = await api.me()
+        if (!cancelled) setPushOff(fresh.push_count === 0)
+      } catch {
+        // 確かめられない時は出さない
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [meId, openedRegistered])
 
   if (loading) {
     return (
@@ -55,6 +75,7 @@ export default function App() {
 
   return (
     <>
+      <NotifyBanner show={pushOff} />
       <div className="app">
         <Routes>
           <Route path="/" element={<HomePage />} />

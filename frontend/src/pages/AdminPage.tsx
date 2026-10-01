@@ -250,7 +250,15 @@ export default function AdminPage() {
               </p>
               <div className="meta">
                 <span>登録 {formatFull(u.created_at)}</span>
-                <span>通知先 {u.push_count}件</span>
+                {u.push_count === 0 ? (
+                  <span className="badge warn">通知オフ</span>
+                ) : (
+                  <span>通知先 {u.push_count}件</span>
+                )}
+                <span>
+                  最後に通知が届いた：{u.last_push_at ? formatFull(u.last_push_at) : 'まだ'}
+                </span>
+                {u.last_seen_at && <span>最後に開いた：{formatFull(u.last_seen_at)}</span>}
                 <span>コース {u.course_ids.length}件</span>
               </div>
               <details style={{ marginTop: 8 }}>

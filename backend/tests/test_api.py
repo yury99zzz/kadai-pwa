@@ -423,3 +423,29 @@ def test_VAPID未設定ならテスト通知は503(client: TestClient, seed: dic
     register(client)
     assert client.post("/api/push/test").status_code == 503
     assert client.get("/api/push/vapid-public-key").status_code == 503
+
+
+def test_管理画面のメンバーに通知オフと最後に通知が届いた日時が出る(client: TestClient, db: Session, seed: dict) -> None:
+    from app.models import PushSubscription
+
+    admin = register(client, name="運用者")
+    client.cookies.clear()
+    member = register(client, name="友人")
+    sent_at = NOW - timedelta(hours=3)
+    db.add(PushSubscription(user_id=admin["id"], endpoint="https://example.test/a", p256dh="k", auth="a",
+                            last_success_at=sent_at))
+    db.flush()
+    client.cookies.clear()
+    # 運用者でログインし直す（ワンタイムコードは使わず、セッションを作り直す）
+    from app.models import UserSession
+    from app.security import hash_token, new_session_token
+
+    token = new_session_token()
+    db.add(UserSession(user_id=admin["id"], token_hash=hash_token(token)))
+    db.flush()
+    client.cookies.set("session", token)
+    users = {u["display_name"]: u for u in client.get("/api/admin/users").json()}
+    assert users["運用者"]["push_count"] == 1
+    assert users["運用者"]["last_push_at"] is not None
+    assert users["友人"]["push_count"] == 0 and users["友人"]["last_push_at"] is None
+    assert member["id"] == users["友人"]["id"]

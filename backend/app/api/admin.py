@@ -145,6 +145,13 @@ def list_users(db: Session = Depends(get_db)) -> list[AdminUserOut]:
             select(PushSubscription.user_id, func.count()).group_by(PushSubscription.user_id)
         ).all()
     )
+    last_push = dict(
+        db.execute(
+            select(PushSubscription.user_id, func.max(PushSubscription.last_success_at)).group_by(
+                PushSubscription.user_id
+            )
+        ).all()
+    )
     course_ids: dict[int, list[int]] = {}
     for user_id, course_id in db.execute(
         select(UserCourse.user_id, UserCourse.course_id)
@@ -160,6 +167,7 @@ def list_users(db: Session = Depends(get_db)) -> list[AdminUserOut]:
             created_at=u.created_at,
             last_seen_at=u.last_seen_at,
             push_count=push_counts.get(u.id, 0),
+            last_push_at=last_push.get(u.id),
             course_ids=sorted(course_ids.get(u.id, [])),
         )
         for u in users

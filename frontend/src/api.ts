@@ -131,6 +131,7 @@ export type AdminUser = {
   created_at: string
   last_seen_at: string | null
   push_count: number
+  last_push_at: string | null
   course_ids: number[]
 }
 
