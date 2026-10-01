@@ -644,3 +644,53 @@ def test_正常なら警告しない(db: Session) -> None:
     db.add(User(display_name="運用者", is_admin=True, created_at=jst(2026, 9, 1)))
     db.flush()
     assert notify_admins(db, jst(2026, 9, 28, 12), lambda *a, **k: (1, 0)) == 0
+
+
+# --- 保留中に提出済み・ミュートにした課題（2026-10-01 本番で見つけた） ---
+
+
+def _held_24h_at_midnight(world) -> tuple:
+    """深夜0時に「24時間前」を保留した状態を作る（締切は翌日の深夜0時前）。"""
+    db = world["db"]
+    due = jst(2026, 10, 1, 23, 59)
+    a = add_assignment(db, due_at=due)
+    midnight = jst(2026, 10, 1, 0, 0)
+    sender = FakeSender()
+    notify_once(db, midnight, sender)
+    assert sender.calls == []
+    assert [(n.kind, n.status) for n in db.query(Notification).all()] == [("24h", "held")]
+    return db, a, sender
+
+
+@pytest.mark.parametrize("change", ["done", "muted", "unselected"])
+def test_保留中に提出済みやミュートにした課題は朝に送らない(world, change: str) -> None:
+    db, a, sender = _held_24h_at_midnight(world)
+    user = world["user"]
+    if change == "unselected":
+        db.query(UserCourse).filter_by(user_id=user.id, course_id=1).delete()
+    else:
+        db.add(UserAssignmentState(user_id=user.id, assignment_id=a.id,
+                                   done_at=jst(2026, 10, 1, 6) if change == "done" else None,
+                                   muted_at=jst(2026, 10, 1, 6) if change == "muted" else None))
+    db.flush()
+    notify_once(db, jst(2026, 10, 1, 7, 0), sender)
+    assert sender.calls == []
+    assert [n.status for n in db.query(Notification).all()] == ["skipped"]
+
+
+def test_保留中に何もしていなければ朝に送る(world) -> None:
+    db, _a, sender = _held_24h_at_midnight(world)
+    notify_once(db, jst(2026, 10, 1, 7, 0), sender)
+    assert len(sender.calls) == 1
+    assert [n.status for n in db.query(Notification).all()] == ["sent"]
+
+
+def test_送り先がなくなった人の保留は締切を過ぎたら残さない(world) -> None:
+    db, _a, sender = _held_24h_at_midnight(world)
+    db.query(PushSubscription).filter_by(user_id=world["user"].id).delete()
+    db.flush()
+    notify_once(db, jst(2026, 10, 1, 7, 0), sender)
+    assert [n.status for n in db.query(Notification).all()] == ["held"]  # 締切前はそのまま
+    notify_once(db, jst(2026, 10, 2, 0, 1), sender)
+    assert [n.status for n in db.query(Notification).all()] == ["skipped"]
+    assert sender.calls == []

@@ -478,10 +478,18 @@ def _held_candidates(db: Session, user: User, now: datetime) -> list[Candidate]:
         if row.kind in ("1h", "3h", "24h", "mismatch") and assignment.due_at and assignment.due_at <= now:
             row.status = "skipped"
             continue
+        state = db.get(UserAssignmentState, {"user_id": user.id, "assignment_id": assignment.id})
         # 出したつもり：保留している間に Canvas で提出していたら送らない
         if row.kind == "mismatch":
-            state = db.get(UserAssignmentState, {"user_id": user.id, "assignment_id": assignment.id})
             if not canvas_unsubmitted(db, user, assignment, state):
+                row.status = "skipped"
+                continue
+        # 保留している間に提出済み・ミュートにした、またはコースを外した課題は送らない
+        # （深夜0時に保留した「24時間前」を、朝6時に提出した後の7時に送ってしまわないように）
+        elif row.kind in ("new", "unlock", "1h", "3h", "24h"):
+            done_or_muted = state is not None and (state.done_at is not None or state.muted_at is not None)
+            selected = db.get(UserCourse, {"user_id": user.id, "course_id": assignment.course_id})
+            if done_or_muted or selected is None:
                 row.status = "skipped"
                 continue
         course = db.get(Course, assignment.course_id)
@@ -499,6 +507,21 @@ def _held_candidates(db: Session, user: User, now: datetime) -> list[Candidate]:
     return result
 
 
+def _expire_stale_held(db: Session, now: datetime) -> None:
+    """締切を過ぎた保留を送信済み扱い（skipped）にする。送り先がない人の分も含めて。"""
+    rows = db.execute(
+        select(Notification)
+        .join(Assignment, Assignment.id == Notification.assignment_id)
+        .where(
+            Notification.status == "held",
+            Assignment.due_at.is_not(None),
+            Assignment.due_at <= now,
+        )
+    ).scalars().all()
+    for row in rows:
+        row.status = "skipped"
+
+
 def notify_once(
     db: Session,
     now: datetime,
@@ -513,6 +536,9 @@ def notify_once(
         return send_to_user(db_, user_id, title=title, body=body, url=url)
 
     send = sender or default_sender
+
+    # 送り先がなくなった人の保留は送られないまま残るので、締切を過ぎたものは送信済み扱いにする
+    _expire_stale_held(db, now)
 
     users = db.execute(select(User)).scalars().all()
     # 通知の送り先がまだない人（登録した直後で「通知を許可する」の前など）は判定しない。
