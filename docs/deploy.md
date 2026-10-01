@@ -87,10 +87,20 @@ VAPID_PRIVATE_KEY=<手元の .env からコピー>
 VAPID_SUBJECT=mailto:<自分のメール>
 SESSION_SECRET=<openssl rand -hex 32 の出力>
 DOMAIN=<サブドメイン>.duckdns.org
+# メンバーの Canvas 連携のトークンを暗号化する鍵（Fernet）
+CANVAS_TOKEN_KEY=<下の注意を参照>
+# 省略可（初期値のままでよい）
+# MEMBER_SYNC_INTERVAL_SEC=900
+# UNDATED_CHECK_ALL=true
 ```
 
 > **VAPID 鍵は作り直さない。** 作り直すと全員の通知登録が無効になる。
 > 手元の `.env` にあるものをそのまま使い、別の場所にもバックアップしておく。
+>
+> **CANVAS_TOKEN_KEY も作り直さない。** 作り直すと、Canvas と連携している全員の連携が切れる
+> （トークンを復号できなくなる）。引っ越しの時は前の `.env` の値をそのまま使う。
+> 初めて作る時だけ `docker compose exec backend python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`
+> で作り、表示された値を手元（パスワード管理アプリなど）にも控える。
 
 ## 6. 起動
 
@@ -135,14 +145,14 @@ curl https://<サブドメイン>.duckdns.org/healthz
 
 ```sh
 chmod +x scripts/backup.sh
-./scripts/backup.sh          # 手動で1回試す
+sudo ./scripts/backup.sh     # 手動で1回試す（backups/ は root 所有になるので sudo）
 ls -lh backups/
 ```
 
 毎日 4:30 に流す：
 
 ```sh
-( crontab -l 2>/dev/null; echo "30 4 * * * cd ~/kadai-pwa && ./scripts/backup.sh >> ~/kadai-backup.log 2>&1" ) | crontab -
+( crontab -l 2>/dev/null; echo "30 4 * * * cd ~/kadai-pwa && sudo ./scripts/backup.sh >> ~/kadai-backup.log 2>&1" ) | crontab -
 ```
 
 Object Storage にも送る場合は、`oci` CLI を設定してから `OCI_BUCKET` を渡す：
@@ -177,3 +187,36 @@ docker compose up -d --build
 - 手元からの push は `GIT_SSH_COMMAND="ssh -i ~/.ssh/oracle_kadai_pwa" git push oracle master`
 - 画面の古い版のファイル（assets）は14日残る。デプロイ前から開いている画面が、PDF を作る部品などを読み込めるように
 - 大きな変更の前は `sudo ./scripts/backup.sh` でバックアップを取る（backups/ は root 所有なので sudo が必要）
+
+## 11. 別の VM へ引っ越す（AMD → ARM など）
+
+DuckDNS の名前（URL）は変わらないので、**メンバーの通知の登録・ログイン・Canvas 連携はそのまま使える**。
+止まるのは、古い VM のアプリを止めてから新しい VM で動くまでの数分。
+
+### 引っ越しで持っていくもの
+| もの | どこにあるか | 注意 |
+|---|---|---|
+| DB | 古い VM の Docker ボリューム `kadai-pwa_db_data`（`/data/app.db`） | アプリを止めてから `.backup` で取る |
+| `.env` | 古い VM の `~/kadai-pwa/.env` | **VAPID 鍵と CANVAS_TOKEN_KEY を作り直さない**ためにそのまま持っていく |
+| コード | 古い VM のベアリポジトリ `~/kadai-pwa.git` | 手元の PC にも同じものがあるので、新しい VM にベアリポジトリを作って push し直す |
+| DuckDNS の更新スクリプト | 古い VM の `~/duckdns/duck.sh` | 新しい VM に置き、古い VM の cron からは外す |
+| アプリのログ | ボリュームの `/data/logs/` | 必要なら DB と一緒に持っていく（なくても動く） |
+
+### 手順
+1. **新しい VM を用意する**：同じ鍵（`oracle_kadai_pwa`）で SSH できること。同じサブネットなら VCN のセキュリティ・リストは設定済み。
+   VM の中で「2. ファイアウォール」と「4. Docker」を行う。ARM（24GB）ならスワップは不要、1GB の VM なら必須
+2. **コードを置く**：新しい VM で `git init --bare ~/kadai-pwa.git`。手元の PC で
+   `git remote set-url oracle ubuntu@<新しいIP>:/home/ubuntu/kadai-pwa.git` → `GIT_SSH_COMMAND="ssh -i ~/.ssh/oracle_kadai_pwa" git push oracle master`。
+   新しい VM で `git clone ~/kadai-pwa.git ~/kadai-pwa`
+3. **`.env` を移す**：古い VM の `.env` を、ssh 越しに新しい VM の `~/kadai-pwa/.env` へ写し、`chmod 600` にする
+   （中身はチャットや画面に出さない）
+4. **古い VM のアプリを止めて、最後のバックアップを取る**：古い VM で `sudo docker compose stop backend` → `sudo ./scripts/backup.sh`。
+   ここから新しい VM で動くまでが停止時間
+5. **新しい VM に DB を戻す**：最新の `backups/app-*.db.gz` を新しい VM に写し、「9. バックアップ」の「復元」の手順でボリュームに入れる
+6. **DuckDNS を新しい VM に向ける**：古い VM の crontab から `duck.sh` の行を外す → `duck.sh` を新しい VM に置いて cron に登録し、1回手で実行する
+   （`ip=` を空にしているので、実行した VM の IP に向く）
+7. **新しい VM で起動する**：`sudo docker compose up -d --build`。Caddy が新しく証明書を取る（DNS が向いてから数十秒）
+8. **確認**：`/healthz` が ok、管理画面に入れる（ログインが続いている）、テスト通知が届く、1分ごとの取得が動いている、Canvas 連携の人の取得が動いている
+9. **新しい VM の cron**：DuckDNS（5分おき）と毎日のバックアップ（`sudo` 付き）を登録する
+10. **後片付け**：数日様子を見てから古い VM を終了（起動ボリュームも削除）。ARM の自動取得（`~/arm-retry`）を使った場合は、
+    cron の行を消し、コンソールの「API キー」からその鍵を削除する
