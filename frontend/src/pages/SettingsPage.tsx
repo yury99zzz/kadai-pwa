@@ -234,6 +234,10 @@ export default function SettingsPage({ me, onChange }: { me: Me; onChange: (me: 
           登録を削除する
         </button>
       </div>
+
+      <p className="muted center" style={{ fontSize: 12 }} id="app-version">
+        アプリの版：{__BUILD_TIME__}
+      </p>
     </>
   )
 }

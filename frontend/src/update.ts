@@ -29,6 +29,9 @@ export function setupAutoUpdate(): void {
     else pending = true
   })
 
+  // 起動した時にも新しい版を確かめる（見つかれば開いた直後なのでその場で読み込み直す）
+  void navigator.serviceWorker.getRegistration().then((r) => r?.update().catch(() => undefined))
+
   document.addEventListener('visibilitychange', () => {
     if (pending) {
       reload()

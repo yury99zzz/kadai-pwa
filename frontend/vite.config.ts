@@ -2,7 +2,11 @@ import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
 
+// 画面の版（ビルドした日時、日本時間）。設定画面に出し、古い版のままか分かるようにする
+const BUILD_TIME = new Date().toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo', hour12: false })
+
 export default defineConfig({
+  define: { __BUILD_TIME__: JSON.stringify(BUILD_TIME) },
   plugins: [
     react(),
     VitePWA({

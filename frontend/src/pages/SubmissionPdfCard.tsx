@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 
 import { api, type AssignmentDetail } from './../api'
 import { StaleAppError, photoToPdf } from './../pdf'
@@ -31,19 +31,24 @@ export default function SubmissionPdfCard({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
-  // Canvas と連携していれば、アプリから直接提出できる
-  const [linked, setLinked] = useState(false)
+  // アプリから直接提出できるか。確かめ終わるまでは決めない（失敗した時に黙って共有に
+  // 切り替えると、提出のつもりで共有メニュー（印刷など）が開いてしまう）
+  const [mode, setMode] = useState<'checking' | 'direct' | 'share' | 'error'>('checking')
   const [submitting, setSubmitting] = useState(false)
   // 提出が終わった PDF は二度出さない（出し直す時は写真を選び直す）
   const [submitted, setSubmitted] = useState(false)
 
-  useEffect(() => {
-    if (!open) return
+  const checkMode = useCallback(() => {
+    setMode('checking')
     api
       .canvasLink()
-      .then((l) => setLinked((l.linked && l.status === 'ok') || l.admin_token))
-      .catch(() => setLinked(false))
-  }, [open])
+      .then((l) => setMode((l.linked && l.status === 'ok') || l.admin_token ? 'direct' : 'share'))
+      .catch(() => setMode('error'))
+  }, [])
+
+  useEffect(() => {
+    if (open) checkMode()
+  }, [open, checkMode])
 
 
   const previews = useMemo(() => photos.map((p) => URL.createObjectURL(p)), [photos])
@@ -105,7 +110,11 @@ export default function SubmissionPdfCard({
     setError(null)
     try {
       await navigator.share({ files: pdfs })
-      setNotice('共有しました。Canvasのアプリで提出先の課題を選んで提出してください。')
+      setNotice(
+        mode === 'share'
+          ? '共有しました。Canvasのアプリで提出先の課題を選んで提出してください。'
+          : 'ほかのアプリに送りました。',
+      )
     } catch (e) {
       // 共有をキャンセルした時は何も出さない
       if (e instanceof DOMException && e.name === 'AbortError') return
@@ -248,29 +257,48 @@ export default function SubmissionPdfCard({
         >
           {busy ? 'PDFを作成中…' : `① PDFを作る（${photos.length}ファイル）`}
         </button>
-        {pdfs && linked && !submitted && (
-          <button className="primary" disabled={submitting} onClick={() => void submitToCanvas()}>
+        {pdfs && mode === 'checking' && <button disabled>確認中…</button>}
+        {pdfs && mode === 'direct' && !submitted && (
+          <button
+            className="primary"
+            id="submit-to-canvas"
+            disabled={submitting}
+            onClick={() => void submitToCanvas()}
+          >
             {submitting ? '提出中…' : '② Canvasに提出する'}
           </button>
         )}
-        {canShare && (
-          <button className={linked ? '' : 'primary'} disabled={submitting} onClick={() => void share()}>
-            {linked ? '共有する' : '② 共有する（Canvasへ）'}
+        {pdfs && mode === 'share' && canShare && (
+          <button className="primary" onClick={() => void share()}>
+            ② Canvasのアプリで提出する（共有メニュー）
           </button>
         )}
       </div>
-      {pdfs && !linked && (
+      {pdfs && mode === 'error' && (
+        <div className="error">
+          Canvasとの連携の状態を確かめられませんでした。
+          <button style={{ marginLeft: 8 }} onClick={checkMode}>
+            もう一度確かめる
+          </button>
+        </div>
+      )}
+      {pdfs && mode === 'share' && (
         <p className="muted" style={{ marginBottom: 0 }}>
-          設定でCanvasと連携すると、アプリから直接提出できます。
+          共有メニューで「Canvas Student」を選び、提出先の課題を選んでください。設定でCanvasと
+          連携すると、このアプリから直接提出できます。
         </p>
       )}
 
       {pdfs && (
         <div style={{ marginTop: 10 }}>
+          {/* 提出とは別の操作（印刷・保存）。提出のボタンと間違えないように分けて置く */}
+          {canShare && mode !== 'share' && (
+            <button style={{ marginBottom: 6 }} disabled={submitting} onClick={() => void share()}>
+              ほかのアプリに送る（印刷・保存）
+            </button>
+          )}
           <p className="muted" style={{ margin: '0 0 4px' }}>
-            {canShare
-              ? '「共有する」でCanvasのアプリを選ぶと、そのまま提出できます。保存だけしたい時は：'
-              : 'この端末では共有メニューが使えないので、1つずつ保存してください：'}
+            {canShare ? '保存だけしたい時は：' : 'この端末では共有メニューが使えないので、1つずつ保存してください：'}
           </p>
           {pdfs.map((f) => (
             <div key={f.name}>
