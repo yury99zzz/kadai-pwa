@@ -278,6 +278,8 @@ class FakeClient:
         pass
 
     async def fetch_my_submission(self, _c: int, _a: int) -> dict:
+        if getattr(self.c, "sub_error", None) is not None:
+            raise self.c.sub_error
         return self.c.sub
 
 
@@ -346,6 +348,19 @@ def test_自分の提出を見られる_採点は公開されてから(client: T
     client.canvas.sub = {**client.canvas.sub, "posted_at": "2026-09-30T00:00:00Z", "grade": "10", "score": 10.0}  # type: ignore[attr-defined]
     got = client.get("/api/assignments/assignment:1/my-submission").json()
     assert (got["grade"], got["score"]) == ("10", 10.0)
+
+
+@pytest.mark.parametrize("exc", ["forbidden", "not_found"])
+def test_受講していないコースなど自分の提出がない時は欄を出さない(client: TestClient, db: Session, exc: str) -> None:
+    from app.canvas.client import CanvasForbidden, CanvasNotFound
+
+    uid = client.uid  # type: ignore[attr-defined]
+    db.add(CanvasLink(user_id=uid, token_enc=encrypt_token("tok", KEY), canvas_user_id=9))
+    db.flush()
+    client.canvas.sub_error = CanvasForbidden("401") if exc == "forbidden" else CanvasNotFound("404")  # type: ignore[attr-defined]
+    res = client.get("/api/assignments/assignment:1/my-submission")
+    assert res.status_code == 200 and res.json()["available"] is False
+    assert db.get(CanvasLink, uid).status == "ok"
 
 
 def test_採点などの通知をオフにできる(client: TestClient) -> None:

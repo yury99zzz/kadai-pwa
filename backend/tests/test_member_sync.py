@@ -14,7 +14,7 @@ from cryptography.fernet import Fernet
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.canvas.client import CanvasAuthError, CanvasError, PlannerItem
+from app.canvas.client import CanvasAuthError, CanvasError, CanvasForbidden, PlannerItem
 from app.canvas.token_crypto import encrypt_token
 from app.config import Settings
 from app.jobs import member_sync, notify
@@ -327,6 +327,16 @@ def test_401なら連携を切れた扱いにして本人に1回だけ知らせ�
     # 切れた人は取得しない
     run(session_factory, canvas, NOW + timedelta(hours=1))
     assert [c for c in canvas.calls if c[0] == "tok-a"] == [("tok-a", "courses", None)]
+
+
+def test_権限がない401では連携を切らない(db: Session, session_factory: sessionmaker, canvas: FakeCanvas, base: dict) -> None:
+    uid = base["a"]
+    link(db, uid, "tok-a")
+    canvas.errors["tok-a"] = CanvasForbidden("401（権限がない）")
+    out = run(session_factory, canvas)
+    assert out.invalidated == []
+    lk = db.get(CanvasLink, uid)
+    assert lk.status == "ok" and lk.fail_count == 1
 
 
 def test_復号できなければ切れた扱い(db: Session, session_factory: sessionmaker, canvas: FakeCanvas, base: dict) -> None:

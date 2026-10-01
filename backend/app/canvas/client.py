@@ -42,6 +42,10 @@ class CanvasForbidden(CanvasError):
     """403（レート制限以外）。先生が公開していない資料・見る権限がないもの。"""
 
 
+class CanvasNotFound(CanvasError):
+    """404。受講していないコース・消えた課題など。"""
+
+
 class CanvasRateLimited(CanvasError):
     """403 の Rate Limit Exceeded または 429。"""
 
@@ -166,6 +170,11 @@ class CanvasClient:
                 raise CanvasError(f"通信に失敗した: {e}") from e
 
         if res.status_code == 401:
+            # Canvas は「権限がない」（締切後のロック・受講していないコースなど）でも 401 を返す。
+            # これをトークン無効と取り違えると、連携を切ったり取得を止めたりしてしまうので、
+            # 本文に「user not authorized」とはっきりある時だけ権限がない扱いにする。
+            if "user not authorized" in res.text.lower():
+                raise CanvasForbidden(f"401（権限がない） {url}")
             raise CanvasAuthError("401 Unauthorized。Canvas トークンが無効")
         if res.status_code == 429 or (
             res.status_code == 403 and "rate limit" in res.text.lower()
@@ -173,6 +182,8 @@ class CanvasClient:
             raise CanvasRateLimited(f"レート制限: {res.status_code}")
         if res.status_code == 403:
             raise CanvasForbidden(f"403 {url}")
+        if res.status_code == 404:
+            raise CanvasNotFound(f"404 {url}")
         if res.status_code >= 400:
             raise CanvasError(f"{res.status_code} {url}: {res.text[:200]}")
         return res

@@ -18,7 +18,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from app.api import submit as submit_api
-from app.canvas.client import CanvasAuthError, CanvasClient, CanvasError
+from app.canvas.client import CanvasAuthError, CanvasClient, CanvasError, CanvasForbidden
 from app.canvas.token_crypto import encrypt_token
 from app.config import Settings
 from app.db import get_db
@@ -278,6 +278,15 @@ def test_401なら連携を切れた扱いにする(client: TestClient, db: Sess
     res = client.post("/api/assignments/assignment:20/submit", files=_files("a.pdf"))
     assert res.status_code == 400 and "連携が切れています" in res.json()["detail"]
     assert db.get(CanvasLink, client.uid).status == "invalid"  # type: ignore[attr-defined]
+
+
+def test_権限がない401では連携を切らない(client: TestClient, db: Session, canvas: FakeCanvas) -> None:
+    """締切後のロックなどで Canvas が「user not authorized」の 401 を返しても、トークンは有効。"""
+    _link(db, client.uid)  # type: ignore[attr-defined]
+    canvas.error = CanvasForbidden("401（権限がない）")
+    res = client.post("/api/assignments/assignment:20/submit", files=_files("a.pdf"))
+    assert res.status_code == 502 and "締切後" in res.json()["detail"]
+    assert db.get(CanvasLink, client.uid).status == "ok"  # type: ignore[attr-defined]
 
 
 def test_Canvasが受け付けなければ502で提出済みにしない(client: TestClient, db: Session, canvas: FakeCanvas) -> None:

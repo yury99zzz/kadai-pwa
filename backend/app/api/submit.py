@@ -16,7 +16,14 @@ from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from sqlalchemy.orm import Session
 
-from ..canvas.client import CanvasAuthError, CanvasClient, CanvasError, parse_dt
+from ..canvas.client import (
+    CanvasAuthError,
+    CanvasClient,
+    CanvasError,
+    CanvasForbidden,
+    CanvasNotFound,
+    parse_dt,
+)
 from ..canvas.token_crypto import TokenDecryptError, decrypt_token, is_available
 from ..config import Settings, get_settings
 from ..jobs import state
@@ -202,6 +209,9 @@ async def my_submission(
             settings.canvas_base_url_clean, token, priority=True
         ) as client:
             sub = await client.fetch_my_submission(assignment.course_id, int(canvas_id))
+    except (CanvasForbidden, CanvasNotFound):
+        # 受講していないコースの課題など、自分の提出がそもそもない時は欄を出さない
+        return MySubmissionOut(available=False)
     except CanvasError:
         raise HTTPException(status_code=502, detail="Canvasから提出を読めませんでした") from None
 

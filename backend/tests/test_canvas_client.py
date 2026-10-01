@@ -10,6 +10,8 @@ import pytest
 
 from app.canvas.client import (
     CanvasAuthError,
+    CanvasForbidden,
+    CanvasNotFound,
     CanvasClient,
     CanvasError,
     CanvasRateLimited,
@@ -156,9 +158,13 @@ def test_同時には送らない() -> None:
     ("status", "body", "expected"),
     [
         (401, "Unauthorized", CanvasAuthError),
+        (401, '{"errors":[{"message":"Invalid access token."}]}', CanvasAuthError),
+        # 権限がない時も Canvas は 401 を返す。トークン無効と取り違えない
+        (401, '{"status":"unauthorized","errors":[{"message":"user not authorized to perform that action"}]}', CanvasForbidden),
         (429, "Too Many Requests", CanvasRateLimited),
         (403, "403 Forbidden (Rate Limit Exceeded)", CanvasRateLimited),
         (403, "権限がない", CanvasError),
+        (404, '{"errors":[{"message":"The specified resource does not exist."}]}', CanvasNotFound),
         (500, "Internal Server Error", CanvasError),
     ],
 )
