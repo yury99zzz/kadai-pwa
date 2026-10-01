@@ -196,7 +196,8 @@ DuckDNS の名前（URL）は変わらないので、**メンバーの通知の�
 ### 引っ越しで持っていくもの
 | もの | どこにあるか | 注意 |
 |---|---|---|
-| DB | 古い VM の Docker ボリューム `kadai-pwa_db_data`（`/data/app.db`） | アプリを止めてから `.backup` で取る |
+| DB | 古い VM の Docker ボリューム `kadai-pwa_db_data`（`/data/app.db`） | アプリを止めてから `.backup` で取る（下の手順4） |
+| 証明書 | 古い VM の Docker ボリューム `kadai-pwa_caddy_data` | 持っていけば新しい VM ですぐ HTTPS になる（なくても自動で取り直す） |
 | `.env` | 古い VM の `~/kadai-pwa/.env` | **VAPID 鍵と CANVAS_TOKEN_KEY を作り直さない**ためにそのまま持っていく |
 | コード | 古い VM のベアリポジトリ `~/kadai-pwa.git` | 手元の PC にも同じものがあるので、新しい VM にベアリポジトリを作って push し直す |
 | DuckDNS の更新スクリプト | 古い VM の `~/duckdns/duck.sh` | 新しい VM に置き、古い VM の cron からは外す |
@@ -210,13 +211,25 @@ DuckDNS の名前（URL）は変わらないので、**メンバーの通知の�
    新しい VM で `git clone ~/kadai-pwa.git ~/kadai-pwa`
 3. **`.env` を移す**：古い VM の `.env` を、ssh 越しに新しい VM の `~/kadai-pwa/.env` へ写し、`chmod 600` にする
    （中身はチャットや画面に出さない）
-4. **古い VM のアプリを止めて、最後のバックアップを取る**：古い VM で `sudo docker compose stop backend` → `sudo ./scripts/backup.sh`。
-   ここから新しい VM で動くまでが停止時間
-5. **新しい VM に DB を戻す**：最新の `backups/app-*.db.gz` を新しい VM に写し、「9. バックアップ」の「復元」の手順でボリュームに入れる
+4. **古い VM のアプリを止めて、DB を写し取る**：ここから新しい VM で動くまでが停止時間。
+   `scripts/backup.sh` は動いているコンテナの中で写すので、**止めた後には使えない**。止めた後は同じイメージを一時的に動かして写す：
+   ```sh
+   sudo docker compose stop backend
+   sudo docker compose run --rm --no-deps -T backend python -c "import sqlite3; s=sqlite3.connect('/data/app.db'); d=sqlite3.connect('/data/migrate.db'); s.backup(d)"
+   sudo tar -C /var/lib/docker/volumes/kadai-pwa_db_data/_data -czf backups/migrate-data.tgz migrate.db logs
+   sudo tar -C /var/lib/docker/volumes/kadai-pwa_caddy_data/_data -czf backups/migrate-caddy.tgz .
+   ```
+5. **新しい VM に戻す**：2つの tgz を新しい VM に写し、`sudo docker compose create`（ボリュームを作るだけで起動しない）→
+   `kadai-pwa_db_data` に展開して `migrate.db` を `app.db` に改名、`kadai-pwa_caddy_data` にも展開する
 6. **DuckDNS を新しい VM に向ける**：古い VM の crontab から `duck.sh` の行を外す → `duck.sh` を新しい VM に置いて cron に登録し、1回手で実行する
    （`ip=` を空にしているので、実行した VM の IP に向く）
 7. **新しい VM で起動する**：`sudo docker compose up -d --build`。Caddy が新しく証明書を取る（DNS が向いてから数十秒）
 8. **確認**：`/healthz` が ok、管理画面に入れる（ログインが続いている）、テスト通知が届く、1分ごとの取得が動いている、Canvas 連携の人の取得が動いている
 9. **新しい VM の cron**：DuckDNS（5分おき）と毎日のバックアップ（`sudo` 付き）を登録する
-10. **後片付け**：数日様子を見てから古い VM を終了（起動ボリュームも削除）。ARM の自動取得（`~/arm-retry`）を使った場合は、
+10. **手元の PC**：`git remote set-url oracle ubuntu@<新しいIP>:/home/ubuntu/kadai-pwa.git`（手順2でまだなら）
+11. **後片付け**：数日様子を見てから古い VM を終了（起動ボリュームも削除）。ARM の自動取得（`~/arm-retry`）を使った場合は、
     cron の行を消し、コンソールの「API キー」からその鍵を削除する
+
+### 記録
+- 2026-10-02 0:37〜0:39（JST）に AMD（150.230.218.138）から ARM（141.147.178.122、4 OCPU・24GB）へ引っ越した。停止は約2分。
+  新しい VM の時刻も UTC のまま（cron の 4:30 は日本時間 13:30）

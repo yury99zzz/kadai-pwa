@@ -395,7 +395,7 @@ CaddyがHTTPSとPWAの画面を受け持ち、`/api`だけをFastAPIに渡す。
 | 実行環境 | Docker Compose（`restart: unless-stopped`） | VMの再起動後に自動で復帰。権限の問題が起きない |
 | ホスティング | Oracle Cloud Always Free（東京リージョン、ARM。作れなければAMDの小型VM） | 期限なしで無料。従量課金アカウントにしてアイドル回収を避ける |
 
-実際の構成（2026-09-28）：東京リージョンのARM（A1.Flex）は容量不足で確保できなかったため、**AMDの`VM.Standard.E2.1.Micro`（1 OCPU・メモリ1GB）**で稼働している。メモリが少ないので**スワップを2GB追加**しており、これがないと画面（Vite）のビルドが落ちる。ドメインはDuckDNSに紐づけているため、後でARMが取れたらIPを張り替えるだけで移行でき、メンバーの通知登録は無効にならない。パブリックIPはまだ予約（Reserved）にしていないので、DuckDNSを5分ごとに更新するcronで追随させている。
+実際の構成（2026-10-02から）：東京リージョンの**ARM（`VM.Standard.A1.Flex`、4 OCPU・メモリ24GB・起動ボリューム50GB、Ubuntu 24.04 aarch64）**で稼働している。最初（2026-09-28）はARMが容量不足で取れず、AMDの`VM.Standard.E2.1.Micro`（1 OCPU・1GB、スワップ2GB追加）で動かしていた。従量課金（PAYG）にアップグレードしたうえでVM上のcronから5分おきに作成を試し、10/1に取れたので引っ越した（docs/deploy.md「11」）。ドメインはDuckDNSなので、URLは変わらずメンバーの通知登録もそのまま使えた。パブリックIPはまだ予約（Reserved）にしていないので、DuckDNSを5分ごとに更新するcronで追随させている。
 | ドメイン | DuckDNS（無料）。VMのパブリックIPは予約して固定する | Web PushはHTTPSが必須。通知の登録はURLに紐づくため、IPが変わってもURLが変わらない名前を使う（sslip.ioはIPが変わるとURLも変わり、全員の再登録が必要になる） |
 
 uvicornは**ワーカー1つ**で起動する。複数にするとスケジューラも複数動き、通知が二重に送られる。
