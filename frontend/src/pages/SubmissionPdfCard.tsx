@@ -200,7 +200,7 @@ export default function SubmissionPdfCard({
 
       <label className="field">
         <span>
-          写真を選ぶ（{limit === 1 ? '1枚' : '何枚でも。1枚目から順にＮｏ．１、２…'}）
+          写真を選ぶ（{limit === 1 ? '1枚' : '何枚でも。2枚以上なら1枚目から順にＮｏ．１、２…'}）
         </span>
         <input
           type="file"

@@ -1,6 +1,6 @@
 // 提出用PDFのファイル名（spec「提出用PDFの作成」）。
 // 構造力学の先生のルール：
-//   授業内演習 … 学生番号下5桁－第〇回－Ｎｏ．〇（写真1枚につき1ファイル、Ｎｏ．は何枚目か）
+//   授業内演習 … 学生番号下5桁－第〇回（写真1枚につき1ファイル。2枚以上の時だけ末尾に－Ｎｏ．〇＝何枚目か）
 //   課題       … 学生番号下5桁－Ｎｏ．〇（課題番号。1つの提出先に1枚）
 // 学生番号以外は全角（ルールのPDFの例と同じ形）。
 
@@ -53,10 +53,13 @@ export function buildFileNames(studentNumber: string, sub: SubmissionKind, count
   if (sub.kind === 'kadai') {
     return [`${studentNumber}－Ｎｏ．${toFullWidthNumber(sub.no)}`]
   }
+  const base = `${studentNumber}－第${toFullWidthNumber(sub.lecture)}回`
+  // 何枚目かを付けるのは「解答が複数ページにわたる場合」だけ（ルールのPDFの本文）
+  if (count === 1) return [base]
   return Array.from(
     { length: count },
     (_, i) =>
-      `${studentNumber}－第${toFullWidthNumber(sub.lecture)}回－Ｎｏ．${toFullWidthNumber(i + 1)}`,
+      `${base}－Ｎｏ．${toFullWidthNumber(i + 1)}`,
   )
 }
 

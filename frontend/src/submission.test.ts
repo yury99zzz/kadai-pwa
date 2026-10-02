@@ -38,11 +38,15 @@ describe('parseSubmission', () => {
 })
 
 describe('buildFileNames', () => {
-  it('演習は1枚ごとに末尾のＮｏ．が変わる（ルールのPDFの例と同じ形）', () => {
+  it('演習が2枚以上なら1枚ごとに末尾のＮｏ．が変わる（ルールのPDFの例と同じ形）', () => {
     expect(buildFileNames('31356', { kind: 'exercise', lecture: 3 }, 2)).toEqual([
       '31356－第３回－Ｎｏ．１',
       '31356－第３回－Ｎｏ．２',
     ])
+  })
+
+  it('演習が1枚だけの時は末尾にＮｏ．を付けない（複数ページの時だけ何枚目かを付ける）', () => {
+    expect(buildFileNames('31356', { kind: 'exercise', lecture: 3 }, 1)).toEqual(['31356－第３回'])
   })
 
   it('2桁の回数・枚数も全角', () => {
