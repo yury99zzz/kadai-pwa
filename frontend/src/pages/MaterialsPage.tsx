@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 
 import { api, type Course, type Material, type Materials, type UnblockedMaterial } from './../api'
 import { formatFull } from './../time'
@@ -44,7 +45,15 @@ function sizeText(size: number | null): string {
 }
 
 function CourseMaterials({ course }: { course: Course }) {
-  const [open, setOpen] = useState(false)
+  // 閲覧画面から「戻る」で帰った時に、開いていたコースがそのまま開いているように覚えておく
+  const storageKey = `kadai.materials.open.${course.id}`
+  const [open, setOpen] = useState(() => {
+    try {
+      return sessionStorage.getItem(storageKey) === '1'
+    } catch {
+      return false
+    }
+  })
   const [data, setData] = useState<Materials | null>(null)
   const [error, setError] = useState<string | null>(null)
 
@@ -59,7 +68,19 @@ function CourseMaterials({ course }: { course: Course }) {
   }, [open, course.id])
 
   return (
-    <details className="card" onToggle={(e) => setOpen((e.target as HTMLDetailsElement).open)}>
+    <details
+      className="card"
+      open={open}
+      onToggle={(e) => {
+        const isOpen = (e.target as HTMLDetailsElement).open
+        setOpen(isOpen)
+        try {
+          sessionStorage.setItem(storageKey, isOpen ? '1' : '0')
+        } catch {
+          // 覚えられなくても動く
+        }
+      }}
+    >
       <summary style={{ cursor: 'pointer', fontWeight: 600 }}>
         {course.name}
         {course.is_current && <span className="badge ok" style={{ marginLeft: 6 }}>今のQ</span>}
@@ -92,7 +113,8 @@ function CourseMaterials({ course }: { course: Course }) {
 }
 
 // 解答表示版。サーバーに保存してあるので、取り出す手間なしにそのまま開ける。
-// 「開く」は新しいタブで開く（ホーム画面のアプリの中で開くと、戻るボタンがなくて戻れなくなる）
+// 「開く」はアプリの中の閲覧画面（上に「← 戻る」がある）で開く。PDF を直接開くと、
+// ホーム画面のアプリ（iPhone）では戻るボタンがなくて戻れなくなる。保存・共有は閲覧画面の右上
 function UnblockedRow({ file }: { file: UnblockedMaterial }) {
   return (
     <div className="row" style={{ flexWrap: 'wrap', alignItems: 'center' }}>
@@ -104,12 +126,9 @@ function UnblockedRow({ file }: { file: UnblockedMaterial }) {
           {`・${formatFull(file.updated_at)}`}
         </span>
       </span>
-      <a className="btn primary" href={`/api/unblocked/${file.id}`} target="_blank" rel="noopener">
+      <Link className="btn primary" to={`/materials/view/${file.id}?n=${encodeURIComponent(file.name)}`}>
         開く
-      </a>
-      <a className="btn" href={`/api/unblocked/${file.id}?download=1`}>
-        保存
-      </a>
+      </Link>
     </div>
   )
 }

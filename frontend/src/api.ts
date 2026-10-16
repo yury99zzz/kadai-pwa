@@ -73,7 +73,16 @@ export type Materials = {
 
 // 資料を1つ取り出して File にする（共有メニューに渡すため）
 async function downloadMaterial(id: number, name: string): Promise<File> {
-  const res = await fetch(`/api/materials/${id}`, { credentials: 'include' })
+  return downloadFile(`/api/materials/${id}`, name)
+}
+
+// 解答表示版（サーバーに保存してある PDF）を File にする
+async function downloadUnblocked(id: number, name: string): Promise<File> {
+  return downloadFile(`/api/unblocked/${id}`, name)
+}
+
+async function downloadFile(url: string, name: string): Promise<File> {
+  const res = await fetch(url, { credentials: 'include' })
   if (!res.ok) {
     let detail = `取り出せませんでした（${res.status}）`
     try {
@@ -237,6 +246,7 @@ async function submitAssignment(
 export const api = {
   submitAssignment,
   downloadMaterial,
+  downloadUnblocked,
   materials: (courseId: number) => request<Materials>(`/api/courses/${courseId}/materials`),
 
   register: (inviteCode: string, displayName: string) =>

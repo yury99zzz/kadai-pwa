@@ -41,6 +41,8 @@ export default defineConfig({
       injectManifest: {
         // API は絶対にキャッシュしない
         globPatterns: ['**/*.{js,css,html,png,svg,woff2}'],
+        // PDF を描くライブラリは大きいので、最初の読み込みで先にキャッシュしない（開いた時に読む）
+        globIgnores: ['**/pdfjs-*.js', '**/pdf.worker*.js'],
       },
       devOptions: { enabled: false },
     }),
@@ -51,5 +53,9 @@ export default defineConfig({
       '/healthz': { target: 'http://127.0.0.1:8000', changeOrigin: true },
     },
   },
-  build: { outDir: 'dist', emptyOutDir: true },
+  build: {
+    outDir: 'dist',
+    emptyOutDir: true,
+    rollupOptions: { output: { manualChunks: { pdfjs: ['pdfjs-dist'] } } },
+  },
 })

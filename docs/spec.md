@@ -257,7 +257,7 @@ Canvasのドメインとトークンは環境変数（`CANVAS_BASE_URL`、`CANVA
 - ロックが解除されている（`locked_for_user`でない）PDFが新しい・更新されている時だけ、取り出して処理する。処理は`unblock_pdf.py`と同じ（白で塗りつぶす図形→赤枠の線、のペアをページとフォームXObjectの描画命令から削除。PyMuPDF）。図形は四角形のほか、直線と曲線をつないだ自由な形（第8回の「2行にまたがる枠」）と、塗りの`f*`にも対応する。**見つけ方を直したら`ALGORITHM_VERSION`を上げる**と、処理済みの資料も次の5分で作り直される（更新日時が同じでも）。**元のPDFは保存しない**（Canvasにある）。削除できるブロックが0個のもの・PDFでないもの・スキャン画像のPDFは「解答表示版なし」として記録し、同じ版を何度も処理しない
 - 保存先は`/data/materials/<CanvasのファイルID>.pdf`（Dockerボリューム）。Canvasのファイル名はディスクのパスに使わない。50MBまで
 - 見られるのは**そのコースを選んでいるメンバー**（連携していなくてもよい）。ほかの人の提出状況や名前は出ない
-- `GET /api/courses/{id}/materials`の応答に`unblocked`（解答表示版の一覧）を足す。`GET /api/unblocked/{file_id}`でPDFを返す：既定は**その場で表示**（`Content-Disposition: inline`）、`?download=1`で保存。`Content-Type`はPDF固定、`nosniff`を付ける（`Content-Security-Policy: sandbox`は付けない。付けるとChromeがPDFをその場で表示できなくなる）。画面の「開く」は新しいタブで開く（ホーム画面のアプリの中で開くと戻れなくなるため）
+- `GET /api/courses/{id}/materials`の応答に`unblocked`（解答表示版の一覧）を足す。`GET /api/unblocked/{file_id}`でPDFを返す：既定は**その場で表示**（`Content-Disposition: inline`）、`?download=1`で保存。`Content-Type`はPDF固定、`nosniff`を付ける（`Content-Security-Policy: sandbox`は付けない。付けるとChromeがPDFをその場で表示できなくなる）。画面の「開く」は**アプリの中の閲覧画面**（`/materials/view/{id}`）で開く。ホーム画面のアプリ（iPhone）は、スコープ内のPDFを直接開くと戻るボタンがなく、左端のスワイプでしか戻れないため。閲覧画面は上に「← 戻る」・ファイル名・「共有・保存」の帯を付け、PDF.js（`pdfjs-dist`）でページを画面に近づいた順に描く（描く大きさは画面の幅。解像度は2倍まで）。PDF.jsは大きいので、この画面を開いた時だけ読み込み、Service Workerの先読みには入れない。戻った時に、開いていたコースの欄はそのまま開いている
 - 著作物の再配布にあたるので、見せるのは同じ授業のメンバーに限り、URLだけでは見られない（ログインが必要）
 - PDFを作る部品（pdf-lib）は、ボタンを押した時だけ読み込む
 - **アプリから直接提出（Canvasと連携している人だけ）：** 「② Canvasに提出する」で、本人のトークンを使い、Canvasのアプリと同じ手順（提出用のアップロード先を聞く→保存用サーバーに送る→ファイルIDで提出）で出す（`POST /api/assignments/{id}/submit`、2026-09-29追加）

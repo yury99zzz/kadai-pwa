@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useState } from 'react'
 import { NavLink, Navigate, Route, Routes } from 'react-router-dom'
 
 import { ApiError, api, type Me } from './api'
@@ -11,6 +11,9 @@ import MaterialsPage from './pages/MaterialsPage'
 import HomePage from './pages/HomePage'
 import RegisterPage from './pages/RegisterPage'
 import SettingsPage from './pages/SettingsPage'
+
+// PDF を描くライブラリ（大きい）は、解答表示版を開いた時だけ読み込む
+const PdfViewerPage = lazy(() => import('./pages/PdfViewerPage'))
 
 export default function App() {
   const [me, setMe] = useState<Me | null>(null)
@@ -82,6 +85,14 @@ export default function App() {
           <Route path="/a/:id" element={<AssignmentDetailPage />} />
           <Route path="/courses" element={<CoursesPage />} />
           <Route path="/materials" element={<MaterialsPage />} />
+          <Route
+            path="/materials/view/:id"
+            element={
+              <Suspense fallback={<p className="muted">読み込み中…</p>}>
+                <PdfViewerPage />
+              </Suspense>
+            }
+          />
           <Route path="/settings" element={<SettingsPage me={me} onChange={setMe} />} />
           <Route
             path="/admin"
