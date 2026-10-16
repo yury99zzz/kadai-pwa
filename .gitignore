@@ -36,3 +36,6 @@ scripts/out/
 
 # tsc の中間ファイル
 *.tsbuildinfo
+
+# 解答表示版の保存先（ローカルで動かした時）
+backend/materials/

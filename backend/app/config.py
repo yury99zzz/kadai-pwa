@@ -25,6 +25,11 @@ class Settings(BaseSettings):
     # false：1分に1コースずつ順番に（問い合わせは減るが、気づくまで「コース数」分かかる）
     undated_check_all: bool = True
 
+    # 解答表示版（先生の目隠しを外した授業資料）。対象のコースID（カンマ区切り）。空なら何もしない
+    unblock_course_ids: str = ""
+    # 保存先。Docker では /data/materials（ボリューム）
+    materials_dir: str = "./materials"
+
     # Web Push（VAPID）
     vapid_public_key: str = ""
     vapid_private_key: str = ""
@@ -36,6 +41,15 @@ class Settings(BaseSettings):
 
     # DB。Docker では /data/app.db をボリュームに置く
     database_url: str = "sqlite:///./app.db"
+
+    @property
+    def unblock_course_id_list(self) -> list[int]:
+        out: list[int] = []
+        for part in self.unblock_course_ids.split(","):
+            part = part.strip()
+            if part.isdigit():
+                out.append(int(part))
+        return out
 
     @property
     def canvas_base_url_clean(self) -> str:

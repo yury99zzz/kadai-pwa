@@ -10,7 +10,7 @@ import asyncio
 import logging
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from fastapi import Depends, FastAPI, Response
@@ -23,6 +23,7 @@ from .jobs import state
 from .jobs.notify import run_notify_job
 from .jobs.member_sync import run_member_sync
 from .jobs.sync import run_sync_job
+from .jobs.unblock import run_unblock_job
 from .locks import sync_job_lock
 from .models import Invite, User
 from .security import new_code
@@ -101,6 +102,14 @@ async def _sync_job(session_factory: Callable[[], Session]) -> None:
         await asyncio.to_thread(_notify_job, session_factory)
 
 
+async def _unblock_job(session_factory: Callable[[], Session]) -> None:
+    """5分ごとの解答表示版の作成。例外は必ず内側で処理する。"""
+    try:
+        await run_unblock_job(session_factory)
+    except Exception:  # noqa: BLE001 - ジョブが死ぬとスケジューラが止まるので握る
+        logger.exception("解答表示版のジョブで想定外の例外")
+
+
 def _notify_job(session_factory: Callable[[], Session]) -> None:
     """1分ごとの通知判定。DB だけを見る（Canvas には問い合わせない）。"""
     try:
@@ -148,6 +157,18 @@ async def lifespan(app_: FastAPI) -> AsyncIterator[None]:
         # その回が飛ばされていた。1分以内に気づく要件のため、30秒までの遅れなら実行する
         misfire_grace_time=30,
     )
+    if settings.unblock_course_id_list:
+        scheduler.add_job(
+            _unblock_job,
+            "interval",
+            args=[session_factory],
+            minutes=5,
+            id="unblock",
+            max_instances=1,
+            coalesce=True,
+            misfire_grace_time=60,
+            next_run_time=datetime.now(timezone.utc) + timedelta(seconds=20),
+        )
     scheduler.start()
     try:
         yield

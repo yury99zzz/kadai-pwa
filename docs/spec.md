@@ -248,6 +248,16 @@ Canvasのドメインとトークンは環境変数（`CANVAS_BASE_URL`、`CANVA
 - 写真の加工（傾き補正・スキャン風）はしない。ただし次の2つだけ行う：ブラウザで描き直して向きの情報（EXIF）どおりにする（そのままPDFに入れるとiPhoneの写真は横倒しになる。HEICもJPEGになる）／iPhoneのSafariが一度に描ける上限（約1,670万画素）を超える写真（24MP・48MP）だけ、比率を保ったまま上限に収める（切り取らない）
 - 学生番号の下5桁は本人が手入力し、端末の中にだけ保存する（例：25B31203 → 31203）。当初はCanvasのログインID（大学のメールアドレス）の数字5桁から自動で入れていたが、メールの数字は「入学年2桁＋学生番号の末尾3桁」（25B31203 → 25203）で下5桁ではなく、全員分が間違った番号になったためやめた（2026-09-29）。自動で入った番号が残らないよう、端末の保存場所を新しくして全員に入れ直してもらった
 - iPhoneの共有メニューはボタンを押した直後でないと開けないので、「① PDFを作る」「② 共有する」の2段階にする。共有メニューからCanvasのアプリを選んで提出する。共有できない端末では1つずつ保存する
+
+### 解答表示版（先生の目隠しを外した資料。2026-10-16追加）
+構造力学の配布資料は、空欄の上に**白い四角（赤枠つき）を重ねただけ**で、下の文字はPDFに残っている。ロックが解除された資料から、その四角だけを取り除いた版をサーバーに保存し、アプリで見られるようにする（Discordには置かない。サーバーなら期限なし・サイズ制限なしで、スマホでそのまま表示もできる）。
+
+- 対象コースは`.env`の`UNBLOCK_COURSE_IDS`（CanvasのコースIDをカンマ区切り。空なら何もしない）。運用者のトークンで、**5分ごと**に対象コースのモジュールと「ファイル」を見る（Canvasへの問い合わせは1つずつ、錠は共通。失敗した資料は2倍ずつ間隔を延ばす、最大2時間）
+- ロックが解除されている（`locked_for_user`でない）PDFが新しい・更新されている時だけ、取り出して処理する。処理は`unblock_pdf.py`と同じ（白で塗りつぶす図形→赤枠の線、のペアをページとフォームXObjectの描画命令から削除。PyMuPDF）。**元のPDFは保存しない**（Canvasにある）。削除できるブロックが0個のもの・PDFでないもの・スキャン画像のPDFは「解答表示版なし」として記録し、同じ版を何度も処理しない
+- 保存先は`/data/materials/<CanvasのファイルID>.pdf`（Dockerボリューム）。Canvasのファイル名はディスクのパスに使わない。50MBまで
+- 見られるのは**そのコースを選んでいるメンバー**（連携していなくてもよい）。ほかの人の提出状況や名前は出ない
+- `GET /api/courses/{id}/materials`の応答に`unblocked`（解答表示版の一覧）を足す。`GET /api/unblocked/{file_id}`でPDFを返す：既定は**その場で表示**（`Content-Disposition: inline`）、`?download=1`で保存。`Content-Type`はPDF固定、`nosniff`を付ける（`Content-Security-Policy: sandbox`は付けない。付けるとChromeがPDFをその場で表示できなくなる）。画面の「開く」は新しいタブで開く（ホーム画面のアプリの中で開くと戻れなくなるため）
+- 著作物の再配布にあたるので、見せるのは同じ授業のメンバーに限り、URLだけでは見られない（ログインが必要）
 - PDFを作る部品（pdf-lib）は、ボタンを押した時だけ読み込む
 - **アプリから直接提出（Canvasと連携している人だけ）：** 「② Canvasに提出する」で、本人のトークンを使い、Canvasのアプリと同じ手順（提出用のアップロード先を聞く→保存用サーバーに送る→ファイルIDで提出）で出す（`POST /api/assignments/{id}/submit`、2026-09-29追加）
   - 構造力学の課題は提出方法が「ファイルのアップロード」、提出回数は無制限（確認済み）。提出は取り消せないが出し直しはできる（前の提出は履歴に残る）ので、押す前に提出先の課題名とファイル名を確認画面に出す。提出後は同じPDFで二度押せないようにする
@@ -307,7 +317,7 @@ Canvasのコースの「ファイル」を一覧にし、取り出してスマ�
 
 ## データモデル
 
-テーブルは16個（MVPの11個と、メンバーのCanvas連携で足した4個、採点などの通知の`feedback_events`）。テーブルの作成と変更はすべてAlembicのマイグレーションで行い、手動でのテーブル作成はしない。
+テーブルは17個（MVPの11個と、メンバーのCanvas連携で足した4個、採点などの通知の`feedback_events`、解答表示版の`unblocked_materials`）。テーブルの作成と変更はすべてAlembicのマイグレーションで行い、手動でのテーブル作成はしない。
 
 メンバーのトークンは、当初`users.canvas_token_enc`に持つ予定だったが、取得の状態（次の取得時刻、失敗回数など）も一緒に持つ必要があるため`canvas_links`に分けた（2026-09-29に変更）。
 
@@ -330,6 +340,7 @@ Canvasのコースの「ファイル」を一覧にし、取り出してスマ�
 | `feedback_events` | id, user\_id, assignment\_id, kind（graded / feedback / redo）, created\_at, notified\_at | 採点・コメント・再提出の依頼が新しく付いたこと。通知ジョブが送ったらnotified\_atを入れる |
 | `quarter_periods` | year, quarter（1〜4）, start\_date, end\_date | 年度ごとのQの期間（日本時間の日付）。運用者が管理画面で入力する |
 | `notifications` | id, user\_id, assignment\_id（運用者への警告ではNULL）, kind（new / unlock / 24h / 3h / 1h / admin）, due\_at\_snapshot, status（sent / skipped / held）, created\_at, sent\_at | 送信記録。二重送信の防止と保留中の通知 |
+| `unblocked_materials` | canvas\_file\_id（主キー）, course\_id, name, size, signature（更新日時とサイズ）, status（done / none / skip）, removed\_count, stored\_name, created\_at, updated\_at | 目隠しを外した資料。noneはブロックなし、skipはPDFでない等。同じ版を二度処理しない |
 | `sync_state` | key, value | 最終取得時刻、失敗回数、現在の取得間隔 |
 
 `notifications`は（user\_id, assignment\_id, kind, due\_at\_snapshot）を一意キーにする。締切が変わると`due_at_snapshot`が変わるので、送信済み記録を消さなくても新しい締切に対して自然に再通知される。
@@ -363,6 +374,7 @@ DBはSQLiteで始める（1台のVMで完結し、バックアップはファイ
 | DELETE | `/api/me/canvas` | 連携を解除し、トークンをすぐに消す |
 | GET | `/api/courses/{id}/materials` | 授業資料（コースのファイル）の一覧。連携している人と運用者だけ |
 | GET | `/api/materials/{file_id}` | 授業資料を1つ取り出してスマホへ流す（保存しない） |
+| GET | `/api/unblocked/{file_id}` | 解答表示版のPDF。既定はその場で表示、`?download=1`で保存。そのコースを選んでいる人だけ |
 | GET | `/api/assignments/{id}/my-submission` | Canvasでの自分の提出（ファイル名・提出時刻・採点結果・コメント）。連携している人と運用者だけ |
 | POST | `/api/assignments/{id}/submit` | 連携している本人のトークンで、PDFをCanvasの課題に提出する（multipart、PDFのみ・20ファイル・20MBまで）。保存しない |
 | POST | `/api/me/canvas/refresh` | アプリを開いた時・引っ張って更新した時に、自分の分だけすぐ取得する（2分に1回まで） |

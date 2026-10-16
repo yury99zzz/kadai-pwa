@@ -277,9 +277,22 @@ class MaterialGroupOut(BaseModel):
     files: list[MaterialOut]
 
 
+class UnblockedOut(BaseModel):
+    """目隠しを外した版（解答表示版）。id は元の Canvas のファイルID。"""
+
+    id: int
+    name: str
+    size: int | None
+    updated_at: datetime
+
+
 class MaterialsOut(BaseModel):
-    """コースの授業資料。見られない時は available が偽で、理由を reason に入れる。"""
+    """コースの授業資料。見られない時は available が偽で、理由を reason に入れる。
+
+    解答表示版（unblocked）は Canvas と連携していなくても、そのコースを選んでいれば見られる。
+    """
 
     available: bool
     reason: str | None = None
     groups: list[MaterialGroupOut] = []
+    unblocked: list[UnblockedOut] = []

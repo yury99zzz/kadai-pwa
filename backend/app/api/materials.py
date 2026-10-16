@@ -16,14 +16,16 @@ from urllib.parse import quote
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import StreamingResponse
+from fastapi.responses import FileResponse, StreamingResponse
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..canvas.client import CanvasAuthError, CanvasError, CanvasForbidden, parse_dt
 from ..config import get_settings
 from ..db import get_db
-from ..models import Course, User
-from ..schemas import MaterialGroupOut, MaterialOut, MaterialsOut
+from ..pdf_unblock import display_name, stored_path
+from ..models import Course, UnblockedMaterial, User, UserCourse
+from ..schemas import MaterialGroupOut, MaterialOut, MaterialsOut, UnblockedOut
 from ..security import RateLimiter
 from .deps import get_current_user
 from .submit import _client_factory, _own_token
@@ -83,9 +85,14 @@ async def list_materials(
     course = db.get(Course, course_id)
     if course is None or course.is_hidden:
         raise HTTPException(status_code=404, detail="コースが見つかりません")
+    unblocked = _unblocked_list(db, user, course_id)
     token, _ = _own_token(db, user, settings)
     if token is None:
-        return MaterialsOut(available=False, reason="Canvasと連携すると、授業資料を見られます（設定から連携できます）")
+        return MaterialsOut(
+            available=False,
+            reason="Canvasと連携すると、授業資料を見られます（設定から連携できます）",
+            unblocked=unblocked,
+        )
 
     files: list[dict[str, Any]] | None = None
     modules: list[dict[str, Any]] | None = None
@@ -106,7 +113,11 @@ async def list_materials(
     except CanvasError:
         raise HTTPException(status_code=502, detail="Canvasから資料の一覧を読めませんでした") from None
     if files is None and modules is None:
-        return MaterialsOut(available=False, reason="このコースの資料は、先生が公開していないため見られません")
+        return MaterialsOut(
+            available=False,
+            reason="このコースの資料は、先生が公開していないため見られません",
+            unblocked=unblocked,
+        )
 
     known = {int(f["id"]): _file_out(f) for f in (files or []) if f.get("id") is not None}
     groups: list[MaterialGroupOut] = []
@@ -123,7 +134,7 @@ async def list_materials(
     rest.sort(key=lambda m: (m.updated_at is None, -(m.updated_at.timestamp() if m.updated_at else 0)))
     if rest:
         groups.append(MaterialGroupOut(name="その他のファイル" if groups else "ファイル", files=rest))
-    return MaterialsOut(available=True, groups=groups)
+    return MaterialsOut(available=True, groups=groups, unblocked=unblocked)
 
 
 async def _stream(url: str) -> AsyncIterator[bytes]:
@@ -140,10 +151,63 @@ async def _stream(url: str) -> AsyncIterator[bytes]:
                 yield chunk
 
 
-def _disposition(name: str) -> str:
-    """日本語のファイル名もそのまま渡す（RFC 5987）。"""
-    ascii_name = name.encode("ascii", "ignore").decode() or "file"
-    return f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(name)}"
+_BAD_NAME_CHARS = '"' + chr(92) + "/"
+
+
+def _disposition(name: str, kind: str = "attachment") -> str:
+    """日本語のファイル名もそのまま渡す（RFC 5987）。
+
+    ファイル名は先生が付けるので、引用符・バックスラッシュ・改行などの制御文字はヘッダーを
+    壊さないよう落とす（改行が入ると応答ごと失敗する）。
+    """
+    clean = "".join(ch for ch in name if ch.isprintable() and ch not in _BAD_NAME_CHARS)
+    ascii_name = clean.encode("ascii", "ignore").decode().strip() or "file"
+    return f"{kind}; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(clean or 'file')}"
+
+
+def _unblocked_list(db: Session, user: User, course_id: int) -> list[UnblockedOut]:
+    """そのコースの解答表示版。そのコースを選んでいる人にだけ見せる。"""
+    if db.get(UserCourse, (user.id, course_id)) is None:
+        return []
+    rows = db.execute(
+        select(UnblockedMaterial)
+        .where(UnblockedMaterial.course_id == course_id, UnblockedMaterial.status == "done")
+        .order_by(UnblockedMaterial.name.desc())
+    ).scalars()
+    return [
+        UnblockedOut(id=r.canvas_file_id, name=display_name(r.name), size=r.size, updated_at=r.updated_at)
+        for r in rows
+    ]
+
+
+@router.get("/unblocked/{file_id}")
+def get_unblocked(
+    file_id: int,
+    download: bool = False,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> FileResponse:
+    """解答表示版の PDF。既定はその場で表示、download=1 で保存。そのコースを選んでいる人だけ。"""
+    materials_limiter.check(f"user:{user.id}")
+    row = db.get(UnblockedMaterial, file_id)
+    if row is None or row.status != "done" or not row.stored_name:
+        raise HTTPException(status_code=404, detail="資料が見つかりません")
+    if db.get(UserCourse, (user.id, row.course_id)) is None:
+        raise HTTPException(status_code=404, detail="資料が見つかりません")
+    path = stored_path(get_settings(), file_id)
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="資料が見つかりません")
+    # 内容はこちらが作った PDF。種類は固定し、ブラウザが推測で別物として扱わないようにする
+    # （CSP の sandbox は付けない。付けると Chrome が PDF をその場で表示できなくなる）
+    return FileResponse(
+        path,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": _disposition(display_name(row.name), "attachment" if download else "inline"),
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "private, no-cache",
+        },
+    )
 
 
 @router.get("/materials/{file_id}")
@@ -195,7 +259,12 @@ async def download_material(
             yield chunk
 
     logger.info("授業資料を取り出した: user_id=%s file=%s", user.id, file_id)
-    headers = {"Content-Disposition": _disposition(name), "Cache-Control": "no-store"}
+    headers = {
+        "Content-Disposition": _disposition(name),
+        "Cache-Control": "no-store",
+        # Canvas の返す Content-Type をそのまま使うので、ブラウザが中身を推測して表示しないようにする
+        "X-Content-Type-Options": "nosniff",
+    }
     if isinstance(size, int):
         headers["Content-Length"] = str(size)
     return StreamingResponse(

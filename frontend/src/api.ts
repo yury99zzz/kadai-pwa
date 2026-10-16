@@ -55,9 +55,18 @@ export type Material = {
   locked: boolean
 }
 
+// 先生の目隠しを外した版（解答表示版）。Canvas と連携していなくても、コースを選んでいれば見られる
+export type UnblockedMaterial = {
+  id: number
+  name: string
+  size: number | null
+  updated_at: string
+}
+
 export type Materials = {
   available: boolean
   reason: string | null
+  unblocked: UnblockedMaterial[]
   // モジュール（講義ごと、新しい順）と、モジュールにない「その他のファイル」
   groups: { name: string; files: Material[] }[]
 }

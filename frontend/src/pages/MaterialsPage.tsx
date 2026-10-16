@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 
-import { api, type Course, type Material, type Materials } from './../api'
+import { api, type Course, type Material, type Materials, type UnblockedMaterial } from './../api'
 import { formatFull } from './../time'
 
 // 授業資料。Canvas のコースの「ファイル」を一覧にし、取り出してスマホの共有メニューに渡す。
@@ -48,13 +48,15 @@ function CourseMaterials({ course }: { course: Course }) {
   const [data, setData] = useState<Materials | null>(null)
   const [error, setError] = useState<string | null>(null)
 
+  // 開くたびに読み直す（先生がロックを解除した資料や、新しくできた解答表示版が、アプリを開き直さなくても出る）
   useEffect(() => {
-    if (!open || data) return
+    if (!open) return
+    setError(null)
     api
       .materials(course.id)
       .then(setData)
       .catch((e) => setError(e instanceof Error ? e.message : '読み込めませんでした'))
-  }, [open, data, course.id])
+  }, [open, course.id])
 
   return (
     <details className="card" onToggle={(e) => setOpen((e.target as HTMLDetailsElement).open)}>
@@ -64,8 +66,18 @@ function CourseMaterials({ course }: { course: Course }) {
       </summary>
       {error && <div className="error">{error}</div>}
       {open && data === null && !error && <p className="muted">読み込み中…</p>}
+      {data && data.unblocked.length > 0 && (
+        <div>
+          <p className="section-label">解答表示版（空欄の目隠しを外した資料）</p>
+          {data.unblocked.map((u) => (
+            <UnblockedRow key={u.id} file={u} />
+          ))}
+        </div>
+      )}
       {data && !data.available && <p className="muted">{data.reason}</p>}
-      {data && data.available && data.groups.length === 0 && <p className="muted">資料はありません。</p>}
+      {data && data.available && data.groups.length === 0 && data.unblocked.length === 0 && (
+        <p className="muted">資料はありません。</p>
+      )}
       {data?.available &&
         data.groups.map((g) => (
           <div key={g.name}>
@@ -79,10 +91,41 @@ function CourseMaterials({ course }: { course: Course }) {
   )
 }
 
+// 解答表示版。サーバーに保存してあるので、取り出す手間なしにそのまま開ける。
+// 「開く」は新しいタブで開く（ホーム画面のアプリの中で開くと、戻るボタンがなくて戻れなくなる）
+function UnblockedRow({ file }: { file: UnblockedMaterial }) {
+  return (
+    <div className="row" style={{ flexWrap: 'wrap', alignItems: 'center' }}>
+      <span style={{ flex: 1, minWidth: 160, overflowWrap: 'anywhere' }}>
+        {file.name}
+        <span className="muted" style={{ fontSize: 12 }}>
+          {' '}
+          {sizeText(file.size)}
+          {`・${formatFull(file.updated_at)}`}
+        </span>
+      </span>
+      <a className="btn primary" href={`/api/unblocked/${file.id}`} target="_blank" rel="noopener">
+        開く
+      </a>
+      <a className="btn" href={`/api/unblocked/${file.id}?download=1`}>
+        保存
+      </a>
+    </div>
+  )
+}
+
 function MaterialRow({ file }: { file: Material }) {
   const [fetched, setFetched] = useState<File | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // 描画のたびに作ると、使われない URL がメモリに溜まる。取り出したファイルごとに1つだけ作る
+  const [objectUrl, setObjectUrl] = useState<string | null>(null)
+  useEffect(() => {
+    if (!fetched) return
+    const url = URL.createObjectURL(fetched)
+    setObjectUrl(url)
+    return () => URL.revokeObjectURL(url)
+  }, [fetched])
 
   async function fetchFile() {
     setBusy(true)
@@ -132,9 +175,11 @@ function MaterialRow({ file }: { file: Material }) {
               共有・印刷
             </button>
           )}
-          <a href={URL.createObjectURL(fetched)} download={fetched.name}>
-            保存
-          </a>
+          {objectUrl && (
+            <a href={objectUrl} download={fetched.name}>
+              保存
+            </a>
+          )}
         </>
       ) : (
         <button disabled={busy} onClick={() => void fetchFile()}>

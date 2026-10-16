@@ -204,6 +204,33 @@ class QuarterPeriod(Base):
     )
 
 
+class UnblockedMaterial(Base):
+    """目隠しを外した授業資料（spec「授業資料」の解答表示版）。id は Canvas のファイルID。
+
+    status: done＝保存した / none＝削除できるブロックがなかった / skip＝PDF でない・壊れている・大きすぎる。
+    signature（更新日時とサイズ）が変わらない限り、同じ版を二度処理しない。
+    """
+
+    __tablename__ = "unblocked_materials"
+
+    canvas_file_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    course_id: Mapped[int] = mapped_column(
+        ForeignKey("courses.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    size: Mapped[int | None] = mapped_column(Integer)
+    signature: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(String(8), nullable=False)
+    removed_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    stored_name: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, nullable=False, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(UtcDateTime, nullable=False, default=utcnow)
+
+    __table_args__ = (
+        CheckConstraint("status IN ('done', 'none', 'skip')", name="status_known"),
+    )
+
+
 class UserCourse(Base):
     """各自が選んだコース。"""
 
@@ -449,4 +476,5 @@ ALL_TABLES = (
     "assignment_sources",
     "quarter_periods",
     "feedback_events",
+    "unblocked_materials",
 )

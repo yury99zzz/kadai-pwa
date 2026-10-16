@@ -8,6 +8,8 @@ services:
       DATABASE_URL: sqlite:////data/app.db
       # アプリのログをボリュームにも残す（コンテナを作り直しても消えない）
       LOG_FILE: /data/logs/app.log
+      # 解答表示版のPDFの保存先（ボリュームの中。作り直しても消えない）
+      MATERIALS_DIR: /data/materials
     volumes:
       - db_data:/data
     # 公開するのは Caddy だけ。開発時に直接叩けるようローカルにだけ出す
