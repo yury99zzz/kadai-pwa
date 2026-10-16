@@ -22,9 +22,13 @@ except ImportError:  # 古いバージョン
 # ブロックの枠線の色（RGB 0〜1）。大学の資料は赤
 DEFAULT_STROKE = "1 0 0"
 
+# 見つけ方を直したら上げる。上げると、処理済みの資料も次の5分で作り直される（jobs/unblock.py）
+ALGORITHM_VERSION = 2
+
 _NUM = r"-?[\d.]+"
 _RECT = _NUM + r"(?:\s+" + _NUM + r"){3}\s+re\s+"
-_PATH = r"(?:" + _NUM + r"\s+" + _NUM + r"\s+[ml]\s+)+h\s+"
+# 直線（m・l）と曲線（c）をつないだ自由な形。第8回のように、2行にまたがる枠は曲線を含む
+_PATH = r"(?:(?:" + _NUM + r"\s+){2}[ml]\s+|(?:" + _NUM + r"\s+){6}c\s+)+h\s+"
 _SHAPE = r"(?:" + _RECT + r"|" + _PATH + r")"
 
 
@@ -41,7 +45,7 @@ def build_pattern(stroke: str = DEFAULT_STROKE) -> re.Pattern[str]:
     """白塗り図形 → (任意のクリップ) → 線の設定 → 色つき枠線、のペアにマッチする正規表現。"""
     stroke_re = r"\s+".join(re.escape(v) for v in stroke.split())
     return re.compile(
-        r"(?<![\d.])1 1 1 rg\s+" + _SHAPE + r"f\s+"
+        r"(?<![\d.])1 1 1 rg\s+" + _SHAPE + r"f\*?\s+"
         r"(q\s+" + _RECT + r"W\s+n\s+)?"
         r"(?:" + _NUM + r" w\s+)?(?:\d J\s+)?(?:\d j\s+)?(?:\d+ M\s+)?(?:\[\]\s*0 d\s+)?"
         + stroke_re + r" RG\s+"

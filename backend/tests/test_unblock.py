@@ -72,6 +72,25 @@ def test_目隠しを消すと下の文字が見える() -> None:
     assert ink(out) > 100  # 文字が現れた
 
 
+CURVED_BLOCK = (
+    b"q 1 1 1 rg 40 730 m 300 730 l 310 745 310 775 300 790 c 40 790 l h f* "
+    b"0.84 w 0 J 0 j 8 M [] 0 d 1 0 0 RG 40 730 m 300 730 l 310 745 310 775 300 790 c 40 790 l h S Q"
+)
+
+
+def test_曲線を含む自由な形の枠も消す() -> None:
+    """第8回の「2行にまたがる枠」。直線だけの形（四角）しか探さないと、これが残った。"""
+    doc = pymupdf.open()
+    page = doc.new_page(width=400, height=800)
+    page.insert_text((60, 60), "ANSWER", fontsize=40)
+    xref = page.get_contents()[0]
+    doc.update_stream(xref, doc.xref_stream(xref) + CURVED_BLOCK)
+    src = doc.tobytes()
+    assert ink(src) == 0
+    out, removed = unblock_pdf(src)
+    assert removed == 1 and out is not None and ink(out) > 100
+
+
 def test_複数のブロックを数える() -> None:
     out, removed = unblock_pdf(make_pdf(3))
     assert removed == 3 and out is not None
@@ -91,6 +110,15 @@ def test_赤以外の枠線は消さない() -> None:
     xref = page.get_contents()[0]
     doc.update_stream(xref, doc.xref_stream(xref) + BLOCK.replace(b"1 0 0 RG", b"0 0 1 RG"))
     assert unblock_pdf(doc.tobytes()) == (None, 0)
+
+
+def test_見つけ方を直したら処理済みの資料も作り直す(env: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
+    add_file(env, 1, "第01回.pdf", make_pdf())
+    env["run"]()
+    assert len(env["downloads"]) == 1
+    monkeypatch.setattr(unblock_job, "ALGORITHM_VERSION", 99)
+    env["run"](NOW + timedelta(minutes=5))
+    assert len(env["downloads"]) == 2
 
 
 def test_壊れたPDFとパスワード付きは例外() -> None:

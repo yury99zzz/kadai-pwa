@@ -27,7 +27,7 @@ from ..api.materials import MAX_FILE_BYTES, _stream
 from ..canvas.client import CanvasAuthError, CanvasClient, CanvasError, CanvasForbidden
 from ..config import Settings, get_settings
 from ..models import Course, UnblockedMaterial
-from ..pdf_unblock import PdfUnblockError, stored_path, unblock_pdf
+from ..pdf_unblock import ALGORITHM_VERSION, PdfUnblockError, stored_path, unblock_pdf
 from . import state
 
 logger = logging.getLogger(__name__)
@@ -55,7 +55,8 @@ def _default_client(base_url: str, token: str) -> CanvasClient:
 
 
 def _signature(updated_at: Any, size: Any) -> str:
-    return f"{updated_at or ''}|{size if size is not None else ''}"
+    # 見つけ方（ALGORITHM_VERSION）が変わったら、同じ資料でも作り直す
+    return f"{updated_at or ''}|{size if size is not None else ''}|v{ALGORITHM_VERSION}"
 
 
 def collect_candidates(
