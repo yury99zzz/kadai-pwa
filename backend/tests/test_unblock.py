@@ -173,7 +173,7 @@ def file_entry(fid: int, name: str, updated: str = "2026-10-10T00:00:00Z", locke
 def env(db: Session, session_factory: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str, Any]]:
     settings = Settings(
         canvas_base_url="https://nu.instructure.com", canvas_token="1~tok",
-        unblock_course_ids="10", materials_dir=str(tmp_path / "materials"),
+        unblock_course_ids="10", unblock_name_contains="", materials_dir=str(tmp_path / "materials"),
     )
     monkeypatch.setattr(unblock_job, "get_settings", lambda: settings)
     monkeypatch.setattr(materials_api, "get_settings", lambda: settings)
@@ -339,6 +339,17 @@ def test_まだ取得していないコースは飛ばす(env: dict[str, Any], m
     add_file(env, 1, "第01回.pdf", make_pdf())
     res = env["run"]()
     assert res is not None and res.done == [] and env["canvas"].fetched == []
+
+
+def test_名前に学生配布を含まない資料は触らない(env: dict[str, Any]) -> None:
+    """解答の PDF の赤枠（答えを囲む線）を、目隠しと間違えて消さない。"""
+    env["settings"].unblock_name_contains = "学生配布"
+    add_file(env, 8, "第06回講義後 演習問題解答.pdf", make_pdf())
+    add_file(env, 9, "第06回（学生配布）.pdf", make_pdf())
+    res = env["run"]()
+    assert res is not None and res.done == [9] and res.skipped == [8]
+    assert env["downloads"] == ["https://files.example/9"]  # 対象外はダウンロードもしない
+    assert not (Path(env["settings"].materials_dir) / "8.pdf").exists()
 
 
 def test_コース設定のID解析() -> None:

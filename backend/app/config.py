@@ -27,6 +27,9 @@ class Settings(BaseSettings):
 
     # 解答表示版（先生の目隠しを外した授業資料）。対象のコースID（カンマ区切り）。空なら何もしない
     unblock_course_ids: str = ""
+    # ファイル名にこの文字が入っているものだけ処理する（空ならすべて）。解答のPDFにある赤枠（答えを囲む線）
+    # を、目隠しと間違えて消さないため。配布資料の名前は「…（学生配布）.pdf」
+    unblock_name_contains: str = "学生配布"
     # 保存先。Docker では /data/materials（ボリューム）
     materials_dir: str = "./materials"
 

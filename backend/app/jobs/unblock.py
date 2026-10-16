@@ -166,6 +166,10 @@ async def _process_file(
         _upsert(db, file_id, course_id, name, shown, sig, status, removed, stored, now)
         return status
 
+    # 対象の名前でないもの（解答など）は触らない。赤枠で答えを囲んだ線を目隠しと間違えて消してしまう
+    if settings.unblock_name_contains and settings.unblock_name_contains not in name:
+        return record("skip")
+
     ctype = (info.get("content-type") or "").lower()
     if not (name.lower().endswith(".pdf") or "pdf" in ctype):
         return record("skip")

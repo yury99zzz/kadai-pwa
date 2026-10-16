@@ -31,6 +31,6 @@ Canvas LMS の課題を取得し、各メンバーに「自分が未提出の課
 - `CANVAS_BASE_URL`, `CANVAS_TOKEN`
 - `SYNC_INTERVAL_SEC`（初期値 60）
 - `CANVAS_TOKEN_KEY`（メンバーのトークンを暗号化する Fernet 鍵。空なら連携機能は無効）, `MEMBER_SYNC_INTERVAL_SEC`（初期値 900）, `UNDATED_CHECK_ALL`（初期値 true）
-- `UNBLOCK_COURSE_IDS`（解答表示版を作るコースID、カンマ区切り。空なら無効）
+- `UNBLOCK_COURSE_IDS`（解答表示版を作るコースID、カンマ区切り。空なら無効）, `UNBLOCK_NAME_CONTAINS`（初期値 学生配布。ファイル名に含まれる資料だけ処理）
 - `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`
 - `SESSION_SECRET`, `DOMAIN`
