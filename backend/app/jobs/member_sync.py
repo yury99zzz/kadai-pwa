@@ -205,6 +205,7 @@ async def _apply_with_details(
     new_course_ids: set[int] | None = None,
     no_new_notice: bool = False,
     detect_lost: bool = True,
+    emit_feedback: bool = True,
 ) -> SyncResult:
     result = apply_planner_items(
         db,
@@ -216,6 +217,7 @@ async def _apply_with_details(
         no_new_notice=no_new_notice,
         detect_lost=detect_lost,
         owner_user_id=user_id,
+        emit_feedback=emit_feedback,
     )
     # 説明文がまだない課題だけ詳細を取る（運用者側で取れていれば取らない）
     targets = set(result.created)
@@ -391,6 +393,8 @@ async def sync_link_full(
                 no_new_notice=initial or backfill,
                 # さかのぼった範囲は、普段の範囲より広い。「返ってこなくなった」判定は普段の範囲でだけ行う
                 detect_lost=not backfill,
+                # 見ていない間に採点された古い課題を、今の「採点されました」として通知しない
+                emit_feedback=not backfill,
             )
         except CanvasError as e:
             _handle_error(link, now, e, out)

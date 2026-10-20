@@ -191,6 +191,7 @@ def _touch_source(
     source: str,
     now: datetime,
     owner_user_id: int | None = None,
+    emit_feedback: bool = True,
 ) -> None:
     """その取得元に課題が見えたことと、その人の提出状況を記録する。
 
@@ -198,6 +199,8 @@ def _touch_source(
     通知する出来事を作る。最初の記録（flags_initialized が偽）では作らない。すでに採点
     されている課題で、連携した瞬間やこの機能を入れた瞬間に一斉に通知しないため。
     クイズは受けた直後に自動で採点されるので、採点の通知は出さない。
+    emit_feedback が偽なら、状態は更新するが出来事は作らない（過去の課題をさかのぼって取った時。
+    見ていない間に採点された古い課題を、今の通知として送らないため）。
     """
     row = db.get(AssignmentSource, {"assignment_id": item.assignment_id, "source": source})
     if row is None:
@@ -215,7 +218,7 @@ def _touch_source(
         )
         return
 
-    if row.flags_initialized and owner_user_id is not None:
+    if row.flags_initialized and owner_user_id is not None and emit_feedback:
         for attr, kind in _FEEDBACK_FLAGS:
             if kind == "graded" and item.type == "quiz":
                 continue
@@ -260,6 +263,7 @@ def apply_planner_items(
     no_new_notice: bool = False,
     detect_lost: bool = True,
     owner_user_id: int | None = None,
+    emit_feedback: bool = True,
 ) -> SyncResult:
     """Planner の結果を DB に反映する。現在時刻を引数で受けてテストしやすくする。
 
@@ -315,7 +319,7 @@ def apply_planner_items(
 
     db.flush()
     for item in items:
-        _touch_source(db, item, source, now, owner_user_id)
+        _touch_source(db, item, source, now, owner_user_id, emit_feedback)
     db.flush()
     if detect_lost:
         _mark_lost(

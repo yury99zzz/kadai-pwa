@@ -261,6 +261,34 @@ def test_すでに連携している人も次の通常取得で1回さかのぼ�
     assert lk.backfilled_at == NOW
 
 
+def test_さかのぼりでは採点やコメントの通知を作らない(
+    db: Session, session_factory: sessionmaker, canvas: FakeCanvas, base: dict
+) -> None:
+    """見ていない間に採点された古い課題が、今の「採点されました」として全員に届いてしまった。"""
+    from app.models import FeedbackEvent
+
+    uid = base["b"]
+    add_course(db, X, 3, admin=True)  # 高速取得（昨日から先だけ）の対象にしない
+    lk = link(db, uid, "tok-b", synced=True, courses=(X,))
+    lk.backfilled_at = None
+    lk.next_sync_at = NOW - timedelta(minutes=1)
+    old = replace(item(40, X, submitted=True), due_at=NOW - timedelta(days=20), graded=True, has_feedback=True)
+    db.add(Assignment(id="assignment:40", course_id=X, type="assignment", title="課題40",
+                      due_at=old.due_at, first_seen_at=NOW))
+    # 前に見た時は採点もコメントもなかった（その後、見ていない間に付いた）
+    db.add(AssignmentSource(assignment_id="assignment:40", source=f"user:{uid}", submitted=True,
+                            graded=False, has_feedback=False, flags_initialized=True, last_seen_at=NOW - timedelta(days=25)))
+    db.flush()
+    canvas.planner["tok-b"] = [old]
+
+    run(session_factory, canvas)
+    assert db.execute(select(FeedbackEvent).where(FeedbackEvent.user_id == uid)).first() is None
+    # 状態は更新される（次からは「変わった時」だけ通知）
+    src = db.get(AssignmentSource, {"assignment_id": "assignment:40", "source": f"user:{uid}"})
+    db.refresh(src)
+    assert src.graded is True and src.has_feedback is True
+
+
 def test_手で付けた提出済みはさかのぼりでも変えない(
     db: Session, session_factory: sessionmaker, canvas: FakeCanvas, base: dict
 ) -> None:
