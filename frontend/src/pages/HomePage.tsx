@@ -12,8 +12,29 @@ const TAB_LABEL: Record<Tab, string> = {
   muted: 'ミュート',
 }
 
+// 課題の詳細から戻った時に、直前のタブ（提出済みなど）を開く。アプリを閉じるとリセット（未提出に戻る）
+const TAB_KEY = 'kadai.home.tab'
+
+function loadTab(): Tab {
+  try {
+    const v = sessionStorage.getItem(TAB_KEY)
+    if (v === 'pending' || v === 'done' || v === 'muted') return v
+  } catch {
+    // 覚えられない環境では未提出から
+  }
+  return 'pending'
+}
+
 export default function HomePage() {
-  const [tab, setTab] = useState<Tab>('pending')
+  const [tab, setTabState] = useState<Tab>(loadTab)
+  const setTab = (t: Tab) => {
+    setTabState(t)
+    try {
+      sessionStorage.setItem(TAB_KEY, t)
+    } catch {
+      // 覚えられなくても動く
+    }
+  }
   const [items, setItems] = useState<Assignment[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [refreshing, setRefreshing] = useState(false)
@@ -51,8 +72,9 @@ export default function HomePage() {
     void load(tab)
   }, [tab, load])
 
+  // 開いた時の1回だけ。開いているタブの一覧を読み直す（以前は常に未提出を読み直していた）
   useEffect(() => {
-    void refreshFromCanvas('pending')
+    void refreshFromCanvas(loadTab())
   }, [refreshFromCanvas])
 
   // アプリに戻ってきたら読み直す（引っ張って更新の代わりにもなる）
