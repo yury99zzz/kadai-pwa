@@ -166,6 +166,24 @@ def test_登録を削除すると見られなくなる(client: TestClient, db: S
 # --- コース選択 ---
 
 
+def test_提出済みは新しい順_未提出は締切が近い順(client: TestClient, db: Session, seed: dict) -> None:
+    register(client)
+    for i, (title, days) in enumerate([("古い課題", -20), ("最近の課題", -2), ("締切なし", None)], start=20):
+        db.add(Assignment(id=f"assignment:{i}", course_id=1, type="assignment", title=title,
+                          due_at=None if days is None else NOW + timedelta(days=days), first_seen_at=NOW))
+    db.flush()
+    for i in (10, 20, 21, 22):
+        client.put(f"/api/assignments/assignment:{i}/done")
+    # 提出済み：締切が新しい順（締切なしは末尾）
+    assert [a["title"] for a in client.get("/api/assignments?status=done").json()] == [
+        "課題No.1", "最近の課題", "古い課題", "締切なし"]
+    # 未提出に戻した分は、締切が近い順（古い→新しい）のまま
+    for i in (10, 20, 21, 22):
+        client.delete(f"/api/assignments/assignment:{i}/done")
+    assert [a["title"] for a in client.get("/api/assignments?status=pending").json()] == [
+        "古い課題", "最近の課題", "課題No.1", "締切なし"]
+
+
 def test_非表示のコースは一覧に出ない(client: TestClient, seed: dict) -> None:
     register(client)
     courses = client.get("/api/courses").json()

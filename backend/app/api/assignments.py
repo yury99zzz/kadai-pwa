@@ -108,6 +108,12 @@ def list_assignments(
 
     # 締切が近い順。締切なしは末尾に回す
     result.sort(key=lambda a: (a.due_at is None, a.due_at or datetime.max.replace(tzinfo=timezone.utc)))
+    if status_filter == "done":
+        # 提出済みは新しい順（締切が最近のものが上）。古い順だと、最近出した課題が一番下で見づらい。
+        # 締切なしは末尾のまま
+        dated = [a for a in result if a.due_at is not None]
+        undated = [a for a in result if a.due_at is None]
+        result = dated[::-1] + undated
     return result
 
 
