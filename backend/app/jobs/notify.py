@@ -398,8 +398,43 @@ def collect_for_user(db: Session, user: User, now: datetime) -> list[Candidate]:
 # --- 文面 ---
 
 
+# 同じ課題の候補が複数ある時に、代表にする順（先ほど見つけた新着でも、締切が近ければ締切を前に出す）
+_PRIMARY_ORDER = ("mismatch", "1h", "3h", "24h", "unlock", "new", "graded", "feedback", "redo")
+
+
+def _merge_same_assignment(candidates: list[Candidate]) -> list[tuple[Candidate, list[Candidate]]]:
+    """同じ課題の候補を1つにまとめる。戻り値は（代表, その課題の全候補）の並び。
+
+    公開されたばかりで締切が近い課題は、「新着」と「24時間前」が同時に出る。そのまま並べると
+    同じ課題が2件として数えられ、本文にも2回出てしまう。
+    """
+    groups: dict[str, list[Candidate]] = {}
+    for c in candidates:
+        groups.setdefault(c.assignment_id, []).append(c)
+    merged: list[tuple[Candidate, list[Candidate]]] = []
+    for group in groups.values():
+        group.sort(key=lambda c: _PRIMARY_ORDER.index(c.kind) if c.kind in _PRIMARY_ORDER else 99)
+        merged.append((group[0], group))
+    return merged
+
+
 def compose_message(candidates: list[Candidate], now: datetime) -> tuple[str, str, str]:
     """(タイトル, 本文, 開くURL) を作る。複数なら1つにまとめる（ルール2）。"""
+    merged = _merge_same_assignment(candidates)
+    if len(merged) == 1 and len(candidates) > 1:
+        # 1つの課題について複数（新着＋締切など）。1件の通知として、両方の意味を1つの文にまとめる
+        primary, group = merged[0]
+        kinds = {c.kind for c in group}
+        due_text = jst_text(primary.due_at) if primary.due_at else ""
+        reminder = next((c for c in group if c.kind in ("1h", "3h", "24h")), None)
+        if reminder is not None and kinds & {"new", "unlock"}:
+            head = "新しい課題" if "new" in kinds else "課題が公開されました"
+            return (
+                f"{head}（あと{STAGE_LABEL[reminder.kind]}で締切）",
+                f"{primary.title}（{primary.course_name}）{due_text} まで",
+                f"/a/{primary.assignment_id}",
+            )
+    candidates = [primary for primary, _ in merged]
     if len(candidates) == 1:
         c = candidates[0]
         url = f"/a/{c.assignment_id}"

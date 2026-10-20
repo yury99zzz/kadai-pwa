@@ -597,6 +597,43 @@ def test_1件の文面に締切が入る() -> None:
     assert url == "/a/assignment:1"
 
 
+def test_公開直後で締切が近い課題は1件にまとめて1回だけ書く() -> None:
+    """新着と24時間前が同時に出ても、同じ課題が2行・2件にならない（第8回授業内演習で実際に起きた）。"""
+    from app.jobs.notify import Candidate
+
+    due = jst(2026, 10, 20, 23, 59)
+    now = jst(2026, 10, 20, 11, 11)
+    title, body, url = compose_message(
+        [
+            Candidate(1, "assignment:8", "new", None, "第０８回授業内演習", "構造力学", due),
+            Candidate(1, "assignment:8", "24h", due, "第０８回授業内演習", "構造力学", due),
+        ],
+        now,
+    )
+    assert title == "新しい課題（あと24時間で締切）"
+    assert body.count("第０８回授業内演習") == 1 and "10/20 23:59" in body
+    assert url == "/a/assignment:8"
+
+
+def test_複数の課題でも同じ課題は1件として数える() -> None:
+    from app.jobs.notify import Candidate
+
+    due = jst(2026, 10, 20, 23, 59)
+    now = jst(2026, 10, 20, 11, 11)
+    other = jst(2026, 10, 25, 23, 59)
+    title, body, _ = compose_message(
+        [
+            Candidate(1, "assignment:8", "new", None, "第０８回授業内演習", "構造力学", due),
+            Candidate(1, "assignment:8", "24h", due, "第０８回授業内演習", "構造力学", due),
+            Candidate(1, "assignment:9", "new", None, "課題Ｎｏ．９", "構造力学", other),
+        ],
+        now,
+    )
+    # 課題は2件（8回と課題9）。8回が「締切が近い」と「新しい」で2回数えられない
+    assert title == "締切が近い課題が1件、新しい課題が1件あります"
+    assert body.count("第０８回授業内演習") == 1 and body.count("課題Ｎｏ．９") == 1
+
+
 # --- 運用者への警告 ---
 
 
