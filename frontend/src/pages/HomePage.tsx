@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 
 import { api, type Assignment } from './../api'
@@ -25,17 +25,34 @@ function loadTab(): Tab {
   return 'pending'
 }
 
+// 詳細から戻った時に、前に見ていた一覧とスクロールの位置をすぐ出す。
+// 以前は戻るたびに一覧が空（読み込み中）から始まり、ページが一度短くなってから伸びたので、
+// iPhone でスクロール位置の復元と重なって、画面の上半分や全体が空白のまま描かれないことがあった
+const listCache: Partial<Record<Tab, Assignment[]>> = {}
+const SCROLL_KEY = 'kadai.home.scroll.'
+
+function loadScroll(tab: Tab): number {
+  try {
+    return Number(sessionStorage.getItem(SCROLL_KEY + tab)) || 0
+  } catch {
+    return 0
+  }
+}
+
 export default function HomePage() {
   const [tab, setTabState] = useState<Tab>(loadTab)
   const setTab = (t: Tab) => {
     setTabState(t)
+    // タブを替えたら、そのタブの前の一覧（なければ空）に替える。上までスクロールして始める
+    setItems(listCache[t] ?? null)
+    window.scrollTo(0, 0)
     try {
       sessionStorage.setItem(TAB_KEY, t)
     } catch {
       // 覚えられなくても動く
     }
   }
-  const [items, setItems] = useState<Assignment[] | null>(null)
+  const [items, setItems] = useState<Assignment[] | null>(() => listCache[loadTab()] ?? null)
   const [error, setError] = useState<string | null>(null)
   const [refreshing, setRefreshing] = useState(false)
 
@@ -44,7 +61,9 @@ export default function HomePage() {
       setError(null)
       setRefreshing(true)
       try {
-        setItems(await api.assignments(which))
+        const fresh = await api.assignments(which)
+        listCache[which] = fresh
+        setItems(fresh)
       } catch (e) {
         setError(e instanceof Error ? e.message : '読み込めませんでした')
       } finally {
@@ -71,6 +90,41 @@ export default function HomePage() {
   useEffect(() => {
     void load(tab)
   }, [tab, load])
+
+  // スクロールの位置を覚えておく（戻った時に同じ所を出す）。ブラウザ任せの復元は、一覧が空の間に
+  // 位置が決まってしまうので使わない
+  useEffect(() => {
+    const prev = window.history.scrollRestoration
+    window.history.scrollRestoration = 'manual'
+    const onScroll = () => {
+      try {
+        sessionStorage.setItem(SCROLL_KEY + tab, String(window.scrollY))
+      } catch {
+        // 覚えられなくても動く
+      }
+    }
+    window.addEventListener('scroll', onScroll, { passive: true })
+    return () => {
+      window.removeEventListener('scroll', onScroll)
+      window.history.scrollRestoration = prev
+    }
+  }, [tab])
+
+  // 前の一覧がある状態で開いた時（詳細から戻った時）は、描く前に位置を戻す。
+  // 戻したあとに1pxだけ動かして、iPhone に描き直させる
+  const restored = useRef(false)
+  useLayoutEffect(() => {
+    if (restored.current || items === null) return
+    restored.current = true
+    const y = loadScroll(tab)
+    if (y > 0) {
+      window.scrollTo(0, y)
+      requestAnimationFrame(() => {
+        window.scrollBy(0, 1)
+        window.scrollBy(0, -1)
+      })
+    }
+  }, [items, tab])
 
   // 開いた時の1回だけ。開いているタブの一覧を読み直す（以前は常に未提出を読み直していた）
   useEffect(() => {
