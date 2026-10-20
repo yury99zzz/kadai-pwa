@@ -169,6 +169,18 @@ export default function CanvasLinkCard() {
             <li>目的に「課題リマインダー」と入れ、有効期限をできるだけ先（最長3か月）にして「トークンを生成」を押す</li>
             <li>表示されたトークンをコピーして、このアプリに戻って下に貼り付ける</li>
           </ol>
+          <details style={{ margin: '4px 0 12px' }}>
+            <summary style={{ cursor: 'pointer' }}>ログインで「403」「app_not_configured_for_user」と出る時</summary>
+            <p className="muted" style={{ marginTop: 6 }}>
+              大学のものではないGoogleアカウント（個人のGmailなど）でログインしようとしているのが原因です。
+              Canvasは大学のGoogleアカウント（学校のメールアドレス）でないと入れません。
+            </p>
+            <ul className="steps">
+              <li>Googleのアカウント選択で、大学のアカウントを選び直す（個人のアカウントをタップしない）</li>
+              <li>選べない時は、ブラウザの「プライベートブラウズ（シークレット）」で開いて、大学のアカウントだけでログインする</li>
+              <li>Safariなら、いったんCanvasの画面で大学のアカウントにログインしてから、このボタンを押し直す</li>
+            </ul>
+          </details>
 
           <label className="field">
             <span>アクセストークン</span>
