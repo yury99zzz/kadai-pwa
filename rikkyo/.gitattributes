@@ -1,8 +1,0 @@
-# 既定はテキストとして扱い、リポジトリには LF で入れる
-* text=auto eol=lf
-
-# コンテナ内で実行するものは作業ディレクトリでも必ず LF
-# （CRLF だと "#!/bin/sh^M" で起動に失敗する）
-*.sh text eol=lf
-Dockerfile text eol=lf
-Caddyfile text eol=lf
