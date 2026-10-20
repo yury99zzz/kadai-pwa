@@ -37,18 +37,23 @@ export default function App() {
     void reload()
   }, [reload])
 
-  // アプリを開いた時に通知の送り先を確認し、サーバー側で消えていたら登録し直す。
-  // その後も送り先が1つもなければ、通知がオフになっていることを小さく知らせる
+  // 通知の送り先を、いまのアカウントに付け直す。アプリを開いた時だけでなく、登録・コードでのログインの
+  // 直後にも行う（端末が前のアカウントの送り先を持ったままだと、設定には「許可済み」と出るのに、
+  // サーバーには送り先がなく、通知がオフ→オンにし直すまで届かなかった）。
+  // 通知がオフの案内（バナー）は、登録した直後は「通知を許可する」の手順があるので出さない
   const [pushOff, setPushOff] = useState(false)
   const meId = me?.id
   useEffect(() => {
-    if (meId === undefined || !openedRegistered) return
+    if (meId === undefined) return
     let cancelled = false
     void (async () => {
       try {
         await refreshPushSubscription()
         const fresh = await api.me()
-        if (!cancelled) setPushOff(fresh.push_count === 0)
+        if (cancelled) return
+        // 設定の「登録済みの端末：N台」も、付け直した結果に合わせる
+        setMe((prev) => (prev && prev.id === fresh.id ? fresh : prev))
+        if (openedRegistered) setPushOff(fresh.push_count === 0)
       } catch {
         // 確かめられない時は出さない
       }
