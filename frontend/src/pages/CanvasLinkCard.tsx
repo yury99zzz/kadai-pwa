@@ -163,6 +163,18 @@ export default function CanvasLinkCard() {
             >
               Canvasでトークンを発行する
             </button>
+            <button
+              onClick={() => {
+                if (!link.token_page_url) return
+                // アプリからはプライベートタブで開けないので、アドレスをコピーして自分で貼ってもらう
+                navigator.clipboard
+                  .writeText(link.token_page_url)
+                  .then(() => setNotice('Canvasのアドレスをコピーしました。プライベートタブに貼り付けて開いてください。'))
+                  .catch(() => setError('コピーできませんでした: ' + link.token_page_url))
+              }}
+            >
+              アドレスをコピー
+            </button>
           </div>
           <ol className="steps">
             <li>開いたページの「新しいアクセストークン」を押す</li>
@@ -173,12 +185,16 @@ export default function CanvasLinkCard() {
             <summary style={{ cursor: 'pointer' }}>ログインで「403」「app_not_configured_for_user」と出る時</summary>
             <p className="muted" style={{ marginTop: 6 }}>
               大学のものではないGoogleアカウント（個人のGmailなど）でログインしようとしているのが原因です。
-              Canvasは大学のGoogleアカウント（学校のメールアドレス）でないと入れません。
+              CanvasのログインはGoogleを通る作りで、大学のGoogleアカウント（学校のメールアドレス）でないと通れません。
+              ブラウザに個人のアカウントが入っていると、そちらで進んでしまって止められます。
             </p>
             <ul className="steps">
               <li>Googleのアカウント選択で、大学のアカウントを選び直す（個人のアカウントをタップしない）</li>
-              <li>選べない時は、ブラウザの「プライベートブラウズ（シークレット）」で開いて、大学のアカウントだけでログインする</li>
-              <li>Safariなら、いったんCanvasの画面で大学のアカウントにログインしてから、このボタンを押し直す</li>
+              <li>
+                一番確実なのは、プライベートタブで開くこと。「アドレスをコピー」を押して、Safariの「プライベート」タブ
+                （Chromeならシークレットタブ）に貼り付け、大学のアカウントだけでログインする
+              </li>
+              <li>すでにCanvasに大学のアカウントでログインしてあるブラウザなら、ログイン画面を通らず、そのまま発行ページに入れる</li>
             </ul>
           </details>
 
