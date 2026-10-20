@@ -144,4 +144,5 @@ def device_login(
 
     db.delete(row)  # 1回だけ使える
     _issue_session(db, user, response, request)
+    logger.info("端末追加コードでログインした: user_id=%s", user.id)
     return build_me(db, user)

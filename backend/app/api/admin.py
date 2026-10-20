@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import logging
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -53,6 +54,7 @@ from ..terms import (
 )
 from .deps import require_admin
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/admin", tags=["admin"], dependencies=[Depends(require_admin)])
 
 
@@ -213,6 +215,8 @@ def delete_user(
     remove_link(db, user.id)
     db.delete(user)
     db.commit()
+    # 誰が誰を消したか。「ログインが外れた」と言われた時に、削除が原因かを切り分けられるように
+    logger.info("運用者が登録を削除した: admin_id=%s 削除したuser_id=%s（%s）", admin.id, user_id, user.display_name)
 
 
 @router.get("/invites", response_model=list[InviteOut])
