@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 
-import { api, type AssignmentDetail } from './../api'
+import { api, type AssignmentDetail, type ScheduleState } from './../api'
 import { StaleAppError, photoToPdf } from './../pdf'
 import {
   buildFileNames,
@@ -10,6 +10,7 @@ import {
   parseSubmission,
   saveStudentNumber,
 } from './../submission'
+import { formatFull } from './../time'
 
 // 課題の詳細画面の「提出用PDFを作る」。写真1枚を PDF 1つにし、ルールどおりの名前を付けて共有する。
 // 写真も PDF も学生番号も、この端末の中だけで扱う（サーバーには送らない）。
@@ -37,6 +38,29 @@ export default function SubmissionPdfCard({
   const [submitting, setSubmitting] = useState(false)
   // 提出が終わった PDF は二度出さない（出し直す時は写真を選び直す）
   const [submitted, setSubmitted] = useState(false)
+  // 予約提出（解放されたら自動で提出する）。公開時刻が未来の課題だけで使う
+  const [schedule, setSchedule] = useState<ScheduleState | null>(null)
+  const [scheduling, setScheduling] = useState(false)
+  const [confirmed, setConfirmed] = useState(false)
+  const locked = item.unlock_at !== null && new Date(item.unlock_at).getTime() > Date.now()
+
+  const loadSchedule = useCallback(() => {
+    if (item.unlock_at === null) return
+    api
+      .getSchedule(item.id)
+      .then(setSchedule)
+      .catch(() => undefined) // 見られなくても、普段の提出は使える
+  }, [item.id, item.unlock_at])
+
+  // 予約の状態を読む。アプリに戻ってきた時も読み直す（公開されて、自動提出が済んだかを見るため）
+  useEffect(() => {
+    loadSchedule()
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') loadSchedule()
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => document.removeEventListener('visibilitychange', onVisible)
+  }, [loadSchedule])
 
   const checkMode = useCallback(() => {
     setMode('checking')
@@ -153,6 +177,77 @@ export default function SubmissionPdfCard({
     }
   }
 
+  async function createSchedule() {
+    if (!pdfs || !item.unlock_at) return
+    setScheduling(true)
+    setError(null)
+    setNotice(null)
+    try {
+      setSchedule(await api.createSchedule(item.id, pdfs))
+      setConfirmed(false)
+      setNotice('予約しました。公開されたら自動で提出して、結果を通知でお知らせします。')
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '予約できませんでした')
+    } finally {
+      setScheduling(false)
+    }
+  }
+
+  async function cancelSchedule() {
+    if (!window.confirm('予約を取り消します。預かったPDFはすぐに削除されます。よろしいですか？')) return
+    setScheduling(true)
+    setError(null)
+    try {
+      setSchedule(await api.cancelSchedule(item.id))
+      setNotice('予約を取り消しました。')
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '取り消せませんでした')
+      loadSchedule()
+    } finally {
+      setScheduling(false)
+    }
+  }
+
+  async function clearSchedule() {
+    try {
+      setSchedule(await api.cancelSchedule(item.id))
+    } catch {
+      // 消せなくても、次に読み直した時にまた出るだけ
+    }
+  }
+
+  const scheduleActive = schedule !== null && (schedule.status === 'pending' || schedule.status === 'submitting')
+  const scheduleBox = schedule && schedule.status !== 'none' && schedule.status !== 'cancelled' && (
+    <div className={schedule.status === 'failed' ? 'error' : 'notice'} id="schedule-box">
+      {schedule.status === 'pending' && (
+        <>
+          予約中：{formatFull(schedule.submit_at)} ごろに自動で提出します（{schedule.file_names.join('、')}）。
+          <button style={{ marginLeft: 8 }} disabled={scheduling} onClick={() => void cancelSchedule()}>
+            取り消す
+          </button>
+          {schedule.attempts > 0 && <div className="muted">公開直後で混んでいるため、もう一度試しています。</div>}
+        </>
+      )}
+      {schedule.status === 'submitting' && <>いま自動で提出しています。少ししてから、もう一度開いてください。</>}
+      {schedule.status === 'done' && (
+        <>
+          自動で提出しました（{formatFull(schedule.finished_at)}）。Canvasでも確認してください。
+          <button style={{ marginLeft: 8 }} onClick={() => void clearSchedule()}>
+            この表示を消す
+          </button>
+        </>
+      )}
+      {schedule.status === 'failed' && (
+        <>
+          自動で提出できませんでした。Canvasで提出してください。
+          <button style={{ marginLeft: 8 }} onClick={() => void clearSchedule()}>
+            この表示を消す
+          </button>
+        </>
+      )}
+    </div>
+  )
+
   const canShare =
     pdfs !== null &&
     typeof navigator.share === 'function' &&
@@ -165,6 +260,7 @@ export default function SubmissionPdfCard({
           写真から、提出用のPDF（{sub.kind === 'exercise' ? '1枚ごとに1ファイル' : '1ファイル'}）を
           ルールどおりの名前で作れます。
         </p>
+        {scheduleBox}
         <button className="primary" onClick={() => setOpen(true)}>
           提出用PDFを作る
         </button>
@@ -180,6 +276,7 @@ export default function SubmissionPdfCard({
 
       {error && <div className="error">{error}</div>}
       {notice && <div className="notice">{notice}</div>}
+      {scheduleBox}
 
       <label className="field">
         <span>学生番号の下5桁（例：25B31203 なら 31203。この端末にだけ保存）</span>
@@ -258,7 +355,7 @@ export default function SubmissionPdfCard({
           {busy ? 'PDFを作成中…' : `① PDFを作る（${photos.length}ファイル）`}
         </button>
         {pdfs && mode === 'checking' && <button disabled>確認中…</button>}
-        {pdfs && mode === 'direct' && !submitted && (
+        {pdfs && mode === 'direct' && !submitted && !locked && (
           <button
             className="primary"
             id="submit-to-canvas"
@@ -274,6 +371,45 @@ export default function SubmissionPdfCard({
           </button>
         )}
       </div>
+      {/* ロック中の課題：今は出せないので、公開されたら自動で出す予約にする。出す内容を必ず見せて確認する */}
+      {pdfs && mode === 'direct' && locked && !scheduleActive && (
+        <div id="schedule-form" style={{ marginTop: 10 }}>
+          <p style={{ margin: '0 0 6px' }}>
+            この課題はまだ公開されていません（{formatFull(item.unlock_at)} に公開）。
+            公開されたら、下の内容を自動で提出できます。
+          </p>
+          {photos.map((p, i) => (
+            <div key={`${p.name}-${i}-preview`} style={{ marginBottom: 8 }}>
+              <div className="muted" style={{ fontSize: 13 }}>
+                {names[i]}.pdf
+              </div>
+              <img
+                src={previews[i]}
+                alt={`${i + 1}枚目の内容`}
+                style={{ width: '100%', maxWidth: 360, borderRadius: 6 }}
+              />
+            </div>
+          ))}
+          <label style={{ display: 'flex', gap: 8, alignItems: 'center', margin: '8px 0' }}>
+            <input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />
+            <span>
+              この内容を、{formatFull(item.unlock_at)} の公開と同時に自動で提出します。
+              自動なので、あとから内容は確認できません。
+            </span>
+          </label>
+          <button
+            className="primary"
+            id="create-schedule"
+            disabled={scheduling || !confirmed}
+            onClick={() => void createSchedule()}
+          >
+            {scheduling ? '予約中…' : '② 解放されたら自動で提出する'}
+          </button>
+        </div>
+      )}
+      {pdfs && mode === 'share' && locked && (
+        <p className="muted">自動で提出するには、設定でCanvasと連携してください。</p>
+      )}
       {pdfs && mode === 'error' && (
         <div className="error">
           Canvasとの連携の状態を確かめられませんでした。

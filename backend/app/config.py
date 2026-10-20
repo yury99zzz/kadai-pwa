@@ -30,6 +30,10 @@ class Settings(BaseSettings):
     # ファイル名にこの文字が入っているものだけ処理する（空ならすべて）。解答のPDFにある赤枠（答えを囲む線）
     # を、目隠しと間違えて消さないため。配布資料の名前は「…（学生配布）.pdf」
     unblock_name_contains: str = "学生配布"
+    # 予約提出（解放されたら自動で提出する）。false にするとジョブが何もしない（すでに入った予約は残る）
+    scheduled_submit_enabled: bool = True
+    # 予約したPDFの置き場所（暗号化して置く）。Docker では /data/scheduled（ボリューム）
+    scheduled_dir: str = "./scheduled"
     # 保存先。Docker では /data/materials（ボリューム）
     materials_dir: str = "./materials"
 

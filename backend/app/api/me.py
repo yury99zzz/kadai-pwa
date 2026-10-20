@@ -8,6 +8,8 @@ from fastapi import APIRouter, Depends, Response, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from .. import scheduled
+from ..config import get_settings
 from ..db import get_db
 from ..jobs.member_sync import remove_link
 from ..models import Course, PushSubscription, User, UserCourse
@@ -76,6 +78,7 @@ def delete_me(
     # Canvas 連携のトークン・取得元の記録も消す（取得元の記録は外部キーでつながっていない）
     uid, name = user.id, user.display_name
     remove_link(db, user.id)
+    scheduled.purge_user(db, get_settings(), user.id)  # 予約提出のPDFも消す
     db.delete(user)
     db.commit()
     logger.info("本人が登録を削除した: user_id=%s（%s）", uid, name)

@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from .. import scheduled
 from ..config import get_settings
 from ..db import get_db
 from ..jobs import state
@@ -213,6 +214,7 @@ def delete_user(
     if user is None:
         raise HTTPException(status_code=404, detail="メンバーが見つかりません")
     remove_link(db, user.id)
+    scheduled.purge_user(db, get_settings(), user.id)  # 予約提出のPDFも消す
     db.delete(user)
     db.commit()
     # 誰が誰を消したか。「ログインが外れた」と言われた時に、削除が原因かを切り分けられるように

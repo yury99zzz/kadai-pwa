@@ -296,3 +296,15 @@ class MaterialsOut(BaseModel):
     reason: str | None = None
     groups: list[MaterialGroupOut] = []
     unblocked: list[UnblockedOut] = []
+
+
+class ScheduleOut(BaseModel):
+    """予約提出の状態。ファイルの中身は返さない（名前だけ）。"""
+
+    # none（予約なし）/ pending / submitting / done / failed / cancelled
+    status: str
+    submit_at: datetime | None = None
+    attempts: int = 0
+    last_error: str | None = None
+    finished_at: datetime | None = None
+    file_names: list[str] = []

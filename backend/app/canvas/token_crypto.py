@@ -44,6 +44,18 @@ def encrypt_token(token: str, key_setting: str) -> str:
     return _cipher(key_setting).encrypt(token.encode()).decode()
 
 
+def encrypt_bytes(data: bytes, key_setting: str) -> bytes:
+    """予約提出の PDF を暗号化して置くための関数（鍵はトークンと同じ）。"""
+    return _cipher(key_setting).encrypt(data)
+
+
+def decrypt_bytes(data_enc: bytes, key_setting: str) -> bytes:
+    try:
+        return _cipher(key_setting).decrypt(data_enc)
+    except InvalidToken:
+        raise TokenDecryptError("ファイルを復号できなかった") from None
+
+
 def decrypt_token(token_enc: str, key_setting: str) -> str:
     try:
         return _cipher(key_setting).decrypt(token_enc.encode()).decode()

@@ -243,7 +243,42 @@ async function submitAssignment(
   return res.json()
 }
 
+// 予約提出（解放されたら自動で提出する）の状態。ファイルの中身は返らない
+export type ScheduleState = {
+  // none / pending / submitting / done / failed / cancelled
+  status: string
+  submit_at: string | null
+  attempts: number
+  last_error: string | null
+  finished_at: string | null
+  file_names: string[]
+}
+
+async function scheduleCall(id: string, method: string, files?: File[]): Promise<ScheduleState> {
+  const url = `/api/assignments/${encodeURIComponent(id)}/schedule-submit`
+  let body: FormData | undefined
+  if (files) {
+    body = new FormData()
+    for (const f of files) body.append('files', f, f.name)
+  }
+  const res = await fetch(url, { method, body, credentials: 'include' })
+  if (!res.ok) {
+    let detail = `予約できませんでした（${res.status}）`
+    try {
+      const j = await res.json()
+      if (typeof j?.detail === 'string') detail = j.detail
+    } catch {
+      // JSON でないときはそのまま
+    }
+    throw new ApiError(res.status, detail)
+  }
+  return (await res.json()) as ScheduleState
+}
+
 export const api = {
+  getSchedule: (id: string) => scheduleCall(id, 'GET'),
+  createSchedule: (id: string, files: File[]) => scheduleCall(id, 'POST', files),
+  cancelSchedule: (id: string) => scheduleCall(id, 'DELETE'),
   submitAssignment,
   downloadMaterial,
   downloadUnblocked,

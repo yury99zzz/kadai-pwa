@@ -10,6 +10,8 @@ services:
       LOG_FILE: /data/logs/app.log
       # 解答表示版のPDFの保存先（ボリュームの中。作り直しても消えない）
       MATERIALS_DIR: /data/materials
+      # 予約提出のPDF（暗号化して置く。提出・取り消しですぐ消す）
+      SCHEDULED_DIR: /data/scheduled
     volumes:
       - db_data:/data
     # 公開するのは Caddy だけ。開発時に直接叩けるようローカルにだけ出す

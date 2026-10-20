@@ -448,6 +448,41 @@ class FeedbackEvent(Base):
     )
 
 
+class ScheduledSubmission(Base):
+    """予約提出（解放されたら自動で提出する）。PDF は /data/scheduled/<id>/ に暗号化して置く。
+
+    status: pending（待機中）/ submitting（提出中。next_try_at が期限の貸し出し）/ done / failed / cancelled。
+    done・failed・cancelled になったらファイルは消す。同じ人・同じ課題につき1行まで。
+    """
+
+    __tablename__ = "scheduled_submissions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    assignment_id: Mapped[str] = mapped_column(
+        ForeignKey("assignments.id", ondelete="CASCADE"), nullable=False
+    )
+    # 公開時刻の5秒後（UTC）。課題の公開時刻が動いたら、取り直す
+    submit_at: Mapped[datetime] = mapped_column(UtcDateTime, nullable=False)
+    status: Mapped[str] = mapped_column(String(12), nullable=False, default="pending")
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    next_try_at: Mapped[datetime] = mapped_column(UtcDateTime, nullable=False)
+    file_names: Mapped[str] = mapped_column(Text, nullable=False)  # JSON の配列
+    last_error: Mapped[str | None] = mapped_column(Text)
+    notified_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, nullable=False, default=utcnow)
+    finished_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+
+    __table_args__ = (
+        UniqueConstraint("user_id", "assignment_id", name="user_assignment"),
+        CheckConstraint(
+            "status IN ('pending', 'submitting', 'done', 'failed', 'cancelled')", name="status_known"
+        ),
+    )
+
+
 class SyncState(Base):
     """最終取得時刻、失敗回数、現在の取得間隔などを入れる key-value。"""
 
@@ -479,4 +514,5 @@ ALL_TABLES = (
     "quarter_periods",
     "feedback_events",
     "unblocked_materials",
+    "scheduled_submissions",
 )

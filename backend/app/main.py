@@ -16,12 +16,13 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from fastapi import Depends, FastAPI, Response
 from sqlalchemy.orm import Session
 
-from .api import admin, assignments, auth, canvas_link, materials, me, push, submit
+from .api import admin, assignments, auth, canvas_link, materials, me, push, scheduled_submit, submit
 from .config import get_settings
 from .db import SessionLocal, get_db
 from .jobs import state
 from .jobs.notify import run_notify_job
 from .jobs.member_sync import run_member_sync
+from .jobs.scheduled_submit import run_scheduled_submit_job
 from .jobs.sync import run_sync_job
 from .jobs.unblock import run_unblock_job
 from .locks import sync_job_lock
@@ -110,6 +111,14 @@ async def _unblock_job(session_factory: Callable[[], Session]) -> None:
         logger.exception("解答表示版のジョブで想定外の例外")
 
 
+async def _scheduled_submit_job(session_factory: Callable[[], Session]) -> None:
+    """30秒ごとの予約提出。例外は必ず内側で処理する。"""
+    try:
+        await run_scheduled_submit_job(session_factory)
+    except Exception:  # noqa: BLE001 - ジョブが死ぬとスケジューラが止まるので握る
+        logger.exception("予約提出のジョブで想定外の例外")
+
+
 def _notify_job(session_factory: Callable[[], Session]) -> None:
     """1分ごとの通知判定。DB だけを見る（Canvas には問い合わせない）。"""
     try:
@@ -157,6 +166,16 @@ async def lifespan(app_: FastAPI) -> AsyncIterator[None]:
         # その回が飛ばされていた。1分以内に気づく要件のため、30秒までの遅れなら実行する
         misfire_grace_time=30,
     )
+    scheduler.add_job(
+        _scheduled_submit_job,
+        "interval",
+        args=[session_factory],
+        seconds=30,
+        id="scheduled_submit",
+        max_instances=1,
+        coalesce=True,
+        misfire_grace_time=30,
+    )
     if settings.unblock_course_id_list:
         scheduler.add_job(
             _unblock_job,
@@ -183,6 +202,7 @@ app.include_router(me.router)
 app.include_router(canvas_link.router)
 app.include_router(assignments.router)
 app.include_router(submit.router)
+app.include_router(scheduled_submit.router)
 app.include_router(materials.router)
 app.include_router(push.router)
 app.include_router(admin.router)
