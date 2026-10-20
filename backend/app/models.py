@@ -362,6 +362,8 @@ class CanvasLink(Base):
     linked_at: Mapped[datetime] = mapped_column(UtcDateTime, nullable=False, default=utcnow)
     # 連携直後の初回取得が終わった時刻。NULL の間に見つかった課題は新着にしない
     initial_synced_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    # 過去の課題の提出状況をさかのぼって反映した時刻（連携ごとに1回。NULL なら次の通常取得で行う）
+    backfilled_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
     last_sync_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
     next_sync_at: Mapped[datetime | None] = mapped_column(UtcDateTime, index=True)
     fail_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)

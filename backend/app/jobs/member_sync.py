@@ -62,6 +62,8 @@ logger = logging.getLogger(__name__)
 RETRY_BASE_SEC = 60
 RETRY_MAX_SEC = 2 * 60 * 60  # 2時間
 COURSES_SYNC_INTERVAL = timedelta(hours=1)
+# 連携した人の過去の課題の提出状況を、1回だけさかのぼって反映する日数（1学期分より長く）
+BACKFILL_DAYS = 120
 # アプリを開いた時の取得は、同じ人について2分に1回まで
 ON_DEMAND_MIN_INTERVAL = timedelta(minutes=2)
 # 締切のない課題の確認で、最後に見たコースID
@@ -364,6 +366,9 @@ async def sync_link_full(
     if token is None:
         return
     initial = link.initial_synced_at is None
+    # 過去の課題（締切が過ぎたもの）の提出状況は、普段の取得範囲（昨日から先）に入らないので、
+    # 連携ごとに1回だけ広く取る。取り損ねると、出した課題が「未提出（期限切れ）」で並び続ける
+    backfill = link.backfilled_at is None
     async with client_factory(settings.canvas_base_url_clean, token) as client:
         try:
             added: set[int] = set()
@@ -376,12 +381,16 @@ async def sync_link_full(
                 added, created = upsert_member_courses(db, link, await client.fetch_courses(), now)
                 link.courses_synced_at = now
 
-            items = await client.fetch_planner_items(days_back=PLANNER_DAYS_BACK)
+            items = await client.fetch_planner_items(
+                days_back=BACKFILL_DAYS if backfill else PLANNER_DAYS_BACK
+            )
             result = await _apply_with_details(
                 db, client, items, now, source=user_source(link.user_id),
                 user_id=link.user_id, new_course_ids=set(created),
-                # 連携直後の初回取得で見つかった課題は新着にしない
-                no_new_notice=initial,
+                # 連携直後の初回取得・さかのぼりで見つかった課題は新着にしない
+                no_new_notice=initial or backfill,
+                # さかのぼった範囲は、普段の範囲より広い。「返ってこなくなった」判定は普段の範囲でだけ行う
+                detect_lost=not backfill,
             )
         except CanvasError as e:
             _handle_error(link, now, e, out)
@@ -404,6 +413,9 @@ async def sync_link_full(
     link.next_sync_at = now + timedelta(seconds=settings.member_sync_interval_sec)
     if initial:
         link.initial_synced_at = now
+    if backfill:
+        link.backfilled_at = now
+        logger.info("過去の課題の提出状況をさかのぼって反映した: user_id=%s 取得%d件", link.user_id, result.fetched)
     out.results.append(result)
 
 

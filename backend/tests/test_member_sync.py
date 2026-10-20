@@ -6,6 +6,7 @@ Canvas は偽物に差し替え、トークンごとに返す内容を決める�
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -76,6 +77,7 @@ class FakeCanvas:
         self.errors: dict[str, Exception] = {}
         self.expires: dict[str, str] = {}
         self.calls: list[tuple[str, str, Any]] = []
+        self.planner_days_back: list[int] = []
 
     def factory(self, _base: str, token: str) -> FakeClient:
         return FakeClient(self, token)
@@ -106,6 +108,8 @@ class FakeClient:
 
     async def fetch_planner_items(self, *, days_back: int = 1, course_ids: list[int] | None = None) -> list[PlannerItem]:
         self._check("planner", course_ids)
+        if course_ids is None:  # 全コースを取る通常取得だけ記録する（高速取得は除く）
+            self.c.planner_days_back.append(days_back)
         items = self.c.planner.get(self.token, [])
         return [i for i in items if course_ids is None or i.course_id in course_ids]
 
@@ -156,6 +160,7 @@ def link(db: Session, user_id: int, token: str, *, synced: bool = False, courses
         lk.last_sync_at = NOW - timedelta(minutes=1)
         lk.next_sync_at = NOW + timedelta(minutes=14)
         lk.courses_synced_at = NOW - timedelta(minutes=1)
+        lk.backfilled_at = NOW - timedelta(days=1)
     db.add(lk)
     db.flush()
     for cid in courses:
@@ -201,6 +206,79 @@ def test_連携直後の初回取得(db: Session, session_factory: sessionmaker,
     assert st.done_source == "canvas"
     # 運用者のコースの課題も、取得元として記録される
     assert db.get(AssignmentSource, {"assignment_id": "assignment:3", "source": f"user:{uid}"})
+
+
+def test_連携ごとに1回だけ過去の課題をさかのぼって反映する(
+    db: Session, session_factory: sessionmaker, canvas: FakeCanvas, base: dict
+) -> None:
+    """締切が過ぎた課題は普段の取得範囲に入らず、出したのに「未提出（期限切れ）」で並び続けていた。"""
+    uid = base["a"]
+    link(db, uid, "tok-a")
+    canvas.courses["tok-a"] = [raw_course(X, 3)]
+    past = NOW - timedelta(days=30)
+    submitted_old = replace(item(10, X, submitted=True), due_at=past)
+    missed_old = replace(item(11, X), due_at=past)
+    canvas.planner["tok-a"] = [submitted_old, missed_old, item(12, X)]
+
+    run(session_factory, canvas)
+    assert canvas.planner_days_back == [member_sync.BACKFILL_DAYS]
+    lk = db.get(CanvasLink, uid)
+    assert lk.backfilled_at == NOW
+    # 過去に出した課題は提出済み、出していない課題はそのまま（記録なし）
+    st = db.get(UserAssignmentState, {"user_id": uid, "assignment_id": "assignment:10"})
+    assert st is not None and st.done_source == "canvas"
+    assert db.get(UserAssignmentState, {"user_id": uid, "assignment_id": "assignment:11"}) is None
+    # さかのぼりで見つかった課題は新着にしない
+    assert db.get(Assignment, "assignment:10").no_new_notice is True
+
+    # 2回目からは普段の範囲（昨日から先）だけ
+    run(session_factory, canvas, NOW + timedelta(minutes=16))
+    assert canvas.planner_days_back == [member_sync.BACKFILL_DAYS, 1]
+    assert db.get(CanvasLink, uid).backfilled_at == NOW
+
+
+def test_すでに連携している人も次の通常取得で1回さかのぼる(
+    db: Session, session_factory: sessionmaker, canvas: FakeCanvas, base: dict
+) -> None:
+    uid = base["b"]
+    add_course(db, X, 3)
+    lk = link(db, uid, "tok-b", synced=True, courses=(X,))
+    lk.backfilled_at = None  # この機能を入れる前から連携していた人
+    lk.next_sync_at = NOW - timedelta(minutes=1)
+    old = replace(item(20, X, submitted=True), due_at=NOW - timedelta(days=20))
+    canvas.planner["tok-b"] = [old]
+    # 取得範囲の外にある（返ってこない）課題を、さかのぼりの取得で「消えた」と判定しない
+    db.add(Assignment(id="assignment:99", course_id=X, type="assignment", title="別の課題",
+                      due_at=NOW + timedelta(days=3), first_seen_at=NOW))
+    db.flush()
+
+    run(session_factory, canvas)
+    assert canvas.planner_days_back == [member_sync.BACKFILL_DAYS]
+    st = db.get(UserAssignmentState, {"user_id": uid, "assignment_id": "assignment:20"})
+    assert st is not None and st.done_source == "canvas"
+    assert db.get(Assignment, "assignment:99").deleted_at is None
+    db.refresh(lk)  # 取得ジョブは別のセッションで書くので、読み直す
+    assert lk.backfilled_at == NOW
+
+
+def test_手で付けた提出済みはさかのぼりでも変えない(
+    db: Session, session_factory: sessionmaker, canvas: FakeCanvas, base: dict
+) -> None:
+    uid = base["c"]
+    add_course(db, X, 3)
+    lk = link(db, uid, "tok-c", synced=True, courses=(X,))
+    lk.backfilled_at = None
+    lk.next_sync_at = NOW - timedelta(minutes=1)
+    old = replace(item(30, X, submitted=False), due_at=NOW - timedelta(days=20))
+    db.add(Assignment(id="assignment:30", course_id=X, type="assignment", title="課題30",
+                      due_at=old.due_at, first_seen_at=NOW))
+    db.flush()
+    db.add(UserAssignmentState(user_id=uid, assignment_id="assignment:30", done_at=NOW, done_source="manual"))
+    db.flush()
+    canvas.planner["tok-c"] = [old]
+    run(session_factory, canvas)
+    st = db.get(UserAssignmentState, {"user_id": uid, "assignment_id": "assignment:30"})
+    assert st.done_source == "manual" and st.done_at is not None
 
 
 def test_通常取得は15分ごと(db: Session, session_factory: sessionmaker, canvas: FakeCanvas, base: dict) -> None:
