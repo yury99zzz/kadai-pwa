@@ -1,0 +1,310 @@
+"""API のリクエスト・レスポンスの形（spec「API設計」）。
+
+他のメンバーの提出状況や名前は絶対に含めない。
+"""
+
+from __future__ import annotations
+
+from datetime import date, datetime
+
+from pydantic import BaseModel, Field, field_validator
+
+
+class RegisterIn(BaseModel):
+    invite_code: str = Field(min_length=1, max_length=32)
+    display_name: str = Field(min_length=1, max_length=32)
+
+    @field_validator("display_name")
+    @classmethod
+    def _strip(cls, v: str) -> str:
+        v = v.strip()
+        if not v:
+            raise ValueError("表示名を入れてください")
+        return v
+
+
+class DeviceLoginIn(BaseModel):
+    code: str = Field(min_length=1, max_length=32)
+
+
+class DeviceCodeOut(BaseModel):
+    code: str
+    expires_at: datetime
+
+
+class MeOut(BaseModel):
+    id: int
+    display_name: str
+    is_admin: bool
+    notify_24h: bool
+    notify_3h: bool
+    notify_1h: bool
+    notify_new: bool
+    notify_feedback: bool
+    quiet_start: int
+    quiet_end: int
+    course_count: int
+    push_count: int
+
+
+class MePatch(BaseModel):
+    display_name: str | None = Field(default=None, min_length=1, max_length=32)
+    notify_24h: bool | None = None
+    notify_3h: bool | None = None
+    notify_1h: bool | None = None
+    notify_new: bool | None = None
+    notify_feedback: bool | None = None
+    quiet_start: int | None = Field(default=None, ge=0, le=23)
+    quiet_end: int | None = Field(default=None, ge=0, le=23)
+
+
+class CourseOut(BaseModel):
+    id: int
+    name: str
+    selected: bool
+    # 「2026年度 3Q」など。学科の連絡用などは None
+    term_label: str | None = None
+    # 今のQの授業か / 終わったQ・前年度以前か（画面で折りたたむ）
+    is_current: bool = False
+    is_past: bool = False
+
+
+class CoursesIn(BaseModel):
+    course_ids: list[int]
+
+
+class AssignmentOut(BaseModel):
+    id: str
+    course_id: int
+    course_name: str
+    type: str
+    title: str
+    due_at: datetime | None
+    unlock_at: datetime | None
+    html_url: str | None
+    form_urls: list[str]
+    done: bool
+    # Canvas の提出状況から自動で付いた提出済み（画面に「Canvasで提出済み」と出す）
+    done_by_canvas: bool = False
+    # 手で提出済みにしたのに Canvas では未提出のまま（出したつもり）
+    canvas_unsubmitted: bool = False
+    muted: bool
+
+
+class AssignmentDetailOut(AssignmentOut):
+    description: str | None
+
+
+class PushSubscriptionIn(BaseModel):
+    endpoint: str = Field(min_length=1)
+    p256dh: str = Field(min_length=1)
+    auth: str = Field(min_length=1)
+    user_agent: str | None = None
+
+
+class PushSubscriptionDeleteIn(BaseModel):
+    endpoint: str = Field(min_length=1)
+
+
+# --- 運用者向け ---
+
+
+class AdminStatusOut(BaseModel):
+    last_sync_at: datetime | None
+    last_sync_age_sec: int | None
+    last_error: str | None
+    last_error_at: datetime | None
+    fail_count: int
+    interval_sec: int
+    token_invalid: bool
+    user_count: int
+    push_count: int
+    course_count: int
+    assignment_count: int
+    # Canvas 連携している人数と、切れている人数（誰かは出さない）
+    canvas_linked_count: int = 0
+    canvas_invalid_count: int = 0
+    # 運用者（.env）のトークンの期限
+    admin_token_expires_at: datetime | None = None
+
+
+class AdminCourseOut(BaseModel):
+    id: int
+    name: str
+    course_code: str | None
+    display_name: str | None
+    is_hidden: bool
+    is_default: bool
+    is_active: bool
+    selected_count: int
+    term_label: str | None = None
+    is_current: bool = False
+
+
+class AdminCoursePatch(BaseModel):
+    display_name: str | None = Field(default=None, max_length=64)
+    is_hidden: bool | None = None
+    is_default: bool | None = None
+
+
+class AdminUserOut(BaseModel):
+    id: int
+    display_name: str
+    is_admin: bool
+    created_at: datetime
+    last_seen_at: datetime | None
+    push_count: int
+    # 最後に通知が届いた日時（どの端末でも）。一度も届いていなければ None
+    last_push_at: datetime | None = None
+    course_ids: list[int]
+
+
+class InviteOut(BaseModel):
+    code: str
+    expires_at: datetime | None
+    max_uses: int | None
+    used_count: int
+    revoked: bool
+
+
+class InviteIn(BaseModel):
+    expires_in_days: int | None = Field(default=14, ge=1, le=365)
+    max_uses: int | None = Field(default=None, ge=1, le=1000)
+
+
+class QuarterPeriodOut(BaseModel):
+    year: int
+    quarter: int
+    start_date: date
+    end_date: date
+
+
+class QuarterPeriodIn(BaseModel):
+    quarter: int = Field(ge=1, le=4)
+    start_date: date
+    end_date: date
+
+
+class QuarterYearIn(BaseModel):
+    """1年度分の4つのQの期間。年度ごとにまとめて入れ替える。"""
+
+    year: int = Field(ge=2020, le=2100)
+    periods: list[QuarterPeriodIn] = Field(min_length=4, max_length=4)
+
+
+class CurrentQuarterOut(BaseModel):
+    year: int
+    quarter: int
+    start_date: date
+    end_date: date
+    # 来年度が未入力で、前年の月日から推定している
+    estimated: bool
+
+
+class QuartersOut(BaseModel):
+    periods: list[QuarterPeriodOut]
+    current: CurrentQuarterOut | None
+    next_year_entered: bool
+
+
+class CanvasLinkOut(BaseModel):
+    """自分の Canvas 連携の状態。トークンは含めない。"""
+
+    # 連携機能が使えるか（CANVAS_TOKEN_KEY が設定されているか）
+    available: bool
+    linked: bool
+    # ok / invalid（切れた）
+    status: str | None
+    linked_at: datetime | None
+    # 連携直後の初回取得が終わったか（画面で「取得中…」を出す）
+    initial_synced: bool
+    last_sync_at: datetime | None
+    # トークンの期限（期限なし・まだ読めていなければ None）
+    expires_at: datetime | None = None
+    # 運用者は .env のトークンで提出などができる（連携しなくてよい）
+    admin_token: bool = False
+    # トークンを発行する Canvas の設定ページ
+    token_page_url: str | None
+
+
+class CanvasRefreshOut(BaseModel):
+    refreshed: bool
+
+
+class SubmitOut(BaseModel):
+    submitted_files: int
+    submitted_at: datetime
+
+
+class SubmittedFileOut(BaseModel):
+    name: str
+    size: int | None
+
+
+class SubmissionCommentOut(BaseModel):
+    author: str
+    comment: str
+    created_at: datetime | None
+
+
+class MySubmissionOut(BaseModel):
+    """Canvas での自分の提出（本人の分だけ）。見られない時は available が偽。"""
+
+    available: bool
+    submitted_at: datetime | None = None
+    attempt: int | None = None
+    files: list[SubmittedFileOut] = []
+    # 採点結果（公開されている時だけ）
+    grade: str | None = None
+    score: float | None = None
+    comments: list[SubmissionCommentOut] = []
+
+
+class MaterialOut(BaseModel):
+    id: int
+    name: str
+    size: int | None
+    content_type: str | None
+    updated_at: datetime | None
+    # 先生がロックしている・公開前で取り出せない
+    locked: bool
+
+
+class MaterialGroupOut(BaseModel):
+    """モジュール（講義ごと）か「その他のファイル」。"""
+
+    name: str
+    files: list[MaterialOut]
+
+
+class UnblockedOut(BaseModel):
+    """目隠しを外した版（解答表示版）。id は元の Canvas のファイルID。"""
+
+    id: int
+    name: str
+    size: int | None
+    updated_at: datetime
+
+
+class MaterialsOut(BaseModel):
+    """コースの授業資料。見られない時は available が偽で、理由を reason に入れる。
+
+    解答表示版（unblocked）は Canvas と連携していなくても、そのコースを選んでいれば見られる。
+    """
+
+    available: bool
+    reason: str | None = None
+    groups: list[MaterialGroupOut] = []
+    unblocked: list[UnblockedOut] = []
+
+
+class ScheduleOut(BaseModel):
+    """予約提出の状態。ファイルの中身は返さない（名前だけ）。"""
+
+    # none（予約なし）/ pending / submitting / done / failed / cancelled
+    status: str
+    submit_at: datetime | None = None
+    attempts: int = 0
+    last_error: str | None = None
+    finished_at: datetime | None = None
+    file_names: list[str] = []

@@ -1,0 +1,401 @@
+:root {
+  --bg: #f6f7f9;
+  --card: #ffffff;
+  --text: #16191d;
+  --muted: #6b7280;
+  --line: #e3e6ea;
+  --accent: #1f6feb;
+  --red: #d93025;
+  --red-bg: #fdeceb;
+  --yellow: #b26a00;
+  --yellow-bg: #fff6e0;
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #14171a;
+    --card: #1d2125;
+    --text: #e7eaee;
+    --muted: #9aa4b2;
+    --line: #2c3238;
+    --accent: #5a9bff;
+    --red: #ff6b5e;
+    --red-bg: #3a1f1d;
+    --yellow: #f0b429;
+    --yellow-bg: #3a2f14;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, 'Hiragino Kaku Gothic ProN', 'Noto Sans JP',
+    'Yu Gothic UI', sans-serif;
+  font-size: 16px;
+  line-height: 1.6;
+  -webkit-text-size-adjust: 100%;
+}
+
+.app {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 0 16px calc(76px + var(--safe-bottom));
+}
+
+header.top {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  background: var(--bg);
+  padding: 14px 0 8px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+header.top h1 {
+  font-size: 18px;
+  margin: 0;
+  flex: 1;
+}
+
+.tabs {
+  display: flex;
+  gap: 6px;
+  margin: 4px 0 14px;
+}
+
+.tabs button {
+  flex: 1;
+  padding: 9px 0;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--muted);
+  border-radius: 999px;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.tabs button[aria-selected='true'] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+  font-weight: 600;
+}
+
+.card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 14px;
+  margin-bottom: 10px;
+}
+
+a.card {
+  display: block;
+  color: inherit;
+  text-decoration: none;
+}
+
+.card.soon {
+  border-left: 4px solid var(--red);
+  background: var(--red-bg);
+}
+
+.card.near {
+  border-left: 4px solid var(--yellow);
+  background: var(--yellow-bg);
+}
+
+.card.overdue {
+  opacity: 0.7;
+}
+
+.title {
+  font-weight: 600;
+  margin: 0 0 4px;
+}
+
+.meta {
+  color: var(--muted);
+  font-size: 13px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.due.soon {
+  color: var(--red);
+  font-weight: 600;
+}
+
+.due.near {
+  color: var(--yellow);
+  font-weight: 600;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.row:last-child {
+  border-bottom: none;
+}
+
+.row label {
+  flex: 1;
+}
+
+button,
+.btn {
+  font-family: inherit;
+  font-size: 15px;
+  padding: 11px 16px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--text);
+  cursor: pointer;
+}
+
+button.primary,
+.btn.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+  font-weight: 600;
+}
+
+button.danger {
+  color: var(--red);
+  border-color: var(--red);
+  background: transparent;
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.btn-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0;
+}
+
+input[type='text'],
+input[type='number'],
+select {
+  font-family: inherit;
+  font-size: 16px;
+  padding: 11px 12px;
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--card);
+  color: var(--text);
+}
+
+input[type='checkbox'] {
+  width: 22px;
+  height: 22px;
+  accent-color: var(--accent);
+}
+
+label.field {
+  display: block;
+  margin-bottom: 12px;
+}
+
+label.field span {
+  display: block;
+  font-size: 13px;
+  color: var(--muted);
+  margin-bottom: 4px;
+}
+
+.muted {
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.error {
+  color: var(--red);
+  background: var(--red-bg);
+  border: 1px solid var(--red);
+  border-radius: 10px;
+  padding: 10px 12px;
+  margin: 10px 0;
+  font-size: 14px;
+}
+
+.notice {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px 12px;
+  margin: 10px 0;
+  font-size: 14px;
+}
+
+nav.bottom {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  background: var(--card);
+  border-top: 1px solid var(--line);
+  padding-bottom: var(--safe-bottom);
+}
+
+nav.bottom a {
+  flex: 1;
+  text-align: center;
+  padding: 10px 0 12px;
+  font-size: 12px;
+  color: var(--muted);
+  text-decoration: none;
+}
+
+nav.bottom a[aria-current='page'] {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+nav.bottom .icon {
+  display: block;
+  font-size: 20px;
+  line-height: 1.2;
+}
+
+.desc {
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+
+.desc img {
+  max-width: 100%;
+  height: auto;
+}
+
+.desc a {
+  color: var(--accent);
+}
+
+table.admin {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+table.admin th,
+table.admin td {
+  text-align: left;
+  padding: 8px 6px;
+  border-bottom: 1px solid var(--line);
+}
+
+.code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 20px;
+  letter-spacing: 0.1em;
+}
+
+.center {
+  text-align: center;
+}
+
+.steps {
+  padding-left: 1.2em;
+}
+
+.steps li {
+  margin-bottom: 8px;
+}
+
+.badge {
+  display: inline-block;
+  font-size: 12px;
+  line-height: 1.4;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  color: var(--muted);
+}
+
+.badge.ok {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+details.fold > summary {
+  cursor: pointer;
+  color: var(--muted);
+  margin: 6px 0 10px;
+}
+
+.section-label {
+  font-size: 13px;
+  color: var(--muted);
+  margin: 14px 0 6px;
+}
+
+.badge.warn {
+  border-color: var(--red);
+  color: var(--red);
+}
+
+/* 通知がオフの人に、開いた時だけ上に小さく出す案内（5秒で消える） */
+.notify-banner {
+  position: fixed;
+  top: calc(env(safe-area-inset-top, 0px) + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 50;
+  width: max-content;
+  max-width: calc(100% - 32px);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--muted);
+  font-size: 13px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.08);
+  cursor: pointer;
+  animation: notify-banner-in 0.25s ease-out;
+}
+
+.notify-banner-link {
+  color: var(--accent);
+}
+
+@keyframes notify-banner-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -6px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
