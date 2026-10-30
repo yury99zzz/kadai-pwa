@@ -5,7 +5,9 @@ import { api, type Course, type Material, type Materials, type UnblockedMaterial
 import { formatFull } from './../time'
 
 // 授業資料。Canvas のコースの「ファイル」を一覧にし、取り出してスマホの共有メニューに渡す。
-// 共有メニューから学校のプリンターの公式アプリ（Print Utility）を選べば、そのまま印刷に回せる。
+// 共有メニューからファイルに保存したり、ほかのアプリに渡せる。
+// 学校のプリンターへの、スマホからの直接の印刷は使えない（2026-10-30に確認：学校の印刷サーバーが
+// PDF をそのまま受け付けず、公式アプリ Print Utility でも異常終了する。spec「授業資料」）。
 export default function MaterialsPage() {
   const [courses, setCourses] = useState<Course[] | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -23,8 +25,11 @@ export default function MaterialsPage() {
         <h1>授業資料</h1>
       </header>
       <p className="muted">
-        Canvasの資料を取り出して、共有メニューから印刷のアプリ（学校のプリンターなら「Print
-        Utility」）やファイルに渡せます。
+        Canvasの資料を取り出して、共有メニューからファイルに保存したり、ほかのアプリに渡せます。
+      </p>
+      <p className="muted" style={{ fontSize: 13 }}>
+        学校のプリンターで印刷する時は、学校のパソコンを使ってください（スマホからの印刷は、学校の
+        印刷サーバーの設定で、今は通りません）。
       </p>
       {error && <div className="error">{error}</div>}
       {courses === null ? (
@@ -191,7 +196,7 @@ function MaterialRow({ file }: { file: Material }) {
         <>
           {canShare && (
             <button className="primary" onClick={() => void share()}>
-              共有・印刷
+              共有・保存
             </button>
           )}
           {objectUrl && (
