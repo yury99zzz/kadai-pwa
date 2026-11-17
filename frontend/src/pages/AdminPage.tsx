@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 
 import {
   api,
+  type AdminCanvasProfile,
   type AdminCourse,
   type AdminStatus,
   type AdminUser,
@@ -20,6 +21,39 @@ export default function AdminPage() {
   const [invites, setInvites] = useState<Invite[] | null>(null)
   const [quarters, setQuarters] = useState<Quarters | null>(null)
   const [error, setError] = useState<string | null>(null)
+  // メンバーごとのCanvas profile確認結果（確認中・エラーは文字列で持つ）。DB には保存しない
+  const [canvasProfiles, setCanvasProfiles] = useState<Record<number, AdminCanvasProfile | string>>(
+    {},
+  )
+
+  async function loadCanvasProfile(userId: number) {
+    setCanvasProfiles((prev) => ({ ...prev, [userId]: '確認中…' }))
+    try {
+      const profile = await api.adminCanvasProfile(userId)
+      setCanvasProfiles((prev) => ({ ...prev, [userId]: profile }))
+    } catch (e) {
+      setCanvasProfiles((prev) => ({
+        ...prev,
+        [userId]: e instanceof Error ? e.message : '確認できませんでした',
+      }))
+    }
+  }
+
+  // 連携している全員の学籍番号一覧（名前と学籍番号）。DBには保存しない
+  const [canvasProfileList, setCanvasProfileList] = useState<AdminCanvasProfile[] | null>(null)
+  const [canvasProfileListLoading, setCanvasProfileListLoading] = useState(false)
+
+  async function loadAllCanvasProfiles() {
+    setCanvasProfileListLoading(true)
+    setError(null)
+    try {
+      setCanvasProfileList(await api.adminCanvasProfiles())
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '一覧を取得できませんでした')
+    } finally {
+      setCanvasProfileListLoading(false)
+    }
+  }
 
   const load = useCallback(async (which: Tab) => {
     setError(null)
@@ -238,6 +272,36 @@ export default function AdminPage() {
           ))
         ))}
 
+      {tab === 'users' && (
+        <div className="card">
+          <div className="btn-row">
+            <button disabled={canvasProfileListLoading} onClick={() => void loadAllCanvasProfiles()}>
+              {canvasProfileListLoading ? '確認中…' : 'Canvas連携済み全員の学籍番号一覧を表示'}
+            </button>
+          </div>
+          {canvasProfileList !== null && (
+            <table className="admin">
+              <thead>
+                <tr>
+                  <th>名前</th>
+                  <th>学籍番号</th>
+                  <th>メール</th>
+                </tr>
+              </thead>
+              <tbody>
+                {canvasProfileList.map((p) => (
+                  <tr key={p.user_id}>
+                    <td>{p.display_name}</td>
+                    <td>{p.error ? <span className="muted">{p.error}</span> : p.student_id ?? '（未設定）'}</td>
+                    <td>{p.error ? '' : p.email ?? '（未設定）'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      )}
+
       {tab === 'users' &&
         (users === null ? (
           <p className="muted">読み込み中…</p>
@@ -289,6 +353,30 @@ export default function AdminPage() {
                     </div>
                   ))}
               </details>
+              {u.canvas_linked && (
+                <div style={{ marginTop: 8 }}>
+                  <div className="btn-row" style={{ marginBottom: 0 }}>
+                    <button onClick={() => void loadCanvasProfile(u.id)}>
+                      Canvas上の学籍番号・メールを確認
+                    </button>
+                  </div>
+                  {canvasProfiles[u.id] !== undefined &&
+                    (typeof canvasProfiles[u.id] === 'string' ? (
+                      <p className="muted">{canvasProfiles[u.id] as string}</p>
+                    ) : (
+                      (() => {
+                        const p = canvasProfiles[u.id] as AdminCanvasProfile
+                        return (
+                          <div className="meta">
+                            <span>学籍番号：{p.student_id ?? '（未設定）'}</span>
+                            <span>ログインID：{p.login_id ?? '（未設定）'}</span>
+                            <span>メール：{p.email ?? '（未設定）'}</span>
+                          </div>
+                        )
+                      })()
+                    ))}
+                </div>
+              )}
               {!u.is_admin && (
                 <div className="btn-row" style={{ marginBottom: 0 }}>
                   <button className="danger" onClick={() => void removeUser(u)}>

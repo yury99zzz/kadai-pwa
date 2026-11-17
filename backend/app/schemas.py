@@ -157,6 +157,24 @@ class AdminUserOut(BaseModel):
     # 最後に通知が届いた日時（どの端末でも）。一度も届いていなければ None
     last_push_at: datetime | None = None
     course_ids: list[int]
+    # Canvas と連携しているか（連携していれば運用者が学籍番号などを確認できる）
+    canvas_linked: bool = False
+
+
+class AdminCanvasProfileOut(BaseModel):
+    """運用者が確認する、連携メンバー本人の Canvas profile（spec「セキュリティ・プライバシー」の運用者向け例外）。
+
+    本人のトークンで users/self/profile を取るだけで、DB には保存しない
+    """
+
+    user_id: int
+    display_name: str
+    canvas_name: str | None = None
+    student_id: str | None = None
+    login_id: str | None = None
+    email: str | None = None
+    # 一覧確認で、その人だけ取得に失敗した時の理由（単体確認ではHTTPエラーにするのでNone）
+    error: str | None = None
 
 
 class InviteOut(BaseModel):
