@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session
 
 from ..canvas.client import CanvasClient, CanvasError, parse_dt
 from ..models import CanvasLink, User
-from ..push import send_to_user
+from ..push import TAG_LINK, send_to_user
 from . import state
 
 logger = logging.getLogger(__name__)
@@ -118,7 +118,7 @@ def notify_token_expiry(
     from .notify import in_quiet_hours
 
     def default_sender(db_: Session, user_id: int, **kw: Any) -> tuple[int, int]:
-        return send_to_user(db_, user_id, **kw)
+        return send_to_user(db_, user_id, tag=TAG_LINK, **kw)
 
     send = sender or default_sender
     count = 0

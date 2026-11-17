@@ -14,6 +14,7 @@ const TAB_LABEL: Record<Tab, string> = {
 
 // 課題の詳細から戻った時に、直前のタブ（提出済みなど）を開く。アプリを閉じるとリセット（未提出に戻る）
 const TAB_KEY = 'kadai.home.tab'
+const OVERDUE_OPEN_KEY = 'kadai.home.overdueOpen'
 
 function loadTab(): Tab {
   try {
@@ -55,6 +56,22 @@ export default function HomePage() {
   const [items, setItems] = useState<Assignment[] | null>(() => listCache[loadTab()] ?? null)
   const [error, setError] = useState<string | null>(null)
   const [refreshing, setRefreshing] = useState(false)
+  // 「締切を過ぎた未提出」を開いているか。詳細から戻った時も同じ状態にする
+  const [overdueOpen, setOverdueOpenState] = useState(() => {
+    try {
+      return sessionStorage.getItem(OVERDUE_OPEN_KEY) === '1'
+    } catch {
+      return false
+    }
+  })
+  const setOverdueOpen = (open: boolean) => {
+    setOverdueOpenState(open)
+    try {
+      sessionStorage.setItem(OVERDUE_OPEN_KEY, open ? '1' : '0')
+    } catch {
+      // 覚えられなくても動く
+    }
+  }
 
   const load = useCallback(
     async (which: Tab) => {
@@ -143,6 +160,13 @@ export default function HomePage() {
     return () => document.removeEventListener('visibilitychange', onVisible)
   }, [tab, load, refreshFromCanvas])
 
+  // 未提出タブでは、締切を過ぎたものを下に折りたたむ。締切の古い順のまま上に並べると、
+  // 終わったQの出しそびれが溜まって、これからの課題が下に押しやられる。
+  // 新しく過ぎたものを上に（サーバーは古い順で返すので逆にする）
+  const isOverdue = (a: Assignment) => tab === 'pending' && urgency(a.due_at) === 'overdue'
+  const upcoming = (items ?? []).filter((a) => !isOverdue(a))
+  const overdue = (items ?? []).filter(isOverdue).reverse()
+
   return (
     <>
       <header className="top">
@@ -186,23 +210,47 @@ export default function HomePage() {
           )}
         </div>
       ) : (
-        items.map((a) => {
-          const u = urgency(a.due_at)
-          return (
-            <Link key={a.id} to={`/a/${encodeURIComponent(a.id)}`} className={`card ${u}`}>
-              <p className="title">{a.title}</p>
-              <div className="meta">
-                <span className={`due ${u}`}>{formatDue(a.due_at)}</span>
-                {a.due_at && <span>{remainingText(a.due_at)}</span>}
-                <span>{a.course_name}</span>
-                {a.form_urls.length > 0 && <span>📝 フォームあり</span>}
-                {a.done_by_canvas && <span className="badge ok">Canvasで提出済み</span>}
-                {a.canvas_unsubmitted && <span className="badge warn">Canvasでは未提出</span>}
-              </div>
-            </Link>
-          )
-        })
+        <>
+          {upcoming.map((a) => (
+            <AssignmentCard key={a.id} a={a} />
+          ))}
+          {overdue.length > 0 && upcoming.length === 0 && (
+            <div className="card">
+              <p style={{ margin: 0 }}>これから締切の課題はありません。</p>
+            </div>
+          )}
+          {overdue.length > 0 && (
+            <details
+              className="fold"
+              id="overdue-fold"
+              open={overdueOpen}
+              onToggle={(e) => setOverdueOpen((e.target as HTMLDetailsElement).open)}
+            >
+              <summary>締切を過ぎた未提出（{overdue.length}件）</summary>
+              {overdue.map((a) => (
+                <AssignmentCard key={a.id} a={a} />
+              ))}
+            </details>
+          )}
+        </>
       )}
     </>
+  )
+}
+
+function AssignmentCard({ a }: { a: Assignment }) {
+  const u = urgency(a.due_at)
+  return (
+    <Link to={`/a/${encodeURIComponent(a.id)}`} className={`card ${u}`}>
+      <p className="title">{a.title}</p>
+      <div className="meta">
+        <span className={`due ${u}`}>{formatDue(a.due_at)}</span>
+        {a.due_at && <span>{remainingText(a.due_at)}</span>}
+        <span>{a.course_name}</span>
+        {a.form_urls.length > 0 && <span>📝 フォームあり</span>}
+        {a.done_by_canvas && <span className="badge ok">Canvasで提出済み</span>}
+        {a.canvas_unsubmitted && <span className="badge warn">Canvasでは未提出</span>}
+      </div>
+    </Link>
   )
 }

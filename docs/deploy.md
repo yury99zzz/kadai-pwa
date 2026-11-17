@@ -155,11 +155,18 @@ ls -lh backups/
 ( crontab -l 2>/dev/null; echo "30 4 * * * cd ~/kadai-pwa && sudo ./scripts/backup.sh >> ~/kadai-backup.log 2>&1" ) | crontab -
 ```
 
-Object Storage にも送る場合は、`oci` CLI を設定してから `OCI_BUCKET` を渡す：
+**VM の外にも必ず残す。** 上の設定だけでは、バックアップは VM の中（`backups/`）にしかなく、VM が壊れると
+DB と `.env`（メンバーのトークンを暗号化する鍵・VAPID 鍵）を同時に失う。外に送っていない時は、
+`backup.sh` がログに「注意: バックアップは VM の中にしかありません」と出す。どちらかを行う：
 
-```sh
-OCI_BUCKET=kadai-backup ./scripts/backup.sh
-```
+- Object Storage に送る：`oci` CLI を設定してから `OCI_BUCKET` を渡す（cron の行にも同じように書く。
+  `sudo` で動かす時は、root から `oci` が使える設定になっているかを手で1回確かめる）
+
+  ```sh
+  OCI_BUCKET=kadai-backup ./scripts/backup.sh
+  ```
+
+- 手元の PC に写す：週に1回など、`scp` で `backups/` の最新の `app-*.db.gz` と `env-*.bak` を取ってくる
 
 ### 復元
 

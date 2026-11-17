@@ -24,6 +24,14 @@ logger = logging.getLogger(__name__)
 DEFAULT_TTL_SEC = 3600  # 1時間
 SEND_TIMEOUT_SEC = 10  # 1つの送り先を待つ上限
 
+# 通知の種類（端末の上で、同じ種類の通知だけが置き換わる）
+TAG_REMINDER = "kadai"  # 締切のリマインド・新しい課題・公開
+TAG_FEEDBACK = "kadai-feedback"  # 採点・コメント・再提出の依頼
+TAG_SCHEDULED = "kadai-scheduled"  # 予約提出の結果
+TAG_LINK = "kadai-link"  # Canvas連携が切れた・期限が近い
+TAG_ADMIN = "kadai-admin"  # 運用者への警告
+TAG_TEST = "kadai-test"  # テスト通知
+
 
 def _vapid_claims() -> dict[str, str]:
     subject = get_settings().vapid_subject or "mailto:admin@example.com"
@@ -80,13 +88,18 @@ def send_to_user(
     body: str,
     url: str = "/",
     ttl: int = DEFAULT_TTL_SEC,
+    tag: str = TAG_REMINDER,
 ) -> tuple[int, int]:
-    """その人の全端末に送る。(送れた数, 削除した通知先の数) を返す。"""
+    """その人の全端末に送る。(送れた数, 削除した通知先の数) を返す。
+
+    tag が同じ通知は、端末の上で新しいものが前のものを置き換える。種類ごとに分けて、
+    「採点されました」などが後から来た締切のリマインドで消えないようにする。
+    """
     subs = db.execute(
         select(PushSubscription).where(PushSubscription.user_id == user_id)
     ).scalars().all()
 
-    payload = {"title": title, "body": body, "url": url}
+    payload = {"title": title, "body": body, "url": url, "tag": tag}
     sent = 0
     removed = 0
     for sub in subs:

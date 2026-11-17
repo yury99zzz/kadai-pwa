@@ -45,7 +45,7 @@ from ..models import (
     UserCourse,
 )
 from .sync import ADMIN_SOURCE, admin_user_id, user_source
-from ..push import send_to_user
+from ..push import TAG_ADMIN, TAG_FEEDBACK, TAG_LINK, TAG_REMINDER, send_to_user
 from . import state
 
 logger = logging.getLogger(__name__)
@@ -565,12 +565,6 @@ def notify_once(
     """1回分の判定。sender を差し替えるとテストで送信を止められる。"""
     result = NotifyResult(sent_users=[])
 
-    def default_sender(
-        db_: Session, user_id: int, title: str, body: str, url: str
-    ) -> tuple[int, int]:
-        return send_to_user(db_, user_id, title=title, body=body, url=url)
-
-    send = sender or default_sender
 
     # 送り先がなくなった人の保留は送られないまま残るので、締切を過ぎたものは送信済み扱いにする
     _expire_stale_held(db, now)
@@ -605,7 +599,15 @@ def notify_once(
             continue
 
         title, body, url = compose_message(to_send, now)
-        sent, removed = send(db, user.id, title, body, url)
+        if sender is not None:
+            sent, removed = sender(db, user.id, title, body, url)
+        else:
+            # 採点などだけの通知は別の種類にして、後から来た締切のリマインドで消えないようにする
+            only_events = all(c.kind in EVENT_KINDS for c in to_send)
+            sent, removed = send_to_user(
+                db, user.id, title=title, body=body, url=url,
+                tag=TAG_FEEDBACK if only_events else TAG_REMINDER,
+            )
         result.removed_subscriptions += removed
 
         if sent == 0:
@@ -647,7 +649,7 @@ def notify_admins(db: Session, now: datetime, sender: Callable[..., tuple[int, i
     )
 
     def default_sender(db_: Session, user_id: int, **kw: Any) -> tuple[int, int]:
-        return send_to_user(db_, user_id, **kw)
+        return send_to_user(db_, user_id, tag=TAG_ADMIN, **kw)
 
     send = sender or default_sender
     admins = db.execute(select(User).where(User.is_admin.is_(True))).scalars().all()
@@ -679,7 +681,7 @@ def notify_invalid_links(
     深夜の時間帯は送らず、明けてから送る。
     """
     def default_sender(db_: Session, user_id: int, **kw: Any) -> tuple[int, int]:
-        return send_to_user(db_, user_id, **kw)
+        return send_to_user(db_, user_id, tag=TAG_LINK, **kw)
 
     send = sender or default_sender
     count = 0

@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session
 
 from app.config import Settings, get_settings
 from app.models import PushSubscription, User
-from app.push import send_to_user
+from app.push import TAG_FEEDBACK, TAG_REMINDER, send_to_user
 
 # 受け取ったリクエストを貯める
 received: list[dict] = []
@@ -184,6 +184,24 @@ def test_つながらない送り先でも例外にしない(db: Session) -> Non
 
     assert (sent, removed) == (0, 0)
     assert db.query(PushSubscription).filter_by(user_id=user.id).count() == 1
+
+
+def test_通知の種類を本文に入れる(db: Session, monkeypatch: pytest.MonkeyPatch) -> None:
+    """種類（tag）が違う通知は端末の上で置き換わらない。指定しなければ締切のリマインドの種類。"""
+    payloads: list[dict] = []
+
+    def fake_send_one(_db: Session, _sub: PushSubscription, payload: dict, **_kw: object) -> bool:
+        payloads.append(payload)
+        return True
+
+    monkeypatch.setattr("app.push.send_one", fake_send_one)
+    user = _add_user_with_subs(db, ["http://127.0.0.1:9/ok"])
+
+    send_to_user(db, user.id, title="t", body="b")
+    send_to_user(db, user.id, title="t", body="b", tag=TAG_FEEDBACK)
+
+    assert [p["tag"] for p in payloads] == [TAG_REMINDER, TAG_FEEDBACK]
+    assert TAG_REMINDER != TAG_FEEDBACK
 
 
 def test_成功したら最終成功時刻を記録する(db: Session, push_server: str) -> None:

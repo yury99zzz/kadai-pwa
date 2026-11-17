@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 from ..config import get_settings
 from ..db import get_db
 from ..models import PushSubscription, User
-from ..push import send_to_user
+from ..push import TAG_TEST, send_to_user
 from ..schemas import PushSubscriptionDeleteIn, PushSubscriptionIn
 from .deps import get_current_user
 
@@ -91,6 +91,7 @@ def test_push(
         title="テスト通知",
         body="通知はこの形で届きます。",
         url="/",
+        tag=TAG_TEST,
     )
     if sent == 0:
         raise HTTPException(status_code=400, detail="この端末で通知を許可してください")

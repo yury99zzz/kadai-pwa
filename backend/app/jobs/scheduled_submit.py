@@ -28,7 +28,7 @@ from ..canvas.client import CanvasAuthError, CanvasClient, CanvasError, parse_dt
 from ..canvas.token_crypto import TokenDecryptError
 from ..config import Settings, get_settings
 from ..models import Assignment, ScheduledSubmission, User, UserAssignmentState
-from ..push import send_to_user
+from ..push import TAG_SCHEDULED, send_to_user
 from .member_sync import invalidate
 
 logger = logging.getLogger(__name__)
@@ -62,7 +62,7 @@ def _default_client(base_url: str, token: str, priority: bool = True) -> CanvasC
 def _default_sender(session_factory: Callable[[], Session], user_id: int, title: str, body: str, url: str) -> int:
     """その人の全端末に送る（別スレッドで動かす。自分のセッションを使う）。"""
     with session_factory() as db:
-        sent, _removed = send_to_user(db, user_id, title=title, body=body, url=url)
+        sent, _removed = send_to_user(db, user_id, title=title, body=body, url=url, tag=TAG_SCHEDULED)
         db.commit()
         return sent
 

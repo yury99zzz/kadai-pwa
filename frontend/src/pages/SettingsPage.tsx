@@ -18,6 +18,13 @@ export default function SettingsPage({ me, onChange }: { me: Me; onChange: (me: 
     void currentPushState().then(setPushState)
   }, [])
 
+  // 「保存しました」などは4秒で消す（エラーは、次の操作かタップまで残す）
+  useEffect(() => {
+    if (!notice) return
+    const t = window.setTimeout(() => setNotice(null), 4000)
+    return () => window.clearTimeout(t)
+  }, [notice])
+
   async function togglePush(on: boolean) {
     setError(null)
     setNotice(null)
@@ -85,8 +92,20 @@ export default function SettingsPage({ me, onChange }: { me: Me; onChange: (me: 
         <h1>設定</h1>
       </header>
 
-      {error && <div className="error">{error}</div>}
-      {notice && <div className="notice">{notice}</div>}
+      {/* 結果は画面の下に浮かせて出す。上に出すと、下のほうの項目を変えた時に見えず、画面もずれる */}
+      {(error || notice) && (
+        <div className="toast-area">
+          {error ? (
+            <div className="error toast" role="alert" onClick={() => setError(null)}>
+              {error}
+            </div>
+          ) : (
+            <div className="notice toast" role="status" onClick={() => setNotice(null)}>
+              {notice}
+            </div>
+          )}
+        </div>
+      )}
 
       <div className="card">
         <label className="field">

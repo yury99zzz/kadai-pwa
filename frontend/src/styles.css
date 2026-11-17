@@ -254,6 +254,27 @@ label.field span {
   font-size: 14px;
 }
 
+/* 操作の結果を、下のナビの上に浮かせて出す（設定画面） */
+.toast-area {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: calc(76px + var(--safe-bottom));
+  z-index: 40;
+  display: flex;
+  justify-content: center;
+  padding: 0 16px;
+  pointer-events: none;
+}
+
+.toast {
+  margin: 0;
+  max-width: 688px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
+  pointer-events: auto;
+  cursor: pointer;
+}
+
 nav.bottom {
   position: fixed;
   left: 0;

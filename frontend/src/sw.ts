@@ -17,7 +17,7 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(self.clients.claim())
 })
 
-type PushPayload = { title?: string; body?: string; url?: string }
+type PushPayload = { title?: string; body?: string; url?: string; tag?: string }
 
 self.addEventListener('push', (event) => {
   let payload: PushPayload = {}
@@ -33,8 +33,9 @@ self.addEventListener('push', (event) => {
       body: payload.body ?? '',
       icon: '/pwa-192x192.png',
       badge: '/pwa-192x192.png',
-      // 同じ通知が重ならないようにまとめる
-      tag: 'kadai',
+      // 同じ種類の通知は重ならないようにまとめる（新しいものが前のものを置き換える）。
+      // 種類はサーバーが決める：採点・予約提出の結果などが、後から来た締切のリマインドで消えないように
+      tag: payload.tag ?? 'kadai',
       renotify: true,
       data: { url: payload.url ?? '/' },
     } as NotificationOptions),

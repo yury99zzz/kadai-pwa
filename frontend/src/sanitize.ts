@@ -24,7 +24,9 @@ export function sanitizeHtml(html: string): string {
   const walk = (node: Element) => {
     for (const child of Array.from(node.children)) {
       if (!ALLOWED_TAGS.has(child.tagName)) {
-        // 許可していないタグは、中身のテキストだけ残して外す
+        // 許可していないタグは、中身だけ残して外す。中身は外す前に調べておく
+        // （外してから残すだけだと、中にあった要素の on* や style がそのまま通ってしまう）
+        walk(child)
         child.replaceWith(...Array.from(child.childNodes))
         continue
       }
