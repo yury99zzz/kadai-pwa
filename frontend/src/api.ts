@@ -133,6 +133,17 @@ export type AdminUser = {
   push_count: number
   last_push_at: string | null
   course_ids: number[]
+  canvas_linked: boolean
+}
+
+// 運用者が確認する、連携メンバー本人の Canvas profile。DB には保存されない
+export type AdminCanvasProfile = {
+  user_id: number
+  display_name: string
+  canvas_name: string | null
+  student_id: string | null
+  login_id: string | null
+  email: string | null
 }
 
 export type Invite = {
@@ -309,6 +320,8 @@ export const api = {
       body: JSON.stringify(patch),
     }),
   adminUsers: () => request<AdminUser[]>('/api/admin/users'),
+  adminCanvasProfile: (userId: number) =>
+    request<AdminCanvasProfile>(`/api/admin/users/${userId}/canvas-profile`),
   putAdminUserCourses: (userId: number, courseIds: number[]) =>
     request<AdminUser>(`/api/admin/users/${userId}/courses`, {
       method: 'PUT',

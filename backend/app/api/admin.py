@@ -6,11 +6,14 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from ..canvas.client import CanvasAuthError, CanvasClient, CanvasError
+from ..canvas.token_crypto import TokenDecryptError, decrypt_token
 from ..config import get_settings
 from ..db import get_db
 from ..jobs import state
@@ -27,6 +30,7 @@ from ..models import (
     UserCourse,
 )
 from ..schemas import (
+    AdminCanvasProfileOut,
     AdminCourseOut,
     AdminCoursePatch,
     AdminStatusOut,
@@ -54,6 +58,11 @@ from ..terms import (
 from .deps import require_admin
 
 router = APIRouter(prefix="/api/admin", tags=["admin"], dependencies=[Depends(require_admin)])
+
+
+def _client_factory(request: Request) -> Any:
+    """テストで偽の Canvas に差し替えられるようにする（canvas_link.py と同じ仕組み）。"""
+    return getattr(request.app.state, "canvas_client_factory", None) or CanvasClient
 
 
 @router.get("/status", response_model=AdminStatusOut)
@@ -158,6 +167,10 @@ def list_users(db: Session = Depends(get_db)) -> list[AdminUserOut]:
     ).all():
         course_ids.setdefault(user_id, []).append(course_id)
 
+    linked_ids = set(
+        db.execute(select(CanvasLink.user_id)).scalars().all()
+    )
+
     users = db.execute(select(User).order_by(User.created_at)).scalars()
     return [
         AdminUserOut(
@@ -169,9 +182,54 @@ def list_users(db: Session = Depends(get_db)) -> list[AdminUserOut]:
             push_count=push_counts.get(u.id, 0),
             last_push_at=last_push.get(u.id),
             course_ids=sorted(course_ids.get(u.id, [])),
+            canvas_linked=u.id in linked_ids,
         )
         for u in users
     ]
+
+
+@router.get("/users/{user_id}/canvas-profile", response_model=AdminCanvasProfileOut)
+async def get_member_canvas_profile(
+    user_id: int, request: Request, db: Session = Depends(get_db)
+) -> AdminCanvasProfileOut:
+    """運用者が、Canvas連携しているメンバー本人の学籍番号・ログインID・メールを確認する。
+
+    本人のトークンで users/self/profile を取るだけなので Canvas 側の特別な権限は不要。
+    DB には保存せず、確認するたびに Canvas に取りに行く。
+    """
+    user = db.get(User, user_id)
+    if user is None:
+        raise HTTPException(status_code=404, detail="メンバーが見つかりません")
+    link = db.get(CanvasLink, user_id)
+    if link is None:
+        raise HTTPException(status_code=404, detail="このメンバーはCanvas連携していません")
+
+    settings = get_settings()
+    try:
+        token = decrypt_token(link.token_enc, settings.canvas_token_key)
+    except TokenDecryptError:
+        raise HTTPException(
+            status_code=409, detail="トークンを復号できませんでした。連携し直してもらってください"
+        ) from None
+
+    try:
+        async with _client_factory(request)(settings.canvas_base_url_clean, token) as client:
+            profile = await client.fetch_profile()
+    except CanvasAuthError:
+        raise HTTPException(status_code=409, detail="Canvasのトークンが無効になっています") from None
+    except CanvasError:
+        raise HTTPException(
+            status_code=502, detail="Canvasに接続できませんでした。少し待ってからやり直してください"
+        ) from None
+
+    return AdminCanvasProfileOut(
+        user_id=user.id,
+        display_name=user.display_name,
+        canvas_name=profile.get("name"),
+        student_id=profile.get("sis_user_id"),
+        login_id=profile.get("login_id"),
+        email=profile.get("primary_email"),
+    )
 
 
 @router.put("/users/{user_id}/courses", response_model=AdminUserOut)

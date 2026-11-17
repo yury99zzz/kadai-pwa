@@ -296,6 +296,18 @@ class CanvasClient:
             raise CanvasError("users/self の形が想定と違う")
         return body
 
+    async def fetch_profile(self) -> dict[str, Any]:
+        """トークンの持ち主自身の profile（sis_user_id・login_id・primary_email を含む）。
+
+        users/self と違って自分の学籍番号などが入る。本人のトークンで自分の分を取るだけなので、
+        Canvas 側の特別な権限（admin など）は不要
+        """
+        res = await self._get("/api/v1/users/self/profile")
+        body = res.json()
+        if not isinstance(body, dict) or "id" not in body:
+            raise CanvasError("users/self/profile の形が想定と違う")
+        return body
+
     async def fetch_token_info(self) -> dict[str, Any] | None:
         """このトークン自身の情報（expires_at など）。形が違う・見つからない時は None。"""
         hint = token_hint(self._token)

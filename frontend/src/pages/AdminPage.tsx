@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 
 import {
   api,
+  type AdminCanvasProfile,
   type AdminCourse,
   type AdminStatus,
   type AdminUser,
@@ -20,6 +21,23 @@ export default function AdminPage() {
   const [invites, setInvites] = useState<Invite[] | null>(null)
   const [quarters, setQuarters] = useState<Quarters | null>(null)
   const [error, setError] = useState<string | null>(null)
+  // メンバーごとのCanvas profile確認結果（確認中・エラーは文字列で持つ）。DB には保存しない
+  const [canvasProfiles, setCanvasProfiles] = useState<Record<number, AdminCanvasProfile | string>>(
+    {},
+  )
+
+  async function loadCanvasProfile(userId: number) {
+    setCanvasProfiles((prev) => ({ ...prev, [userId]: '確認中…' }))
+    try {
+      const profile = await api.adminCanvasProfile(userId)
+      setCanvasProfiles((prev) => ({ ...prev, [userId]: profile }))
+    } catch (e) {
+      setCanvasProfiles((prev) => ({
+        ...prev,
+        [userId]: e instanceof Error ? e.message : '確認できませんでした',
+      }))
+    }
+  }
 
   const load = useCallback(async (which: Tab) => {
     setError(null)
@@ -289,6 +307,30 @@ export default function AdminPage() {
                     </div>
                   ))}
               </details>
+              {u.canvas_linked && (
+                <div style={{ marginTop: 8 }}>
+                  <div className="btn-row" style={{ marginBottom: 0 }}>
+                    <button onClick={() => void loadCanvasProfile(u.id)}>
+                      Canvas上の学籍番号・メールを確認
+                    </button>
+                  </div>
+                  {canvasProfiles[u.id] !== undefined &&
+                    (typeof canvasProfiles[u.id] === 'string' ? (
+                      <p className="muted">{canvasProfiles[u.id] as string}</p>
+                    ) : (
+                      (() => {
+                        const p = canvasProfiles[u.id] as AdminCanvasProfile
+                        return (
+                          <div className="meta">
+                            <span>学籍番号：{p.student_id ?? '（未設定）'}</span>
+                            <span>ログインID：{p.login_id ?? '（未設定）'}</span>
+                            <span>メール：{p.email ?? '（未設定）'}</span>
+                          </div>
+                        )
+                      })()
+                    ))}
+                </div>
+              )}
               {!u.is_admin && (
                 <div className="btn-row" style={{ marginBottom: 0 }}>
                   <button className="danger" onClick={() => void removeUser(u)}>
