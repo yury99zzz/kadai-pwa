@@ -182,9 +182,9 @@ export default function HomePage() {
         </button>
       </header>
 
-      <div className="tabs">
+      <div className="tabs" role="tablist">
         {(['pending', 'done', 'muted'] as Tab[]).map((t) => (
-          <button key={t} aria-selected={tab === t} onClick={() => setTab(t)}>
+          <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)}>
             {TAB_LABEL[t]}
           </button>
         ))}

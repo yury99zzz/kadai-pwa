@@ -243,6 +243,13 @@ def test_課題の詳細に説明文が入る(client: TestClient, seed: dict) ->
     assert res.json()["description"] == "<p>提出してください</p>"
 
 
+def test_選んでいないコースの課題の詳細は見られない(client: TestClient, seed: dict) -> None:
+    register(client)
+    assert client.get("/api/assignments/assignment:10").status_code == 200
+    client.put("/api/me/courses", json={"course_ids": []})
+    assert client.get("/api/assignments/assignment:10").status_code == 404
+
+
 def test_消えた課題は返らない(client: TestClient, db: Session, seed: dict) -> None:
     register(client)
     db.get(Assignment, "assignment:10").deleted_at = NOW

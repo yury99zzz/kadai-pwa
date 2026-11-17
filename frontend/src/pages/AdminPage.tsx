@@ -84,9 +84,23 @@ export default function AdminPage() {
     }
   }
 
+  // 招待コードの期限（日数。0 は期限なし）と、コピーした直後のコード（「コピーしました」を出す）
+  const [inviteDays, setInviteDays] = useState(14)
+  const [copiedCode, setCopiedCode] = useState<string | null>(null)
+
+  async function copyInvite(code: string) {
+    try {
+      await navigator.clipboard.writeText(code)
+      setCopiedCode(code)
+      window.setTimeout(() => setCopiedCode((c) => (c === code ? null : c)), 2000)
+    } catch {
+      setError('コピーできませんでした。コードを長押しして選んでください。')
+    }
+  }
+
   async function newInvite() {
     try {
-      await api.createInvite(14, null)
+      await api.createInvite(inviteDays === 0 ? null : inviteDays, null)
       setInvites(await api.adminInvites())
     } catch (e) {
       setError(e instanceof Error ? e.message : '発行できませんでした')
@@ -132,7 +146,7 @@ export default function AdminPage() {
         <button onClick={() => void load(tab)}>更新</button>
       </header>
 
-      <div className="tabs">
+      <div className="tabs" role="tablist">
         {(
           [
             ['status', '状況'],
@@ -142,7 +156,7 @@ export default function AdminPage() {
             ['quarters', 'Q日程'],
           ] as const
         ).map(([key, label]) => (
-          <button key={key} aria-selected={tab === key} onClick={() => setTab(key)}>
+          <button key={key} role="tab" aria-selected={tab === key} onClick={() => setTab(key)}>
             {label}
           </button>
         ))}
@@ -417,9 +431,20 @@ export default function AdminPage() {
 
       {tab === 'invites' && (
         <>
-          <div className="btn-row">
+          <div className="btn-row" style={{ alignItems: 'center' }}>
+            <select
+              aria-label="招待コードの期限"
+              value={inviteDays}
+              onChange={(e) => setInviteDays(Number(e.target.value))}
+              style={{ width: 'auto' }}
+            >
+              <option value={7}>7日間</option>
+              <option value={14}>14日間</option>
+              <option value={30}>30日間</option>
+              <option value={0}>期限なし</option>
+            </select>
             <button className="primary" onClick={() => void newInvite()}>
-              新しい招待コードを発行（14日間）
+              新しい招待コードを発行
             </button>
           </div>
           {invites === null ? (
@@ -450,7 +475,12 @@ export default function AdminPage() {
                       </td>
                       <td>
                         {!i.revoked && (
-                          <button onClick={() => void revoke(i.code)}>無効化</button>
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                            <button onClick={() => void copyInvite(i.code)}>
+                              {copiedCode === i.code ? 'コピーしました' : 'コピー'}
+                            </button>
+                            <button onClick={() => void revoke(i.code)}>無効化</button>
+                          </div>
                         )}
                       </td>
                     </tr>

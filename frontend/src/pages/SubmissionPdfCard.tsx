@@ -78,6 +78,11 @@ export default function SubmissionPdfCard({
   const previews = useMemo(() => photos.map((p) => URL.createObjectURL(p)), [photos])
   useEffect(() => () => previews.forEach((u) => URL.revokeObjectURL(u)), [previews])
 
+  // 「保存」のリンク先。描画のたびに作ると、使われない URL がメモリに溜まる（PDF は大きい）。
+  // 作った PDF ごとに1回だけ作り、作り直した時・画面を離れた時に返す
+  const pdfUrls = useMemo(() => (pdfs ?? []).map((f) => URL.createObjectURL(f)), [pdfs])
+  useEffect(() => () => pdfUrls.forEach((u) => URL.revokeObjectURL(u)), [pdfUrls])
+
   if (!sub) return null
 
   const limit = maxPhotos(sub)
@@ -436,9 +441,9 @@ export default function SubmissionPdfCard({
           <p className="muted" style={{ margin: '0 0 4px' }}>
             {canShare ? '保存だけしたい時は：' : 'この端末では共有メニューが使えないので、1つずつ保存してください：'}
           </p>
-          {pdfs.map((f) => (
+          {pdfs.map((f, i) => (
             <div key={f.name}>
-              <a href={URL.createObjectURL(f)} download={f.name}>
+              <a href={pdfUrls[i]} download={f.name}>
                 保存：{f.name}
               </a>
             </div>

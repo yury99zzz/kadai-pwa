@@ -127,6 +127,10 @@ def get_assignment(
     if assignment is None or assignment.deleted_at is not None:
         raise HTTPException(status_code=404, detail="課題が見つかりません")
 
+    # 一覧と同じく、自分が選んだコースの課題だけ見せる（ID を知っていれば誰でも開ける、をなくす）
+    if db.get(UserCourse, {"user_id": user.id, "course_id": assignment.course_id}) is None:
+        raise HTTPException(status_code=404, detail="課題が見つかりません")
+
     course = db.get(Course, assignment.course_id)
     state = _my_state(db, user.id, assignment_id)
     base = _to_out(assignment, course, state, canvas_unsubmitted(db, user, assignment, state))

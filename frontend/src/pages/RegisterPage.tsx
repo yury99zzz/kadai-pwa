@@ -91,11 +91,11 @@ export default function RegisterPage({ onRegistered }: { onRegistered: (me: Me) 
         <h1>課題リマインダー</h1>
       </header>
 
-      <div className="tabs">
-        <button aria-selected={mode === 'register'} onClick={() => setMode('register')}>
+      <div className="tabs" role="tablist">
+        <button type="button" role="tab" aria-selected={mode === 'register'} onClick={() => setMode('register')}>
           はじめて使う
         </button>
-        <button aria-selected={mode === 'device'} onClick={() => setMode('device')}>
+        <button type="button" role="tab" aria-selected={mode === 'device'} onClick={() => setMode('device')}>
           端末を追加する
         </button>
       </div>
