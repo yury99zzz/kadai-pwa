@@ -39,6 +39,22 @@ export default function AdminPage() {
     }
   }
 
+  // 連携している全員の学籍番号一覧（名前と学籍番号）。DBには保存しない
+  const [canvasProfileList, setCanvasProfileList] = useState<AdminCanvasProfile[] | null>(null)
+  const [canvasProfileListLoading, setCanvasProfileListLoading] = useState(false)
+
+  async function loadAllCanvasProfiles() {
+    setCanvasProfileListLoading(true)
+    setError(null)
+    try {
+      setCanvasProfileList(await api.adminCanvasProfiles())
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '一覧を取得できませんでした')
+    } finally {
+      setCanvasProfileListLoading(false)
+    }
+  }
+
   const load = useCallback(async (which: Tab) => {
     setError(null)
     try {
@@ -255,6 +271,36 @@ export default function AdminPage() {
             </div>
           ))
         ))}
+
+      {tab === 'users' && (
+        <div className="card">
+          <div className="btn-row">
+            <button disabled={canvasProfileListLoading} onClick={() => void loadAllCanvasProfiles()}>
+              {canvasProfileListLoading ? '確認中…' : 'Canvas連携済み全員の学籍番号一覧を表示'}
+            </button>
+          </div>
+          {canvasProfileList !== null && (
+            <table className="admin">
+              <thead>
+                <tr>
+                  <th>名前</th>
+                  <th>学籍番号</th>
+                  <th>メール</th>
+                </tr>
+              </thead>
+              <tbody>
+                {canvasProfileList.map((p) => (
+                  <tr key={p.user_id}>
+                    <td>{p.display_name}</td>
+                    <td>{p.error ? <span className="muted">{p.error}</span> : p.student_id ?? '（未設定）'}</td>
+                    <td>{p.error ? '' : p.email ?? '（未設定）'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      )}
 
       {tab === 'users' &&
         (users === null ? (

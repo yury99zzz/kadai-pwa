@@ -173,6 +173,8 @@ class AdminCanvasProfileOut(BaseModel):
     student_id: str | None = None
     login_id: str | None = None
     email: str | None = None
+    # 一覧確認で、その人だけ取得に失敗した時の理由（単体確認ではHTTPエラーにするのでNone）
+    error: str | None = None
 
 
 class InviteOut(BaseModel):

@@ -144,6 +144,8 @@ export type AdminCanvasProfile = {
   student_id: string | null
   login_id: string | null
   email: string | null
+  // 一覧確認で、その人だけ取得に失敗した時の理由
+  error: string | null
 }
 
 export type Invite = {
@@ -322,6 +324,7 @@ export const api = {
   adminUsers: () => request<AdminUser[]>('/api/admin/users'),
   adminCanvasProfile: (userId: number) =>
     request<AdminCanvasProfile>(`/api/admin/users/${userId}/canvas-profile`),
+  adminCanvasProfiles: () => request<AdminCanvasProfile[]>('/api/admin/canvas-profiles'),
   putAdminUserCourses: (userId: number, courseIds: number[]) =>
     request<AdminUser>(`/api/admin/users/${userId}/courses`, {
       method: 'PUT',

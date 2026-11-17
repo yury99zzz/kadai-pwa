@@ -21,11 +21,12 @@ from app.config import Settings
 from app.db import get_db
 from app.jobs import member_sync
 from app.main import app
-from app.models import Invite, User
+from app.models import CanvasLink, Invite, User
 from app.security import register_limiter
 
 KEY = Fernet.generate_key().decode()
 TOKEN = "1234~AbCdEfGhIjKlMnOpQrStUvWxYz0123456789abcdefghijklmnopqrstuvwx"
+TOKEN2 = "5678~ZyXwVuTsRqPoNmLkJiHgFeDcBa9876543210zyxwvutsrqponmlkjihgfedcba"
 
 
 def settings(**over: Any) -> Settings:
@@ -38,15 +39,27 @@ def settings(**over: Any) -> Settings:
     return Settings(**base)
 
 
+# トークンごとの Canvas 上の人。学籍番号はメールアドレスの@より前の部分と同じにしている
+_PROFILES: dict[str, dict[str, Any]] = {
+    TOKEN: {
+        "id": 111,
+        "name": "テスト太郎",
+        "sis_user_id": "ciso25203",
+        "login_id": "ciso25203@g.nihon-u.ac.jp",
+        "primary_email": "ciso25203@g.nihon-u.ac.jp",
+    },
+    TOKEN2: {
+        "id": 222,
+        "name": "テスト花子",
+        "sis_user_id": "ciso25204",
+        "login_id": "ciso25204@g.nihon-u.ac.jp",
+        "primary_email": "ciso25204@g.nihon-u.ac.jp",
+    },
+}
+
+
 class FakeCanvas:
     def __init__(self) -> None:
-        self.profile: dict[str, Any] | None = {
-            "id": 111,
-            "name": "テスト太郎",
-            "sis_user_id": "ciso25203",
-            "login_id": "ciso25203@g.nihon-u.ac.jp",
-            "primary_email": "ciso25203@g.nihon-u.ac.jp",
-        }
         self.error: Exception | None = None
 
     def __call__(self, _base: str, token: str) -> "FakeClient":
@@ -66,11 +79,10 @@ class FakeClient:
     async def fetch_profile(self) -> dict[str, Any]:
         if self.c.error:
             raise self.c.error
-        assert self.c.profile is not None
-        return self.c.profile
+        return _PROFILES[self.token]
 
     async def fetch_self(self) -> dict[str, Any]:
-        return {"id": 111, "name": "テスト太郎"}
+        return {"id": _PROFILES[self.token]["id"], "name": _PROFILES[self.token]["name"]}
 
     async def fetch_token_info(self) -> dict[str, Any] | None:
         return {"expires_at": None}
@@ -120,8 +132,8 @@ def _register(client: TestClient, db: Session, name: str, *, admin: bool = False
     return uid
 
 
-def _link(client: TestClient) -> None:
-    res = client.put("/api/me/canvas", json={"token": TOKEN})
+def _link(client: TestClient, token: str = TOKEN) -> None:
+    res = client.put("/api/me/canvas", json={"token": token})
     assert res.status_code == 200, res.text
 
 
@@ -183,3 +195,41 @@ def test_メンバー一覧にcanvas_linkedが出る(client: TestClient, db: Ses
     users = {u["id"]: u for u in client.get("/api/admin/users").json()}
     assert users[linked_id]["canvas_linked"] is True
     assert users[not_linked_id]["canvas_linked"] is False
+
+
+def test_連携済み全員の学籍番号を一覧で確認できる(client: TestClient, db: Session) -> None:
+    a_id = _register(client, db, "友人A")
+    _link(client, TOKEN)
+    b_id = _register(client, db, "友人B")
+    _link(client, TOKEN2)
+    _register(client, db, "未連携")  # 連携していない人は一覧に出ない
+    _register(client, db, "運用者", admin=True)
+
+    res = client.get("/api/admin/canvas-profiles")
+    assert res.status_code == 200, res.text
+    body = {row["user_id"]: row for row in res.json()}
+    assert len(body) == 2
+    assert body[a_id]["student_id"] == "ciso25203"
+    assert body[b_id]["student_id"] == "ciso25204"
+    assert TOKEN not in res.text and TOKEN2 not in res.text
+
+
+def test_一覧では1人の失敗が全体を止めない(
+    client: TestClient, db: Session, canvas: FakeCanvas
+) -> None:
+    a_id = _register(client, db, "友人A")
+    _link(client, TOKEN)
+    b_id = _register(client, db, "友人B")
+    _link(client, TOKEN2)
+    _register(client, db, "運用者", admin=True)
+
+    # 鍵を作り直した後のように、今の鍵では復号できない状態にする
+    link_b = db.get(CanvasLink, b_id)
+    link_b.token_enc = Fernet(Fernet.generate_key()).encrypt(b"other-key-data").decode()
+    db.commit()
+
+    res = client.get("/api/admin/canvas-profiles")
+    assert res.status_code == 200, res.text
+    body = {row["user_id"]: row for row in res.json()}
+    assert body[a_id]["student_id"] == "ciso25203"
+    assert body[b_id]["error"] is not None and body[b_id]["student_id"] is None
