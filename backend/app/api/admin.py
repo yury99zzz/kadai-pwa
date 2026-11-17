@@ -39,6 +39,7 @@ from ..schemas import (
     AdminUserOut,
     CoursesIn,
     CurrentQuarterOut,
+    DeviceCodeOut,
     InviteIn,
     InviteOut,
     QuarterPeriodOut,
@@ -311,6 +312,26 @@ def put_user_courses(
     db.commit()
 
     return next(u for u in list_users(db) if u.id == user_id)
+
+
+@router.post("/users/{user_id}/device-code", response_model=DeviceCodeOut)
+def create_member_device_code(
+    user_id: int, db: Session = Depends(get_db), admin: User = Depends(require_admin)
+) -> DeviceCodeOut:
+    """ログインが外れたメンバーのために、運用者がワンタイムコードを発行する（有効24時間）。
+
+    端末追加のコードはログイン済みの端末でしか発行できないので、機種変更や Cookie が消えた時は
+    これがないと登録し直し（別アカウント）になる。コードは登録画面の「端末を追加する」に入れる。
+    """
+    from .auth import ADMIN_DEVICE_CODE_TTL, issue_device_code
+
+    user = db.get(User, user_id)
+    if user is None:
+        raise HTTPException(status_code=404, detail="メンバーが見つかりません")
+    row = issue_device_code(db, user.id, ADMIN_DEVICE_CODE_TTL)
+    db.commit()
+    logger.info("運用者がログイン用コードを発行した: admin_id=%s 対象user_id=%s", admin.id, user.id)
+    return DeviceCodeOut(code=row.code, expires_at=row.expires_at)
 
 
 @router.delete("/users/{user_id}", status_code=status.HTTP_204_NO_CONTENT, response_model=None)

@@ -384,6 +384,11 @@ export const api = {
       method: 'PUT',
       body: JSON.stringify({ course_ids: courseIds }),
     }),
+  // ログインが外れたメンバーに渡すワンタイムコード（有効24時間）
+  createAdminDeviceCode: (userId: number) =>
+    request<{ code: string; expires_at: string }>(`/api/admin/users/${userId}/device-code`, {
+      method: 'POST',
+    }),
   deleteAdminUser: (userId: number) =>
     request<void>(`/api/admin/users/${userId}`, { method: 'DELETE' }),
   adminInvites: () => request<Invite[]>('/api/admin/invites'),

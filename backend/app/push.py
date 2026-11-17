@@ -12,6 +12,7 @@ import logging
 from datetime import datetime, timezone
 
 from pywebpush import WebPushException, webpush
+from requests.exceptions import RequestException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -21,6 +22,7 @@ from .models import PushSubscription
 logger = logging.getLogger(__name__)
 
 DEFAULT_TTL_SEC = 3600  # 1時間
+SEND_TIMEOUT_SEC = 10  # 1つの送り先を待つ上限
 
 
 def _vapid_claims() -> dict[str, str]:
@@ -50,7 +52,14 @@ def send_one(
             vapid_private_key=settings.vapid_private_key,
             vapid_claims=_vapid_claims(),
             ttl=ttl,
+            # 既定は無期限に待つ。送り先が応答しないと通知判定が錠を持ったまま止まり、
+            # 全員の通知と取得ジョブが止まってしまう
+            timeout=SEND_TIMEOUT_SEC,
         )
+    except RequestException as e:
+        # タイムアウト・接続の失敗。通知先は消さず、次の判定で送り直す
+        logger.warning("通知の送信に失敗（接続）: id=%s %s", subscription.id, type(e).__name__)
+        return False
     except WebPushException as e:
         code = e.response.status_code if e.response is not None else None
         if code in (404, 410):

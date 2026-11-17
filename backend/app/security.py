@@ -56,6 +56,13 @@ def set_session_cookie(response: Response, token: str, *, secure: bool = True) -
     )
 
 
+def cookie_secure() -> bool:
+    """Cookie に Secure を付けるか。localhost での開発では外さないと Cookie が保存されない。"""
+    from .config import get_settings
+
+    return get_settings().domain not in {"localhost", "127.0.0.1", ""}
+
+
 def clear_session_cookie(response: Response) -> None:
     response.delete_cookie(SESSION_COOKIE, path="/")
 

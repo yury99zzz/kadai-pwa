@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 
-from fastapi import APIRouter, Depends, Response, status
+from fastapi import APIRouter, Depends, Request, Response, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -14,7 +14,7 @@ from ..db import get_db
 from ..jobs.member_sync import remove_link
 from ..models import Course, PushSubscription, User, UserCourse
 from ..schemas import CourseOut, CoursesIn, MeOut, MePatch
-from ..security import clear_session_cookie
+from ..security import SESSION_COOKIE, clear_session_cookie, cookie_secure, set_session_cookie
 from ..terms import course_term, current_quarter_from_db, is_in_quarter, is_past, term_label
 from .deps import get_current_user
 
@@ -46,7 +46,17 @@ def build_me(db: Session, user: User) -> MeOut:
 
 
 @router.get("/me", response_model=MeOut)
-def get_me(db: Session = Depends(get_db), user: User = Depends(get_current_user)) -> MeOut:
+def get_me(
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> MeOut:
+    # アプリを開くたびに Cookie の期限を1年先に延ばす。延ばさないと、登録からちょうど1年で
+    # 使っている最中の人もログインが外れる（トークンは同じまま。DB には書かない）
+    token = request.cookies.get(SESSION_COOKIE)
+    if token:
+        set_session_cookie(response, token, secure=cookie_secure())
     return build_me(db, user)
 
 

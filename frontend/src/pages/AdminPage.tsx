@@ -102,6 +102,19 @@ export default function AdminPage() {
     }
   }
 
+  // ログインが外れたメンバーに渡すワンタイムコード（発行した分だけ、この画面の間だけ出す）
+  const [loginCodes, setLoginCodes] = useState<Record<number, { code: string; expires_at: string }>>({})
+
+  async function issueLoginCode(userId: number) {
+    setError(null)
+    try {
+      const issued = await api.createAdminDeviceCode(userId)
+      setLoginCodes((prev) => ({ ...prev, [userId]: issued }))
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'コードを発行できませんでした')
+    }
+  }
+
   async function removeUser(u: AdminUser) {
     if (!window.confirm(`${u.display_name} の登録を削除します。よろしいですか？`)) return
     try {
@@ -377,6 +390,20 @@ export default function AdminPage() {
                     ))}
                 </div>
               )}
+              <div style={{ marginTop: 8 }}>
+                <div className="btn-row" style={{ marginBottom: 0 }}>
+                  <button onClick={() => void issueLoginCode(u.id)}>ログイン用コードを発行</button>
+                </div>
+                {loginCodes[u.id] && (
+                  <div className="notice">
+                    <span className="code">{loginCodes[u.id].code}</span>
+                    <div className="muted">
+                      {formatFull(loginCodes[u.id].expires_at)} まで・1回だけ使えます。本人に伝えて、
+                      登録画面の「端末を追加する」に入れてもらってください（ログインが外れた時・機種変更の時）。
+                    </div>
+                  </div>
+                )}
+              </div>
               {!u.is_admin && (
                 <div className="btn-row" style={{ marginBottom: 0 }}>
                   <button className="danger" onClick={() => void removeUser(u)}>

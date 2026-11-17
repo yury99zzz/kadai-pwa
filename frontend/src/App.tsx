@@ -21,13 +21,19 @@ export default function App() {
   // 登録済みの人がアプリを開いたか（登録した直後は「通知を許可する」の手順があるのでバナーを出さない）
   const [openedRegistered, setOpenedRegistered] = useState(false)
 
+  // 登録済みかどうかを確かめられなかった（サーバーの不調・圏外）。未登録とは区別する：
+  // 登録画面を出すと、登録済みの人が招待コードで登録し直して別のアカウントができてしまう
+  const [loadFailed, setLoadFailed] = useState(false)
+
   const reload = useCallback(async () => {
+    setLoading(true)
+    setLoadFailed(false)
     try {
       setMe(await api.me())
       setOpenedRegistered(true)
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) setMe(null)
-      else throw e
+      else setLoadFailed(true)
     } finally {
       setLoading(false)
     }
@@ -69,6 +75,26 @@ export default function App() {
         <p className="muted" style={{ marginTop: 40 }}>
           読み込み中…
         </p>
+      </div>
+    )
+  }
+
+  if (loadFailed) {
+    return (
+      <div className="app">
+        <header className="top">
+          <h1>課題リマインダー</h1>
+        </header>
+        <div className="card" id="load-failed">
+          <p style={{ marginTop: 0 }}>読み込めませんでした。</p>
+          <p className="muted">
+            通信の状態が悪いか、サーバーが一時的に混んでいます。登録は消えていません。
+            少し待ってから、もう一度お試しください。
+          </p>
+          <button className="primary" onClick={() => void reload()}>
+            もう一度読み込む
+          </button>
+        </div>
       </div>
     )
   }

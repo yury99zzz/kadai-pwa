@@ -12,6 +12,7 @@ from __future__ import annotations
 import base64
 import os
 import threading
+import time
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
@@ -28,6 +29,8 @@ from app.push import send_to_user
 received: list[dict] = []
 # endpoint の末尾で返すステータスを決める
 STATUS_BY_PATH = {"/ok": 201, "/gone": 410, "/missing": 404, "/error": 500}
+# /slow はこの秒数だけ応答を待たせる
+SLOW_SEC = 1.5
 
 
 class _Handler(BaseHTTPRequestHandler):
@@ -41,6 +44,8 @@ class _Handler(BaseHTTPRequestHandler):
                 "body": body,
             }
         )
+        if self.path == "/slow":
+            time.sleep(SLOW_SEC)  # 応答しない送り先のふり
         self.send_response(STATUS_BY_PATH.get(self.path, 201))
         self.end_headers()
 
@@ -150,6 +155,30 @@ def test_404と410の通知先は削除する(db: Session, push_server: str, pat
 def test_500では通知先を消さない(db: Session, push_server: str) -> None:
     """一時的なエラーで送り先を消してしまうと、再登録が必要になってしまう。"""
     user = _add_user_with_subs(db, [f"{push_server}/error"])
+
+    sent, removed = send_to_user(db, user.id, title="t", body="b")
+
+    assert (sent, removed) == (0, 0)
+    assert db.query(PushSubscription).filter_by(user_id=user.id).count() == 1
+
+
+def test_応答しない送り先は待ち続けない(
+    db: Session, push_server: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """送り先が固まっても、通知判定が止まらない（止まると全員の通知が止まる）。通知先は消さない。"""
+    monkeypatch.setattr("app.push.SEND_TIMEOUT_SEC", 0.3)
+    user = _add_user_with_subs(db, [f"{push_server}/slow"])
+
+    started = time.monotonic()
+    sent, removed = send_to_user(db, user.id, title="t", body="b")
+
+    assert (sent, removed) == (0, 0)
+    assert time.monotonic() - started < SLOW_SEC
+    assert db.query(PushSubscription).filter_by(user_id=user.id).count() == 1
+
+
+def test_つながらない送り先でも例外にしない(db: Session) -> None:
+    user = _add_user_with_subs(db, ["http://127.0.0.1:9/ok"])  # 誰も待っていないポート
 
     sent, removed = send_to_user(db, user.id, title="t", body="b")
 

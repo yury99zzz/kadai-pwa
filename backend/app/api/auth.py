@@ -13,13 +13,13 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from ..config import get_settings
 from ..course_selection import auto_select_for_user
 from ..db import get_db
 from ..models import Course, DeviceCode, Invite, User, UserCourse, UserSession
 from ..schemas import DeviceCodeOut, DeviceLoginIn, MeOut, RegisterIn
 from ..security import (
     client_ip,
+    cookie_secure,
     hash_token,
     new_code,
     new_session_token,
@@ -35,11 +35,20 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api", tags=["auth"])
 
 DEVICE_CODE_TTL = timedelta(minutes=10)
+# 運用者が、ログインが外れたメンバーのために発行するコード。本人に伝える時間が要るので長め
+ADMIN_DEVICE_CODE_TTL = timedelta(hours=24)
 
 
-def _cookie_secure() -> bool:
-    # localhost での開発では Secure を外さないと Cookie が保存されない
-    return get_settings().domain not in {"localhost", "127.0.0.1", ""}
+def issue_device_code(db: Session, user_id: int, ttl: timedelta) -> DeviceCode:
+    """その人のワンタイムコードを作り直す（前のコードは消す）。commit は呼び出し側で行う。"""
+    for old in db.execute(select(DeviceCode).where(DeviceCode.user_id == user_id)).scalars():
+        db.delete(old)
+    code = new_code()
+    while db.get(DeviceCode, code) is not None:
+        code = new_code()
+    row = DeviceCode(code=code, user_id=user_id, expires_at=datetime.now(timezone.utc) + ttl)
+    db.add(row)
+    return row
 
 
 def _issue_session(db: Session, user: User, response: Response, request: Request) -> None:
@@ -53,7 +62,7 @@ def _issue_session(db: Session, user: User, response: Response, request: Request
         )
     )
     db.commit()
-    set_session_cookie(response, token, secure=_cookie_secure())
+    set_session_cookie(response, token, secure=cookie_secure())
 
 
 @router.post("/register", response_model=MeOut, status_code=status.HTTP_201_CREATED)
@@ -106,18 +115,9 @@ def create_device_code(
     db: Session = Depends(get_db), user: User = Depends(get_current_user)
 ) -> DeviceCodeOut:
     """別の端末を追加するためのワンタイムコードを発行する（有効10分）。"""
-    now = datetime.now(timezone.utc)
-    # 古いコードは片付ける
-    for old in db.execute(select(DeviceCode).where(DeviceCode.user_id == user.id)).scalars():
-        db.delete(old)
-
-    code = new_code()
-    while db.get(DeviceCode, code) is not None:
-        code = new_code()
-    row = DeviceCode(code=code, user_id=user.id, expires_at=now + DEVICE_CODE_TTL)
-    db.add(row)
+    row = issue_device_code(db, user.id, DEVICE_CODE_TTL)
     db.commit()
-    return DeviceCodeOut(code=code, expires_at=row.expires_at)
+    return DeviceCodeOut(code=row.code, expires_at=row.expires_at)
 
 
 @router.post("/device-login", response_model=MeOut)

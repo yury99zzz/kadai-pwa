@@ -129,7 +129,9 @@ export default function RegisterPage({ onRegistered }: { onRegistered: (me: Me) 
           </>
         ) : (
           <label className="field">
-            <span>ワンタイムコード（設定画面の「この端末を追加」で発行）</span>
+            <span>
+              ワンタイムコード（使えている端末の設定画面で発行。ログインが外れた時は、運用者に発行してもらう）
+            </span>
             <input
               type="text"
               value={deviceCode}

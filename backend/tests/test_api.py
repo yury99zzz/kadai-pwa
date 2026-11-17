@@ -340,6 +340,58 @@ def test_前の端末のセッションは切れない(client: TestClient, seed:
     assert client.get("/api/me").status_code == 200
 
 
+def test_運用者はメンバーのログイン用コードを発行できる(client: TestClient, seed: dict) -> None:
+    """ログインが外れたメンバーが、登録し直さずに同じアカウントへ戻れる。"""
+    register(client)  # 運用者
+    admin_cookie = dict(client.cookies)
+    client.cookies.clear()
+    member = register(client, name="はなこ")
+
+    # メンバーは発行できない
+    assert client.post(f"/api/admin/users/{member['id']}/device-code").status_code == 403
+
+    client.cookies.clear()
+    client.cookies.update(admin_cookie)
+    res = client.post(f"/api/admin/users/{member['id']}/device-code")
+    assert res.status_code == 200
+    expires = datetime.fromisoformat(res.json()["expires_at"].replace("Z", "+00:00"))
+    assert expires - datetime.now(timezone.utc) > timedelta(hours=23)
+    assert client.post("/api/admin/users/9999/device-code").status_code == 404
+
+    # Cookie をなくしたメンバーが、そのコードで同じアカウントに入る
+    client.cookies.clear()
+    login = client.post("/api/device-login", json={"code": res.json()["code"]})
+    assert login.status_code == 200
+    assert login.json()["id"] == member["id"]
+
+
+def test_開くたびにCookieの期限が延びる(client: TestClient, seed: dict) -> None:
+    register(client)
+    res = client.get("/api/me")
+    cookie = res.headers.get("set-cookie", "")
+    assert cookie.startswith("session=")
+    assert "Max-Age=31536000" in cookie
+    # トークンは変わらない（ほかの API もそのまま使える）
+    assert client.get("/api/courses").status_code == 200
+
+
+def test_最後に開いた時刻は毎回は書かない(client: TestClient, db: Session, seed: dict) -> None:
+    """読むだけのAPIが、毎回 DB の書き込みの錠を待たないように。"""
+    me = register(client)
+    client.get("/api/me")
+    user = db.get(User, me["id"])
+    first = user.last_seen_at
+    assert first is not None
+
+    client.get("/api/me")
+    assert user.last_seen_at == first  # 10分以内は書き直さない
+
+    user.last_seen_at = first - timedelta(minutes=11)
+    db.flush()
+    client.get("/api/me")
+    assert user.last_seen_at > first - timedelta(minutes=11)
+
+
 # --- 運用者向け ---
 
 

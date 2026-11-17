@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from fastapi import Depends, HTTPException, Request, status
 from sqlalchemy import select
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from ..db import get_db
@@ -14,6 +15,9 @@ from ..models import User, UserSession
 from ..security import SESSION_COOKIE, hash_token
 
 logger = logging.getLogger(__name__)
+
+# 「最後に開いた」を書き直す間隔。これより新しければ書かない
+LAST_SEEN_WRITE_INTERVAL = timedelta(minutes=10)
 
 
 def _log_unauthorized(reason: str, request: Request) -> None:
@@ -42,10 +46,24 @@ def get_current_user(request: Request, db: Session = Depends(get_db)) -> User:
         _log_unauthorized("セッションの持ち主がいない", request)
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="登録が必要です")
 
+    # 「最後に開いた」は目安なので、古くなった時だけ書く。毎回書くと、一覧を読むだけのAPIも
+    # DB の書き込みの錠を待つことになり、取得ジョブが Canvas を待っている間（錠を持ったまま）に
+    # busy_timeout（5秒）を超えて 500 になる
     now = datetime.now(timezone.utc)
-    row.last_seen_at = now
-    user.last_seen_at = now
-    db.commit()
+    if (
+        row.last_seen_at is None
+        or user.last_seen_at is None
+        or now - row.last_seen_at >= LAST_SEEN_WRITE_INTERVAL
+        or now - user.last_seen_at >= LAST_SEEN_WRITE_INTERVAL
+    ):
+        row.last_seen_at = now
+        user.last_seen_at = now
+        try:
+            db.commit()
+        except OperationalError:
+            # 錠を取れなかった。目安の時刻のために本来の処理を失敗させない（次の機会に書く）
+            db.rollback()
+            logger.info("last_seen_at を書けなかった（DB が混んでいる）: user_id=%s", user.id)
     return user
 
 

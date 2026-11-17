@@ -50,6 +50,10 @@ Canvas公式アプリとの差別化：
 
 別の端末で使いたい場合は、設定画面の「この端末を追加」で発行するワンタイムコードで同じアカウントにログインできるようにする。
 
+ログインが外れた時（機種変更、Cookieが消えたなど）は、使える端末が手元にないので自分ではコードを発行できない。この時は運用者が管理画面の「メンバー」タブで、その人のワンタイムコード（有効24時間・1回だけ）を発行して本人に伝え、本人は登録画面の「端末を追加する」に入れる。登録し直すと別のアカウントになり、提出済みの記録やCanvas連携が引き継がれないため。
+
+アプリを開いた時に登録済みかどうかを確かめられなかった場合（サーバーの不調・圏外）は、登録画面ではなく「読み込めませんでした」と再読み込みのボタンを出す（登録済みの人が登録し直さないように）。
+
 ## 機能要件（MVP）
 
 最初の版は次の4画面で構成する。
@@ -109,6 +113,7 @@ Canvas公式アプリとの差別化：
 - 内容：タイトル、本文、タップ時に開くURL（1件ならその課題の画面、複数なら一覧）
 - 有効期限（TTL）：リマインドは1時間。端末がそれ以上オフラインなら捨てる
 - 複数端末を登録している人には、全端末に送る
+- 1つの送り先を待つのは10秒まで。タイムアウトや接続の失敗では通知先を消さず、次の判定で送り直す（待ち続けると通知判定が止まり、全員の通知が止まるため）
 - 送信先が404または410を返したら、その通知先を削除する。アプリを開いた時に通知先を確認し、無効なら再登録する
 - iPhoneのWeb通知はボタンを付けられないため、提出済みの操作はタップ後の画面で行う
 
@@ -376,7 +381,7 @@ Canvasのコースの「ファイル」を一覧にし、取り出してスマ�
 | `users` | id, display\_name, is\_admin, notify\_24h, notify\_3h, notify\_1h, notify\_new, quiet\_start, quiet\_end, created\_at, last\_seen\_at | 登録メンバーと個人設定 |
 | `sessions` | id, user\_id, token\_hash（一意）, user\_agent, created\_at, last\_seen\_at | 端末ごとのセッション。平文のトークンは保存しない |
 | `invites` | code, expires\_at, max\_uses, used\_count, revoked | 招待コード |
-| `device_codes` | code, user\_id, expires\_at | 別端末を追加するためのワンタイムコード（有効10分） |
+| `device_codes` | code, user\_id, expires\_at | 別端末を追加するためのワンタイムコード（本人が発行したものは有効10分、運用者が発行したものは24時間） |
 | `push_subscriptions` | id, user\_id, endpoint（一意）, p256dh, auth, user\_agent, created\_at, last\_success\_at | 通知の送り先。1人が複数持てる |
 | `courses` | id（CanvasのコースID）, name, course\_code, display\_name, is\_hidden, is\_default, first\_synced\_at, is\_active, admin\_enrolled, term\_year, term\_half（前 / 後 / 通年 / NULL）, quarter（1〜4 / NULL） | 取得できるコース。admin\_enrolledは運用者のCanvasに出ているか（連携していない人の自動チェックに使う）。年度・学期・Qはコース名と学期名から解析する |
 | `user_courses` | user\_id, course\_id | 各自が選んだコース |
@@ -436,6 +441,7 @@ DBはSQLiteで始める（1台のVMで完結し、バックアップはファイ
 | PATCH | `/api/admin/courses/{id}` | 運用者のみ：表示名・表示/非表示・初期選択の変更 |
 | GET | `/api/admin/users` | 運用者のみ：メンバーと選択コースの一覧 |
 | PUT | `/api/admin/users/{id}/courses` | 運用者のみ：メンバーの選択コースを変更 |
+| POST | `/api/admin/users/{id}/device-code` | 運用者のみ：ログインが外れたメンバーのワンタイムコードを発行（有効24時間） |
 | DELETE | `/api/admin/users/{id}` | 運用者のみ：メンバーの登録を削除 |
 | POST | `/api/admin/invites` | 運用者のみ：招待コードの発行・無効化 |
 | GET | `/healthz` | 死活監視用。最終取得が15分以上前なら503を返す |
@@ -499,7 +505,7 @@ kadai-pwa/
 
 - **Canvasトークン（運用者）：** サーバーの`.env`にだけ置き、ファイルの権限は600にする。Gitには`.env.example`だけを入れる
 - **VAPIDの秘密鍵：** 同じく`.env`で管理する。作り直すと全員の通知登録が無効になるので、バックアップしておく
-- **セッション：** ランダムな32バイトのトークンを発行し、DBには`sessions`にハッシュだけを保存する（端末ごとに1行）。CookieはHttpOnly・Secure・SameSite=Lax、有効期限は1年
+- **セッション：** ランダムな32バイトのトークンを発行し、DBには`sessions`にハッシュだけを保存する（端末ごとに1行）。CookieはHttpOnly・Secure・SameSite=Lax、有効期限は1年。アプリを開くたび（`GET /api/me`）に期限を1年先へ延ばすので、使い続けている人は切れない。`sessions`と`users`の`last_seen_at`は目安なので、10分以上古い時だけ書き直す（読むだけのAPIがDBの書き込みの錠を待たないようにするため）
 - **招待コード：** コードがないと登録できないようにし、有効期限と無効化を付ける。URLが外部に漏れた時はコードを無効化して作り直す。最初の1つは、誰も登録していない状態で起動した時にサーバーが自動で作り、ログにだけ出す（`docker compose logs backend`で確認する）。**最初に登録した人が運用者になる**
 - **権限の確認：** すべてのAPIで「自分のデータか」を確認する。運用者用のAPIは`is_admin`の人だけに許可する
 - **連続アクセスの制限：** 登録とワンタイムコードのログインは、同じIPから1分に10回までにする
