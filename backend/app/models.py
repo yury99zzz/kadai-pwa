@@ -495,6 +495,82 @@ class SyncState(Base):
     )
 
 
+class TimetableRow(Base):
+    """学部時間割（Google スプレッドシート）の 1 行。講義コードは Canvas の course_code の末尾と同じ。
+
+    同じ (講義コード, 連番) が複数行あるシートがあるので nth（0 から）で区別する。
+    シートから消えた行は消さずに is_active=False にする（変更の履歴と照合を壊さないため）。
+    """
+
+    __tablename__ = "timetable_rows"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    year: Mapped[int] = mapped_column(Integer, nullable=False)
+    code: Mapped[str] = mapped_column(String(16), nullable=False)
+    seq: Mapped[int] = mapped_column(Integer, nullable=False)
+    nth: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    dept: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    teachers: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    # 開講期間の正規化した原文（4Q / 前学期 / 通年 / 前学期集中）と、そこから取った Q・前後
+    period_text: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    quarter: Mapped[int | None] = mapped_column(Integer)
+    half: Mapped[str | None] = mapped_column(String(8))
+    intensive: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    slot_text: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    weekday: Mapped[str | None] = mapped_column(String(2))
+    period_no: Mapped[int | None] = mapped_column(Integer)
+    grade: Mapped[int | None] = mapped_column(Integer)
+    campus: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    # 使用教室の原文と、解析結果（app/timetable.py の RoomSpec の JSON）
+    rooms_raw: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    rooms_kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    rooms_json: Mapped[str] = mapped_column(Text, nullable=False)
+    restriction: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    updated_label: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    row_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    first_seen_at: Mapped[datetime] = mapped_column(UtcDateTime, nullable=False, default=utcnow)
+    last_seen_at: Mapped[datetime] = mapped_column(UtcDateTime, nullable=False, default=utcnow)
+
+    __table_args__ = (
+        UniqueConstraint("year", "code", "seq", "nth", name="year_code_seq_nth"),
+        CheckConstraint(
+            "rooms_kind IN ('single', 'multi', 'per_quarter', 'online', 'tbd')",
+            name="rooms_kind_known",
+        ),
+        CheckConstraint("quarter IS NULL OR quarter BETWEEN 1 AND 4", name="quarter_range"),
+    )
+
+
+class TimetableChange(Base):
+    """時間割の変更の記録（取り込みのたびの差分）。通知と運営者の確認に使う。
+
+    field: added（行が増えた）/ removed（行が消えた）/ rooms / slot / period / teachers
+    notified_at: この変更を通知判定にかけた時刻。NULL のものだけが対象。
+    """
+
+    __tablename__ = "timetable_changes"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    year: Mapped[int] = mapped_column(Integer, nullable=False)
+    code: Mapped[str] = mapped_column(String(16), nullable=False, index=True)
+    seq: Mapped[int] = mapped_column(Integer, nullable=False)
+    nth: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    field: Mapped[str] = mapped_column(String(12), nullable=False)
+    old_value: Mapped[str | None] = mapped_column(Text)
+    new_value: Mapped[str | None] = mapped_column(Text)
+    detected_at: Mapped[datetime] = mapped_column(UtcDateTime, nullable=False, default=utcnow)
+    notified_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+
+    __table_args__ = (
+        CheckConstraint(
+            "field IN ('added', 'removed', 'rooms', 'slot', 'period', 'teachers')",
+            name="field_known",
+        ),
+    )
+
+
 # spec「データモデル」のテーブル。テストで数と名前を確認する
 ALL_TABLES = (
     "users",
@@ -515,4 +591,6 @@ ALL_TABLES = (
     "feedback_events",
     "unblocked_materials",
     "scheduled_submissions",
+    "timetable_rows",
+    "timetable_changes",
 )
