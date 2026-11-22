@@ -80,6 +80,45 @@ class CourseOut(BaseModel):
     timetable: list[CourseSlotOut] = []
 
 
+class WeekCellOut(BaseModel):
+    """週の時間割表の 1 コマ。同じ曜日・時限に複数の科目があれば複数並ぶ（別のQ・選択の重なり）。"""
+
+    course_id: int
+    name: str
+    rooms: str
+    certain: bool
+    teachers: str = ""
+
+
+class WeekPeriodOut(BaseModel):
+    no: int
+    start: str
+    end: str
+
+
+class WeekUnscheduledOut(BaseModel):
+    """曜日・時限で表せない授業（集中講義など）。"""
+
+    course_id: int
+    name: str
+    period_text: str
+    rooms: str
+
+
+class WeekTimetableOut(BaseModel):
+    year: int | None
+    quarter: int
+    # 今のQ（休みの間は次に始まるQ）。取れなければ None
+    current_quarter: int | None
+    weekdays: list[str]
+    periods: list[WeekPeriodOut]
+    # cells[曜日の index][時限 - 1]。空のマスは []
+    cells: list[list[list[WeekCellOut]]]
+    unscheduled: list[WeekUnscheduledOut] = []
+    # 時間割が見つからなかった（選択中の）コースの数。表示の注意に使う
+    missing_count: int = 0
+
+
 class CoursesIn(BaseModel):
     course_ids: list[int]
 

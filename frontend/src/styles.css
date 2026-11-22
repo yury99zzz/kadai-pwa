@@ -430,3 +430,94 @@ details.fold > summary {
 .classroom-line {
   display: block;
 }
+
+/* 週の時間割表 */
+.seg {
+  display: flex;
+  gap: 6px;
+  margin: 8px 0 12px;
+}
+.seg button {
+  flex: 1;
+  padding: 8px 0;
+  border-radius: 8px;
+  border: 1px solid var(--border, #d0d5dd);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+.seg button.on {
+  background: var(--primary, #1f6feb);
+  border-color: var(--primary, #1f6feb);
+  color: #fff;
+}
+.seg-now {
+  margin-left: 4px;
+  font-size: 0.7em;
+  opacity: 0.85;
+}
+.week {
+  --time-w: 40px;
+  font-size: 0.72rem;
+  margin: 8px 0 12px;
+}
+.week-head,
+.week-row {
+  display: grid;
+  grid-template-columns: var(--time-w) repeat(5, minmax(0, 1fr));
+  gap: 3px;
+  margin-bottom: 3px;
+}
+.week-head span {
+  text-align: center;
+  font-weight: 700;
+  padding: 4px 0;
+}
+.week-time {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+  line-height: 1.2;
+}
+.week-time b {
+  font-size: 0.9rem;
+  color: inherit;
+}
+.week-time small {
+  font-size: 0.6rem;
+}
+.week-cell {
+  min-height: 62px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  border-radius: 6px;
+  background: rgba(127, 127, 127, 0.07);
+}
+.week-cell .class {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px;
+  border-radius: 6px;
+  background: rgba(31, 111, 235, 0.16);
+  border: 1px solid rgba(31, 111, 235, 0.45);
+  overflow: hidden;
+}
+.week-cell .class.maybe {
+  border-style: dashed;
+}
+.class-name {
+  font-weight: 700;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+.class-room {
+  color: var(--muted);
+  font-size: 0.66rem;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}

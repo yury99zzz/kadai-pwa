@@ -34,6 +34,26 @@ export type CourseSlot = {
   certain: boolean
 }
 
+export type WeekCell = {
+  course_id: number
+  name: string
+  rooms: string
+  certain: boolean
+  teachers: string
+}
+
+export type WeekTimetable = {
+  year: number | null
+  quarter: number
+  current_quarter: number | null
+  weekdays: string[]
+  periods: { no: number; start: string; end: string }[]
+  // cells[曜日の index][時限 - 1]。空のマスは []
+  cells: WeekCell[][][]
+  unscheduled: { course_id: number; name: string; period_text: string; rooms: string }[]
+  missing_count: number
+}
+
 export type Assignment = {
   id: string
   course_id: number
@@ -355,6 +375,8 @@ export const api = {
 
   deleteMe: () => request<void>('/api/me', { method: 'DELETE' }),
 
+  weekTimetable: (quarter?: number) =>
+    request<WeekTimetable>(`/api/timetable/week${quarter ? `?quarter=${quarter}` : ''}`),
   courses: () => request<Course[]>('/api/courses'),
 
   putMyCourses: (courseIds: number[]) =>

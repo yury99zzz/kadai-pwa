@@ -11,6 +11,7 @@ import MaterialsPage from './pages/MaterialsPage'
 import HomePage from './pages/HomePage'
 import RegisterPage from './pages/RegisterPage'
 import SettingsPage from './pages/SettingsPage'
+import TimetablePage from './pages/TimetablePage'
 
 // PDF を描くライブラリ（大きい）は、解答表示版を開いた時だけ読み込む
 const PdfViewerPage = lazy(() => import('./pages/PdfViewerPage'))
@@ -115,6 +116,7 @@ export default function App() {
           <Route path="/" element={<HomePage />} />
           <Route path="/a/:id" element={<AssignmentDetailPage />} />
           <Route path="/courses" element={<CoursesPage />} />
+          <Route path="/timetable" element={<TimetablePage />} />
           <Route path="/materials" element={<MaterialsPage />} />
           <Route
             path="/materials/view/:id"
@@ -137,6 +139,10 @@ export default function App() {
         <NavLink to="/" end>
           <span className="icon">📋</span>
           課題
+        </NavLink>
+        <NavLink to="/timetable">
+          <span className="icon">🗓</span>
+          時間割
         </NavLink>
         <NavLink to="/courses">
           <span className="icon">🎓</span>

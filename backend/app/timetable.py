@@ -29,6 +29,17 @@ _ROOM_SPECIAL_RE = re.compile(r"^\d{4}[A-Z]$")
 _QUARTER_SPLIT_RE = re.compile(r"(?<![0-9A-Za-z])([1-4])Q(?![0-9A-Za-z])")
 _SLOT_RE = re.compile(r"^([月火水木金土日])([1-7])$")
 
+# 授業時間（令和 8 年度「授業時間割の見方」。1 時限 100 分）。7 限はシートに現れない
+PERIOD_TIMES: dict[int, tuple[str, str]] = {
+    1: ("9:00", "10:40"),
+    2: ("10:55", "12:35"),
+    3: ("13:25", "15:05"),
+    4: ("15:20", "17:00"),
+    5: ("17:15", "18:55"),
+    6: ("19:05", "20:45"),
+}
+WEEKDAYS = ("月", "火", "水", "木", "金", "土")
+
 KIND_SINGLE = "single"
 KIND_MULTI = "multi"
 KIND_PER_QUARTER = "per_quarter"
