@@ -9,6 +9,8 @@
   --red-bg: #fdeceb;
   --yellow: #b26a00;
   --yellow-bg: #fff6e0;
+  --due-soon: #cc2d23;
+  --due-near: #a05f00;
   --on-accent: #fff;
   --paper: #fff;
   --shadow: rgba(0, 0, 0, 0.18);
@@ -35,6 +37,8 @@
     --red-bg: #3a1f1d;
     --yellow: #f0b429;
     --yellow-bg: #3a2f14;
+    --due-soon: #ff6b5e;
+    --due-near: #f0b429;
     --on-accent: #0b1b33;
     --paper: #fff;
     --shadow: rgba(0, 0, 0, 0.18);
@@ -156,12 +160,12 @@ a.card {
 }
 
 .due.soon {
-  color: var(--red);
+  color: var(--due-soon);
   font-weight: 600;
 }
 
 .due.near {
-  color: var(--yellow);
+  color: var(--due-near);
   font-weight: 600;
 }
 
