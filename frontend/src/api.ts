@@ -259,6 +259,9 @@ export type AdminUser = {
   last_push_at: string | null
   course_ids: number[]
   canvas_linked: boolean
+  // 連携の状態: ok（使える）/ invalid（切れている）。連携していなければ null
+  canvas_status: 'ok' | 'invalid' | null
+  canvas_expires_at: string | null
 }
 
 // 運用者が確認する、連携メンバー本人の Canvas profile。DB には保存されない

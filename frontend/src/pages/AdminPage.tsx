@@ -443,6 +443,14 @@ export default function AdminPage() {
                 </span>
                 {u.last_seen_at && <span>最後に開いた：{formatFull(u.last_seen_at)}</span>}
                 <span>コース {u.course_ids.length}件</span>
+                {u.canvas_status === 'invalid' && <span className="badge warn">Canvas連携が切れています</span>}
+                {u.canvas_status === 'ok' && (
+                  <span>
+                    Canvas連携：有効
+                    {u.canvas_expires_at && `（期限 ${formatFull(u.canvas_expires_at)}・${daysLeftText(u.canvas_expires_at)}）`}
+                  </span>
+                )}
+                {u.canvas_status === null && <span className="muted">Canvas連携：なし</span>}
               </div>
               <details style={{ marginTop: 8 }}>
                 <summary className="muted">選択コースを変える</summary>

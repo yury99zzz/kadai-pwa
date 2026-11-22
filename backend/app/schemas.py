@@ -288,6 +288,10 @@ class AdminUserOut(BaseModel):
     course_ids: list[int]
     # Canvas と連携しているか（連携していれば運用者が学籍番号などを確認できる）
     canvas_linked: bool = False
+    # 連携の状態: ok（使える）/ invalid（切れている）。連携していなければ None
+    canvas_status: str | None = None
+    # トークンの期限（Canvas が教えてくれた場合だけ）
+    canvas_expires_at: datetime | None = None
 
 
 class AdminCanvasProfileOut(BaseModel):

@@ -268,9 +268,10 @@ def list_users(db: Session = Depends(get_db)) -> list[AdminUserOut]:
     ).all():
         course_ids.setdefault(user_id, []).append(course_id)
 
-    linked_ids = set(
-        db.execute(select(CanvasLink.user_id)).scalars().all()
-    )
+    links = {
+        row.user_id: row
+        for row in db.execute(select(CanvasLink)).scalars()
+    }
 
     users = db.execute(select(User).order_by(User.created_at)).scalars()
     return [
@@ -283,7 +284,9 @@ def list_users(db: Session = Depends(get_db)) -> list[AdminUserOut]:
             push_count=push_counts.get(u.id, 0),
             last_push_at=last_push.get(u.id),
             course_ids=sorted(course_ids.get(u.id, [])),
-            canvas_linked=u.id in linked_ids,
+            canvas_linked=u.id in links,
+            canvas_status=links[u.id].status if u.id in links else None,
+            canvas_expires_at=links[u.id].expires_at if u.id in links else None,
         )
         for u in users
     ]

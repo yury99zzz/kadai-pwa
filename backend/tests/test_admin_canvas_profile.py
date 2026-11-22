@@ -195,6 +195,24 @@ def test_メンバー一覧にcanvas_linkedが出る(client: TestClient, db: Ses
     users = {u["id"]: u for u in client.get("/api/admin/users").json()}
     assert users[linked_id]["canvas_linked"] is True
     assert users[not_linked_id]["canvas_linked"] is False
+    assert users[linked_id]["canvas_status"] == "ok" and users[not_linked_id]["canvas_status"] is None
+
+
+def test_メンバー一覧で連携が切れている人が分かる(client: TestClient, db: Session) -> None:
+    ok_id = _register(client, db, "有効な人")
+    _link(client)
+    broken_id = _register(client, db, "切れた人")
+    _link(client, TOKEN2)
+    _register(client, db, "運用者", admin=True)
+    link = db.query(CanvasLink).filter(CanvasLink.user_id == broken_id).one()
+    link.status = "invalid"
+    db.commit()
+
+    res = client.get("/api/admin/users")
+    users = {u["id"]: u for u in res.json()}
+    assert users[ok_id]["canvas_status"] == "ok"
+    assert users[broken_id]["canvas_status"] == "invalid"
+    assert TOKEN not in res.text and TOKEN2 not in res.text  # トークンは出ない
 
 
 def test_連携済み全員の学籍番号を一覧で確認できる(client: TestClient, db: Session) -> None:
