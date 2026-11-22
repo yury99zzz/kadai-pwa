@@ -242,7 +242,8 @@ def parse_syllabus_html(html: str, *, list_cells: list[str] | None = None) -> Pa
     except ValueError:
         raise SyllabusParseError("開講年度を読めない") from None
     code = unicodedata.normalize("NFKC", head.get("code", "")).strip().lower()
-    if not re.fullmatch(r"[0-9a-z]{7,8}", code):
+    # 7〜8 桁。卒業研究などは「1234001_01」のように枝番がつく
+    if not re.fullmatch(r"[0-9a-z]{7,8}(_\d{2,3})?", code):
         raise SyllabusParseError(f"授業コードを読めない: {code!r}")
 
     slot_lines = [ln for ln in head.get("slots_text", "").split("\n") if ln.strip()]

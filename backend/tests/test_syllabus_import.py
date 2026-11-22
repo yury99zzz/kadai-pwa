@@ -70,6 +70,7 @@ def test_books_with_isbn_and_empty_rows() -> None:
 def test_eight_character_codes_and_teaching_license_codes() -> None:
     assert parse_syllabus_html(page(code="11b10002")).code == "11b10002"
     assert parse_syllabus_html(page(code="11a2035")).code == "11a2035"
+    assert parse_syllabus_html(page(code="1234001_01")).code == "1234001_01"  # 卒業研究などの枝番つき
 
 
 def test_no_slots_gives_empty_keys() -> None:
