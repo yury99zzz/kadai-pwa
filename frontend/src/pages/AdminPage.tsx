@@ -171,6 +171,96 @@ export default function AdminPage() {
     }
   }
 
+  const renderCourse = (c: AdminCourse) => (
+        <div className="card" key={c.id}>
+          <p className="title">{c.name}</p>
+          <div className="meta">
+            <span>{c.course_code ?? '—'}</span>
+            {c.term_label && <span>{c.term_label}</span>}
+            {c.is_current && <span className="badge ok">今のQ</span>}
+            <span>{c.selected_count}人が選択</span>
+            {!c.is_active && <span>（一覧から消えたコース）</span>}
+          </div>
+          <label className="field" style={{ marginTop: 8 }}>
+            <span>表示名（短い名前）</span>
+            <input
+              type="text"
+              defaultValue={c.display_name ?? ''}
+              placeholder={c.name}
+              onBlur={(e) => {
+                if (e.target.value !== (c.display_name ?? '')) {
+                  void patchCourse(c.id, { display_name: e.target.value })
+                }
+              }}
+            />
+          </label>
+          <div className="row">
+            <input
+              id={`hidden-${c.id}`}
+              type="checkbox"
+              checked={c.is_hidden}
+              onChange={(e) => void patchCourse(c.id, { is_hidden: e.target.checked })}
+            />
+            <label htmlFor={`hidden-${c.id}`}>一覧に出さない（非表示）</label>
+          </div>
+          <div className="row">
+            <input
+              id={`default-${c.id}`}
+              type="checkbox"
+              checked={c.is_default}
+              onChange={(e) => void patchCourse(c.id, { is_default: e.target.checked })}
+            />
+            <label htmlFor={`default-${c.id}`}>新しく登録した人に最初からチェックを入れる</label>
+          </div>
+        </div>
+  )
+
+  const inviteTable = (list: Invite[]) => (
+          <div className="card">
+            <table className="admin">
+              <thead>
+                <tr>
+                  <th>コード</th>
+                  <th>期限</th>
+                  <th>使用</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {list.map((i) => (
+                  <tr key={i.code}>
+                    <td style={{ textDecoration: i.revoked ? 'line-through' : undefined }}>
+                      {i.code}
+                    </td>
+                    <td>{i.expires_at ? formatFull(i.expires_at) : '期限なし'}</td>
+                    <td>
+                      {i.used_count}
+                      {i.max_uses ? ` / ${i.max_uses}` : ''}
+                    </td>
+                    <td>
+                      {!i.revoked && (
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                          <button onClick={() => void copyInvite(i.code)}>
+                            {copiedCode === i.code ? 'コピーしました' : 'コピー'}
+                          </button>
+                          <button onClick={() => void revoke(i.code)}>無効化</button>
+                        </div>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+  )
+
+  const isInviteActive = (i: Invite) =>
+    !i.revoked &&
+    (!i.expires_at || new Date(i.expires_at).getTime() > Date.now()) &&
+    (!i.max_uses || i.used_count < i.max_uses)
+  const activeInvites = (invites ?? []).filter(isInviteActive)
+  const inactiveInvites = (invites ?? []).filter((i) => !isInviteActive(i))
+
   return (
     <>
       <header className="top">
@@ -346,49 +436,15 @@ export default function AdminPage() {
         (courses === null ? (
           <p className="muted">読み込み中…</p>
         ) : (
-          courses.map((c) => (
-            <div className="card" key={c.id}>
-              <p className="title">{c.name}</p>
-              <div className="meta">
-                <span>{c.course_code ?? '—'}</span>
-                {c.term_label && <span>{c.term_label}</span>}
-                {c.is_current && <span className="badge ok">今のQ</span>}
-                <span>{c.selected_count}人が選択</span>
-                {!c.is_active && <span>（一覧から消えたコース）</span>}
-              </div>
-              <label className="field" style={{ marginTop: 8 }}>
-                <span>表示名（短い名前）</span>
-                <input
-                  type="text"
-                  defaultValue={c.display_name ?? ''}
-                  placeholder={c.name}
-                  onBlur={(e) => {
-                    if (e.target.value !== (c.display_name ?? '')) {
-                      void patchCourse(c.id, { display_name: e.target.value })
-                    }
-                  }}
-                />
-              </label>
-              <div className="row">
-                <input
-                  id={`hidden-${c.id}`}
-                  type="checkbox"
-                  checked={c.is_hidden}
-                  onChange={(e) => void patchCourse(c.id, { is_hidden: e.target.checked })}
-                />
-                <label htmlFor={`hidden-${c.id}`}>一覧に出さない（非表示）</label>
-              </div>
-              <div className="row">
-                <input
-                  id={`default-${c.id}`}
-                  type="checkbox"
-                  checked={c.is_default}
-                  onChange={(e) => void patchCourse(c.id, { is_default: e.target.checked })}
-                />
-                <label htmlFor={`default-${c.id}`}>新しく登録した人に最初からチェックを入れる</label>
-              </div>
-            </div>
-          ))
+          <>
+            {courses.filter((c) => !c.is_past).map(renderCourse)}
+            {courses.some((c) => c.is_past) && (
+              <details className="fold">
+                <summary>過去のQのコース（{courses.filter((c) => c.is_past).length}件）</summary>
+                {courses.filter((c) => c.is_past).map(renderCourse)}
+              </details>
+            )}
+          </>
         ))}
 
       {tab === 'users' && (
@@ -552,42 +608,15 @@ export default function AdminPage() {
           ) : invites.length === 0 ? (
             <div className="card">まだ招待コードがありません。</div>
           ) : (
-            <div className="card">
-              <table className="admin">
-                <thead>
-                  <tr>
-                    <th>コード</th>
-                    <th>期限</th>
-                    <th>使用</th>
-                    <th />
-                  </tr>
-                </thead>
-                <tbody>
-                  {invites.map((i) => (
-                    <tr key={i.code}>
-                      <td style={{ textDecoration: i.revoked ? 'line-through' : undefined }}>
-                        {i.code}
-                      </td>
-                      <td>{i.expires_at ? formatFull(i.expires_at) : '期限なし'}</td>
-                      <td>
-                        {i.used_count}
-                        {i.max_uses ? ` / ${i.max_uses}` : ''}
-                      </td>
-                      <td>
-                        {!i.revoked && (
-                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                            <button onClick={() => void copyInvite(i.code)}>
-                              {copiedCode === i.code ? 'コピーしました' : 'コピー'}
-                            </button>
-                            <button onClick={() => void revoke(i.code)}>無効化</button>
-                          </div>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <>
+              {inviteTable(activeInvites)}
+              {inactiveInvites.length > 0 && (
+                <details className="fold">
+                  <summary>使えないコード（期限切れ・使い切り・無効化。{inactiveInvites.length}件）</summary>
+                  {inviteTable(inactiveInvites)}
+                </details>
+              )}
+            </>
           )}
         </>
       )}

@@ -17,6 +17,7 @@ from ..db import get_db
 from ..jobs.notify import canvas_unsubmitted
 from ..models import Assignment, Course, User, UserAssignmentState, UserCourse
 from ..schemas import AssignmentDetailOut, AssignmentOut
+from ..terms import CurrentQuarter, course_term, current_quarter_from_db, is_past
 from .deps import get_current_user
 
 router = APIRouter(prefix="/api", tags=["assignments"])
@@ -45,6 +46,7 @@ def _to_out(
     course: Course | None,
     state: UserAssignmentState | None,
     unsubmitted: bool = False,
+    cur: CurrentQuarter | None = None,
 ) -> AssignmentOut:
     return AssignmentOut(
         id=assignment.id,
@@ -62,6 +64,7 @@ def _to_out(
         and state.done_source == "canvas",
         canvas_unsubmitted=unsubmitted,
         muted=state is not None and state.muted_at is not None,
+        is_past=course is not None and cur is not None and is_past(course_term(course), cur),
     )
 
 
@@ -92,6 +95,7 @@ def list_assignments(
         )
     ).all()
 
+    cur = current_quarter_from_db(db)
     result: list[AssignmentOut] = []
     for assignment, course, state in rows:
         done = state is not None and state.done_at is not None
@@ -103,7 +107,7 @@ def list_assignments(
         if status_filter == "muted" and not muted:
             continue
         result.append(
-            _to_out(assignment, course, state, canvas_unsubmitted(db, user, assignment, state))
+            _to_out(assignment, course, state, canvas_unsubmitted(db, user, assignment, state), cur)
         )
 
     # 締切が近い順。締切なしは末尾に回す
@@ -133,7 +137,10 @@ def get_assignment(
 
     course = db.get(Course, assignment.course_id)
     state = _my_state(db, user.id, assignment_id)
-    base = _to_out(assignment, course, state, canvas_unsubmitted(db, user, assignment, state))
+    base = _to_out(
+        assignment, course, state, canvas_unsubmitted(db, user, assignment, state),
+        current_quarter_from_db(db),
+    )
     return AssignmentDetailOut(**base.model_dump(), description=assignment.description)
 
 

@@ -60,6 +60,7 @@ from ..terms import (
     current_quarter,
     current_quarter_from_db,
     is_in_quarter,
+    is_past,
     load_periods,
     next_year_entered,
     term_label,
@@ -209,6 +210,7 @@ def _course_out(c: Course, selected_count: int, cur: CurrentQuarter | None) -> A
         selected_count=selected_count,
         term_label=term_label(term),
         is_current=cur is not None and is_in_quarter(term, cur),
+        is_past=cur is not None and is_past(term, cur),
     )
 
 

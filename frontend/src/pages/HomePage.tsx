@@ -15,6 +15,7 @@ const TAB_LABEL: Record<Tab, string> = {
 // 課題の詳細から戻った時に、直前のタブ（提出済みなど）を開く。アプリを閉じるとリセット（未提出に戻る）
 const TAB_KEY = 'kadai.home.tab'
 const OVERDUE_OPEN_KEY = 'kadai.home.overdueOpen'
+const PAST_OPEN_KEY = 'kadai.home.pastOpen'
 
 function loadTab(): Tab {
   try {
@@ -68,6 +69,23 @@ export default function HomePage() {
     setOverdueOpenState(open)
     try {
       sessionStorage.setItem(OVERDUE_OPEN_KEY, open ? '1' : '0')
+    } catch {
+      // 覚えられなくても動く
+    }
+  }
+
+  // 「過去のQ」の折りたたみを開いているか（締切を過ぎた未提出とは別に覚える）
+  const [pastOpen, setPastOpenState] = useState(() => {
+    try {
+      return sessionStorage.getItem(PAST_OPEN_KEY) === '1'
+    } catch {
+      return false
+    }
+  })
+  const setPastOpen = (open: boolean) => {
+    setPastOpenState(open)
+    try {
+      sessionStorage.setItem(PAST_OPEN_KEY, open ? '1' : '0')
     } catch {
       // 覚えられなくても動く
     }
@@ -163,9 +181,15 @@ export default function HomePage() {
   // 未提出タブでは、締切を過ぎたものを下に折りたたむ。締切の古い順のまま上に並べると、
   // 終わったQの出しそびれが溜まって、これからの課題が下に押しやられる。
   // 新しく過ぎたものを上に（サーバーは古い順で返すので逆にする）
+  // 終わったQ・前年度以前のコースの分は、さらに別の折りたたみに分ける（記録は残し、表示だけ絞る）。
+  // これからの締切は、過去のQのコースでも見落とさないよう普通に出す
   const isOverdue = (a: Assignment) => tab === 'pending' && urgency(a.due_at) === 'overdue'
-  const upcoming = (items ?? []).filter((a) => !isOverdue(a))
-  const overdue = (items ?? []).filter(isOverdue).reverse()
+  const all = items ?? []
+  const upcoming = all.filter((a) => !isOverdue(a) && !(tab !== 'pending' && a.is_past))
+  const overdue = all.filter((a) => isOverdue(a) && !a.is_past).reverse()
+  const past = all.filter((a) => a.is_past && (tab !== 'pending' || isOverdue(a))).reverse()
+  const pastLabel =
+    tab === 'pending' ? '過去のQの未提出' : tab === 'done' ? '過去のQの提出済み' : '過去のQのミュート'
 
   return (
     <>
@@ -214,9 +238,15 @@ export default function HomePage() {
           {upcoming.map((a) => (
             <AssignmentCard key={a.id} a={a} />
           ))}
-          {overdue.length > 0 && upcoming.length === 0 && (
+          {upcoming.length === 0 && (overdue.length > 0 || past.length > 0) && (
             <div className="card">
-              <p style={{ margin: 0 }}>これから締切の課題はありません。</p>
+              <p style={{ margin: 0 }}>
+                {tab === 'pending'
+                  ? 'これから締切の課題はありません。'
+                  : tab === 'done'
+                    ? '今のQの提出済みはありません。'
+                    : '今のQのミュートはありません。'}
+              </p>
             </div>
           )}
           {overdue.length > 0 && (
@@ -228,6 +258,21 @@ export default function HomePage() {
             >
               <summary>締切を過ぎた未提出（{overdue.length}件）</summary>
               {overdue.map((a) => (
+                <AssignmentCard key={a.id} a={a} />
+              ))}
+            </details>
+          )}
+          {past.length > 0 && (
+            <details
+              className="fold"
+              id="past-fold"
+              open={pastOpen}
+              onToggle={(e) => setPastOpen((e.target as HTMLDetailsElement).open)}
+            >
+              <summary>
+                {pastLabel}（{past.length}件）
+              </summary>
+              {past.map((a) => (
                 <AssignmentCard key={a.id} a={a} />
               ))}
             </details>

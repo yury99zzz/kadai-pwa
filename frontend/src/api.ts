@@ -118,6 +118,8 @@ export type Assignment = {
   // 手で提出済みにしたのに Canvas では未提出のまま（出したつもり）
   canvas_unsubmitted: boolean
   muted: boolean
+  // 終わったQ・前年度以前のコースの課題（画面で折りたたむ）
+  is_past: boolean
 }
 
 export type AssignmentDetail = Assignment & { description: string | null }
@@ -247,6 +249,7 @@ export type AdminCourse = {
   selected_count: number
   term_label: string | null
   is_current: boolean
+  is_past: boolean
 }
 
 export type AdminUser = {

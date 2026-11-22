@@ -192,6 +192,8 @@ class AssignmentOut(BaseModel):
     # 手で提出済みにしたのに Canvas では未提出のまま（出したつもり）
     canvas_unsubmitted: bool = False
     muted: bool
+    # 終わったQ・前年度以前のコースの課題か（画面で折りたたむ。データは消さない）
+    is_past: bool = False
 
 
 class AssignmentDetailOut(AssignmentOut):
@@ -268,6 +270,8 @@ class AdminCourseOut(BaseModel):
     selected_count: int
     term_label: str | None = None
     is_current: bool = False
+    # 終わったQ・前年度以前のコースか（管理画面で折りたたむ）
+    is_past: bool = False
 
 
 class AdminCoursePatch(BaseModel):
