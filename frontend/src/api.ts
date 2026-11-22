@@ -23,6 +23,15 @@ export type Course = {
   term_label: string | null
   is_current: boolean
   is_past: boolean
+  // 学部時間割から引いた曜日時限と教室（講義コードで照合）。見つからなければ空
+  timetable: CourseSlot[]
+}
+
+export type CourseSlot = {
+  slot: string
+  rooms: string
+  // 教室が 1 つに決まるか。false は複数の候補（班などで分かれる）か未定
+  certain: boolean
 }
 
 export type Assignment = {
@@ -127,6 +136,36 @@ export type AdminStatus = {
   canvas_linked_count: number
   canvas_invalid_count: number
   admin_token_expires_at: string | null
+}
+
+export type TimetableStatus = {
+  enabled: boolean
+  year: number | null
+  last_ok_at: string | null
+  last_check_at: string | null
+  last_error: string | null
+  last_error_at: string | null
+  fail_count: number
+  next_retry_at: string | null
+  auth_invalid: boolean
+  last_summary: {
+    year: number
+    first_import: boolean
+    total: number
+    added: number
+    removed: number
+    changed: number
+    suspicious: boolean
+  } | null
+  row_count: number
+  active_row_count: number
+  pending_change_count: number
+}
+
+export type TimetableSync = {
+  status: 'ok' | 'unchanged' | 'failed' | 'auth_invalid'
+  message: string
+  summary: TimetableStatus['last_summary']
 }
 
 export type AdminCourse = {
@@ -369,6 +408,8 @@ export const api = {
     request<{ refreshed: boolean }>('/api/me/canvas/refresh', { method: 'POST' }),
 
   adminStatus: () => request<AdminStatus>('/api/admin/status'),
+  adminTimetable: () => request<TimetableStatus>('/api/admin/timetable'),
+  adminTimetableSync: () => request<TimetableSync>('/api/admin/timetable/sync', { method: 'POST' }),
   adminCourses: () => request<AdminCourse[]>('/api/admin/courses'),
   patchAdminCourse: (id: number, patch: Partial<AdminCourse>) =>
     request<AdminCourse>(`/api/admin/courses/${id}`, {

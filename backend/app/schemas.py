@@ -58,6 +58,15 @@ class MePatch(BaseModel):
     quiet_end: int | None = Field(default=None, ge=0, le=23)
 
 
+class CourseSlotOut(BaseModel):
+    """時間割の 1 コマ。教室は「39号館302」や「53号館101 または 53号館102」の形で入る。"""
+
+    slot: str  # 月3 / 集中 など
+    rooms: str
+    # 教室が 1 つに決まるか。False は複数の候補（班などで分かれる）か未定
+    certain: bool
+
+
 class CourseOut(BaseModel):
     id: int
     name: str
@@ -67,6 +76,8 @@ class CourseOut(BaseModel):
     # 今のQの授業か / 終わったQ・前年度以前か（画面で折りたたむ）
     is_current: bool = False
     is_past: bool = False
+    # 学部時間割から引いた曜日時限と教室（講義コードで照合）。見つからなければ空
+    timetable: list[CourseSlotOut] = []
 
 
 class CoursesIn(BaseModel):

@@ -420,3 +420,13 @@ details.fold > summary {
     transform: translate(-50%, 0);
   }
 }
+
+/* コースの教室（曜日時限と教室を、コース名の下に小さく出す） */
+.classroom {
+  display: block;
+  font-size: 0.85em;
+  line-height: 1.5;
+}
+.classroom-line {
+  display: block;
+}

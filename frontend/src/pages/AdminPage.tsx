@@ -8,6 +8,7 @@ import {
   type AdminUser,
   type Invite,
   type Quarters,
+  type TimetableStatus,
 } from './../api'
 import { daysLeftText, formatFull } from './../time'
 
@@ -20,6 +21,9 @@ export default function AdminPage() {
   const [users, setUsers] = useState<AdminUser[] | null>(null)
   const [invites, setInvites] = useState<Invite[] | null>(null)
   const [quarters, setQuarters] = useState<Quarters | null>(null)
+  const [timetable, setTimetable] = useState<TimetableStatus | null>(null)
+  const [timetableBusy, setTimetableBusy] = useState(false)
+  const [timetableMessage, setTimetableMessage] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   // メンバーごとのCanvas profile確認結果（確認中・エラーは文字列で持つ）。DB には保存しない
   const [canvasProfiles, setCanvasProfiles] = useState<Record<number, AdminCanvasProfile | string>>(
@@ -58,7 +62,10 @@ export default function AdminPage() {
   const load = useCallback(async (which: Tab) => {
     setError(null)
     try {
-      if (which === 'status') setStatus(await api.adminStatus())
+      if (which === 'status') {
+        setStatus(await api.adminStatus())
+        setTimetable(await api.adminTimetable())
+      }
       if (which === 'courses') setCourses(await api.adminCourses())
       if (which === 'users') {
         setUsers(await api.adminUsers())
@@ -74,6 +81,31 @@ export default function AdminPage() {
   useEffect(() => {
     void load(tab)
   }, [tab, load])
+
+  async function syncTimetable() {
+    setTimetableBusy(true)
+    setTimetableMessage(null)
+    setError(null)
+    try {
+      const r = await api.adminTimetableSync()
+      const label: Record<string, string> = {
+        ok: '取得しました',
+        unchanged: '前回から変わっていません',
+        failed: '取得に失敗しました',
+        auth_invalid: 'Google の許可が無効です',
+      }
+      setTimetableMessage(
+        r.summary && r.status === 'ok'
+          ? `${label.ok}（${r.summary.total}行 / 変更${r.summary.changed}・追加${r.summary.added}・削除${r.summary.removed}）`
+          : `${label[r.status] ?? r.status}${r.message ? `：${r.message}` : ''}`,
+      )
+      setTimetable(await api.adminTimetable())
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '取得できませんでした')
+    } finally {
+      setTimetableBusy(false)
+    }
+  }
 
   async function patchCourse(id: number, patch: Partial<AdminCourse>) {
     try {
@@ -231,6 +263,66 @@ export default function AdminPage() {
                 </div>
               )}
             </div>
+            {timetable && (
+              <>
+                {timetable.auth_invalid && (
+                  <div className="error">
+                    時間割を読む Google の許可が無効です。scripts/google_auth.py でやり直し、「今すぐ取得」を押してください。
+                  </div>
+                )}
+                <p className="section-label">学部時間割（教室）</p>
+                <div className="card">
+                  {!timetable.enabled ? (
+                    <div className="row">
+                      <span className="muted">取り込みは設定されていません（.env の GOOGLE_*）。</span>
+                    </div>
+                  ) : (
+                    <>
+                      <div className="row">
+                        <label>最終取得</label>
+                        <span>{timetable.last_ok_at ? formatFull(timetable.last_ok_at) : 'まだありません'}</span>
+                      </div>
+                      <div className="row">
+                        <label>行数</label>
+                        <span>
+                          {timetable.active_row_count}行
+                          {timetable.year && `（${timetable.year}年度）`}
+                        </span>
+                      </div>
+                      {timetable.last_summary && (
+                        <div className="row">
+                          <label>直近の反映</label>
+                          <span>
+                            変更{timetable.last_summary.changed}・追加{timetable.last_summary.added}・削除
+                            {timetable.last_summary.removed}
+                            {timetable.last_summary.suspicious && '（変更が多すぎるため通知なし）'}
+                          </span>
+                        </div>
+                      )}
+                      <div className="row">
+                        <label>通知待ちの変更</label>
+                        <span>{timetable.pending_change_count}件</span>
+                      </div>
+                      <div className="row">
+                        <label>連続失敗</label>
+                        <span>{timetable.fail_count}回</span>
+                      </div>
+                      {timetable.last_error && (
+                        <div className="row">
+                          <span className="muted">{timetable.last_error}</span>
+                        </div>
+                      )}
+                      <div className="btn-row">
+                        <button onClick={() => void syncTimetable()} disabled={timetableBusy}>
+                          {timetableBusy ? '取得中…' : '今すぐ取得'}
+                        </button>
+                      </div>
+                      {timetableMessage && <div className="notice">{timetableMessage}</div>}
+                    </>
+                  )}
+                </div>
+              </>
+            )}
             {quarters && !quarters.next_year_entered && new Date().getMonth() + 1 >= 2 &&
               new Date().getMonth() + 1 <= 4 && (
                 <div className="error">

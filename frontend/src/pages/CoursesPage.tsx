@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 
-import { api, type Course } from './../api'
+import { api, type Course, type CourseSlot } from './../api'
 
 export default function CoursesPage() {
   const [courses, setCourses] = useState<Course[] | null>(null)
@@ -107,10 +107,37 @@ function CourseGroup({
             <label htmlFor={`course-${c.id}`}>
               {c.name}
               {c.term_label && <span className="muted"> （{c.term_label}）</span>}
+              <ClassroomLines slots={c.timetable} />
             </label>
           </div>
         ))}
       </div>
     </>
+  )
+}
+
+/** 同じ教室のコマを「月3・月4・木3：39号館302」の形でまとめる。複数の候補・未定は注意書きをつける。 */
+export function groupSlots(slots: CourseSlot[]): { slots: string[]; rooms: string; certain: boolean }[] {
+  const groups = new Map<string, { slots: string[]; rooms: string; certain: boolean }>()
+  for (const s of slots) {
+    const key = `${s.rooms}|${s.certain}`
+    const g = groups.get(key) ?? { slots: [], rooms: s.rooms, certain: s.certain }
+    if (!g.slots.includes(s.slot)) g.slots.push(s.slot)
+    groups.set(key, g)
+  }
+  return [...groups.values()]
+}
+
+function ClassroomLines({ slots }: { slots: CourseSlot[] }) {
+  if (slots.length === 0) return null
+  return (
+    <span className="classroom muted">
+      {groupSlots(slots).map((g) => (
+        <span key={`${g.rooms}|${g.certain}`} className="classroom-line">
+          {g.slots.join('・')}：{g.rooms}
+          {!g.certain && g.rooms.includes('または') && '（班などで分かれます）'}
+        </span>
+      ))}
+    </span>
   )
 }

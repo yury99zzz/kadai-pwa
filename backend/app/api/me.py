@@ -12,10 +12,11 @@ from .. import scheduled
 from ..config import get_settings
 from ..db import get_db
 from ..jobs.member_sync import remove_link
-from ..models import Course, PushSubscription, User, UserCourse
-from ..schemas import CourseOut, CoursesIn, MeOut, MePatch
+from ..models import Course, PushSubscription, TimetableRow, User, UserCourse
+from ..schemas import CourseOut, CourseSlotOut, CoursesIn, MeOut, MePatch
 from ..security import SESSION_COOKIE, clear_session_cookie, cookie_secure, set_session_cookie
 from ..terms import course_term, current_quarter_from_db, is_in_quarter, is_past, term_label
+from ..timetable import RoomSpec, course_code_from_canvas, display_rooms, is_room_certain
 from .deps import get_current_user
 
 logger = logging.getLogger(__name__)
@@ -95,6 +96,45 @@ def delete_me(
     clear_session_cookie(response)
 
 
+def timetable_for_courses(db: Session, courses: list[Course]) -> dict[int, list[CourseSlotOut]]:
+    """コース ID → 時間割の各コマ。Canvas の course_code の末尾（講義コード）で学部時間割と照合する。
+
+    同じ講義コードが複数の年度にあれば、コースの年度のものを使い、無ければ新しい年度を使う。
+    """
+    by_code: dict[str, list[Course]] = {}
+    for c in courses:
+        code = course_code_from_canvas(c.course_code)
+        if code:
+            by_code.setdefault(code, []).append(c)
+    if not by_code:
+        return {}
+    rows = db.execute(
+        select(TimetableRow)
+        .where(TimetableRow.code.in_(by_code.keys()), TimetableRow.is_active.is_(True))
+        .order_by(TimetableRow.year, TimetableRow.seq, TimetableRow.nth)
+    ).scalars()
+    grouped: dict[str, dict[int, list[TimetableRow]]] = {}
+    for r in rows:
+        grouped.setdefault(r.code, {}).setdefault(r.year, []).append(r)
+    out: dict[int, list[CourseSlotOut]] = {}
+    for code, cs in by_code.items():
+        years = grouped.get(code)
+        if not years:
+            continue
+        for c in cs:
+            year = course_term(c).year
+            use = years.get(year) if year in years else years[max(years)]
+            out[c.id] = [
+                CourseSlotOut(
+                    slot=r.slot_text or "未定",
+                    rooms=display_rooms(RoomSpec.from_json(r.rooms_json), r.quarter),
+                    certain=is_room_certain(RoomSpec.from_json(r.rooms_json), r.quarter),
+                )
+                for r in use
+            ]
+    return out
+
+
 @router.get("/courses", response_model=list[CourseOut])
 def list_courses(
     db: Session = Depends(get_db), user: User = Depends(get_current_user)
@@ -111,6 +151,8 @@ def list_courses(
         .where(Course.is_hidden.is_(False), Course.is_active.is_(True))
         .order_by(Course.name)
     ).scalars()
+    courses = list(courses)
+    timetable = timetable_for_courses(db, courses)
     cur = current_quarter_from_db(db)
     out = []
     for c in courses:
@@ -123,6 +165,7 @@ def list_courses(
                 term_label=term_label(term),
                 is_current=cur is not None and is_in_quarter(term, cur),
                 is_past=cur is not None and is_past(term, cur),
+                timetable=timetable.get(c.id, []),
             )
         )
     # 今のQを上に、終わったQ・前年度以前を下に。同じ段の中は名前順のまま
