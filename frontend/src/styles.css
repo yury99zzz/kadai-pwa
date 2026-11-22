@@ -620,6 +620,9 @@ details.fold > summary {
 .syllabus-list {
   padding: 0;
 }
+.syllabus-list .row {
+  padding-inline: 14px;
+}
 .syllabus-item {
   display: flex;
   flex-direction: column;
