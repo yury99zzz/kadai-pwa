@@ -521,3 +521,67 @@ details.fold > summary {
   line-height: 1.2;
   overflow-wrap: anywhere;
 }
+
+/* シラバス検索 */
+.search-box {
+  display: flex;
+  gap: 8px;
+  margin: 8px 0;
+}
+.search-box input {
+  flex: 1;
+  min-width: 0;
+}
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.filters select,
+.filters button {
+  font: inherit;
+  max-width: 100%;
+  padding: 6px 8px;
+  border-radius: 8px;
+}
+.syllabus-list {
+  padding: 0;
+}
+.syllabus-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border, rgba(127, 127, 127, 0.25));
+  color: inherit;
+  text-decoration: none;
+}
+.syllabus-item:last-child {
+  border-bottom: 0;
+}
+.syllabus-name {
+  font-weight: 700;
+}
+.syllabus-item .muted {
+  font-size: 0.85em;
+}
+.snippet {
+  font-size: 0.85em;
+  line-height: 1.5;
+}
+.snippet mark {
+  background: rgba(255, 200, 0, 0.35);
+  color: inherit;
+  border-radius: 2px;
+}
+.prose {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.7;
+}
+.plan-row {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}

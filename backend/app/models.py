@@ -571,6 +571,50 @@ class TimetableChange(Base):
     )
 
 
+class SyllabusCourse(Base):
+    """シラバス（大学の Campusmate の「シラバス参照」の複製）。講義コードは時間割・Canvas の course_code の末尾と同じ。
+
+    取得は運営者が手元で行い、取り込みスクリプトで入れる（アプリが大学に問い合わせることはない）。
+    各項目は画面の見出しごとの本文。見出しが想定外のものは extra_json に残す（完全な複製のため）。
+    検索用の全文は syllabus_fts（FTS5、日本語向けの trigram）に入れる。
+    """
+
+    __tablename__ = "syllabus_courses"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    year: Mapped[int] = mapped_column(Integer, nullable=False)
+    code: Mapped[str] = mapped_column(String(16), nullable=False)
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    name_en: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    teachers: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    dept: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    grade: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    credits: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    # 学期（第３クォーター など）と時間割（第３クォーター 火曜日 １時限 …）の原文
+    term_text: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    slots_text: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    # 絞り込み用。"|3火1|3火2|" のように、Q・曜日・時限をつなげた印（無ければ空）
+    slot_keys: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    quarters: Mapped[str] = mapped_column(String(16), nullable=False, default="")  # "34" など
+    purpose: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    position: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    goals: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    grading: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    # 授業計画（回ごと）・教科書・参考書は JSON（[{no, teacher, body}] / [{title, publisher, ...}]）
+    plan_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+    textbooks_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+    references_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+    # 教員連絡先など。検索や一覧には出さない
+    contact: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    extra_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
+    # 一覧画面の行（開講期間・曜日時限など）
+    list_text: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    fetched_at: Mapped[datetime] = mapped_column(UtcDateTime, nullable=False, default=utcnow)
+
+    __table_args__ = (UniqueConstraint("year", "code", name="year_code"),)
+
+
 # spec「データモデル」のテーブル。テストで数と名前を確認する
 ALL_TABLES = (
     "users",
@@ -593,4 +637,5 @@ ALL_TABLES = (
     "scheduled_submissions",
     "timetable_rows",
     "timetable_changes",
+    "syllabus_courses",
 )

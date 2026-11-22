@@ -54,6 +54,49 @@ export type WeekTimetable = {
   missing_count: number
 }
 
+export type SyllabusItem = {
+  year: number
+  code: string
+  name: string
+  name_en: string
+  teachers: string
+  dept: string
+  grade: string
+  credits: string
+  term_text: string
+  slots_text: string
+  // 検索語の前後の抜粋。ヒットした語は【】で囲まれる
+  snippet: string
+}
+
+export type SyllabusSearch = { total: number; items: SyllabusItem[] }
+
+export type SyllabusDetail = SyllabusItem & {
+  purpose: string
+  position: string
+  goals: string
+  grading: string
+  notes: string
+  plan: { no: string; teacher: string; body: string }[]
+  textbooks: Record<string, string>[]
+  references: Record<string, string>[]
+  contact: string
+  extra: Record<string, string>
+  classrooms: CourseSlot[]
+}
+
+export type SyllabusFilters = { depts: string[]; grades: string[]; count: number }
+
+export type SyllabusQuery = {
+  q?: string
+  quarter?: number
+  weekday?: string
+  period?: number
+  grade?: string
+  dept?: string
+  offset?: number
+}
+
 export type Assignment = {
   id: string
   course_id: number
@@ -377,6 +420,16 @@ export const api = {
 
   weekTimetable: (quarter?: number) =>
     request<WeekTimetable>(`/api/timetable/week${quarter ? `?quarter=${quarter}` : ''}`),
+  syllabusSearch: (query: SyllabusQuery) => {
+    const params = new URLSearchParams()
+    for (const [k, v] of Object.entries(query)) {
+      if (v !== undefined && v !== '' && v !== null) params.set(k, String(v))
+    }
+    return request<SyllabusSearch>(`/api/syllabus?${params.toString()}`)
+  },
+  syllabusFilters: () => request<SyllabusFilters>('/api/syllabus/filters'),
+  syllabusDetail: (year: number | string, code: string) =>
+    request<SyllabusDetail>(`/api/syllabus/${year}/${encodeURIComponent(code)}`),
   courses: () => request<Course[]>('/api/courses'),
 
   putMyCourses: (courseIds: number[]) =>

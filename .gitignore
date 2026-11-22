@@ -39,3 +39,7 @@ scripts/out/
 
 # 解答表示版の保存先（ローカルで動かした時）
 backend/materials/
+
+# シラバスの取得データ（大学の資料。コミットしない）
+syllabus_part*.jsonl.gz
+scripts/out/syllabus_*

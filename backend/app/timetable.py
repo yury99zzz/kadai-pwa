@@ -22,8 +22,8 @@ import re
 import unicodedata
 from dataclasses import dataclass, field
 
-# 講義コード。数字 7 桁のほか、教職科目の 11a1001 のように英字が入るものがある
-COURSE_CODE_RE = re.compile(r"^[0-9a-z]{7}$")
+# 講義コード。数字 7 桁のほか、教職科目の 11a1001 や 8 桁の 11b10002 のように英字が入るものがある
+COURSE_CODE_RE = re.compile(r"^[0-9a-z]{7,8}$")
 _ROOM_NUMERIC_RE = re.compile(r"^\d{5}$")
 _ROOM_SPECIAL_RE = re.compile(r"^\d{4}[A-Z]$")
 _QUARTER_SPLIT_RE = re.compile(r"(?<![0-9A-Za-z])([1-4])Q(?![0-9A-Za-z])")

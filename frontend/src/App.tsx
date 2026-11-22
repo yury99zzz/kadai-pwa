@@ -11,6 +11,7 @@ import MaterialsPage from './pages/MaterialsPage'
 import HomePage from './pages/HomePage'
 import RegisterPage from './pages/RegisterPage'
 import SettingsPage from './pages/SettingsPage'
+import SyllabusPage, { SyllabusDetailPage } from './pages/SyllabusPage'
 import TimetablePage from './pages/TimetablePage'
 
 // PDF を描くライブラリ（大きい）は、解答表示版を開いた時だけ読み込む
@@ -117,6 +118,8 @@ export default function App() {
           <Route path="/a/:id" element={<AssignmentDetailPage />} />
           <Route path="/courses" element={<CoursesPage />} />
           <Route path="/timetable" element={<TimetablePage />} />
+          <Route path="/syllabus" element={<SyllabusPage />} />
+          <Route path="/syllabus/:year/:code" element={<SyllabusDetailPage />} />
           <Route path="/materials" element={<MaterialsPage />} />
           <Route
             path="/materials/view/:id"
@@ -147,6 +150,10 @@ export default function App() {
         <NavLink to="/courses">
           <span className="icon">🎓</span>
           コース
+        </NavLink>
+        <NavLink to="/syllabus">
+          <span className="icon">🔍</span>
+          シラバス
         </NavLink>
         <NavLink to="/materials">
           <span className="icon">📄</span>

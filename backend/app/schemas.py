@@ -119,6 +119,54 @@ class WeekTimetableOut(BaseModel):
     missing_count: int = 0
 
 
+class SyllabusItemOut(BaseModel):
+    """シラバス検索の 1 件。本文は出さず、抜粋（検索語の前後）だけ。"""
+
+    year: int
+    code: str
+    name: str
+    name_en: str = ""
+    teachers: str = ""
+    dept: str = ""
+    grade: str = ""
+    credits: str = ""
+    term_text: str = ""
+    slots_text: str = ""
+    snippet: str = ""
+
+
+class SyllabusSearchOut(BaseModel):
+    total: int
+    items: list[SyllabusItemOut]
+
+
+class SyllabusPlanItem(BaseModel):
+    no: str = ""
+    teacher: str = ""
+    body: str = ""
+
+
+class SyllabusDetailOut(SyllabusItemOut):
+    purpose: str = ""
+    position: str = ""
+    goals: str = ""
+    grading: str = ""
+    notes: str = ""
+    plan: list[SyllabusPlanItem] = []
+    textbooks: list[dict[str, str]] = []
+    references: list[dict[str, str]] = []
+    contact: str = ""
+    extra: dict[str, str] = {}
+    # 学部時間割の教室（講義コードで照合）。見つからなければ空
+    classrooms: list[CourseSlotOut] = []
+
+
+class SyllabusFiltersOut(BaseModel):
+    depts: list[str]
+    grades: list[str]
+    count: int
+
+
 class CoursesIn(BaseModel):
     course_ids: list[int]
 
