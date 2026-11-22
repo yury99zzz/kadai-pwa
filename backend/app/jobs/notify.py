@@ -726,6 +726,11 @@ def run_notify_job(session_factory: Any, now: datetime | None = None) -> NotifyR
             from .token_expiry import notify_token_expiry
 
             notify_token_expiry(db, now)
+            from .timetable_notify import notify_timetable_changes
+
+            tt = notify_timetable_changes(db, now)
+            if tt.sent_users or tt.deferred_users:
+                logger.info("時間割の変更の通知: %s", tt.summary())
             db.commit()
             if result.sent_count or result.held or result.skipped or result.failed:
                 logger.info("通知判定: %s", result.summary())
