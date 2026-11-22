@@ -34,7 +34,7 @@ export default function NotifyBanner({ show }: { show: boolean }) {
         navigate('/settings')
       }}
     >
-      🔕 通知がオンになっていません・<span className="notify-banner-link">設定で許可</span>
+      通知がオンになっていません・<span className="notify-banner-link">設定で許可</span>
     </button>
   )
 }

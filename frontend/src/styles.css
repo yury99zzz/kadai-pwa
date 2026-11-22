@@ -4,7 +4,7 @@
   --text: #16191d;
   --muted: #6b7280;
   --line: #e3e6ea;
-  --accent: #1f6feb;
+  --accent: #1558c7;
   --red: #d93025;
   --red-bg: #fdeceb;
   --yellow: #b26a00;
@@ -13,8 +13,8 @@
   --paper: #fff;
   --shadow: rgba(0, 0, 0, 0.18);
   --shadow-sm: rgba(0, 0, 0, 0.08);
-  --accent-soft: rgba(31, 111, 235, 0.16);
-  --accent-line: rgba(31, 111, 235, 0.45);
+  --accent-soft: rgba(21, 88, 199, 0.16);
+  --accent-line: rgba(21, 88, 199, 0.45);
   --surface-2: rgba(127, 127, 127, 0.07);
   --divider: rgba(127, 127, 127, 0.25);
   --mark: rgba(255, 200, 0, 0.35);
@@ -35,7 +35,7 @@
     --red-bg: #3a1f1d;
     --yellow: #f0b429;
     --yellow-bg: #3a2f14;
-    --on-accent: #fff;
+    --on-accent: #0b1b33;
     --paper: #fff;
     --shadow: rgba(0, 0, 0, 0.18);
     --shadow-sm: rgba(0, 0, 0, 0.08);
@@ -129,13 +129,11 @@ a.card {
 }
 
 .card.soon {
-  border-left: 4px solid var(--red);
   background: var(--red-bg);
   color: var(--text);
 }
 
 .card.near {
-  border-left: 4px solid var(--yellow);
   background: var(--yellow-bg);
   color: var(--text);
 }
@@ -343,8 +341,19 @@ nav.bottom a[aria-current='page'] {
 
 nav.bottom .icon {
   display: block;
-  font-size: 20px;
-  line-height: 1.2;
+  height: 24px;
+}
+
+nav.bottom .icon svg {
+  display: block;
+  width: 24px;
+  height: 24px;
+  margin: 0 auto;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .desc {

@@ -107,7 +107,7 @@ export default function AssignmentDetailPage() {
                     target="_blank"
                     rel="noreferrer noopener"
                   >
-                    📝 フォームを開く{item.form_urls.length > 1 ? ` (${i + 1})` : ''}
+                    フォームを開く{item.form_urls.length > 1 ? ` (${i + 1})` : ''}
                   </a>
                 ))}
               </div>

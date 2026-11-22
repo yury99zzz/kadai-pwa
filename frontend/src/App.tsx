@@ -17,6 +17,55 @@ import TimetablePage from './pages/TimetablePage'
 // PDF を描くライブラリ（大きい）は、解答表示版を開いた時だけ読み込む
 const PdfViewerPage = lazy(() => import('./pages/PdfViewerPage'))
 
+const NAV_ICONS: Record<string, JSX.Element> = {
+  tasks: (
+    <>
+      <rect x="5" y="4" width="14" height="17" rx="2" /><path d="M9 4V3h6v1" /><path d="M9 13l2 2 4-4" />
+    </>
+  ),
+  timetable: (
+    <>
+      <rect x="3" y="5" width="18" height="16" rx="2" /><path d="M3 10h18M8 3v4M16 3v4" />
+    </>
+  ),
+  courses: (
+    <>
+      <path d="M2 9l10-5 10 5-10 5z" /><path d="M6 11v5c0 1.5 2.7 3 6 3s6-1.5 6-3v-5M22 9v6" />
+    </>
+  ),
+  syllabus: (
+    <>
+      <circle cx="11" cy="11" r="7" /><path d="M20 20l-4-4" />
+    </>
+  ),
+  materials: (
+    <>
+      <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" /><path d="M14 3v5h5M9 13h6M9 17h6" />
+    </>
+  ),
+  settings: (
+    <>
+      <path d="M4 7h10M18 7h2M4 17h2M10 17h10" /><circle cx="16" cy="7" r="2" /><circle cx="8" cy="17" r="2" />
+    </>
+  ),
+  admin: (
+    <>
+      <path d="M12 3l8 3v6c0 4.5-3.2 7.8-8 9-4.8-1.2-8-4.5-8-9V6z" /><path d="M9 12l2 2 4-4" />
+    </>
+  ),
+}
+
+// 下の移動バーのアイコン（線の太さ・角・色（currentColor）をそろえた自前のSVG）
+function NavIcon({ name }: { name: keyof typeof NAV_ICONS }) {
+  return (
+    <span className="icon" aria-hidden="true">
+      <svg viewBox="0 0 24 24" focusable="false">
+        {NAV_ICONS[name]}
+      </svg>
+    </span>
+  )
+}
+
 export default function App() {
   const [me, setMe] = useState<Me | null>(null)
   const [loading, setLoading] = useState(true)
@@ -140,32 +189,32 @@ export default function App() {
 
       <nav className="bottom">
         <NavLink to="/" end>
-          <span className="icon">📋</span>
+          <NavIcon name="tasks" />
           課題
         </NavLink>
         <NavLink to="/timetable">
-          <span className="icon">🗓</span>
+          <NavIcon name="timetable" />
           時間割
         </NavLink>
         <NavLink to="/courses">
-          <span className="icon">🎓</span>
+          <NavIcon name="courses" />
           コース
         </NavLink>
         <NavLink to="/syllabus">
-          <span className="icon">🔍</span>
+          <NavIcon name="syllabus" />
           シラバス
         </NavLink>
         <NavLink to="/materials">
-          <span className="icon">📄</span>
+          <NavIcon name="materials" />
           資料
         </NavLink>
         <NavLink to="/settings">
-          <span className="icon">⚙️</span>
+          <NavIcon name="settings" />
           設定
         </NavLink>
         {me.is_admin && (
           <NavLink to="/admin">
-            <span className="icon">🛠</span>
+            <NavIcon name="admin" />
             管理
           </NavLink>
         )}
