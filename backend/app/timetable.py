@@ -107,6 +107,16 @@ class RoomSpec:
                     return rooms
         return self.rooms
 
+    @classmethod
+    def from_json(cls, raw: str) -> RoomSpec:
+        d = json.loads(raw)
+        return cls(
+            kind=d["kind"],
+            rooms=tuple(d.get("rooms", [])),
+            by_quarter=tuple((int(q), tuple(r)) for q, r in sorted(d.get("by_quarter", {}).items())),
+            text=d.get("text", ""),
+        )
+
     def to_json(self) -> str:
         return json.dumps(
             {
@@ -262,11 +272,10 @@ def parse_sheet_values(values: list[list[str]], year: int) -> list[TimetableEntr
         raise TimetableParseError("見出し行（講義コード）が見つからない")
 
     names = [norm(c).replace("\n", "") for c in values[header_idx]]
-    index: dict[str, int] = {}
-    for key, title in REQUIRED_HEADERS.items():
-        if title not in names:
-            raise TimetableParseError(f"列が見つからない: {title}")
-        index[key] = names.index(title)
+    missing = [title for title in REQUIRED_HEADERS.values() if title not in names]
+    if missing:
+        raise TimetableParseError("列が見つからない: " + "、".join(missing))
+    index: dict[str, int] = {key: names.index(title) for key, title in REQUIRED_HEADERS.items()}
 
     entries: list[TimetableEntry] = []
     seen: dict[tuple[str, int], int] = {}

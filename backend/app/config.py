@@ -37,6 +37,18 @@ class Settings(BaseSettings):
     # 保存先。Docker では /data/materials（ボリューム）
     materials_dir: str = "./materials"
 
+    # 学部時間割（Google スプレッドシート）。大学の Google アカウントで 1 回だけ許可して取った更新トークンで、
+    # 毎日 1 回読む（読み取りのみ）。クライアント ID が空なら取り込みは無効。scripts/google_auth.py で更新トークンを取る
+    google_oauth_client_id: str = ""
+    google_oauth_client_secret: str = ""
+    google_refresh_token: str = ""
+    timetable_sheet_id: str = ""
+    # 読むシート（タブ）の gid。空なら最初のシート
+    timetable_sheet_gid: str = ""
+    # 毎日この時刻（日本時間）に確認する
+    timetable_sync_hour: int = 12
+    timetable_sync_minute: int = 0
+
     # Web Push（VAPID）
     vapid_public_key: str = ""
     vapid_private_key: str = ""
@@ -57,6 +69,15 @@ class Settings(BaseSettings):
             if part.isdigit():
                 out.append(int(part))
         return out
+
+    @property
+    def timetable_enabled(self) -> bool:
+        return bool(
+            self.google_oauth_client_id
+            and self.google_oauth_client_secret
+            and self.google_refresh_token
+            and self.timetable_sheet_id
+        )
 
     @property
     def canvas_base_url_clean(self) -> str:
