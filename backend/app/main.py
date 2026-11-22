@@ -24,6 +24,7 @@ from .jobs.notify import run_notify_job
 from .jobs.member_sync import run_member_sync
 from .jobs.scheduled_submit import run_scheduled_submit_job
 from .jobs.sync import run_sync_job
+from .jobs.timetable_sync import run_timetable_job
 from .jobs.unblock import run_unblock_job
 from .locks import sync_job_lock
 from .models import Invite, User
@@ -119,6 +120,14 @@ async def _scheduled_submit_job(session_factory: Callable[[], Session]) -> None:
         logger.exception("予約提出のジョブで想定外の例外")
 
 
+async def _timetable_job(session_factory: Callable[[], Session]) -> None:
+    """学部時間割の取り込み。10 分ごとに「取る時刻か」を見るだけで、Google へは 1 日 1 回しか行かない。"""
+    try:
+        await asyncio.to_thread(run_timetable_job, session_factory)
+    except Exception:  # noqa: BLE001 - ジョブが死ぬとスケジューラが止まるので握る
+        logger.exception("時間割の取り込みジョブで想定外の例外")
+
+
 def _notify_job(session_factory: Callable[[], Session]) -> None:
     """1分ごとの通知判定。DB だけを見る（Canvas には問い合わせない）。"""
     try:
@@ -187,6 +196,19 @@ async def lifespan(app_: FastAPI) -> AsyncIterator[None]:
             coalesce=True,
             misfire_grace_time=60,
             next_run_time=datetime.now(timezone.utc) + timedelta(seconds=20),
+        )
+    if settings.timetable_enabled:
+        scheduler.add_job(
+            _timetable_job,
+            "interval",
+            args=[session_factory],
+            minutes=10,
+            id="timetable",
+            max_instances=1,
+            coalesce=True,
+            misfire_grace_time=120,
+            # 起動直後にも 1 回見る（まだ一度も取れていなければ、そこで取る）
+            next_run_time=datetime.now(timezone.utc) + timedelta(seconds=45),
         )
     scheduler.start()
     try:

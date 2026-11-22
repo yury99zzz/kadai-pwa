@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -18,7 +19,9 @@ from ..canvas.client import CanvasAuthError, CanvasClient, CanvasError
 from ..canvas.token_crypto import TokenDecryptError, decrypt_token
 from ..config import get_settings
 from ..db import get_db
+from ..google_sheets import SheetsClient
 from ..jobs import state
+from ..jobs import timetable_sync as ts
 from ..jobs.member_sync import remove_link
 from ..jobs.token_expiry import admin_expires_at
 from ..models import (
@@ -28,6 +31,8 @@ from ..models import (
     Invite,
     PushSubscription,
     QuarterPeriod,
+    TimetableChange,
+    TimetableRow,
     User,
     UserCourse,
 )
@@ -45,6 +50,8 @@ from ..schemas import (
     QuarterPeriodOut,
     QuartersOut,
     QuarterYearIn,
+    TimetableStatusOut,
+    TimetableSyncOut,
 )
 from ..security import new_code
 from ..terms import (
@@ -126,6 +133,66 @@ def get_status(db: Session = Depends(get_db)) -> AdminStatusOut:
             select(func.count()).select_from(CanvasLink).where(CanvasLink.status == "invalid")
         ).scalar_one(),
         admin_token_expires_at=admin_expires_at(db),
+    )
+
+
+@router.get("/timetable", response_model=TimetableStatusOut)
+def get_timetable_status(db: Session = Depends(get_db)) -> TimetableStatusOut:
+    """学部時間割（Google スプレッドシート）の取り込み状況。"""
+    summary: dict | None = None
+    raw = state.get_value(db, ts.LAST_SUMMARY)
+    if raw:
+        try:
+            summary = json.loads(raw)
+        except ValueError:
+            summary = None
+    return TimetableStatusOut(
+        enabled=get_settings().timetable_enabled,
+        year=summary.get("year") if summary else None,
+        last_ok_at=state.get_dt(db, ts.LAST_OK_AT),
+        last_check_at=state.get_dt(db, ts.LAST_CHECK_AT),
+        last_error=state.get_value(db, ts.LAST_ERROR),
+        last_error_at=state.get_dt(db, ts.LAST_ERROR_AT),
+        fail_count=state.get_int(db, ts.FAIL_COUNT),
+        next_retry_at=state.get_dt(db, ts.NEXT_RETRY_AT),
+        auth_invalid=state.get_value(db, ts.AUTH_INVALID) == "1",
+        last_summary=summary,
+        row_count=db.execute(select(func.count()).select_from(TimetableRow)).scalar_one(),
+        active_row_count=db.execute(
+            select(func.count()).select_from(TimetableRow).where(TimetableRow.is_active.is_(True))
+        ).scalar_one(),
+        pending_change_count=db.execute(
+            select(func.count()).select_from(TimetableChange).where(TimetableChange.notified_at.is_(None))
+        ).scalar_one(),
+    )
+
+
+@router.post("/timetable/sync", response_model=TimetableSyncOut)
+def run_timetable_sync(request: Request, db: Session = Depends(get_db)) -> TimetableSyncOut:
+    """「今すぐ取得」。取る時刻の判定とシート全体のハッシュを飛ばして、読み直して反映する。"""
+    settings = get_settings()
+    fetch = getattr(request.app.state, "timetable_fetch", None)
+    client: SheetsClient | None = None
+    if fetch is None:
+        if not settings.timetable_enabled:
+            raise HTTPException(status_code=409, detail="時間割の取り込みが設定されていません（.env の GOOGLE_*）")
+        client = SheetsClient(
+            settings.google_oauth_client_id, settings.google_oauth_client_secret, settings.google_refresh_token
+        )
+        fetch = lambda: client.fetch(settings.timetable_sheet_id, settings.timetable_sheet_gid)  # noqa: E731
+    now = datetime.now(timezone.utc)
+    try:
+        outcome = ts.sync_timetable(db, fetch, now, force=True)
+        if outcome.status in ("failed", "auth_invalid"):
+            ts.notify_timetable_problem(db, now)
+        db.commit()
+    finally:
+        if client is not None:
+            client.close()
+    return TimetableSyncOut(
+        status=outcome.status,
+        message=outcome.message,
+        summary=json.loads(outcome.result.summary()) if outcome.result else None,
     )
 
 

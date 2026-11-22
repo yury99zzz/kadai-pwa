@@ -304,6 +304,49 @@ def _record_success(db: Session, now: datetime) -> None:
     state.set_value(db, AUTH_INVALID, "0")
 
 
+WARNED_AT = "timetable_warned_at"
+# この回数続けて失敗したら運営者に知らせる（30分・1時間・2時間と間隔が延びるので、約 3.5 時間続いた時）
+WARN_AFTER_FAILS = 3
+WARN_INTERVAL = timedelta(hours=24)
+
+
+def notify_timetable_problem(
+    db: Session, now: datetime, sender: Callable[..., tuple[int, int]] | None = None
+) -> int:
+    """時間割の取り込みが止まっているとき、運営者に 1 日 1 回だけ知らせる（送った人数を返す）。"""
+    auth_invalid = state.get_value(db, AUTH_INVALID) == "1"
+    fails = state.get_int(db, FAIL_COUNT)
+    if not auth_invalid and fails < WARN_AFTER_FAILS:
+        return 0
+    last = state.get_dt(db, WARNED_AT)
+    if last is not None and now - last < WARN_INTERVAL:
+        return 0
+
+    from ..models import Notification, User
+    from ..push import TAG_ADMIN, send_to_user
+
+    title = "時間割の取り込みが止まっています"
+    body = (
+        "Google の許可が無効です。scripts/google_auth.py でやり直してください。"
+        if auth_invalid
+        else f"学部時間割の取得が{fails}回続けて失敗しています。"
+    )
+    send = sender or (lambda db_, user_id, **kw: send_to_user(db_, user_id, tag=TAG_ADMIN, **kw))
+    count = 0
+    for admin in db.execute(select(User).where(User.is_admin.is_(True))).scalars().all():
+        sent, _removed = send(db, admin.id, title=title, body=body, url="/admin")
+        db.add(
+            Notification(
+                user_id=admin.id, assignment_id=None, kind="admin", due_at_snapshot=None,
+                status="sent" if sent else "skipped", created_at=now, sent_at=now if sent else None,
+            )
+        )
+        count += sent
+    state.set_dt(db, WARNED_AT, now)
+    db.flush()
+    return count
+
+
 def run_timetable_job(
     session_factory: Callable[[], Session],
     now: datetime | None = None,
@@ -332,6 +375,8 @@ def run_timetable_job(
             fetch = lambda: client.fetch(settings.timetable_sheet_id, settings.timetable_sheet_gid)  # noqa: E731
         try:
             outcome = sync_timetable(db, fetch, now, force=force)
+            if outcome.status in ("failed", "auth_invalid"):
+                notify_timetable_problem(db, now)
             db.commit()
         except Exception:
             db.rollback()

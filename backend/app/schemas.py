@@ -128,6 +128,32 @@ class AdminStatusOut(BaseModel):
     admin_token_expires_at: datetime | None = None
 
 
+class TimetableStatusOut(BaseModel):
+    """学部時間割の取り込み状況（運用者向け）。"""
+
+    enabled: bool
+    year: int | None = None
+    last_ok_at: datetime | None = None
+    last_check_at: datetime | None = None
+    last_error: str | None = None
+    last_error_at: datetime | None = None
+    fail_count: int = 0
+    next_retry_at: datetime | None = None
+    auth_invalid: bool = False
+    # 直近の反映の件数（year / total / added / removed / changed / suspicious）
+    last_summary: dict | None = None
+    row_count: int = 0
+    active_row_count: int = 0
+    # まだ通知判定にかけていない変更の数
+    pending_change_count: int = 0
+
+
+class TimetableSyncOut(BaseModel):
+    status: str  # ok / unchanged / failed / auth_invalid
+    message: str = ""
+    summary: dict | None = None
+
+
 class AdminCourseOut(BaseModel):
     id: int
     name: str

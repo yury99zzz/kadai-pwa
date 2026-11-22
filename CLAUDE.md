@@ -25,6 +25,8 @@ Canvas LMS の課題を取得し、各メンバーに「自分が未提出の課
 - 秘密情報（CANVAS_TOKEN, CANVAS_TOKEN_KEY, VAPID 鍵など）は `.env` のみ。`.env` は絶対にコミットしない。`.env.example` を最新に保つ
 - 他のメンバーの提出状況や名前は、本人以外の画面・通知に出さない。**ただし運用者（このアプリを管理する本人）は例外とし、運用目的で他メンバーの提出状況・名前・学籍番号などを確認できる**
 - メンバーの Canvas トークンは常に暗号化して保存する（平文で保存・ログ出力しない）。運用者は必要な場合に限り復号して取り出してよいが、暗号化による保存自体は維持する。大学の ID・パスワードを預かる機能は作らない
+- 学部時間割（Google スプレッドシート）は、運用者の大学 Google アカウントで許可した **読み取り専用** の更新トークンで読む。Google への問い合わせは 1 日 1 回（失敗時だけ 30 分から 2 倍で最大 6 時間の間隔で再試行）。トークンは `.env` のみ。大学の ID・パスワードは預からない。取った値は教室・曜日時限などの表示と変更通知にだけ使う
+- 教室は講義コード（Canvas の course_code の末尾）で引く。複数の教室が並ぶ行は「班などで分かれる候補」なので、決め打ちせず「A または B」と出す
 - UI の文言は日本語
 
 ## 環境変数（.env）
@@ -33,5 +35,6 @@ Canvas LMS の課題を取得し、各メンバーに「自分が未提出の課
 - `CANVAS_TOKEN_KEY`（メンバーのトークンを暗号化する Fernet 鍵。空なら連携機能は無効）, `MEMBER_SYNC_INTERVAL_SEC`（初期値 900）, `UNDATED_CHECK_ALL`（初期値 true）
 - `UNBLOCK_COURSE_IDS`（解答表示版を作るコースID、カンマ区切り。空なら無効）, `UNBLOCK_NAME_CONTAINS`（初期値 学生配布。ファイル名に含まれる資料だけ処理）
 - `SCHEDULED_SUBMIT_ENABLED`（初期値 true。予約提出のジョブの止め弁）
+- `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, `GOOGLE_REFRESH_TOKEN`（学部時間割のスプレッドシートを読む OAuth。読み取りのみ。`scripts/google_auth.py` で取る。1つでも空なら取り込みは無効）, `TIMETABLE_SHEET_ID`, `TIMETABLE_SHEET_GID`, `TIMETABLE_SYNC_HOUR`/`TIMETABLE_SYNC_MINUTE`（初期値 12:00 JST）
 - `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`
 - `SESSION_SECRET`, `DOMAIN`
