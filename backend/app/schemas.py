@@ -78,6 +78,9 @@ class CourseOut(BaseModel):
     is_past: bool = False
     # 学部時間割から引いた曜日時限と教室（講義コードで照合）。見つからなければ空
     timetable: list[CourseSlotOut] = []
+    # シラバスを開くための年度と講義コード（時間割に見つかったときだけ）
+    syllabus_year: int | None = None
+    syllabus_code: str | None = None
 
 
 class WeekCellOut(BaseModel):
@@ -88,6 +91,8 @@ class WeekCellOut(BaseModel):
     rooms: str
     certain: bool
     teachers: str = ""
+    year: int | None = None
+    code: str | None = None
 
 
 class WeekPeriodOut(BaseModel):

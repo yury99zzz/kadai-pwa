@@ -25,6 +25,9 @@ export type Course = {
   is_past: boolean
   // 学部時間割から引いた曜日時限と教室（講義コードで照合）。見つからなければ空
   timetable: CourseSlot[]
+  // シラバスを開くための年度と講義コード（時間割に見つかったときだけ）
+  syllabus_year: number | null
+  syllabus_code: string | null
 }
 
 export type CourseSlot = {
@@ -40,6 +43,8 @@ export type WeekCell = {
   rooms: string
   certain: boolean
   teachers: string
+  year: number | null
+  code: string | null
 }
 
 export type WeekTimetable = {

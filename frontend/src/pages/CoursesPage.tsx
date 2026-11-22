@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 
 import { api, type Course, type CourseSlot } from './../api'
 
@@ -108,6 +109,11 @@ function CourseGroup({
               {c.name}
               {c.term_label && <span className="muted"> （{c.term_label}）</span>}
               <ClassroomLines slots={c.timetable} />
+              {c.syllabus_code && c.syllabus_year && (
+                <Link className="syllabus-link" to={`/syllabus/${c.syllabus_year}/${c.syllabus_code}`}>
+                  シラバス
+                </Link>
+              )}
             </label>
           </div>
         ))}

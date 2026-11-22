@@ -12,7 +12,7 @@ from .. import scheduled
 from ..config import get_settings
 from ..db import get_db
 from ..jobs.member_sync import remove_link
-from ..models import Course, PushSubscription, User, UserCourse
+from ..models import Course, PushSubscription, TimetableRow, User, UserCourse
 from ..schemas import CourseOut, CourseSlotOut, CoursesIn, MeOut, MePatch
 from ..security import SESSION_COOKIE, clear_session_cookie, cookie_secure, set_session_cookie
 from ..terms import course_term, current_quarter_from_db, is_in_quarter, is_past, term_label
@@ -97,10 +97,10 @@ def delete_me(
     clear_session_cookie(response)
 
 
-def timetable_for_courses(db: Session, courses: list[Course]) -> dict[int, list[CourseSlotOut]]:
-    """コース ID → 時間割の各コマ（コース選択画面用）。"""
+def timetable_for_courses(rows_by_course: dict[int, list[TimetableRow]]) -> dict[int, list[CourseSlotOut]]:
+    """コース ID → 時間割の各コマ（コース選択画面用）。rows_by_course は rows_for_courses の結果。"""
     out: dict[int, list[CourseSlotOut]] = {}
-    for course_id, rows in rows_for_courses(db, courses).items():
+    for course_id, rows in rows_by_course.items():
         out[course_id] = [
             CourseSlotOut(
                 slot=r.slot_text or "未定",
@@ -129,7 +129,8 @@ def list_courses(
         .order_by(Course.name)
     ).scalars()
     courses = list(courses)
-    timetable = timetable_for_courses(db, courses)
+    rows_by_course = rows_for_courses(db, courses)
+    timetable = timetable_for_courses(rows_by_course)
     cur = current_quarter_from_db(db)
     out = []
     for c in courses:
@@ -143,6 +144,8 @@ def list_courses(
                 is_current=cur is not None and is_in_quarter(term, cur),
                 is_past=cur is not None and is_past(term, cur),
                 timetable=timetable.get(c.id, []),
+                syllabus_year=rows_by_course[c.id][0].year if rows_by_course.get(c.id) else None,
+                syllabus_code=rows_by_course[c.id][0].code if rows_by_course.get(c.id) else None,
             )
         )
     # 今のQを上に、終わったQ・前年度以前を下に。同じ段の中は名前順のまま

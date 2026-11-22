@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 
 import { api, type WeekTimetable } from './../api'
 
@@ -84,10 +85,15 @@ export default function TimetablePage() {
                 {week.weekdays.map((d, di) => (
                   <div className="week-cell" role="cell" key={d}>
                     {week.cells[di][pi].map((c) => (
-                      <div className={c.certain ? 'class' : 'class maybe'} key={c.course_id}>
+                      <Link
+                        className={c.certain ? 'class' : 'class maybe'}
+                        key={c.course_id}
+                        to={c.code && c.year ? `/syllabus/${c.year}/${c.code}` : '/syllabus'}
+                        aria-label={`${c.name}のシラバス`}
+                      >
                         <span className="class-name">{c.name.replace(/\([1-4]Q\)$/, '')}</span>
                         <span className="class-room">{c.rooms}</span>
-                      </div>
+                      </Link>
                     ))}
                   </div>
                 ))}

@@ -83,6 +83,8 @@ def week_timetable(
                         rooms=rooms,
                         certain=is_room_certain(spec, q),
                         teachers=r.teachers,
+                        year=r.year,
+                        code=r.code,
                     )
                 )
             elif c.id not in unscheduled_seen:

@@ -281,8 +281,9 @@ export function SyllabusDetailPage() {
 
 function Row({ label, value }: { label: string; value: string }) {
   if (!value) return null
+  // 長い値（時間割・担当者）は、見出しの下に回す。横に並べると見出しが 1 文字ずつ縦に割れる
   return (
-    <div className="row">
+    <div className={value.length > 24 ? 'row stack' : 'row'}>
       <label>{label}</label>
       <span>{value}</span>
     </div>
