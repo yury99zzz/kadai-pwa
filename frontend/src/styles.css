@@ -9,6 +9,7 @@
   --red-bg: #fdeceb;
   --yellow: #b26a00;
   --yellow-bg: #fff6e0;
+  --field-border: #868d98;
   --due-soon: #cc2d23;
   --due-near: #a05f00;
   --on-accent: #fff;
@@ -37,6 +38,7 @@
     --red-bg: #3a1f1d;
     --yellow: #f0b429;
     --yellow-bg: #3a2f14;
+    --field-border: #6f7885;
     --due-soon: #ff6b5e;
     --due-near: #f0b429;
     --on-accent: #0b1b33;
@@ -244,15 +246,23 @@ summary:focus-visible {
 
 input[type='text'],
 input[type='number'],
+input[type='search'],
+input[type='date'],
 select {
   font-family: inherit;
   font-size: 16px;
   padding: 11px 12px;
   width: 100%;
-  border: 1px solid var(--line);
+  border: 1px solid var(--field-border);
   border-radius: 10px;
-  background: var(--card);
+  background: var(--surface-2);
   color: var(--text);
+}
+
+/* 検索欄の×・日付のカレンダー記号を、ダークでも見えるようにする（この2つだけ） */
+input[type='search'],
+input[type='date'] {
+  color-scheme: light dark;
 }
 
 input[type='checkbox'] {
