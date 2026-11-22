@@ -184,9 +184,9 @@ function PdfPage({ pdf, n, width, ratio }: { pdf: PDFDocumentProxy; n: number; w
   return (
     <div
       ref={setBox}
-      style={{ minHeight: height ?? Math.round(width * ratio), marginBottom: 8, background: '#fff' }}
+      style={{ minHeight: height ?? Math.round(width * ratio), marginBottom: 8, background: 'var(--paper)' }}
     >
-      <canvas ref={setCanvas} style={{ display: 'block' }} />
+      <canvas ref={setCanvas} aria-label={`PDF の ${n} ページ目`} style={{ display: 'block' }} />
     </div>
   )
 }

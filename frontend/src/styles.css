@@ -9,6 +9,17 @@
   --red-bg: #fdeceb;
   --yellow: #b26a00;
   --yellow-bg: #fff6e0;
+  --on-accent: #fff;
+  --paper: #fff;
+  --shadow: rgba(0, 0, 0, 0.18);
+  --shadow-sm: rgba(0, 0, 0, 0.08);
+  --accent-soft: rgba(31, 111, 235, 0.16);
+  --accent-line: rgba(31, 111, 235, 0.45);
+  --surface-2: rgba(127, 127, 127, 0.07);
+  --divider: rgba(127, 127, 127, 0.25);
+  --mark: rgba(255, 200, 0, 0.35);
+  --font-body: -apple-system, BlinkMacSystemFont, 'Hiragino Kaku Gothic ProN', 'Noto Sans JP',
+    'Yu Gothic UI', sans-serif;
   --safe-bottom: env(safe-area-inset-bottom, 0px);
 }
 
@@ -24,6 +35,15 @@
     --red-bg: #3a1f1d;
     --yellow: #f0b429;
     --yellow-bg: #3a2f14;
+    --on-accent: #fff;
+    --paper: #fff;
+    --shadow: rgba(0, 0, 0, 0.18);
+    --shadow-sm: rgba(0, 0, 0, 0.08);
+    --accent-soft: rgba(90, 155, 255, 0.16);
+    --accent-line: rgba(90, 155, 255, 0.45);
+    --surface-2: rgba(127, 127, 127, 0.07);
+    --divider: rgba(127, 127, 127, 0.25);
+    --mark: rgba(255, 200, 0, 0.35);
   }
 }
 
@@ -40,8 +60,7 @@ body {
 body {
   background: var(--bg);
   color: var(--text);
-  font-family: -apple-system, BlinkMacSystemFont, 'Hiragino Kaku Gothic ProN', 'Noto Sans JP',
-    'Yu Gothic UI', sans-serif;
+  font-family: var(--font-body);
   font-size: 16px;
   line-height: 1.6;
   -webkit-text-size-adjust: 100%;
@@ -68,6 +87,7 @@ header.top h1 {
   font-size: 18px;
   margin: 0;
   flex: 1;
+  text-wrap: balance;
 }
 
 .tabs {
@@ -90,7 +110,7 @@ header.top h1 {
 .tabs button[aria-selected='true'] {
   background: var(--accent);
   border-color: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
   font-weight: 600;
 }
 
@@ -111,11 +131,13 @@ a.card {
 .card.soon {
   border-left: 4px solid var(--red);
   background: var(--red-bg);
+  color: var(--text);
 }
 
 .card.near {
   border-left: 4px solid var(--yellow);
   background: var(--yellow-bg);
+  color: var(--text);
 }
 
 .card.overdue {
@@ -177,7 +199,7 @@ button.primary,
 .btn.primary {
   background: var(--accent);
   border-color: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
   font-weight: 600;
 }
 
@@ -187,9 +209,28 @@ button.danger {
   background: transparent;
 }
 
-button:disabled {
-  opacity: 0.5;
-  cursor: default;
+button:disabled,
+button.primary:disabled,
+button.danger:disabled {
+  background: var(--line);
+  border-color: var(--line);
+  color: var(--muted);
+  cursor: not-allowed;
+}
+
+button:not(:disabled):active,
+.btn:active {
+  transform: translateY(1px);
+  filter: brightness(0.92);
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .btn-row {
@@ -270,7 +311,7 @@ label.field span {
 .toast {
   margin: 0;
   max-width: 688px;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
+  box-shadow: 0 4px 16px var(--shadow);
   pointer-events: auto;
   cursor: pointer;
 }
@@ -401,13 +442,19 @@ details.fold > summary {
   background: var(--card);
   color: var(--muted);
   font-size: 13px;
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.08);
+  box-shadow: 0 2px 10px var(--shadow-sm);
   cursor: pointer;
   animation: notify-banner-in 0.25s ease-out;
 }
 
 .notify-banner-link {
   color: var(--accent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .notify-banner {
+    animation: none;
+  }
 }
 
 @keyframes notify-banner-in {
@@ -441,15 +488,15 @@ details.fold > summary {
   flex: 1;
   padding: 8px 0;
   border-radius: 8px;
-  border: 1px solid var(--border, #d0d5dd);
+  border: 1px solid var(--line);
   background: transparent;
   color: inherit;
   font: inherit;
 }
 .seg button.on {
-  background: var(--primary, #1f6feb);
-  border-color: var(--primary, #1f6feb);
-  color: #fff;
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
 }
 .seg-now {
   margin-left: 4px;
@@ -494,7 +541,7 @@ details.fold > summary {
   flex-direction: column;
   gap: 2px;
   border-radius: 6px;
-  background: rgba(127, 127, 127, 0.07);
+  background: var(--surface-2);
 }
 .week-cell .class {
   flex: 1;
@@ -503,8 +550,8 @@ details.fold > summary {
   gap: 2px;
   padding: 4px;
   border-radius: 6px;
-  background: rgba(31, 111, 235, 0.16);
-  border: 1px solid rgba(31, 111, 235, 0.45);
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-line);
   overflow: hidden;
 }
 .week-cell .class.maybe {
@@ -555,7 +602,7 @@ details.fold > summary {
   flex-direction: column;
   gap: 2px;
   padding: 12px 14px;
-  border-bottom: 1px solid var(--border, rgba(127, 127, 127, 0.25));
+  border-bottom: 1px solid var(--divider);
   color: inherit;
   text-decoration: none;
 }
@@ -573,7 +620,7 @@ details.fold > summary {
   line-height: 1.5;
 }
 .snippet mark {
-  background: rgba(255, 200, 0, 0.35);
+  background: var(--mark);
   color: inherit;
   border-radius: 2px;
 }
