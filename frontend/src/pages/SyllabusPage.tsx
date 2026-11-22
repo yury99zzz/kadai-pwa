@@ -20,6 +20,27 @@ export function splitSnippet(snippet: string): { text: string; hit: boolean }[] 
   return out
 }
 
+/** 「第２クォーター 火曜日 １時限 / 第２クォーター 金曜日 ２時限」→「2Q 火1・金2」。読めなければ原文のまま。 */
+export function compactSlots(slotsText: string, termText: string): string {
+  const t = (slotsText || '').normalize('NFKC')
+  const byQ = new Map<string, string[]>()
+  for (const m of t.matchAll(/第(\d)クォーター\s*([月火水木金土日])曜日\s*(\d)時限/g)) {
+    const list = byQ.get(m[1]) ?? []
+    const slot = `${m[2]}${m[3]}`
+    if (!list.includes(slot)) list.push(slot)
+    byQ.set(m[1], list)
+  }
+  if (byQ.size > 0) return [...byQ.entries()].map(([q, l]) => `${q}Q ${l.join('・')}`).join(' ／ ')
+  const half = t.match(/(前学期|後学期|前期|後期|通年)[^月火水木金土日]*([月火水木金土日])曜日\s*(\d)時限/)
+  if (half) return `${half[1]} ${half[2]}${half[3]}`
+  return slotsText || termText
+}
+
+/** 「生産工学部 土木工学科」→「土木工学科」（学部名は全員同じなので省く）。 */
+export function shortDept(dept: string): string {
+  return dept.replace(/^生産工学部\s*/, '')
+}
+
 export default function SyllabusPage() {
   const [params, setParams] = useSearchParams()
   const q = params.get('q') ?? ''
@@ -173,16 +194,11 @@ export default function SyllabusPage() {
         {items.map((it) => (
           <Link key={`${it.year}-${it.code}`} className="syllabus-item" to={`/syllabus/${it.year}/${it.code}`}>
             <span className="syllabus-name">{it.name}</span>
+            <span className="muted">{it.teachers || '担当者未定'}</span>
             <span className="muted">
-              {it.teachers || '担当者未定'} ／ {it.dept}
-              {it.grade && ` ／ ${it.grade}`}
+              {[shortDept(it.dept), it.grade].filter(Boolean).join(' ／ ')}
             </span>
-            <span className="muted">{it.slots_text || it.term_text}</span>
-            {it.snippet && (
-              <span className="snippet">
-                {splitSnippet(it.snippet).map((s, i) => (s.hit ? <mark key={i}>{s.text}</mark> : <span key={i}>{s.text}</span>))}
-              </span>
-            )}
+            <span className="muted">{compactSlots(it.slots_text, it.term_text)}</span>
           </Link>
         ))}
         {total === 0 && !loading && <div className="row">条件に合うシラバスがありません。</div>}
