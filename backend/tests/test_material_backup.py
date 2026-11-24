@@ -241,6 +241,7 @@ def client(
     # バックアップの保存先は元の設定のまま
     register_limiter.reset()
     materials_api.materials_limiter.reset()
+    materials_api._list_cache.clear()
     db.add(Invite(code="ABC123", max_uses=10))
     db.flush()
     app.state.session_factory = session_factory
@@ -250,6 +251,7 @@ def client(
         yield c
     app.dependency_overrides.clear()
     materials_api.materials_limiter.reset()
+    materials_api._list_cache.clear()
 
 
 def test_コースを選んでいる人だけ一覧と取り出しができる(
@@ -289,3 +291,36 @@ def test_保存名が想定外ならファイルを返さない(client: TestClie
     db.add(UserCourse(user_id=client.uid, course_id=10))  # type: ignore[attr-defined]
     db.flush()
     assert client.get(f"/api/backups/{r.id}").status_code == 404
+
+
+def test_資料の一覧は2分ためて_バックアップ済みなら_backup_idが付く(
+    client: TestClient, db: Session, env: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    env["add"](10, 1, "第01回.pdf", b"%PDF-1.4 x")
+    env["run"]()
+    bid = rows(env)[0].id
+    db.add(UserCourse(user_id=client.uid, course_id=10))  # type: ignore[attr-defined]
+    db.flush()
+    calls: list[int] = []
+
+    class Fake:
+        async def __aenter__(self) -> "Fake":
+            return self
+
+        async def __aexit__(self, *_a: object) -> None:
+            pass
+
+        async def fetch_course_files(self, cid: int) -> list[dict[str, Any]]:
+            calls.append(cid)
+            return [{"id": 1, "display_name": "第01回.pdf", "size": 10, "locked_for_user": True}]
+
+        async def fetch_course_modules(self, _cid: int) -> list[dict[str, Any]]:
+            return []
+
+    monkeypatch.setattr(materials_api, "_own_token", lambda *_a, **_k: ("1~t", True))
+    monkeypatch.setattr(materials_api, "_client_factory", lambda _r: (lambda *_a, **_k: Fake()))
+    first = client.get("/api/courses/10/materials").json()
+    client.get("/api/courses/10/materials")
+    assert calls == [10]  # 2回目は Canvas を叩かない
+    f = first["groups"][0]["files"][0]
+    assert f["locked"] is True and f["backup_id"] == bid  # ロックされていてもバックアップから開ける

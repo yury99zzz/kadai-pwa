@@ -132,6 +132,8 @@ export type Material = {
   content_type: string | null
   updated_at: string | null
   locked: boolean
+  // サーバーにバックアップがあればその ID（Canvas を通さず速く開ける。ロックされても開ける）
+  backup_id?: number | null
 }
 
 // 先生の目隠しを外した版（解答表示版）。Canvas と連携していなくても、コースを選んでいれば見られる

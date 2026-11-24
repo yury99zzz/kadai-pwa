@@ -423,6 +423,8 @@ class MaterialOut(BaseModel):
     updated_at: datetime | None
     # 先生がロックしている・公開前で取り出せない
     locked: bool
+    # この資料のバックアップがサーバーにあれば、その ID（Canvas を通さず速く開ける）
+    backup_id: int | None = None
 
 
 class MaterialGroupOut(BaseModel):

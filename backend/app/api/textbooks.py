@@ -20,7 +20,8 @@ from .materials import _disposition
 
 router = APIRouter(prefix="/api", tags=["textbooks"])
 
-textbooks_limiter = RateLimiter(max_calls=120)
+# PDF の閲覧画面は Range 要求を何十回も出す。運用者だけなので大きくする（429 で読み込みが止まった）
+textbooks_limiter = RateLimiter(max_calls=1200)
 
 
 class TextbookOut(BaseModel):

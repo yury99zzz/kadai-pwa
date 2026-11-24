@@ -30,7 +30,14 @@ export default function PdfViewerPage() {
       try {
         if (kind === 'textbook') {
           // 大きな PDF は丸ごと読まず、必要なページだけサーバーから取る（Range 要求）
-          doc = await pdfjsLib.getDocument({ url: api.textbookUrl(name), withCredentials: true }).promise
+          doc = await pdfjsLib.getDocument({
+            url: api.textbookUrl(name),
+            withCredentials: true,
+            // 1MB ずつ、見るページの分だけ取る。先読み（全体の取得）と、小刻みの大量の要求はしない
+            rangeChunkSize: 1024 * 1024,
+            disableAutoFetch: true,
+            disableStream: true,
+          }).promise
           if (cancelled) {
             void doc.destroy()
             return

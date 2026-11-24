@@ -410,6 +410,7 @@ def client(
     monkeypatch.setattr(submit_api, "get_settings", lambda: no_token)
     register_limiter.reset()
     materials_api.materials_limiter.reset()
+    materials_api._list_cache.clear()
     db.add(Invite(code="ABC123", max_uses=10))
     db.flush()
     app.state.session_factory = session_factory
@@ -419,6 +420,7 @@ def client(
         yield c
     app.dependency_overrides.clear()
     materials_api.materials_limiter.reset()
+    materials_api._list_cache.clear()
 
 
 def publish(env: dict[str, Any], fid: int = 1, name: str = "第01回（学生配布）.pdf") -> bytes:

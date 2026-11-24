@@ -84,6 +84,7 @@ def client(db: Session, session_factory: object, canvas: FakeCanvas, monkeypatch
     monkeypatch.setattr(materials_api, "_stream", fake_stream)
     register_limiter.reset()
     materials_api.materials_limiter.reset()
+    materials_api._list_cache.clear()
     db.add(Invite(code="ABC123", max_uses=10))
     db.add(Course(id=10, name="構造力学及び演習Ⅱ(3Q)", first_synced_at=NOW))
     db.flush()
@@ -98,6 +99,7 @@ def client(db: Session, session_factory: object, canvas: FakeCanvas, monkeypatch
     app.dependency_overrides.clear()
     app.state.canvas_client_factory = None
     materials_api.materials_limiter.reset()
+    materials_api._list_cache.clear()
 
 
 def _link(db: Session, uid: int) -> None:

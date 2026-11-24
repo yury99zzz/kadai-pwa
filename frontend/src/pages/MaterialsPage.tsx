@@ -206,7 +206,8 @@ function MaterialRow({
     setBusy(true)
     setError(null)
     try {
-      setFetched(await fetcher(file.id, file.name))
+      // バックアップがあれば、Canvas ではなくサーバーのコピーから取る（速く、ロックされていても取れる）
+      setFetched(file.backup_id ? await api.downloadBackup(file.backup_id, file.name) : await fetcher(file.id, file.name))
     } catch (e) {
       setError(e instanceof Error ? e.message : '取り出せませんでした')
     } finally {
@@ -239,7 +240,7 @@ function MaterialRow({
           {file.updated_at ? `・${formatFull(file.updated_at)}` : ''}
         </span>
       </span>
-      {file.locked ? (
+      {file.locked && !file.backup_id ? (
         <span className="muted" style={{ fontSize: 13 }}>
           公開前
         </span>
@@ -261,7 +262,7 @@ function MaterialRow({
           {isPdf && (
             <Link
               className="btn primary"
-              to={`/materials/view/${file.id}?k=${kind}&n=${encodeURIComponent(file.name)}`}
+              to={`/materials/view/${file.backup_id ?? file.id}?k=${file.backup_id ? 'backup' : kind}&n=${encodeURIComponent(file.name)}`}
             >
               開く
             </Link>

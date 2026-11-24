@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import logging
+import time
 from collections.abc import AsyncIterator
 from typing import Any
 from urllib.parse import quote
@@ -39,6 +40,12 @@ router = APIRouter(prefix="/api", tags=["materials"])
 MAX_FILE_BYTES = 50 * 1024 * 1024
 # 一覧と取り出しを合わせて、同じ人は1分に30回まで
 materials_limiter = RateLimiter(max_calls=30)
+# サーバーに保存してあるファイル（バックアップ・解答表示版・教科書）の配信。PDF の閲覧画面は
+# 少しずつ（Range）何十回も取るので、一覧の制限とは別にして大きくする（429 で読み込みが止まった）
+files_limiter = RateLimiter(max_calls=1200)
+# Canvas の一覧を少しの間ためておく（同じコースを開き直すたびに Canvas を叩かない）。本人のトークンごと
+LIST_CACHE_SEC = 120
+_list_cache: dict[tuple[int, int], tuple[float, list[dict[str, Any]] | None, list[dict[str, Any]] | None]] = {}
 
 
 def _file_out(f: dict[str, Any]) -> MaterialOut:
@@ -100,22 +107,28 @@ async def list_materials(
 
     files: list[dict[str, Any]] | None = None
     modules: list[dict[str, Any]] | None = None
-    try:
-        async with _client_factory(request)(
-            settings.canvas_base_url_clean, token, priority=True
-        ) as client:
-            try:
-                files = await client.fetch_course_files(course_id)
-            except CanvasForbidden:
-                files = None
-            try:
-                modules = await client.fetch_course_modules(course_id)
-            except CanvasForbidden:
-                modules = None
-    except CanvasAuthError:
-        raise HTTPException(status_code=400, detail="Canvasとの連携が切れています。設定から連携し直してください") from None
-    except CanvasError:
-        raise HTTPException(status_code=502, detail="Canvasから資料の一覧を読めませんでした") from None
+    cache_key = (user.id, course_id)
+    hit = _list_cache.get(cache_key)
+    if hit is not None and time.monotonic() - hit[0] < LIST_CACHE_SEC:
+        _, files, modules = hit
+    else:
+        try:
+            async with _client_factory(request)(
+                settings.canvas_base_url_clean, token, priority=True
+            ) as client:
+                try:
+                    files = await client.fetch_course_files(course_id)
+                except CanvasForbidden:
+                    files = None
+                try:
+                    modules = await client.fetch_course_modules(course_id)
+                except CanvasForbidden:
+                    modules = None
+        except CanvasAuthError:
+            raise HTTPException(status_code=400, detail="Canvasとの連携が切れています。設定から連携し直してください") from None
+        except CanvasError:
+            raise HTTPException(status_code=502, detail="Canvasから資料の一覧を読めませんでした") from None
+        _list_cache[cache_key] = (time.monotonic(), files, modules)
     if files is None and modules is None:
         return MaterialsOut(
             available=False,
@@ -139,6 +152,18 @@ async def list_materials(
     rest.sort(key=lambda m: (m.updated_at is None, -(m.updated_at.timestamp() if m.updated_at else 0)))
     if rest:
         groups.append(MaterialGroupOut(name="その他のファイル" if groups else "ファイル", files=rest))
+    # バックアップ済みのファイルは、サーバーのコピーから開ける（Canvas を通さないので速く、ロック後も開ける）
+    latest: dict[int, int] = {}
+    for b in db.execute(
+        select(MaterialBackup.canvas_file_id, MaterialBackup.id)
+        .where(MaterialBackup.course_id == course_id)
+        .order_by(MaterialBackup.id)
+    ).all():
+        latest[b.canvas_file_id] = b.id  # 新しい版が後に来る
+    if db.get(UserCourse, (user.id, course_id)) is not None:
+        for g in groups:
+            for f in g.files:
+                f.backup_id = latest.get(f.id)
     return MaterialsOut(available=True, groups=groups, unblocked=unblocked, backups=backups)
 
 
@@ -204,7 +229,7 @@ def get_backup(
     user: User = Depends(get_current_user),
 ) -> FileResponse:
     """バックアップした資料。そのコースを選んでいる人だけ。PDF はその場で表示、ほかは保存のみ。"""
-    materials_limiter.check(f"user:{user.id}")
+    files_limiter.check(f"user:{user.id}")
     row = db.get(MaterialBackup, backup_id)
     if row is None or db.get(UserCourse, (user.id, row.course_id)) is None:
         raise HTTPException(status_code=404, detail="資料が見つかりません")
@@ -232,7 +257,7 @@ def get_unblocked(
     user: User = Depends(get_current_user),
 ) -> FileResponse:
     """解答表示版の PDF。既定はその場で表示、download=1 で保存。そのコースを選んでいる人だけ。"""
-    materials_limiter.check(f"user:{user.id}")
+    files_limiter.check(f"user:{user.id}")
     row = db.get(UnblockedMaterial, file_id)
     if row is None or row.status != "done" or not row.stored_name:
         raise HTTPException(status_code=404, detail="資料が見つかりません")
