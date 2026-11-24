@@ -21,6 +21,7 @@ from .config import get_settings
 from .db import SessionLocal, get_db
 from .jobs import state
 from .jobs.notify import run_notify_job
+from .jobs.material_backup import run_material_backup_job
 from .jobs.member_sync import run_member_sync
 from .jobs.scheduled_submit import run_scheduled_submit_job
 from .jobs.sync import run_sync_job
@@ -104,6 +105,14 @@ async def _sync_job(session_factory: Callable[[], Session]) -> None:
         await asyncio.to_thread(_notify_job, session_factory)
 
 
+async def _material_backup_job(session_factory: Callable[[], Session]) -> None:
+    """30分ごとの授業資料のバックアップ。例外は必ず内側で処理する。"""
+    try:
+        await run_material_backup_job(session_factory)
+    except Exception:  # noqa: BLE001 - ジョブが死ぬとスケジューラが止まるので握る
+        logger.exception("授業資料のバックアップで想定外の例外")
+
+
 async def _unblock_job(session_factory: Callable[[], Session]) -> None:
     """5分ごとの解答表示版の作成。例外は必ず内側で処理する。"""
     try:
@@ -185,6 +194,18 @@ async def lifespan(app_: FastAPI) -> AsyncIterator[None]:
         coalesce=True,
         misfire_grace_time=30,
     )
+    if settings.material_backup_enabled:
+        scheduler.add_job(
+            _material_backup_job,
+            "interval",
+            args=[session_factory],
+            minutes=30,
+            id="material_backup",
+            max_instances=1,
+            coalesce=True,
+            misfire_grace_time=300,
+            next_run_time=datetime.now(timezone.utc) + timedelta(seconds=45),
+        )
     if settings.unblock_course_id_list:
         scheduler.add_job(
             _unblock_job,

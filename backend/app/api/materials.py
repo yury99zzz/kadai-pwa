@@ -25,8 +25,9 @@ from ..canvas.client import CanvasAuthError, CanvasError, CanvasForbidden, parse
 from ..config import get_settings
 from ..db import get_db
 from ..pdf_unblock import display_name, stored_path
-from ..models import Course, UnblockedMaterial, User, UserCourse
-from ..schemas import MaterialGroupOut, MaterialOut, MaterialsOut, UnblockedOut
+from ..material_backup import backup_path, is_pdf
+from ..models import Course, MaterialBackup, UnblockedMaterial, User, UserCourse
+from ..schemas import BackupOut, MaterialGroupOut, MaterialOut, MaterialsOut, UnblockedOut
 from ..security import RateLimiter
 from .deps import get_current_user
 from .submit import _client_factory, _own_token
@@ -87,12 +88,14 @@ async def list_materials(
     if course is None or course.is_hidden:
         raise HTTPException(status_code=404, detail="コースが見つかりません")
     unblocked = _unblocked_list(db, user, course_id)
+    backups = _backup_list(db, user, course_id)
     token, _ = _own_token(db, user, settings)
     if token is None:
         return MaterialsOut(
             available=False,
             reason="Canvasと連携すると、授業資料を見られます（設定から連携できます）",
             unblocked=unblocked,
+            backups=backups,
         )
 
     files: list[dict[str, Any]] | None = None
@@ -118,6 +121,7 @@ async def list_materials(
             available=False,
             reason="このコースの資料は、先生が公開していないため見られません",
             unblocked=unblocked,
+            backups=backups,
         )
 
     known = {int(f["id"]): _file_out(f) for f in (files or []) if f.get("id") is not None}
@@ -135,7 +139,7 @@ async def list_materials(
     rest.sort(key=lambda m: (m.updated_at is None, -(m.updated_at.timestamp() if m.updated_at else 0)))
     if rest:
         groups.append(MaterialGroupOut(name="その他のファイル" if groups else "ファイル", files=rest))
-    return MaterialsOut(available=True, groups=groups, unblocked=unblocked)
+    return MaterialsOut(available=True, groups=groups, unblocked=unblocked, backups=backups)
 
 
 async def _stream(url: str) -> AsyncIterator[bytes]:
@@ -179,6 +183,45 @@ def _unblocked_list(db: Session, user: User, course_id: int) -> list[UnblockedOu
         UnblockedOut(id=r.canvas_file_id, name=display_name(r.name), size=r.size, updated_at=r.updated_at)
         for r in rows
     ]
+
+
+def _backup_list(db: Session, user: User, course_id: int) -> list[BackupOut]:
+    """そのコースのバックアップ。そのコースを選んでいる人にだけ見せる。新しい順。"""
+    if db.get(UserCourse, (user.id, course_id)) is None:
+        return []
+    rows = db.execute(
+        select(MaterialBackup)
+        .where(MaterialBackup.course_id == course_id)
+        .order_by(MaterialBackup.created_at.desc(), MaterialBackup.id.desc())
+    ).scalars()
+    return [BackupOut(id=r.id, name=r.name, size=r.size, backed_up_at=r.created_at) for r in rows]
+
+
+@router.get("/backups/{backup_id}")
+def get_backup(
+    backup_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> FileResponse:
+    """バックアップした資料。そのコースを選んでいる人だけ。PDF はその場で表示、ほかは保存のみ。"""
+    materials_limiter.check(f"user:{user.id}")
+    row = db.get(MaterialBackup, backup_id)
+    if row is None or db.get(UserCourse, (user.id, row.course_id)) is None:
+        raise HTTPException(status_code=404, detail="資料が見つかりません")
+    path = backup_path(get_settings(), row.course_id, row.stored_name)
+    if path is None or not path.is_file():
+        raise HTTPException(status_code=404, detail="資料が見つかりません")
+    # 先生が付けた種類のまま返すと、HTML などをこのサイトの中で開かれてしまう。PDF 以外は保存だけにする
+    pdf = is_pdf(row.name, row.content_type)
+    return FileResponse(
+        path,
+        media_type="application/pdf" if pdf else "application/octet-stream",
+        headers={
+            "Content-Disposition": _disposition(row.name, "inline" if pdf else "attachment"),
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "private, no-cache",
+        },
+    )
 
 
 @router.get("/unblocked/{file_id}")

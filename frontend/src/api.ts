@@ -142,10 +142,19 @@ export type UnblockedMaterial = {
   updated_at: string
 }
 
+// サーバーにバックアップした授業資料（先生がロックしても見られる）
+export type BackupMaterial = {
+  id: number
+  name: string
+  size: number
+  backed_up_at: string
+}
+
 export type Materials = {
   available: boolean
   reason: string | null
   unblocked: UnblockedMaterial[]
+  backups: BackupMaterial[]
   // モジュール（講義ごと、新しい順）と、モジュールにない「その他のファイル」
   groups: { name: string; files: Material[] }[]
 }
@@ -158,6 +167,11 @@ async function downloadMaterial(id: number, name: string): Promise<File> {
 // 解答表示版（サーバーに保存してある PDF）を File にする
 async function downloadUnblocked(id: number, name: string): Promise<File> {
   return downloadFile(`/api/unblocked/${id}`, name)
+}
+
+// バックアップした資料（サーバーに保存してある）を File にする
+async function downloadBackup(id: number, name: string): Promise<File> {
+  return downloadFile(`/api/backups/${id}`, name)
 }
 
 async function downloadFile(url: string, name: string): Promise<File> {
@@ -408,6 +422,7 @@ export const api = {
   submitAssignment,
   downloadMaterial,
   downloadUnblocked,
+  downloadBackup,
   materials: (courseId: number) => request<Materials>(`/api/courses/${courseId}/materials`),
 
   register: (inviteCode: string, displayName: string) =>

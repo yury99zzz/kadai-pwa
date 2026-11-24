@@ -231,6 +231,28 @@ class UnblockedMaterial(Base):
     )
 
 
+class MaterialBackup(Base):
+    """授業資料のバックアップ（spec「授業資料のバックアップ」）。先生がロックしても見られるよう、
+    ロックされていない間にサーバーへコピーしたもの。同じファイルでも版（signature＝更新日時とサイズ）ごとに残す。
+    """
+
+    __tablename__ = "material_backups"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    canvas_file_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    course_id: Mapped[int] = mapped_column(
+        ForeignKey("courses.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    size: Mapped[int] = mapped_column(Integer, nullable=False)
+    content_type: Mapped[str | None] = mapped_column(Text)
+    signature: Mapped[str] = mapped_column(Text, nullable=False)
+    stored_name: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, nullable=False, default=utcnow)
+
+    __table_args__ = (UniqueConstraint("canvas_file_id", "signature", name="file_signature"),)
+
+
 class UserCourse(Base):
     """各自が選んだコース。"""
 
@@ -634,6 +656,7 @@ ALL_TABLES = (
     "quarter_periods",
     "feedback_events",
     "unblocked_materials",
+    "material_backups",
     "scheduled_submissions",
     "timetable_rows",
     "timetable_changes",

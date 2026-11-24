@@ -51,8 +51,8 @@ def test_全テーブルができる(migrated_db: str) -> None:
     # 全文検索の仮想テーブル（syllabus_fts）と、FTS5 が自動で作る補助テーブルは数えない
     names = {n for n in names if not n.startswith("syllabus_fts")}
     assert names - {"alembic_version"} == set(ALL_TABLES)
-    # MVP の11個 + メンバーのCanvas連携の4個 + 採点などの通知の1個 + 解答表示版の1個 + 予約提出の1個 + 時間割の2個 + シラバスの1個
-    assert len(ALL_TABLES) == 21
+    # MVP の11個 + メンバーのCanvas連携の4個 + 採点などの通知の1個 + 解答表示版の1個 + 予約提出の1個 + 時間割の2個 + シラバスの1個 + 授業資料のバックアップの1個
+    assert len(ALL_TABLES) == 22
 
 
 def test_notifications_の一意キー(migrated_db: str) -> None:

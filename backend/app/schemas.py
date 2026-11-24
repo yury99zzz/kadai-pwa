@@ -441,6 +441,15 @@ class UnblockedOut(BaseModel):
     updated_at: datetime
 
 
+class BackupOut(BaseModel):
+    """サーバーにバックアップした授業資料（先生がロックしても見られる）。id はバックアップの ID。"""
+
+    id: int
+    name: str
+    size: int
+    backed_up_at: datetime
+
+
 class MaterialsOut(BaseModel):
     """コースの授業資料。見られない時は available が偽で、理由を reason に入れる。
 
@@ -451,6 +460,7 @@ class MaterialsOut(BaseModel):
     reason: str | None = None
     groups: list[MaterialGroupOut] = []
     unblocked: list[UnblockedOut] = []
+    backups: list[BackupOut] = []
 
 
 class ScheduleOut(BaseModel):

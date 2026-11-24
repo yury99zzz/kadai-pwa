@@ -100,6 +100,20 @@ function CourseMaterials({ course }: { course: Course }) {
           ))}
         </div>
       )}
+      {data && data.backups.length > 0 && (
+        <details>
+          <summary className="section-label" style={{ cursor: 'pointer' }}>
+            バックアップ（先生がロックしても見られます・{data.backups.length}件）
+          </summary>
+          {data.backups.map((b) => (
+            <MaterialRow
+              key={b.id}
+              file={{ id: b.id, name: b.name, size: b.size, content_type: null, updated_at: b.backed_up_at, locked: false }}
+              fetcher={api.downloadBackup}
+            />
+          ))}
+        </details>
+      )}
       {data && !data.available && <p className="muted">{data.reason}</p>}
       {data && data.available && data.groups.length === 0 && data.unblocked.length === 0 && (
         <p className="muted">資料はありません。</p>
@@ -138,7 +152,13 @@ function UnblockedRow({ file }: { file: UnblockedMaterial }) {
   )
 }
 
-function MaterialRow({ file }: { file: Material }) {
+function MaterialRow({
+  file,
+  fetcher = api.downloadMaterial,
+}: {
+  file: Material
+  fetcher?: (id: number, name: string) => Promise<File>
+}) {
   const [fetched, setFetched] = useState<File | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -155,7 +175,7 @@ function MaterialRow({ file }: { file: Material }) {
     setBusy(true)
     setError(null)
     try {
-      setFetched(await api.downloadMaterial(file.id, file.name))
+      setFetched(await fetcher(file.id, file.name))
     } catch (e) {
       setError(e instanceof Error ? e.message : '取り出せませんでした')
     } finally {

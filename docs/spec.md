@@ -257,6 +257,18 @@ Canvasのドメインとトークンは環境変数（`CANVAS_BASE_URL`、`CANVA
 - 学生番号の下5桁は本人が手入力し、端末の中にだけ保存する（例：25B31203 → 31203）。当初はCanvasのログインID（大学のメールアドレス）の数字5桁から自動で入れていたが、メールの数字は「入学年2桁＋学生番号の末尾3桁」（25B31203 → 25203）で下5桁ではなく、全員分が間違った番号になったためやめた（2026-09-29）。自動で入った番号が残らないよう、端末の保存場所を新しくして全員に入れ直してもらった
 - iPhoneの共有メニューはボタンを押した直後でないと開けないので、「① PDFを作る」「② 共有する」の2段階にする。共有メニューからCanvasのアプリを選んで提出する。共有できない端末では1つずつ保存する
 
+### 授業資料のバックアップ（2026-11-24追加）
+先生が資料をロックしても後から見られるよう、**ロックされていない間に、取れるファイルを全部サーバーにコピーする**。解答表示版（PDFの目隠しを外す）とは別の仕組みで、元のファイルをそのまま残す。
+
+- 対象は有効で非表示でない**全コース**、**PDF以外も含む全ファイル形式**（50MBまで）。30分ごとに、各コースのモジュールと「ファイル」を見て、ロックされていない（`locked_for_user`でない）ファイルのうち、まだ取っていない版だけ保存する（`MATERIAL_BACKUP_ENABLED`で止められる）
+- **トークン**：コースごとに、運用者のトークン（運用者が受講しているコース）→そのコースを受講している連携メンバーのトークン、の順に試す。見られない（403）トークンは次へ。メンバーのトークンは復号して使うだけで、保存・ログ出力はしない
+- Canvasへの問い合わせは1つずつ（錠は共通）。失敗したファイルは5分から2倍ずつ、最大2時間まで間隔を延ばす。1回に取るのは30個まで。保存の合計が`MATERIAL_BACKUP_MAX_MB`（初期値10240）を超えたら止める
+- **版**：更新日時とサイズ（signature）ごとに1行。同じ版は二度取らず、更新されたら新しい版を足して**古い版も残す**。消さない（容量の上限で止まる）
+- 保存先は`/data/materials/backup/<コースID>/<ファイルID>-<乱数>`（Dockerボリューム）。Canvasのファイル名はディスクのパスに使わず、表示名はDBの`material_backups.name`
+- 見られるのは**そのコースを選んでいるメンバー**（連携していなくてもよい）。`GET /api/courses/{id}/materials`の`backups`に一覧、`GET /api/backups/{id}`で取り出す。PDFだけその場で表示（`inline`）、ほかは`application/octet-stream`で保存のみ（HTMLなどをこのサイトの中で開かせない）。どちらも`nosniff`
+- 取れるのはロックされる**前**に保存できたものだけ。ロック済みで一度も保存できていないファイルは取れない（運用開始前にロックされていたもの）
+- 著作物の再配布にあたるので、見せるのは同じ授業のメンバーに限り、URLだけでは見られない（ログインが必要）
+
 ### 解答表示版（先生の目隠しを外した資料。2026-10-16追加）
 構造力学の配布資料は、空欄の上に**白い四角（赤枠つき）を重ねただけ**で、下の文字はPDFに残っている。ロックが解除された資料から、その四角だけを取り除いた版をサーバーに保存し、アプリで見られるようにする（Discordには置かない。サーバーなら期限なし・サイズ制限なしで、スマホでそのまま表示もできる）。
 
@@ -395,6 +407,7 @@ Canvasのコースの「ファイル」を一覧にし、取り出してスマ�
 | `feedback_events` | id, user\_id, assignment\_id, kind（graded / feedback / redo）, created\_at, notified\_at | 採点・コメント・再提出の依頼が新しく付いたこと。通知ジョブが送ったらnotified\_atを入れる |
 | `quarter_periods` | year, quarter（1〜4）, start\_date, end\_date | 年度ごとのQの期間（日本時間の日付）。運用者が管理画面で入力する |
 | `notifications` | id, user\_id, assignment\_id（運用者への警告ではNULL）, kind（new / unlock / 24h / 3h / 1h / admin）, due\_at\_snapshot, status（sent / skipped / held）, created\_at, sent\_at | 送信記録。二重送信の防止と保留中の通知 |
+| `material_backups` | id, canvas\_file\_id, course\_id, name, size, content\_type, signature（更新日時とサイズ）, stored\_name, created\_at | 授業資料のバックアップ。版ごとに1行（canvas\_file\_id + signature が一意）。古い版も残す |
 | `unblocked_materials` | canvas\_file\_id（主キー）, course\_id, name, size, signature（更新日時とサイズ）, status（done / none / skip）, removed\_count, stored\_name, created\_at, updated\_at | 目隠しを外した資料。noneはブロックなし、skipはPDFでない等。同じ版を二度処理しない |
 | `scheduled_submissions` | id, user_id, assignment_id, submit_at（公開時刻の5秒後、UTC）, status（pending / submitting / done / failed / cancelled）, attempts, next_try_at, file_names（JSON）, last_error, notified_at, created_at, finished_at | 予約提出。PDFは`/data/scheduled/<id>/`に暗号化して置き、成功・取り消しですぐ消す |
 | `sync_state` | key, value | 最終取得時刻、失敗回数、現在の取得間隔 |
@@ -430,6 +443,7 @@ DBはSQLiteで始める（1台のVMで完結し、バックアップはファイ
 | DELETE | `/api/me/canvas` | 連携を解除し、トークンをすぐに消す |
 | GET | `/api/courses/{id}/materials` | 授業資料（コースのファイル）の一覧。連携している人と運用者だけ |
 | GET | `/api/materials/{file_id}` | 授業資料を1つ取り出してスマホへ流す（保存しない） |
+| GET | `/api/backups/{id}` | バックアップした授業資料。PDFはその場で表示、ほかは保存のみ。そのコースを選んでいる人だけ |
 | GET | `/api/unblocked/{file_id}` | 解答表示版のPDF。既定はその場で表示、`?download=1`で保存。そのコースを選んでいる人だけ |
 | GET | `/api/assignments/{id}/my-submission` | Canvasでの自分の提出（ファイル名・提出時刻・採点結果・コメント）。連携している人と運用者だけ |
 | POST | `/api/assignments/{id}/submit` | 連携している本人のトークンで、PDFをCanvasの課題に提出する（multipart、PDFのみ・20ファイル・20MBまで）。保存しない |
