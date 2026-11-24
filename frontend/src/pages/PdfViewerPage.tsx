@@ -57,15 +57,100 @@ export default function PdfViewerPage() {
 
   return (
     <>
-      <header className="top">
+      <header className="top" style={{ flexWrap: 'wrap' }}>
         <button onClick={back}>← 戻る</button>
         <h1 style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{name}</h1>
         {file && <SaveButton file={file} />}
+        {pdf && pdf.numPages > 1 && <PageJump total={pdf.numPages} />}
       </header>
       {error && <div className="error">{error}</div>}
       {!pdf && !error && <p className="muted">読み込み中…</p>}
       {pdf && <Pages pdf={pdf} width={width} />}
     </>
+  )
+}
+
+// ページ指定で移動する（ページ数の多い PDF 用）。今見ているページも出す。
+// 各ページの箱に data-pdf-page を付けてあるので、そこへスクロールする
+function PageJump({ total }: { total: number }) {
+  const [current, setCurrent] = useState(1)
+  const [text, setText] = useState('1')
+  const [editing, setEditing] = useState(false)
+
+  // スクロールに合わせて「今見ているページ」を更新（入力中は触らない）
+  useEffect(() => {
+    let raf = 0
+    const update = () => {
+      raf = 0
+      const header = document.querySelector('header.top')
+      const top = (header?.getBoundingClientRect().bottom ?? 0) + 8
+      const boxes = document.querySelectorAll<HTMLElement>('[data-pdf-page]')
+      for (const el of boxes) {
+        if (el.getBoundingClientRect().bottom > top) {
+          setCurrent(Number(el.dataset.pdfPage))
+          return
+        }
+      }
+    }
+    const onScroll = () => {
+      if (!raf) raf = requestAnimationFrame(update)
+    }
+    window.addEventListener('scroll', onScroll, { passive: true })
+    update()
+    return () => {
+      window.removeEventListener('scroll', onScroll)
+      if (raf) cancelAnimationFrame(raf)
+    }
+  }, [total])
+
+  useEffect(() => {
+    if (!editing) setText(String(current))
+  }, [current, editing])
+
+  function go(n: number) {
+    const page = Math.min(total, Math.max(1, Math.round(n)))
+    const el = document.querySelector<HTMLElement>(`[data-pdf-page="${page}"]`)
+    if (!el) return
+    const header = document.querySelector('header.top')
+    const offset = (header?.getBoundingClientRect().height ?? 0) + 4
+    window.scrollTo({ top: window.scrollY + el.getBoundingClientRect().top - offset })
+    setCurrent(page)
+    setText(String(page))
+  }
+
+  return (
+    <form
+      style={{ flexBasis: '100%', display: 'flex', alignItems: 'center', gap: 8 }}
+      onSubmit={(e) => {
+        e.preventDefault()
+        const n = Number(text.replace(/[０-９]/g, (c) => String(c.charCodeAt(0) - 0xfee0)))
+        if (Number.isFinite(n)) go(n)
+        setEditing(false)
+        ;(document.activeElement as HTMLElement | null)?.blur()
+      }}
+    >
+      <button type="button" onClick={() => go(current - 1)} disabled={current <= 1} aria-label="前のページ">
+        ‹
+      </button>
+      <input
+        type="text"
+        inputMode="numeric"
+        value={text}
+        aria-label="ページ番号"
+        style={{ width: 64, textAlign: 'center' }}
+        onFocus={(e) => {
+          setEditing(true)
+          e.currentTarget.select()
+        }}
+        onBlur={() => setEditing(false)}
+        onChange={(e) => setText(e.target.value)}
+      />
+      <span className="muted">/ {total} ページ</span>
+      <button type="submit">移動</button>
+      <button type="button" onClick={() => go(current + 1)} disabled={current >= total} aria-label="次のページ">
+        ›
+      </button>
+    </form>
   )
 }
 
@@ -188,6 +273,7 @@ function PdfPage({ pdf, n, width, ratio }: { pdf: PDFDocumentProxy; n: number; w
   return (
     <div
       ref={setBox}
+      data-pdf-page={n}
       style={{ minHeight: height ?? Math.round(width * ratio), marginBottom: 8, background: 'var(--paper)' }}
     >
       <canvas ref={setCanvas} aria-label={`PDF の ${n} ページ目`} style={{ display: 'block' }} />
