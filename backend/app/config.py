@@ -68,7 +68,7 @@ class Settings(BaseSettings):
 
     @property
     def textbooks_path(self) -> Path:
-        """教科書（運用者だけが見る PDF）の置き場所。"""
+        """教科書 PDF の置き場所。"""
         return Path(self.materials_dir) / "textbooks"
 
     @property

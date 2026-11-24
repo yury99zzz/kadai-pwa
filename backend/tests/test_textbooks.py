@@ -1,4 +1,4 @@
-"""教科書（運用者だけが見られる PDF）。"""
+"""ログイン済みのメンバー向けの教科書 PDF。"""
 
 from __future__ import annotations
 
@@ -33,34 +33,28 @@ def client(
     register_limiter.reset()
     textbooks_api.textbooks_limiter.reset()
     db.add(Invite(code="ABC123", max_uses=10))
+    db.add(User(display_name="運用者", is_admin=True))
     db.flush()
     app.state.session_factory = session_factory
-    app.dependency_overrides[get_db] = lambda: db
+    monkeypatch.setitem(app.dependency_overrides, get_db, lambda: db)
     with TestClient(app) as c:
-        c.uid = c.post("/api/register", json={"invite_code": "ABC123", "display_name": "a"}).json()["id"]  # type: ignore[attr-defined]
+        member = c.post("/api/register", json={"invite_code": "ABC123", "display_name": "メンバー"})
+        assert member.status_code == 201
+        assert member.json()["is_admin"] is False
         yield c
-    app.dependency_overrides.clear()
 
 
-def make_admin(db: Session, uid: int) -> None:
-    db.get(User, uid).is_admin = True  # type: ignore[union-attr]
-    db.flush()
+def test_未ログインでは見られない(client: TestClient) -> None:
+    client.cookies.clear()
+    assert client.get("/api/textbooks").status_code == 401
+    assert client.get("/api/textbooks/file", params={"name": "Unlock 2"}).status_code == 401
 
 
-def test_運用者以外には見せない(client: TestClient, db: Session) -> None:
-    db.get(User, client.uid).is_admin = False  # type: ignore[attr-defined,union-attr]  # 最初の登録者は運用者になる
-    db.flush()
-    assert client.get("/api/textbooks").status_code == 403
-    assert client.get("/api/textbooks/file", params={"name": "Unlock 2"}).status_code == 403
-
-
-def test_一覧はPDFだけ(client: TestClient, db: Session) -> None:
-    make_admin(db, client.uid)  # type: ignore[attr-defined]
+def test_メンバーにPDFだけを一覧表示する(client: TestClient) -> None:
     assert client.get("/api/textbooks").json() == [{"name": "Unlock 2", "size": len(DATA)}]
 
 
-def test_PDFを返し_Range要求に応える(client: TestClient, db: Session) -> None:
-    make_admin(db, client.uid)  # type: ignore[attr-defined]
+def test_メンバーにPDFを返し_Range要求に応える(client: TestClient) -> None:
     res = client.get("/api/textbooks/file", params={"name": "Unlock 2"})
     assert res.status_code == 200 and res.content == DATA
     assert res.headers["content-type"] == "application/pdf"
@@ -70,7 +64,6 @@ def test_PDFを返し_Range要求に応える(client: TestClient, db: Session) -
     assert part.status_code == 206 and part.content == DATA[10:20]
 
 
-def test_一覧にない名前は開けない(client: TestClient, db: Session) -> None:
-    make_admin(db, client.uid)  # type: ignore[attr-defined]
+def test_一覧にない名前は開けない(client: TestClient) -> None:
     for bad in ("../app", "memo", "Unlock 2.pdf", "missing"):
         assert client.get("/api/textbooks/file", params={"name": bad}).status_code == 404

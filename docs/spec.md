@@ -271,12 +271,12 @@ Canvasのドメインとトークンは環境変数（`CANVAS_BASE_URL`、`CANVA
 - 閲覧画面の上に、ページ指定の移動（前へ・次へ・番号を入れて移動、今見ているページ / 全ページ数）を付ける。2ページ以上のPDFに出る
 - 著作物の再配布にあたるので、見せるのは同じ授業のメンバーに限り、URLだけでは見られない（ログインが必要）
 
-### 教科書（運用者だけの自分用PDF。2026-11-24追加）
-購入した市販の教科書（例：Cambridge「Unlock 2」、1冊200MB超）を、運用者が自分のスマホで読むための欄。**ほかのメンバーには見せない**（市販の本をサーバーから配ると、各自が買っていても再配布になるため。2026-11-24に運用者と確認して運用者だけにした）。
+### 教科書
+ログイン済みのメンバー全員が「授業資料」から教科書PDFを開ける。
 
 - 置き場所は`/data/materials/textbooks/*.pdf`。**アプリからは上げず、サーバーに直接コピーする**（`docker compose cp "本.pdf" backend:/data/materials/textbooks/`。フォルダがなければ先に`docker compose exec backend mkdir -p /data/materials/textbooks`）。通常のファイルの`.pdf`だけが出る（リンクは除く）。表示名は拡張子なしのファイル名
-- `GET /api/textbooks`（一覧）と`GET /api/textbooks/file?name=`（PDF）。**どちらも運用者だけ**（それ以外は403）。`name`は一覧にある名前と照らすだけで、パスには使わない。50MBの上限はかけない
-- PDFは`Range`要求に応える。閲覧画面（`/materials/view/0?k=textbook&n=<名前>`）はPDF.jsにURLを渡して**必要なページだけ**2MBずつ取る（先読みと小刻みの要求はしない）（丸ごと読むとスマホのメモリが足りない）。ページ指定の移動も使える。保存はリンクから（全体を取る）。運用者だけの欄なので保存ボタンも出す（2026-11-24 運用者の希望）
+- `GET /api/textbooks`（一覧）と`GET /api/textbooks/file?name=`（PDF）はログインが必要（未ログインは401）。`name`は一覧にある名前と照らすだけで、パスには使わない。50MBの上限はかけない
+- PDFは`Range`要求に応える。閲覧画面（`/materials/view/0?k=textbook&n=<名前>`）はPDF.jsにURLを渡して**必要なページだけ**2MBずつ取る（先読みと小刻みの要求はしない）（丸ごと読むとスマホのメモリが足りない）。ページ指定の移動も使える。保存はリンクから（全体を取る）
 - **置いた後に`scripts/optimize_textbook.py`を流す**（`docker compose exec -T backend python - < scripts/optimize_textbook.py`）。ReportLabなどで作ったPDFは、ページの情報が1MBほどの画像の間に散らばっていて、PDF.jsが最後のページまで数える時にファイルのほぼ全体（約180MB・189回）を読み、最初のページまで16秒かかった（2026-11-24 実測）。小さなオブジェクトを圧縮オブジェクトストリームにまとめ直すと、0.4秒・4回・約3MBで開く。画像は再圧縮しない。ページ数・目次・描画が元と同じことを確かめてから置き換える
 - 授業資料の画面の一番上に「教科書（運用者だけ）」欄が出る。運用者でなければ、または1冊もなければ欄ごと出ない
 
@@ -456,8 +456,8 @@ DBはSQLiteで始める（1台のVMで完結し、バックアップはファイ
 | DELETE | `/api/me/canvas` | 連携を解除し、トークンをすぐに消す |
 | GET | `/api/courses/{id}/materials` | 授業資料（コースのファイル）の一覧。連携している人と運用者だけ |
 | GET | `/api/materials/{file_id}` | 授業資料を1つ取り出してスマホへ流す（保存しない） |
-| GET | `/api/textbooks` | 教科書の一覧。運用者だけ |
-| GET | `/api/textbooks/file?name=` | 教科書のPDF（Range対応）。運用者だけ |
+| GET | `/api/textbooks` | 教科書の一覧。ログインが必要 |
+| GET | `/api/textbooks/file?name=` | 教科書のPDF（Range対応）。ログインが必要 |
 | GET | `/api/backups/{id}` | バックアップした授業資料。PDFはその場で表示、ほかは保存のみ。そのコースを選んでいる人だけ |
 | GET | `/api/unblocked/{file_id}` | 解答表示版のPDF。既定はその場で表示、`?download=1`で保存。そのコースを選んでいる人だけ |
 | GET | `/api/assignments/{id}/my-submission` | Canvasでの自分の提出（ファイル名・提出時刻・採点結果・コメント）。連携している人と運用者だけ |

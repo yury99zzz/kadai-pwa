@@ -44,17 +44,15 @@ export default function MaterialsPage() {
   )
 }
 
-// 教科書。運用者だけが見られる（市販の本の自分用の PDF。ほかのメンバーには欄ごと出ない）
 function Textbooks() {
   const [books, setBooks] = useState<Textbook[]>([])
   useEffect(() => {
-    // 運用者でなければ 403 になる。その時は何も出さない
     api.textbooks().then(setBooks).catch(() => setBooks([]))
   }, [])
   if (books.length === 0) return null
   return (
     <div className="card">
-      <p className="section-label">教科書（運用者だけ）</p>
+      <p className="section-label">教科書</p>
       {books.map((b) => (
         <div key={b.name} className="row" style={{ flexWrap: 'wrap', alignItems: 'center' }}>
           <span style={{ flex: 1, minWidth: 160, overflowWrap: 'anywhere' }}>

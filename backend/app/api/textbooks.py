@@ -1,6 +1,5 @@
-"""教科書（運用者だけが見られる自分用の PDF。spec「教科書」）。
+"""ログイン済みのメンバー向けの教科書 PDF（spec「教科書」）。
 
-購入した市販の教科書を、運用者が自分で読むために置く。ほかのメンバーには出さない（再配布になるため）。
 - 置き場所は `<MATERIALS_DIR>/textbooks/*.pdf`。サーバーに直接コピーする（数百MBなのでアプリ経由では上げない）
 - URL に来た名前は、そのフォルダの一覧と照らすだけで、パスには使わない
 - 少しずつ読めるよう Range 要求に応える（FileResponse が対応）。大きな PDF をスマホで開くため
@@ -15,12 +14,12 @@ from pydantic import BaseModel
 from ..config import get_settings
 from ..models import User
 from ..security import RateLimiter
-from .deps import require_admin
+from .deps import get_current_user
 from .materials import _disposition
 
 router = APIRouter(prefix="/api", tags=["textbooks"])
 
-# PDF の閲覧画面は Range 要求を何十回も出す。運用者だけなので大きくする（429 で読み込みが止まった）
+# PDF の閲覧画面は Range 要求を何十回も出すため、ユーザーごとの上限を大きくする
 textbooks_limiter = RateLimiter(max_calls=1200)
 
 
@@ -42,13 +41,13 @@ def _listing() -> dict[str, tuple[str, int]]:
 
 
 @router.get("/textbooks", response_model=list[TextbookOut])
-def list_textbooks(user: User = Depends(require_admin)) -> list[TextbookOut]:
+def list_textbooks(user: User = Depends(get_current_user)) -> list[TextbookOut]:
     textbooks_limiter.check(f"user:{user.id}")
     return [TextbookOut(name=n, size=s) for n, (_f, s) in _listing().items()]
 
 
 @router.get("/textbooks/file")
-def get_textbook(name: str, user: User = Depends(require_admin)) -> FileResponse:
+def get_textbook(name: str, user: User = Depends(get_current_user)) -> FileResponse:
     """教科書の PDF。Range 要求に応える。名前は一覧にあるものだけ。"""
     textbooks_limiter.check(f"user:{user.id}")
     found = _listing().get(name)
