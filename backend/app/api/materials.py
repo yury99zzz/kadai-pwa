@@ -26,7 +26,7 @@ from ..canvas.client import CanvasAuthError, CanvasError, CanvasForbidden, parse
 from ..config import get_settings
 from ..db import get_db
 from ..pdf_unblock import display_name, stored_path
-from ..material_backup import backup_path, is_pdf
+from ..material_backup import backup_path, file_version, is_pdf
 from ..models import Course, MaterialBackup, UnblockedMaterial, User, UserCourse
 from ..schemas import BackupOut, MaterialGroupOut, MaterialOut, MaterialsOut, UnblockedOut
 from ..security import RateLimiter
@@ -153,17 +153,35 @@ async def list_materials(
     if rest:
         groups.append(MaterialGroupOut(name="その他のファイル" if groups else "ファイル", files=rest))
     # バックアップ済みのファイルは、サーバーのコピーから開ける（Canvas を通さないので速く、ロック後も開ける）
-    latest: dict[int, int] = {}
+    # ただし古い版を開かないよう、ロックされていない資料は Canvas の今の版と一致するものだけ使う
+    # （一致しなければ Canvas から取る）。ロック中は今の版を確かめられないので、保存済みの最新版を使う
+    current: dict[int, str] = {}
+    for m in modules or []:
+        for item in m.get("items") or []:
+            if item.get("type") == "File" and item.get("content_id"):
+                d = item.get("content_details") or {}
+                current[int(item["content_id"])] = file_version(d.get("updated_at"), d.get("size"))
+    for fl in files or []:
+        if fl.get("id") is not None:
+            current[int(fl["id"])] = file_version(fl.get("updated_at"), fl.get("size"))
+    by_file: dict[int, list[tuple[int, str]]] = {}
     for b in db.execute(
-        select(MaterialBackup.canvas_file_id, MaterialBackup.id)
+        select(MaterialBackup.canvas_file_id, MaterialBackup.id, MaterialBackup.signature)
         .where(MaterialBackup.course_id == course_id)
         .order_by(MaterialBackup.id)
     ).all():
-        latest[b.canvas_file_id] = b.id  # 新しい版が後に来る
+        by_file.setdefault(b.canvas_file_id, []).append((b.id, b.signature))  # 新しい版が後に来る
     if db.get(UserCourse, (user.id, course_id)) is not None:
         for g in groups:
             for f in g.files:
-                f.backup_id = latest.get(f.id)
+                versions = by_file.get(f.id)
+                if not versions:
+                    continue
+                if f.locked:
+                    f.backup_id = versions[-1][0]
+                else:
+                    match = [i for i, sig in versions if sig == current.get(f.id)]
+                    f.backup_id = match[-1] if match else None
     return MaterialsOut(available=True, groups=groups, unblocked=unblocked, backups=backups)
 
 

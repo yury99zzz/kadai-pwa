@@ -324,3 +324,46 @@ def test_資料の一覧は2分ためて_バックアップ済みなら_backup_i
     assert calls == [10]  # 2回目は Canvas を叩かない
     f = first["groups"][0]["files"][0]
     assert f["locked"] is True and f["backup_id"] == bid  # ロックされていてもバックアップから開ける
+
+
+def test_ロックされていない資料は今の版と一致するバックアップだけ使う(
+    client: TestClient, db: Session, env: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    env["add"](10, 1, "第01回.pdf", b"%PDF-1.4 old", updated="2026-11-01T00:00:00Z")
+    env["run"]()
+    old_id = rows(env)[0].id
+    db.add(UserCourse(user_id=client.uid, course_id=10))  # type: ignore[attr-defined]
+    db.flush()
+    state: dict[str, Any] = {"updated": "2026-11-01T00:00:00Z", "locked": False}
+
+    class Fake:
+        async def __aenter__(self) -> "Fake":
+            return self
+
+        async def __aexit__(self, *_a: object) -> None:
+            pass
+
+        async def fetch_course_files(self, _cid: int) -> list[dict[str, Any]]:
+            entry: dict[str, Any] = {"id": 1, "display_name": "第01回.pdf", "size": len(b"%PDF-1.4 old"),
+                                     "updated_at": state["updated"]}
+            if state["locked"]:
+                entry["locked_for_user"] = True
+            else:
+                entry["url"] = "https://x"
+            return [entry]
+
+        async def fetch_course_modules(self, _cid: int) -> list[dict[str, Any]]:
+            return []
+
+    monkeypatch.setattr(materials_api, "_own_token", lambda *_a, **_k: ("1~t", True))
+    monkeypatch.setattr(materials_api, "_client_factory", lambda _r: (lambda *_a, **_k: Fake()))
+
+    def backup_id() -> Any:
+        materials_api._list_cache.clear()
+        return client.get("/api/courses/10/materials").json()["groups"][0]["files"][0]["backup_id"]
+
+    assert backup_id() == old_id  # 版が一致する
+    state["updated"] = "2026-11-20T00:00:00Z"  # 先生が差し替えた。新しい版はまだバックアップにない
+    assert backup_id() is None  # 古い版は使わず、Canvas から取る
+    state["locked"] = True  # その後ロックされた：今の版は確かめられないので、保存済みの最新版を使う
+    assert backup_id() == old_id

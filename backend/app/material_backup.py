@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
+from typing import Any
 
 from .config import Settings
 
@@ -22,6 +23,11 @@ def backup_path(settings: Settings, course_id: int, stored_name: str) -> Path | 
     if not _SAFE.match(stored_name):
         return None
     return backup_root(settings) / str(int(course_id)) / stored_name
+
+
+def file_version(updated_at: Any, size: Any) -> str:
+    """ファイルの版（更新日時とサイズ）。バックアップの signature と、Canvas の現在の版の突き合わせに使う。"""
+    return f"{updated_at or ''}|{size if size is not None else ''}"
 
 
 def is_pdf(name: str, content_type: str | None) -> bool:

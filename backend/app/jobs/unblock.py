@@ -27,6 +27,7 @@ from ..api.materials import MAX_FILE_BYTES, _stream
 from ..canvas.client import CanvasAuthError, CanvasClient, CanvasError, CanvasForbidden
 from ..config import Settings, get_settings
 from ..models import Course, UnblockedMaterial
+from ..material_backup import file_version
 from ..pdf_unblock import ALGORITHM_VERSION, PdfUnblockError, stored_path, unblock_pdf
 from . import state
 
@@ -71,7 +72,7 @@ def collect_candidates(
             "name": f.get("display_name") or f.get("filename") or "",
             "size": f.get("size"),
             "signature": _signature(f.get("updated_at"), f.get("size")),
-            "version": f"{f.get('updated_at') or ''}|{f.get('size') if f.get('size') is not None else ''}",
+            "version": file_version(f.get("updated_at"), f.get("size")),
             "locked": bool(f.get("locked_for_user") or f.get("locked") or not f.get("url")),
         }
     for m in modules:
@@ -88,7 +89,7 @@ def collect_candidates(
                 "name": item.get("title") or "",
                 "size": details.get("size"),
                 "signature": _signature(details.get("updated_at"), details.get("size")),
-                "version": f"{details.get('updated_at') or ''}|{details.get('size') if details.get('size') is not None else ''}",
+                "version": file_version(details.get("updated_at"), details.get("size")),
                 "locked": module_locked,
             }
     return out
