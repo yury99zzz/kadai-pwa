@@ -110,6 +110,7 @@ function CourseMaterials({ course }: { course: Course }) {
               key={b.id}
               file={{ id: b.id, name: b.name, size: b.size, content_type: null, updated_at: b.backed_up_at, locked: false }}
               fetcher={api.downloadBackup}
+              kind="backup"
             />
           ))}
         </details>
@@ -155,10 +156,13 @@ function UnblockedRow({ file }: { file: UnblockedMaterial }) {
 function MaterialRow({
   file,
   fetcher = api.downloadMaterial,
+  kind = 'material',
 }: {
   file: Material
   fetcher?: (id: number, name: string) => Promise<File>
+  kind?: 'material' | 'backup'
 }) {
+  const isPdf = file.name.toLowerCase().endsWith('.pdf') || (file.content_type ?? '').includes('pdf')
   const [fetched, setFetched] = useState<File | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -226,9 +230,19 @@ function MaterialRow({
           )}
         </>
       ) : (
-        <button disabled={busy} onClick={() => void fetchFile()}>
-          {busy ? '取り出し中…' : '取り出す'}
-        </button>
+        <>
+          {isPdf && (
+            <Link
+              className="btn primary"
+              to={`/materials/view/${file.id}?k=${kind}&n=${encodeURIComponent(file.name)}`}
+            >
+              開く
+            </Link>
+          )}
+          <button disabled={busy} onClick={() => void fetchFile()}>
+            {busy ? '取り出し中…' : '取り出す'}
+          </button>
+        </>
       )}
       {error && <div className="error" style={{ width: '100%' }}>{error}</div>}
     </div>

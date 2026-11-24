@@ -8,14 +8,16 @@ import { api } from './../api'
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl
 
-// 解答表示版を、アプリの中で開く画面。
+// 授業資料の PDF（解答表示版・Canvas の資料・バックアップ）を、アプリの中で開く画面。
+// ?k= で取り出し元を選ぶ（なければ解答表示版）。
 // ホーム画面のアプリは、PDF を直接開くと戻るボタンがなく戻れなくなる（iPhone）ので、
 // 上に「← 戻る」の帯を付けて、PDF.js でページごとに描く。
 export default function PdfViewerPage() {
   const { id } = useParams()
   const [params] = useSearchParams()
   const navigate = useNavigate()
-  const name = params.get('n') ?? '解答表示版.pdf'
+  const name = params.get('n') ?? '資料.pdf'
+  const kind = params.get('k')
   const [file, setFile] = useState<File | null>(null)
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -26,7 +28,9 @@ export default function PdfViewerPage() {
     let doc: PDFDocumentProxy | null = null
     void (async () => {
       try {
-        const f = await api.downloadUnblocked(Number(id), name)
+        const get =
+          kind === 'material' ? api.downloadMaterial : kind === 'backup' ? api.downloadBackup : api.downloadUnblocked
+        const f = await get(Number(id), name)
         if (cancelled) return
         setFile(f)
         doc = await pdfjsLib.getDocument({ data: new Uint8Array(await f.arrayBuffer()) }).promise
@@ -43,7 +47,7 @@ export default function PdfViewerPage() {
       cancelled = true
       if (doc) void doc.destroy()
     }
-  }, [id, name])
+  }, [id, name, kind])
 
   function back() {
     // 履歴がなければ（直接開いた時）資料の一覧へ
