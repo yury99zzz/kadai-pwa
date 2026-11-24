@@ -276,7 +276,7 @@ Canvasのドメインとトークンは環境変数（`CANVAS_BASE_URL`、`CANVA
 
 - 置き場所は`/data/materials/textbooks/*.pdf`。**アプリからは上げず、サーバーに直接コピーする**（`docker compose cp "本.pdf" backend:/data/materials/textbooks/`。フォルダがなければ先に`docker compose exec backend mkdir -p /data/materials/textbooks`）。通常のファイルの`.pdf`だけが出る（リンクは除く）。表示名は拡張子なしのファイル名
 - `GET /api/textbooks`（一覧）と`GET /api/textbooks/file?name=`（PDF）。**どちらも運用者だけ**（それ以外は403）。`name`は一覧にある名前と照らすだけで、パスには使わない。50MBの上限はかけない
-- PDFは`Range`要求に応える。閲覧画面（`/materials/view/0?k=textbook&n=<名前>`）はPDF.jsにURLを渡して**必要なページだけ**取る（丸ごと読むとスマホのメモリが足りない）。ページ指定の移動も使える。**閲覧専用**で、保存・共有のボタンは出さない（2026-11-24 運用者の希望。端末への保存を防ぐ仕組みではなく、画面から外しただけ）
+- PDFは`Range`要求に応える。閲覧画面（`/materials/view/0?k=textbook&n=<名前>`）はPDF.jsにURLを渡して**必要なページだけ**取る（丸ごと読むとスマホのメモリが足りない）。ページ指定の移動も使える。保存はリンクから（全体を取る）。運用者だけの欄なので保存ボタンも出す（2026-11-24 運用者の希望）
 - 授業資料の画面の一番上に「教科書（運用者だけ）」欄が出る。運用者でなければ、または1冊もなければ欄ごと出ない
 
 ### 解答表示版（先生の目隠しを外した資料。2026-10-16追加）

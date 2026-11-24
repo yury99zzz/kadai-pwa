@@ -71,6 +71,11 @@ export default function PdfViewerPage() {
         <button onClick={back}>← 戻る</button>
         <h1 style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{name}</h1>
         {file && <SaveButton file={file} />}
+        {kind === 'textbook' && (
+          <a className="btn" href={api.textbookUrl(name)} download={`${name}.pdf`}>
+            保存
+          </a>
+        )}
         {pdf && pdf.numPages > 1 && <PageJump total={pdf.numPages} />}
       </header>
       {error && <div className="error">{error}</div>}
