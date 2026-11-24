@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from functools import lru_cache
+from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -64,6 +65,11 @@ class Settings(BaseSettings):
 
     # DB。Docker では /data/app.db をボリュームに置く
     database_url: str = "sqlite:///./app.db"
+
+    @property
+    def textbooks_path(self) -> Path:
+        """教科書（運用者だけが見る PDF）の置き場所。"""
+        return Path(self.materials_dir) / "textbooks"
 
     @property
     def unblock_course_id_list(self) -> list[int]:

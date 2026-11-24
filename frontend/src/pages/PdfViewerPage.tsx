@@ -28,6 +28,16 @@ export default function PdfViewerPage() {
     let doc: PDFDocumentProxy | null = null
     void (async () => {
       try {
+        if (kind === 'textbook') {
+          // 大きな PDF は丸ごと読まず、必要なページだけサーバーから取る（Range 要求）
+          doc = await pdfjsLib.getDocument({ url: api.textbookUrl(name), withCredentials: true }).promise
+          if (cancelled) {
+            void doc.destroy()
+            return
+          }
+          setPdf(doc)
+          return
+        }
         const get =
           kind === 'material' ? api.downloadMaterial : kind === 'backup' ? api.downloadBackup : api.downloadUnblocked
         const f = await get(Number(id), name)
@@ -61,6 +71,11 @@ export default function PdfViewerPage() {
         <button onClick={back}>← 戻る</button>
         <h1 style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{name}</h1>
         {file && <SaveButton file={file} />}
+        {kind === 'textbook' && (
+          <a className="btn" href={api.textbookUrl(name)} download={`${name}.pdf`}>
+            保存
+          </a>
+        )}
         {pdf && pdf.numPages > 1 && <PageJump total={pdf.numPages} />}
       </header>
       {error && <div className="error">{error}</div>}

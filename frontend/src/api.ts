@@ -150,6 +150,12 @@ export type BackupMaterial = {
   backed_up_at: string
 }
 
+// 教科書（運用者だけが見られる自分用の PDF）
+export type Textbook = {
+  name: string
+  size: number
+}
+
 export type Materials = {
   available: boolean
   reason: string | null
@@ -423,6 +429,8 @@ export const api = {
   downloadMaterial,
   downloadUnblocked,
   downloadBackup,
+  textbooks: () => request<Textbook[]>('/api/textbooks'),
+  textbookUrl: (name: string) => `/api/textbooks/file?name=${encodeURIComponent(name)}`,
   materials: (courseId: number) => request<Materials>(`/api/courses/${courseId}/materials`),
 
   register: (inviteCode: string, displayName: string) =>

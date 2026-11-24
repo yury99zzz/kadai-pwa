@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 
-import { api, type Course, type Material, type Materials, type UnblockedMaterial } from './../api'
+import { api, type Course, type Material, type Materials, type Textbook, type UnblockedMaterial } from './../api'
 import { formatFull } from './../time'
 
 // 授業資料。Canvas のコースの「ファイル」を一覧にし、取り出してスマホの共有メニューに渡す。
@@ -31,6 +31,7 @@ export default function MaterialsPage() {
         学校のプリンターで印刷する時は、学校のパソコンを使ってください（スマホからの印刷は、学校の
         印刷サーバーの設定で、今は通りません）。
       </p>
+      <Textbooks />
       {error && <div className="error">{error}</div>}
       {courses === null ? (
         <p className="muted">読み込み中…</p>
@@ -40,6 +41,32 @@ export default function MaterialsPage() {
         courses.map((c) => <CourseMaterials key={c.id} course={c} />)
       )}
     </>
+  )
+}
+
+// 教科書。運用者だけが見られる（市販の本の自分用の PDF。ほかのメンバーには欄ごと出ない）
+function Textbooks() {
+  const [books, setBooks] = useState<Textbook[]>([])
+  useEffect(() => {
+    // 運用者でなければ 403 になる。その時は何も出さない
+    api.textbooks().then(setBooks).catch(() => setBooks([]))
+  }, [])
+  if (books.length === 0) return null
+  return (
+    <div className="card">
+      <p className="section-label">教科書（運用者だけ）</p>
+      {books.map((b) => (
+        <div key={b.name} className="row" style={{ flexWrap: 'wrap', alignItems: 'center' }}>
+          <span style={{ flex: 1, minWidth: 160, overflowWrap: 'anywhere' }}>
+            {b.name}
+            <span className="muted" style={{ fontSize: 12 }}> {sizeText(b.size)}</span>
+          </span>
+          <Link className="btn primary" to={`/materials/view/0?k=textbook&n=${encodeURIComponent(b.name)}`}>
+            開く
+          </Link>
+        </div>
+      ))}
+    </div>
   )
 }
 
