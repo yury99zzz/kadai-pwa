@@ -33,8 +33,8 @@ export default function PdfViewerPage() {
           doc = await pdfjsLib.getDocument({
             url: api.textbookUrl(name),
             withCredentials: true,
-            // 1MB ずつ、見るページの分だけ取る。先読み（全体の取得）と、小刻みの大量の要求はしない
-            rangeChunkSize: 1024 * 1024,
+            // 2MB ずつ（1ページの画像が約1MBなので、1ページ1〜2回で済む）、見るページの分だけ取る。先読み（全体の取得）と、小刻みの大量の要求はしない
+            rangeChunkSize: 2 * 1024 * 1024,
             disableAutoFetch: true,
             disableStream: true,
           }).promise
