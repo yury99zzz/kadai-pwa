@@ -16,7 +16,7 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from fastapi import Depends, FastAPI, Response
 from sqlalchemy.orm import Session
 
-from .api import admin, assignments, auth, canvas_link, materials, me, push, scheduled_submit, submit, syllabus as syllabus_api, textbooks, timetable as timetable_api
+from .api import admin, assignments, auth, canvas_link, materials, me, push, quiz, scheduled_submit, submit, syllabus as syllabus_api, textbooks, timetable as timetable_api
 from .config import get_settings
 from .db import SessionLocal, get_db
 from .jobs import state
@@ -245,6 +245,7 @@ app.include_router(me.router)
 app.include_router(canvas_link.router)
 app.include_router(assignments.router)
 app.include_router(submit.router)
+app.include_router(quiz.router)
 app.include_router(scheduled_submit.router)
 app.include_router(materials.router)
 app.include_router(textbooks.router)

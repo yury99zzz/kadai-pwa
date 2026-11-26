@@ -152,6 +152,35 @@ def test_0014_すでに連携している人も最初から自動延長がオン
     _alembic(db_path, "upgrade", "head")
 
 
+def test_0015_既存の課題は種類が未取得のまま_上げ下げできる(tmp_path: Path) -> None:
+    db_path = tmp_path / "kind.db"
+    _alembic(db_path, "upgrade", "0014")
+    engine = create_engine(f"sqlite:///{db_path.as_posix()}")
+    with engine.begin() as conn:
+        conn.execute(text(
+            "INSERT INTO courses (id, name, is_hidden, is_default, first_synced_at, is_active)"
+            " VALUES (10, 'c', 0, 0, '2026-09-28 00:00:00', 1)"
+        ))
+        conn.execute(text(
+            "INSERT INTO assignments (id, course_id, type, title, first_seen_at)"
+            " VALUES ('assignment:1', 10, 'assignment', 't', '2026-09-28 00:00:00')"
+        ))
+    engine.dispose()
+
+    _alembic(db_path, "upgrade", "head")
+    engine = create_engine(f"sqlite:///{db_path.as_posix()}")
+    with engine.connect() as conn:
+        assert conn.execute(text("SELECT quiz_kind FROM assignments")).scalar() is None  # NULL＝詳細を取り直す
+        assert conn.execute(text("SELECT count(*) FROM assignments")).scalar() == 1
+    engine.dispose()
+
+    _alembic(db_path, "downgrade", "0014")
+    engine = create_engine(f"sqlite:///{db_path.as_posix()}")
+    assert "quiz_kind" not in {c["name"] for c in inspect(engine).get_columns("assignments")}
+    engine.dispose()
+    _alembic(db_path, "upgrade", "head")
+
+
 def test_done_source_は決まった値だけ(migrated_db: str) -> None:
     from sqlalchemy.exc import IntegrityError
 

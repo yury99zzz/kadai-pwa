@@ -197,7 +197,8 @@ async def my_submission(
     if assignment is None or assignment.deleted_at is not None:
         raise HTTPException(status_code=404, detail="課題が見つかりません")
     kind, _, canvas_id = assignment_id.partition(":")
-    if kind != "assignment" or not canvas_id.isdigit():
+    # クラシッククイズ（quiz:）は、点数が付くのは対応する課題（assignment_id）の側
+    if kind not in ("assignment", "quiz") or not canvas_id.isdigit():
         return MySubmissionOut(available=False)
 
     token, _ = _own_token(db, user, settings)
@@ -208,7 +209,14 @@ async def my_submission(
         async with _client_factory(request)(
             settings.canvas_base_url_clean, token, priority=True
         ) as client:
-            sub = await client.fetch_my_submission(assignment.course_id, int(canvas_id))
+            target = int(canvas_id)
+            if kind == "quiz":
+                detail = await client.fetch_quiz_detail(assignment.course_id, target)
+                linked = detail.get("assignment_id")
+                if not isinstance(linked, int):
+                    return MySubmissionOut(available=False)
+                target = linked
+            sub = await client.fetch_my_submission(assignment.course_id, target)
     except (CanvasForbidden, CanvasNotFound):
         # 受講していないコースの課題など、自分の提出がそもそもない時は欄を出さない
         return MySubmissionOut(available=False)

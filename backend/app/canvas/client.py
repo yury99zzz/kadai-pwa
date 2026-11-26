@@ -12,7 +12,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
@@ -376,6 +376,57 @@ class CanvasClient:
         if not isinstance(body, dict):
             raise CanvasError("ファイルの形が想定と違う")
         return body
+
+    async def create_session_url(self, return_to: str) -> str:
+        """ログイン済みの直リンク（GET /login/session_token）。開くとログイン画面（SSO）を通らず return_to に着く。
+
+        返る URL は、トークンを持つ人なら誰でもそのアカウントで入れるので、保存もログ出力もしない。
+        1回限り・短時間で切れる。Canvas 以外のホストを返してきたら使わない
+        """
+        res = await self._get("/login/session_token", {"return_to": return_to})
+        body = res.json()
+        url = body.get("session_url") if isinstance(body, dict) else None
+        if not isinstance(url, str) or not url:
+            raise CanvasError("session_url が返らなかった")
+        parts, base = urlsplit(url), urlsplit(self.base_url)
+        if parts.scheme != "https" or parts.netloc.lower() != base.netloc.lower():
+            raise CanvasError("session_url が Canvas のURLではない")
+        return url
+
+    async def fetch_classic_quiz_submission(self, course_id: int, quiz_id: int) -> dict[str, Any] | None:
+        """クラシッククイズの自分の受験状況（attempt・attempts_left・kept_score など）。なければ None。"""
+        try:
+            res = await self._get(f"/api/v1/courses/{course_id}/quizzes/{quiz_id}/submission")
+        except CanvasNotFound:
+            return None
+        body = res.json()
+        subs = body.get("quiz_submissions") if isinstance(body, dict) else None
+        return subs[0] if isinstance(subs, list) and subs and isinstance(subs[0], dict) else None
+
+    async def fetch_launch_page(self, url: str) -> str:
+        """起動URL（sessionless_launch）を辿って、最後に着いたページの HTML を返す。
+
+        Canvas のホストの中だけを辿る。Canvas の錠の中で行い、Cookie は使い終わったらすぐ捨てる
+        （この共有のクライアントに、ログインのセッションを残さない）
+        """
+        if self._client is None:
+            raise RuntimeError("async with で使うこと")
+        base_host = urlsplit(self.base_url).netloc.lower()
+        if urlsplit(url).netloc.lower() != base_host:
+            raise CanvasError("起動URLが Canvas のURLではない")
+        async with canvas_request_lock().hold(priority=self._priority):
+            self._client.cookies.clear()
+            try:
+                res = await self._client.get(url, headers={"User-Agent": "Mozilla/5.0"}, follow_redirects=True)
+            except httpx.HTTPError as e:
+                raise CanvasError(f"通信に失敗した: {e}") from e
+            finally:
+                self._client.cookies.clear()
+        if urlsplit(str(res.url)).netloc.lower() != base_host:
+            raise CanvasError("起動ページが Canvas のホストではない")
+        if res.status_code >= 400:
+            raise CanvasError(f"起動ページが {res.status_code}")
+        return res.text
 
     async def fetch_my_submission(self, course_id: int, assignment_id: int) -> dict[str, Any]:
         """自分の提出（添付ファイル名・提出時刻・点数・コメント）。本人の分だけ。"""

@@ -438,7 +438,19 @@ def _needs_detail(row: Assignment, item: PlannerItem) -> bool:
     if row.submission_types is None:
         # 提出方法をまだ知らない（この項目を足す前に取った課題）
         return True
+    if row.quiz_kind is None:
+        # 小テストの種類をまだ知らない（この項目を足す前に取った課題。取る件数に上限があるので少しずつ埋まる）
+        return True
     return row.canvas_updated_at != item.canvas_updated_at
+
+
+def quiz_kind_of(item_type: str, detail: dict) -> str:
+    """課題の詳細から小テストの種類を決める。new / classic / none。"""
+    if item_type == "quiz" or detail.get("is_quiz_assignment"):
+        return "classic"
+    if detail.get("is_quiz_lti_assignment"):
+        return "new"
+    return "none"
 
 
 async def fetch_details(
@@ -481,6 +493,7 @@ async def fetch_details(
         if item.type == "quiz":
             types = ["online_quiz"]
         row.submission_types = json.dumps(types if isinstance(types, list) else [])
+        row.quiz_kind = quiz_kind_of(item.type, detail)
         result.detail_fetched.append(assignment_id)
 
 

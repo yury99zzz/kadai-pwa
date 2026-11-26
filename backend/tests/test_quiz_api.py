@@ -1,0 +1,422 @@
+"""小テストの導線（spec「将来の拡張 7」）：ログイン済みの直リンクと、受験前の条件。
+
+Canvas は httpx の偽の通信（MockTransport）に差し替える。直リンク・トークン・署名が、
+応答・ログのどこにも出ないこと、呼び先のホストが許可されたものだけであることを確かめる。
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+from collections.abc import Callable, Iterator
+from datetime import datetime, timezone
+from typing import Any
+
+import httpx
+import pytest
+from cryptography.fernet import Fernet
+from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
+
+from app.api import quiz, submit
+from app.canvas import new_quizzes
+from app.canvas.client import CanvasClient, CanvasError
+from app.canvas.token_crypto import encrypt_token
+from app.config import Settings
+from app.db import get_db
+from app.main import app
+from app.models import Assignment, CanvasLink, Course, Invite, UserCourse
+from app.security import register_limiter
+
+KEY = Fernet.generate_key().decode()
+TOKEN = "1234~AbCdEfGhIjKlMnOpQrStUvWxYz0123456789abcdefghijklmnopqrstuvwx"
+BASE = "https://nu.instructure.com"
+LTI = "https://nu.quiz-lti-sin-prod.instructure.com"
+QAPI = "https://nu.quiz-api-sin-prod.instructure.com"
+NOW = datetime(2026, 11, 26, 12, 0, tzinfo=timezone.utc)
+
+SESSION_LINK = f"{BASE}/courses/1/assignments/10?session_token=SECRET-SESSION-LINK"
+SECRETS = ["SECRET-SESSION-LINK", "JWT-SECRET", "LTI-ACCESS-SECRET", "SIG-SECRET", "QUIZ-JWT-SECRET", TOKEN]
+
+
+def settings(**over: Any) -> Settings:
+    base = {"canvas_base_url": BASE, "canvas_token": "admin-token", "canvas_token_key": KEY}
+    base.update(over)
+    return Settings(**base)
+
+
+def launch_html() -> str:
+    env = {
+        "ACCOUNT_ID": "165",
+        "NEW_QUIZZES": {
+            "params": {
+                "backend_url": LTI,
+                "tool_consumer_instance_guid": "abc123:canvas-lms",
+                "note": "波括弧 { を含む文字列",
+            },
+            "signature": "SIG-SECRET",
+            "basename": "/courses/1/assignments/10",
+            "launchType": "regular",
+        },
+        "COURSE_ID": "1",
+    }
+    return f"<html><script>window.ENV = {json.dumps(env)};</script></html>"
+
+
+def ps_payload(**over: Any) -> dict:
+    base = {
+        "quiz_api_quiz_session_id": 777,
+        "max_attempts": 1,
+        "completed_attempt_count": 1,
+        "host": QAPI,
+        "token": "QUIZ-JWT-SECRET",
+        "participant_session": {"status": "graded", "multiple_attempts": {}},
+    }
+    base.update(over)
+    return base
+
+
+def quiz_session(**over: Any) -> dict:
+    quiz_ = {
+        "quiz_type": "graded_quiz",
+        "has_time_limit": False,
+        "session_time_limit_in_seconds": 0,
+        "allow_backtracking": True,
+        "one_at_a_time_type": "none",
+        "require_student_access_code": False,
+        "filter_ip_address": False,
+        "detect_multiple_sessions": False,
+        "quiz_entries_count": 3,
+    }
+    quiz_.update(over)
+    return {"id": "777", "due_at": "2026-11-27T01:50:00.000Z", "quiz": quiz_, "ip_is_allowed": True}
+
+
+class World:
+    """偽の Canvas・LTI・クイズAPI。呼ばれた URL を calls に残し、応答は属性で差し替える。"""
+
+    def __init__(self) -> None:
+        self.calls: list[str] = []
+        self.session_status = 200
+        self.launch_status = 200
+        self.native_status = 200
+        self.ps = ps_payload()
+        self.qs = quiz_session()
+        self.participant_params = {"due_at": "2026-11-27T01:50:00Z", "lock_at": "2027-01-25T00:00:00Z", "unlock_at": "2026-11-27T00:00:00Z"}
+        self.classic: dict[str, Any] = {"allowed_attempts": -1, "time_limit": 30, "one_question_at_a_time": True, "cant_go_back": True,
+                                        "has_access_code": True, "ip_filter": "10.0.0.0/8", "quiz_type": "assignment",
+                                        "points_possible": 10.0, "question_count": 5, "assignment_id": 99, "locked_for_user": False}
+        self.classic_submission: dict | None = {"attempt": 2, "attempts_left": 1, "workflow_state": "complete"}
+        self.return_to: list[str] = []
+
+    def canvas(self, request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        self.calls.append(f"{request.method} {url.split('?')[0]}")
+        p = request.url.path
+        if p == "/login/session_token":
+            self.return_to.append(request.url.params.get("return_to", ""))
+            return httpx.Response(self.session_status, json={"session_url": SESSION_LINK} if self.session_status == 200 else {})
+        if p.endswith("/external_tools/sessionless_launch") and "session_token" not in url:
+            if self.launch_status != 200:
+                return httpx.Response(self.launch_status, json={"status": "unauthorized"})
+            return httpx.Response(200, json={"id": 1, "name": "t", "url": f"{BASE}/courses/1/external_tools/sessionless_launch?session_token=S&verifier=V"})
+        if "session_token" in url and "sessionless_launch" in p:
+            return httpx.Response(200, text=launch_html())
+        if p == "/api/v1/jwts":
+            return httpx.Response(200, json={"token": "JWT-SECRET"})
+        if p == "/api/v1/courses/1/quizzes/5":
+            return httpx.Response(200, json=self.classic)
+        if p == "/api/v1/courses/1/quizzes/5/submission":
+            return httpx.Response(200, json={"quiz_submissions": [self.classic_submission] if self.classic_submission else []})
+        if p == "/api/v1/courses/1/assignments/99/submissions/self":
+            return httpx.Response(200, json={"submitted_at": "2026-11-20T01:00:00Z", "attempt": 1, "grade": "8", "score": 8.0, "posted_at": "2026-11-20T02:00:00Z",
+                                             "attachments": [], "submission_comments": []})
+        return httpx.Response(404, json={})
+
+    def quiz_hosts(self, request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        self.calls.append(f"{request.method} {url.split('?')[0]}")
+        if url == f"{LTI}/api/native/launch":
+            if self.native_status != 200:
+                return httpx.Response(self.native_status, json={})
+            return httpx.Response(200, json={"access_token": "LTI-ACCESS-SECRET", "entry_path": {"workflow": "taking", "resourceId": 555},
+                                             "current_user": {"account_uuid": "u-1"}, "participant_params": self.participant_params})
+        if url == f"{LTI}/api/participant_sessions/555":
+            return httpx.Response(200, json=self.ps)
+        if url.endswith("/api/quiz_sessions/777"):
+            return httpx.Response(200, json=self.qs)
+        return httpx.Response(404, json={})
+
+
+@pytest.fixture
+def world() -> World:
+    return World()
+
+
+@pytest.fixture
+def client(db: Session, session_factory: object, world: World, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
+    for mod in (quiz, submit):
+        monkeypatch.setattr(mod, "get_settings", settings)
+    register_limiter.reset()
+    quiz.canvas_open_limiter.reset()
+    quiz.quiz_info_limiter.reset()
+    quiz._info_cache.clear()
+    db.add(Invite(code="ABC123", max_uses=10))
+    db.flush()
+
+    def factory(base: str, token: str, **_kw: Any) -> CanvasClient:
+        return CanvasClient(base, token, client=httpx.AsyncClient(transport=httpx.MockTransport(world.canvas)))
+
+    app.state.session_factory = session_factory
+    app.state.canvas_client_factory = factory
+    app.state.quiz_http = httpx.AsyncClient(transport=httpx.MockTransport(world.quiz_hosts))
+    app.dependency_overrides[get_db] = lambda: db
+    with TestClient(app) as c:
+        yield c
+    app.dependency_overrides.clear()
+    app.state.canvas_client_factory = None
+    app.state.quiz_http = None
+    register_limiter.reset()
+
+
+def register(client: TestClient, name: str = "友人") -> int:
+    client.cookies.clear()
+    res = client.post("/api/register", json={"invite_code": "ABC123", "display_name": name})
+    assert res.status_code == 201, res.text
+    return res.json()["id"]
+
+
+def register_friend(client: TestClient) -> int:
+    """運用者（最初に登録した人。.env のトークンが使える）ではない、ふつうのメンバーを登録して返す。"""
+    register(client, "運用者")
+    return register(client, "友人")
+
+
+def setup(db: Session, uid: int, *, aid: str = "assignment:10", kind: str | None = "new", html_url: str | None = f"{BASE}/courses/1/assignments/10",
+          linked: bool = True, selected: bool = True) -> None:
+    if db.get(Course, 1) is None:
+        db.add(Course(id=1, name="科目", first_synced_at=NOW))
+        db.flush()
+    if db.get(Assignment, aid) is None:
+        db.add(Assignment(id=aid, course_id=1, type=aid.split(":")[0], title="小テスト", first_seen_at=NOW, html_url=html_url, quiz_kind=kind))
+    if selected and db.get(UserCourse, {"user_id": uid, "course_id": 1}) is None:
+        db.add(UserCourse(user_id=uid, course_id=1))
+    if linked and db.get(CanvasLink, uid) is None:
+        db.add(CanvasLink(user_id=uid, token_enc=encrypt_token(TOKEN, KEY), canvas_user_id=111))
+    db.flush()
+
+
+def no_secrets(text: str) -> None:
+    for s in SECRETS:
+        assert s not in text, f"{s} が出ている"
+
+
+# --- 純粋な処理 ---
+
+
+def test_起動ページからENVを取り出す_文字列の中の波括弧があっても壊れない() -> None:
+    nq, account = new_quizzes.parse_launch_env(launch_html())
+    assert account == "165"
+    assert nq["params"]["backend_url"] == LTI and nq["signature"] == "SIG-SECRET"
+    with pytest.raises(CanvasError):
+        new_quizzes.parse_launch_env("<html>NEW_QUIZZES なし</html>")
+    with pytest.raises(CanvasError):
+        new_quizzes.parse_launch_env('"NEW_QUIZZES": "壊れた", "ACCOUNT_ID": "1"')
+
+
+@pytest.mark.parametrize(
+    ("url", "ok"),
+    [
+        (LTI, True),
+        (QAPI + "/", True),
+        ("http://nu.quiz-lti-sin-prod.instructure.com", False),
+        ("https://evil.example.com", False),
+        ("https://instructure.com.evil.net", False),
+        ("https://notinstructure.com", False),
+        ("", False),
+    ],
+)
+def test_呼び先は_https_の_instructure_com_だけ(url: str, ok: bool) -> None:
+    if ok:
+        assert new_quizzes.allowed_origin(url).startswith("https://")
+    else:
+        with pytest.raises(CanvasError):
+            new_quizzes.allowed_origin(url)
+
+
+def test_New_Quizzesの条件を作る_回数と設定() -> None:
+    one = new_quizzes.normalize_new(ps_payload(), quiz_session(), None)
+    assert one["attempts"] == {"unlimited": False, "max": 1, "completed": 1, "remaining": 0, "cooling_seconds": None}
+    assert one["time_limit_seconds"] is None and one["one_at_a_time"] is False and one["ip_restricted"] is False
+
+    multi = new_quizzes.normalize_new(
+        ps_payload(max_attempts=3, completed_attempt_count=1, multiple_attempts={"enabled": True, "is_attempt_limited": True, "cooling_period": True, "cooling_period_seconds": 600}),
+        quiz_session(has_time_limit=True, session_time_limit_in_seconds=1800, one_at_a_time_type="question", allow_backtracking=False,
+                     require_student_access_code=True, filter_ip_address=True, detect_multiple_sessions=True),
+        None,
+    )
+    assert multi["attempts"] == {"unlimited": False, "max": 3, "completed": 1, "remaining": 2, "cooling_seconds": 600}
+    assert multi["time_limit_seconds"] == 1800 and multi["one_at_a_time"] is True and multi["allow_backtracking"] is False
+    assert multi["access_code_required"] is True and multi["ip_restricted"] is True and multi["multiple_session_detection"] is True
+
+    unlimited = new_quizzes.normalize_new(ps_payload(multiple_attempts={"enabled": True, "is_attempt_limited": False}), quiz_session(), None)
+    assert unlimited["attempts"]["unlimited"] is True and unlimited["attempts"]["max"] is None and unlimited["attempts"]["remaining"] is None
+
+
+def test_クラシッククイズの条件を作る() -> None:
+    info = new_quizzes.normalize_classic(World().classic, {"attempt": 2, "attempts_left": 1})
+    assert info["attempts"]["unlimited"] is True and info["attempts"]["remaining"] is None
+    assert info["time_limit_seconds"] == 1800 and info["one_at_a_time"] is True and info["allow_backtracking"] is False
+    assert info["access_code_required"] is True and info["ip_restricted"] is True and info["points_possible"] == 10.0
+
+    limited = new_quizzes.normalize_classic({"allowed_attempts": 3, "time_limit": None, "ip_filter": None, "locked_for_user": True}, {"attempt": 1})
+    assert limited["attempts"] == {"unlimited": False, "max": 3, "completed": 1, "remaining": 2, "cooling_seconds": None}
+    assert limited["time_limit_seconds"] is None and limited["reason"] == "locked" and limited["allow_backtracking"] is True
+
+
+# --- 直リンク ---
+
+
+def test_直リンクを発行する_行き先はDBのURLだけで_応答はno_store(client: TestClient, db: Session, world: World, caplog: pytest.LogCaptureFixture) -> None:
+    uid = register(client)
+    setup(db, uid)
+    with caplog.at_level(logging.DEBUG):
+        res = client.post("/api/assignments/assignment:10/canvas-open")
+    assert res.status_code == 200
+    assert res.json() == {"url": SESSION_LINK}
+    assert res.headers["cache-control"] == "no-store"
+    assert world.return_to == [f"{BASE}/courses/1/assignments/10"]
+    # 直リンクとトークンは、ログに出さない
+    no_secrets("\n".join(r.getMessage() for r in caplog.records))
+
+
+def test_直リンクは連携がなければ400(client: TestClient, db: Session) -> None:
+    uid = register_friend(client)
+    setup(db, uid, linked=False)
+    res = client.post("/api/assignments/assignment:10/canvas-open")
+    assert res.status_code == 400 and "連携" in res.json()["detail"]
+
+
+def test_Canvas外のURLの課題には直リンクを作らない(client: TestClient, db: Session, world: World) -> None:
+    uid = register(client)
+    setup(db, uid, html_url="https://evil.example.com/courses/1/assignments/10")
+    res = client.post("/api/assignments/assignment:10/canvas-open")
+    assert res.status_code == 400
+    assert world.calls == []  # Canvas に何も送らない
+
+
+def test_選んでいないコースの課題は404(client: TestClient, db: Session) -> None:
+    uid = register(client)
+    setup(db, uid, selected=False)
+    assert client.post("/api/assignments/assignment:10/canvas-open").status_code == 404
+    assert client.get("/api/assignments/assignment:10/quiz-info").status_code == 404
+
+
+def test_直リンクの発行に失敗したら502で_Canvasのホスト以外のURLは使わない(client: TestClient, db: Session, world: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    uid = register(client)
+    setup(db, uid)
+    world.session_status = 500
+    assert client.post("/api/assignments/assignment:10/canvas-open").status_code == 502
+
+    world.session_status = 200
+    monkeypatch.setattr(world, "canvas", lambda r: httpx.Response(200, json={"session_url": "https://evil.example.com/x?session_token=a"}))
+    quiz.canvas_open_limiter.reset()
+    # 返ってきた URL が Canvas のホストでなければ使わない
+    res = client.post("/api/assignments/assignment:10/canvas-open")
+    assert res.status_code == 502 and "evil" not in res.text
+
+
+def test_直リンクで401ならその連携を切れた扱いにする(client: TestClient, db: Session, world: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    uid = register(client)
+    setup(db, uid)
+    monkeypatch.setattr(world, "canvas", lambda r: httpx.Response(401, json={"errors": [{"message": "Invalid access token."}]}))
+    res = client.post("/api/assignments/assignment:10/canvas-open")
+    assert res.status_code == 400 and "連携が切れて" in res.json()["detail"]
+    db.expire_all()
+    assert db.get(CanvasLink, uid).status == "invalid"
+
+
+# --- 受験前の条件 ---
+
+
+def test_New_Quizzesの条件を読む_秘密は応答にもログにも出ない(client: TestClient, db: Session, world: World, caplog: pytest.LogCaptureFixture) -> None:
+    uid = register(client)
+    setup(db, uid)
+    world.ps = ps_payload(max_attempts=3, completed_attempt_count=1, multiple_attempts={"enabled": True, "is_attempt_limited": True})
+    with caplog.at_level(logging.DEBUG):
+        res = client.get("/api/assignments/assignment:10/quiz-info")
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["kind"] == "new" and body["available"] is True
+    assert body["attempts"]["remaining"] == 2 and body["attempts"]["max"] == 3
+    assert body["unlock_at"].startswith("2026-11-27T00:00") and body["question_count"] == 3
+    assert res.headers["cache-control"] == "no-store"
+    no_secrets(res.text)
+    no_secrets("\n".join(r.getMessage() for r in caplog.records))
+    # 呼んだのは Canvas・LTI・クイズAPI の許可されたホストだけで、受験の開始・提出には触れていない
+    assert not any("/take" in c or "/submit" in c or "single_response" in c for c in world.calls)
+    assert any(c.startswith(f"POST {LTI}/api/native/launch") for c in world.calls)
+
+
+def test_ロック中は起動できず_解放後に表示と出す(client: TestClient, db: Session, world: World) -> None:
+    uid = register(client)
+    setup(db, uid)
+    world.launch_status = 403
+    body = client.get("/api/assignments/assignment:10/quiz-info").json()
+    assert body["available"] is False and body["reason"] == "locked"
+    assert not any("quiz-lti" in c or "jwts" in c for c in world.calls)  # これ以上は呼ばない
+
+
+def test_条件の取得に失敗してもエラーにせず_読めなかったと返す(client: TestClient, db: Session, world: World) -> None:
+    uid = register(client)
+    setup(db, uid)
+    world.native_status = 500
+    res = client.get("/api/assignments/assignment:10/quiz-info")
+    assert res.status_code == 200 and res.json() == {**res.json(), "available": False, "reason": "unavailable"}
+
+
+def test_クイズAPIのホストが許可外なら呼ばない(client: TestClient, db: Session, world: World) -> None:
+    uid = register(client)
+    setup(db, uid)
+    world.ps = ps_payload(host="https://evil.example.com")
+    body = client.get("/api/assignments/assignment:10/quiz-info").json()
+    assert body["available"] is False
+    assert not any("evil.example.com" in c for c in world.calls)  # トークンを送らない
+
+
+def test_クラシッククイズの条件を読む(client: TestClient, db: Session, world: World) -> None:
+    uid = register(client)
+    setup(db, uid, aid="quiz:5", kind="classic", html_url=f"{BASE}/courses/1/quizzes/5")
+    body = client.get("/api/assignments/quiz:5/quiz-info").json()
+    assert body["kind"] == "classic" and body["available"] is True
+    assert body["attempts"]["unlimited"] is True
+    assert body["time_limit_seconds"] == 1800 and body["access_code_required"] is True and body["ip_restricted"] is True
+
+
+def test_小テストでない課題は404_連携がなければ読めないと返す(client: TestClient, db: Session) -> None:
+    uid = register_friend(client)
+    setup(db, uid, aid="assignment:20", kind="none", linked=False)
+    assert client.get("/api/assignments/assignment:20/quiz-info").status_code == 404
+    setup(db, uid, linked=False)
+    body = client.get("/api/assignments/assignment:10/quiz-info").json()
+    assert body["available"] is False and body["reason"] == "no_token"
+
+
+def test_条件は5分覚えていて_2回目はCanvasに問い合わせない(client: TestClient, db: Session, world: World) -> None:
+    uid = register(client)
+    setup(db, uid)
+    client.get("/api/assignments/assignment:10/quiz-info")
+    n = len(world.calls)
+    assert n > 0
+    client.get("/api/assignments/assignment:10/quiz-info")
+    assert len(world.calls) == n
+
+
+def test_クラシッククイズの点数も自分の提出として読める(client: TestClient, db: Session, world: World) -> None:
+    uid = register(client)
+    setup(db, uid, aid="quiz:5", kind="classic", html_url=f"{BASE}/courses/1/quizzes/5")
+    body = client.get("/api/assignments/quiz:5/my-submission").json()
+    assert body["available"] is True and body["grade"] == "8" and body["score"] == 8.0
+    # 課題として返ってくる（New Quizzes を含む）ものは、これまでどおり
+    setup(db, uid, aid="assignment:99", kind="none", html_url=f"{BASE}/courses/1/assignments/99")
+    assert client.get("/api/assignments/assignment:99/my-submission").json()["available"] is True

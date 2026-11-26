@@ -65,6 +65,7 @@ def _to_out(
         canvas_unsubmitted=unsubmitted,
         muted=state is not None and state.muted_at is not None,
         is_past=course is not None and cur is not None and is_past(course_term(course), cur),
+        quiz_kind=assignment.quiz_kind if assignment.quiz_kind in ("new", "classic") else None,
     )
 
 

@@ -297,6 +297,9 @@ class Assignment(Base):
     deleted_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
     # Canvas の提出方法（["online_upload"] など）の JSON。「出したつもり」を判定できる課題かに使う
     submission_types: Mapped[str | None] = mapped_column(Text)
+    # 小テストの種類。new（New Quizzes）/ classic（クラシッククイズ）/ none（小テストではない）。
+    # NULL は、まだ詳細を取っていない（詳細を取る時に埋める）
+    quiz_kind: Mapped[str | None] = mapped_column(String(8))
     # 新着通知を出さない課題。メンバーが連携した直後の初回取得で見つかったもの
     # （連携した瞬間に全員へ新着通知が飛ぶのを防ぐ）
     no_new_notice: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)

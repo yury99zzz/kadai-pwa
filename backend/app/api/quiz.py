@@ -1,0 +1,165 @@
+"""小テストの導線（spec「将来の拡張 7」）：ログイン済みの直リンクと、受験前の条件。
+
+- 受験は始めない。読み取りと、直リンクの発行だけ
+- 直リンク・トークンは保存もログ出力もしない。応答は no-store
+- 行き先は DB の課題のURL（CANVAS_BASE_URL 配下）だけ。ユーザーからURLを受け取らない
+"""
+
+from __future__ import annotations
+
+import logging
+import time
+from typing import Any
+
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi.concurrency import run_in_threadpool
+from sqlalchemy.orm import Session
+
+from ..canvas import new_quizzes
+from ..canvas.client import CanvasAuthError, CanvasError
+from ..config import get_settings
+from ..db import get_db
+from ..jobs.member_sync import invalidate
+from ..models import Assignment, User, UserCourse
+from ..schemas import CanvasOpenOut, QuizInfoOut
+from ..security import RateLimiter
+from .deps import get_current_user
+from .submit import _client_factory, _own_token
+
+logger = logging.getLogger(__name__)
+router = APIRouter(prefix="/api/assignments", tags=["quiz"])
+
+# 直リンクの発行は1分に20回まで。受験前の条件は30回まで（Canvas への問い合わせが複数回になるため）
+canvas_open_limiter = RateLimiter(max_calls=20)
+quiz_info_limiter = RateLimiter(max_calls=30)
+
+# 受験前の条件は5分間覚えておく（New Quizzes は Canvas への問い合わせが5回前後かかる）。失敗は30秒だけ
+INFO_TTL_SEC = 300
+INFO_FAIL_TTL_SEC = 30
+INFO_CACHE_MAX = 500
+_info_cache: dict[tuple[int, str], tuple[float, dict[str, Any]]] = {}
+
+
+def _own_assignment(db: Session, user: User, assignment_id: str) -> Assignment:
+    """自分が選んだコースの課題だけ（ID を知っていれば誰でも見られる、をなくす）。"""
+    a = db.get(Assignment, assignment_id)
+    if a is None or a.deleted_at is not None:
+        raise HTTPException(status_code=404, detail="課題が見つかりません")
+    if db.get(UserCourse, {"user_id": user.id, "course_id": a.course_id}) is None:
+        raise HTTPException(status_code=404, detail="課題が見つかりません")
+    return a
+
+
+def _no_token() -> HTTPException:
+    return HTTPException(
+        status_code=400, detail="Canvasとの連携が必要です（設定から連携できます）"
+    )
+
+
+@router.post("/{assignment_id}/canvas-open", response_model=CanvasOpenOut)
+async def canvas_open(
+    assignment_id: str,
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> CanvasOpenOut:
+    """課題のページを、ログイン画面（SSO）を通らずに開ける直リンクを返す。"""
+    canvas_open_limiter.check(f"user:{user.id}")
+    settings = get_settings()
+    assignment = _own_assignment(db, user, assignment_id)
+    target = assignment.html_url or ""
+    base = settings.canvas_base_url_clean
+    if not base or not target.startswith(base + "/"):
+        raise HTTPException(status_code=400, detail="この課題のCanvasのURLが分かりません")
+
+    token, link = _own_token(db, user, settings)
+    if token is None:
+        await run_in_threadpool(db.commit)  # 復号できず切れた扱いにした時の記録
+        raise _no_token()
+    try:
+        async with _client_factory(request)(base, token, priority=True) as client:
+            url = await client.create_session_url(target)
+    except CanvasAuthError:
+        if link is not None:
+            invalidate(link, "401：トークンが無効（直リンク発行時）")
+            await run_in_threadpool(db.commit)
+        raise HTTPException(status_code=400, detail="Canvasとの連携が切れています。設定から連携し直してください") from None
+    except CanvasError as e:
+        logger.warning("直リンクを発行できなかった: user_id=%s: %s", user.id, type(e).__name__)
+        raise HTTPException(status_code=502, detail="Canvasのリンクを作れませんでした。通常のリンクで開いてください") from None
+
+    response.headers["Cache-Control"] = "no-store"
+    logger.info("直リンクを発行した: user_id=%s assignment=%s", user.id, assignment_id)  # URL は出さない
+    return CanvasOpenOut(url=url)
+
+
+def _remember(key: tuple[int, str], info: dict[str, Any], ttl: int) -> None:
+    if len(_info_cache) >= INFO_CACHE_MAX:
+        now = time.monotonic()
+        for k in [k for k, (until, _) in _info_cache.items() if until <= now]:
+            _info_cache.pop(k, None)
+        if len(_info_cache) >= INFO_CACHE_MAX:
+            _info_cache.clear()
+    _info_cache[key] = (time.monotonic() + ttl, info)
+
+
+@router.get("/{assignment_id}/quiz-info", response_model=QuizInfoOut)
+async def quiz_info(
+    assignment_id: str,
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> QuizInfoOut:
+    """小テストの受験前の条件（回数・制限時間・戻れるか・1問ずつか・アクセスコード・IP制限）。読み取りだけ。"""
+    quiz_info_limiter.check(f"user:{user.id}")
+    settings = get_settings()
+    assignment = _own_assignment(db, user, assignment_id)
+    kind = assignment.quiz_kind
+    if kind not in ("new", "classic"):
+        raise HTTPException(status_code=404, detail="小テストではありません")
+    response.headers["Cache-Control"] = "no-store"
+
+    key = (user.id, assignment_id)
+    cached = _info_cache.get(key)
+    if cached is not None and cached[0] > time.monotonic():
+        return QuizInfoOut(**cached[1])
+
+    token, link = _own_token(db, user, settings)
+    if token is None:
+        await run_in_threadpool(db.commit)
+        return QuizInfoOut(**new_quizzes.unavailable(kind, "no_token"))
+
+    prefix, _, canvas_id = assignment_id.partition(":")
+    if not canvas_id.isdigit():
+        return QuizInfoOut(**new_quizzes.unavailable(kind, "unavailable"))
+
+    course_id, number = assignment.course_id, int(canvas_id)
+    try:
+        async with _client_factory(request)(settings.canvas_base_url_clean, token, priority=True) as client:
+            if kind == "classic":
+                quiz_id = number
+                if prefix != "quiz":  # 課題として返ってくるクラシッククイズは、課題の詳細から quiz_id を取る
+                    quiz_id = (await client.fetch_assignment_detail(course_id, number)).get("quiz_id")
+                    if not isinstance(quiz_id, int):
+                        return QuizInfoOut(**new_quizzes.unavailable(kind, "unavailable"))
+                info = await new_quizzes.fetch_classic_info(client, course_id, quiz_id)
+            else:
+                info = await new_quizzes.fetch_new_info(
+                    client, course_id, number, http=getattr(request.app.state, "quiz_http", None)
+                )
+    except CanvasAuthError:
+        if link is not None:
+            invalidate(link, "401：トークンが無効（小テストの条件の取得時）")
+            await run_in_threadpool(db.commit)
+        raise HTTPException(status_code=400, detail="Canvasとの連携が切れています。設定から連携し直してください") from None
+    except CanvasError as e:
+        # 条件が読めないだけ。画面は「Canvasで確認してください」を出す（ここでエラーにはしない）
+        logger.warning("小テストの条件を読めなかった: user_id=%s assignment=%s: %s", user.id, assignment_id, type(e).__name__)
+        info = new_quizzes.unavailable(kind, "unavailable")
+        _remember(key, info, INFO_FAIL_TTL_SEC)
+        return QuizInfoOut(**info)
+
+    _remember(key, info, INFO_TTL_SEC if info.get("available") else INFO_FAIL_TTL_SEC)
+    return QuizInfoOut(**info)

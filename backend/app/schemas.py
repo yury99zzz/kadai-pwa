@@ -194,6 +194,8 @@ class AssignmentOut(BaseModel):
     muted: bool
     # 終わったQ・前年度以前のコースの課題か（画面で折りたたむ。データは消さない）
     is_past: bool = False
+    # 小テストの種類。new（New Quizzes）/ classic（クラシッククイズ）。小テストでなければ、またはまだ分からなければ None
+    quiz_kind: str | None = None
 
 
 class AssignmentDetailOut(AssignmentOut):
@@ -428,6 +430,48 @@ class MySubmissionOut(BaseModel):
     grade: str | None = None
     score: float | None = None
     comments: list[SubmissionCommentOut] = []
+
+
+class QuizAttemptsOut(BaseModel):
+    """受験回数。unlimited が真なら回数制限なし。"""
+
+    unlimited: bool = False
+    max: int | None = None
+    completed: int | None = None
+    remaining: int | None = None
+    # 次の受験まで待つ秒数（待機時間がある設定の時だけ）
+    cooling_seconds: int | None = None
+
+
+class QuizInfoOut(BaseModel):
+    """小テストの受験前の条件（読み取りだけ。受験は始めない）。読めなかった時は available が偽。"""
+
+    kind: str  # new / classic
+    available: bool
+    # 読めなかった理由: locked（ロック中・期間外で起動できない）/ unavailable（読めなかった）/ no_token（連携がない）。
+    # classic で locked_for_user の時は、条件は読めて reason が locked になる
+    reason: str | None = None
+    unlock_at: datetime | None = None
+    lock_at: datetime | None = None
+    due_at: datetime | None = None
+    status: str | None = None
+    quiz_type: str | None = None
+    points_possible: float | None = None
+    question_count: int | None = None
+    attempts: QuizAttemptsOut | None = None
+    time_limit_seconds: int | None = None
+    allow_backtracking: bool | None = None
+    one_at_a_time: bool | None = None
+    access_code_required: bool | None = None
+    # IP 制限の有無だけ（許可されているかはサーバーから見た値で、本人の端末とは別なので出さない）
+    ip_restricted: bool | None = None
+    multiple_session_detection: bool | None = None
+
+
+class CanvasOpenOut(BaseModel):
+    """ログイン済みの直リンク。保存・ログ出力しない。1回限りで短時間で切れる。"""
+
+    url: str
 
 
 class MaterialOut(BaseModel):
