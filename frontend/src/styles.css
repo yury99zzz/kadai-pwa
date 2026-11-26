@@ -227,6 +227,20 @@ a.card {
   border-bottom: none;
 }
 
+.textbook-group:not(:last-child) {
+  border-bottom: 1px solid var(--line);
+}
+
+.textbook-group > summary {
+  padding: 12px 0;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.textbook-group > .row {
+  margin-inline-start: 16px;
+}
+
 .row label {
   flex: 1;
 }
