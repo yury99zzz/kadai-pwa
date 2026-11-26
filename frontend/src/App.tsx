@@ -16,6 +16,8 @@ import TimetablePage from './pages/TimetablePage'
 
 // PDF を描くライブラリ（大きい）は、解答表示版を開いた時だけ読み込む
 const PdfViewerPage = lazy(() => import('./pages/PdfViewerPage'))
+// 小テストの表示確認（開発用）。import.meta.env.DEV が false の本番ビルドでは、この行ごと取り除かれて含まれない
+const QuizDemoPage = import.meta.env.DEV ? lazy(() => import('./pages/QuizDemoPage')) : null
 
 const NAV_ICONS: Record<string, JSX.Element> = {
   tasks: (
@@ -170,6 +172,16 @@ export default function App() {
           <Route path="/syllabus" element={<SyllabusPage />} />
           <Route path="/syllabus/:year/:code" element={<SyllabusDetailPage />} />
           <Route path="/materials" element={<MaterialsPage />} />
+          {QuizDemoPage && (
+            <Route
+              path="/dev/quiz"
+              element={
+                <Suspense fallback={<p className="muted">読み込み中…</p>}>
+                  <QuizDemoPage />
+                </Suspense>
+              }
+            />
+          )}
           <Route
             path="/materials/view/:id"
             element={
