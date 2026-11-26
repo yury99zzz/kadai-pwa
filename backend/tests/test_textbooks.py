@@ -16,6 +16,7 @@ from app.db import get_db
 from app.main import app
 from app.models import Invite, User
 from app.security import register_limiter
+from app.textbook_answers import SCIENCE_ENGLISH_TITLE
 
 DATA = b"%PDF-1.4 " + bytes(range(256)) * 8
 
@@ -48,6 +49,7 @@ def test_未ログインでは見られない(client: TestClient) -> None:
     client.cookies.clear()
     assert client.get("/api/textbooks").status_code == 401
     assert client.get("/api/textbooks/file", params={"name": "Unlock 2"}).status_code == 401
+    assert client.get("/api/textbooks/answers", params={"name": SCIENCE_ENGLISH_TITLE}).status_code == 401
 
 
 def test_メンバーにPDFだけを一覧表示する(client: TestClient) -> None:
@@ -67,3 +69,21 @@ def test_メンバーにPDFを返し_Range要求に応える(client: TestClient)
 def test_一覧にない名前は開けない(client: TestClient) -> None:
     for bad in ("../app", "memo", "Unlock 2.pdf", "missing"):
         assert client.get("/api/textbooks/file", params={"name": bad}).status_code == 404
+
+
+def test_基礎英語の掲載中だけメンバーに解答例を返す(client: TestClient) -> None:
+    url = "/api/textbooks/answers"
+    assert client.get(url, params={"name": "Unlock 2"}).json() == {}
+    assert client.get(url, params={"name": SCIENCE_ENGLISH_TITLE}).json() == {}
+
+    folder = textbooks_api.get_settings().textbooks_path
+    (folder / f"{SCIENCE_ENGLISH_TITLE}.pdf").write_bytes(DATA)
+    response = client.get(url, params={"name": SCIENCE_ENGLISH_TITLE})
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "private, no-store"
+    answers = response.json()
+    assert set(answers) == {
+        "61", "63", "65", "67", "70", "73", "75", "77", "83", "85",
+        "87", "89", "95", "97", "99", "103", "105", "107", "109",
+    }
+    assert answers["61"]["Practice A"] == ["neutral", "negatively", "positively", "imbalance"]

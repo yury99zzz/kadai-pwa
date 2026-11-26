@@ -7,13 +7,14 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from ..config import get_settings
 from ..models import User
 from ..security import RateLimiter
+from ..textbook_answers import SCIENCE_ENGLISH_ANSWERS, SCIENCE_ENGLISH_TITLE
 from .deps import get_current_user
 from .materials import _disposition
 
@@ -44,6 +45,18 @@ def _listing() -> dict[str, tuple[str, int]]:
 def list_textbooks(user: User = Depends(get_current_user)) -> list[TextbookOut]:
     textbooks_limiter.check(f"user:{user.id}")
     return [TextbookOut(name=n, size=s) for n, (_f, s) in _listing().items()]
+
+
+@router.get("/textbooks/answers")
+def get_textbook_answers(
+    name: str, response: Response, user: User = Depends(get_current_user)
+) -> dict[str, dict[str, list[str]]]:
+    """掲載中の基礎英語Ⅰの解答例を紙面ページ番号で返す。"""
+    textbooks_limiter.check(f"user:{user.id}")
+    response.headers["Cache-Control"] = "private, no-store"
+    if name == SCIENCE_ENGLISH_TITLE and name in _listing():
+        return SCIENCE_ENGLISH_ANSWERS
+    return {}
 
 
 @router.get("/textbooks/file")

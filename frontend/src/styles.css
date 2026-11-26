@@ -148,6 +148,50 @@ a.card {
   opacity: 0.7;
 }
 
+.pdf-answers {
+  position: fixed;
+  z-index: 9;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(70px + var(--safe-bottom));
+  width: min(688px, calc(100% - 32px));
+  max-height: min(36vh, 300px);
+  max-height: min(36dvh, 300px);
+  margin: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.16);
+}
+
+.pdf-answer-space {
+  height: min(36vh, 300px);
+  height: min(36dvh, 300px);
+}
+
+.pdf-answers h2 {
+  margin: 0;
+  font-size: 17px;
+}
+
+.pdf-answers h3 {
+  margin: 12px 0 3px;
+  font-size: 14px;
+}
+
+.pdf-answers ol {
+  margin: 0;
+  padding-inline-start: 1.6em;
+  overflow-wrap: anywhere;
+}
+
+.pdf-answers li + li {
+  margin-top: 4px;
+}
+
+.pdf-answers p {
+  margin: 6px 0 0;
+}
+
 .title {
   font-weight: 600;
   margin: 0 0 4px;

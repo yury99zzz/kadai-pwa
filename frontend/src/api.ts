@@ -158,6 +158,8 @@ export type Textbook = {
   size: number
 }
 
+export type TextbookAnswers = Record<string, Record<string, string[]>>
+
 export type Materials = {
   available: boolean
   reason: string | null
@@ -438,6 +440,8 @@ export const api = {
   textbooks: () => request<Textbook[]>('/api/textbooks'),
   textbookUrl,
   downloadTextbook: (name: string, signal: AbortSignal) => downloadFile(textbookUrl(name), `${name}.pdf`, signal),
+  textbookAnswers: (name: string, signal: AbortSignal) =>
+    request<TextbookAnswers>(`/api/textbooks/answers?name=${encodeURIComponent(name)}`, { signal }),
   materials: (courseId: number) => request<Materials>(`/api/courses/${courseId}/materials`),
 
   register: (inviteCode: string, displayName: string) =>

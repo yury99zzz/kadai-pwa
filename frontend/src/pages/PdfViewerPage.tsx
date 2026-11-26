@@ -4,7 +4,7 @@ import * as pdfjsLib from 'pdfjs-dist'
 import type { PDFDocumentProxy, RenderTask } from 'pdfjs-dist'
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.js?url'
 
-import { api } from './../api'
+import { api, type TextbookAnswers } from './../api'
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl
 
@@ -15,12 +15,19 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl
 export default function PdfViewerPage() {
   const { id } = useParams()
   const [params] = useSearchParams()
-  const navigate = useNavigate()
   const name = params.get('n') ?? '資料.pdf'
   const kind = params.get('k')
+  return <PdfViewer key={JSON.stringify([id, name, kind])} id={id} name={name} kind={kind} />
+}
+
+function PdfViewer({ id, name, kind }: { id: string | undefined; name: string; kind: string | null }) {
+  const navigate = useNavigate()
   const [file, setFile] = useState<File | null>(null)
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [current, setCurrent] = useState(1)
+  const [answerData, setAnswerData] = useState<{ labels: string[]; answers: TextbookAnswers } | null>(null)
+  const [showAnswers, setShowAnswers] = useState(false)
   const width = useViewWidth()
 
   useEffect(() => {
@@ -66,6 +73,22 @@ export default function PdfViewerPage() {
     }
   }, [id, name, kind])
 
+  useEffect(() => {
+    if (!pdf || kind !== 'textbook') return
+    const controller = new AbortController()
+    // PDFの連番と紙面のページ番号には、未収録ページの分だけずれがある。
+    void Promise.all([pdf.getPageLabels(), api.textbookAnswers(name, controller.signal)])
+      .then(([labels, answers]) => {
+        if (!controller.signal.aborted && labels?.some((label) => Object.hasOwn(answers, label))) {
+          setAnswerData({ labels, answers })
+        }
+      })
+      .catch(() => {
+        // 解答が取得できない場合もPDFは閲覧できる。
+      })
+    return () => controller.abort()
+  }, [pdf, kind, name])
+
   function back() {
     // 履歴がなければ（直接開いた時）資料の一覧へ
     if (window.history.length > 1) navigate(-1)
@@ -79,19 +102,46 @@ export default function PdfViewerPage() {
         <h1 style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{name}</h1>
         {file && <SaveButton file={file} />}
         {kind === 'textbook' && <TextbookSaveButton key={name} name={name} />}
-        {pdf && pdf.numPages > 1 && <PageJump total={pdf.numPages} />}
+        {answerData && (
+          <button type="button" onClick={() => setShowAnswers((shown) => !shown)}>
+            {showAnswers ? '解答を隠す' : '解答を表示'}
+          </button>
+        )}
+        {pdf && pdf.numPages > 1 && <PageJump total={pdf.numPages} current={current} setCurrent={setCurrent} />}
       </header>
       {error && <div className="error">{error}</div>}
       {!pdf && !error && <p className="muted">読み込み中…</p>}
       {pdf && <Pages pdf={pdf} width={width} />}
+      {showAnswers && answerData && (
+        <AnswerPanel page={answerData.labels[current - 1]} answers={answerData.answers} />
+      )}
+    </>
+  )
+}
+
+function AnswerPanel({ page, answers }: { page: string; answers: TextbookAnswers }) {
+  const groups = answers[page]
+  return (
+    <>
+      <div className="pdf-answer-space" aria-hidden="true" />
+      <section className="card pdf-answers" aria-labelledby="pdf-answer-title" tabIndex={0} key={page}>
+        <h2 id="pdf-answer-title">p.{page} の解答例</h2>
+        {groups ? Object.entries(groups).map(([label, items]) => (
+          <div key={label}>
+            <h3>{label}</h3>
+            <ol>
+              {items.map((answer, index) => <li key={index}>{answer}</li>)}
+            </ol>
+          </div>
+        )) : <p className="muted">このページに掲載している解答例はありません。</p>}
+      </section>
     </>
   )
 }
 
 // ページ指定で移動する（ページ数の多い PDF 用）。今見ているページも出す。
 // 各ページの箱に data-pdf-page を付けてあるので、そこへスクロールする
-function PageJump({ total }: { total: number }) {
-  const [current, setCurrent] = useState(1)
+function PageJump({ total, current, setCurrent }: { total: number; current: number; setCurrent: (page: number) => void }) {
   const [text, setText] = useState('1')
   const [editing, setEditing] = useState(false)
 
@@ -119,7 +169,7 @@ function PageJump({ total }: { total: number }) {
       window.removeEventListener('scroll', onScroll)
       if (raf) cancelAnimationFrame(raf)
     }
-  }, [total])
+  }, [total, setCurrent])
 
   useEffect(() => {
     if (!editing) setText(String(current))
