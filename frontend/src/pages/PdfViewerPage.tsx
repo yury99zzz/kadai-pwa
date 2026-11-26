@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import * as pdfjsLib from 'pdfjs-dist'
 import type { PDFDocumentProxy, RenderTask } from 'pdfjs-dist'
@@ -78,11 +78,7 @@ export default function PdfViewerPage() {
         <button onClick={back}>← 戻る</button>
         <h1 style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{name}</h1>
         {file && <SaveButton file={file} />}
-        {kind === 'textbook' && (
-          <a className="btn" href={api.textbookUrl(name)} download={`${name}.pdf`}>
-            保存
-          </a>
-        )}
+        {kind === 'textbook' && <TextbookSaveButton key={name} name={name} />}
         {pdf && pdf.numPages > 1 && <PageJump total={pdf.numPages} />}
       </header>
       {error && <div className="error">{error}</div>}
@@ -191,6 +187,41 @@ function calcWidth(): number {
   return Math.max(240, Math.min(window.innerWidth, 720) - 32)
 }
 
+function TextbookSaveButton({ name }: { name: string }) {
+  const [file, setFile] = useState<File | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const pending = useRef<AbortController | null>(null)
+  useEffect(() => () => pending.current?.abort(), [])
+
+  async function prepare() {
+    const controller = new AbortController()
+    pending.current = controller
+    setBusy(true)
+    setError(null)
+    try {
+      setFile(await api.downloadTextbook(name, controller.signal))
+    } catch (e) {
+      if (!controller.signal.aborted) setError(e instanceof Error ? e.message : 'PDFを取り出せませんでした')
+    } finally {
+      if (!controller.signal.aborted) setBusy(false)
+    }
+  }
+
+  if (file) return <SaveButton file={file} />
+
+  // iPhoneのPWAではPDFのURLへ移動すると閲覧画面に戻れないことがある。
+  // 取得と共有を別のタップにして、共有メニューをユーザー操作から直接開く。
+  return (
+    <>
+      <button disabled={busy} onClick={() => void prepare()}>
+        {busy ? '保存の準備中…' : '保存'}
+      </button>
+      {error && <p className="error" role="alert">{error}</p>}
+    </>
+  )
+}
+
 // 共有メニューに渡す（印刷アプリなどへ）。共有できない端末ではファイルとして保存
 function SaveButton({ file }: { file: File }) {
   const [error, setError] = useState<string | null>(null)
@@ -220,8 +251,31 @@ function SaveButton({ file }: { file: File }) {
   )
 }
 
+// ピンチ操作が落ち着いたら、拡大率と端末の画素密度に合わせて描き直す。
+function usePdfPixelRatio(): number {
+  const measure = () => (window.devicePixelRatio || 1) * (window.visualViewport?.scale || 1)
+  const [pixelRatio, setPixelRatio] = useState(measure)
+  useEffect(() => {
+    const viewport = window.visualViewport
+    let timer: number
+    const update = () => {
+      window.clearTimeout(timer)
+      timer = window.setTimeout(() => setPixelRatio(measure()), 150)
+    }
+    viewport?.addEventListener('resize', update)
+    window.addEventListener('resize', update)
+    return () => {
+      window.clearTimeout(timer)
+      viewport?.removeEventListener('resize', update)
+      window.removeEventListener('resize', update)
+    }
+  }, [])
+  return pixelRatio
+}
+
 function Pages({ pdf, width }: { pdf: PDFDocumentProxy; width: number }) {
   const [ratio, setRatio] = useState(0.75)
+  const pixelRatio = usePdfPixelRatio()
   // 1ページ目の縦横比を、まだ描いていないページの高さの目安にする
   useEffect(() => {
     let cancelled = false
@@ -237,20 +291,31 @@ function Pages({ pdf, width }: { pdf: PDFDocumentProxy; width: number }) {
   return (
     <div>
       {Array.from({ length: pdf.numPages }, (_, i) => (
-        <PdfPage key={i + 1} pdf={pdf} n={i + 1} width={width} ratio={ratio} />
+        <PdfPage key={i + 1} pdf={pdf} n={i + 1} width={width} ratio={ratio} pixelRatio={pixelRatio} />
       ))}
     </div>
   )
 }
 
-// 画面に近づいたページだけ描く（全ページを一度に描くとスマホのメモリが足りなくなる）
-function PdfPage({ pdf, n, width, ratio }: { pdf: PDFDocumentProxy; n: number; width: number; ratio: number }) {
+// 画面から離れたページのキャンバスを解放し、ページの高さはそのまま保つ。
+function PdfPage({ pdf, n, width, ratio, pixelRatio }: {
+  pdf: PDFDocumentProxy; n: number; width: number; ratio: number; pixelRatio: number
+}) {
   const [box, setBox] = useState<HTMLDivElement | null>(null)
   const [canvas, setCanvas] = useState<HTMLCanvasElement | null>(null)
-  const [height, setHeight] = useState<number | null>(null)
+  const [near, setNear] = useState(false)
+  const [pageRatio, setPageRatio] = useState<number | null>(null)
+  const height = width * (pageRatio ?? ratio)
 
   useEffect(() => {
-    if (!box || !canvas) return
+    if (!box) return
+    const io = new IntersectionObserver(([entry]) => setNear(entry.isIntersecting), { rootMargin: '400px 0px' })
+    io.observe(box)
+    return () => io.disconnect()
+  }, [box])
+
+  useEffect(() => {
+    if (!canvas) return
     let cancelled = false
     let task: RenderTask | null = null
 
@@ -258,47 +323,44 @@ function PdfPage({ pdf, n, width, ratio }: { pdf: PDFDocumentProxy; n: number; w
       const page = await pdf.getPage(n)
       if (cancelled) return
       const base = page.getViewport({ scale: 1 })
-      const dpr = Math.min(window.devicePixelRatio || 1, 2)
-      const viewport = page.getViewport({ scale: (width / base.width) * dpr })
+      const layoutHeight = width * base.height / base.width
+      // 端末の画素密度を使い、拡大時も1ページあたりのメモリ使用量を抑える。
+      const resolution = Math.min(pixelRatio, Math.sqrt(4_000_000 / (width * layoutHeight)), 4096 / Math.max(width, layoutHeight))
+      const viewport = page.getViewport({ scale: (width / base.width) * resolution })
       c.width = Math.floor(viewport.width)
       c.height = Math.floor(viewport.height)
-      c.style.width = `${width}px`
-      c.style.height = `${viewport.height / dpr}px`
-      setHeight(viewport.height / dpr)
+      setPageRatio(base.height / base.width)
       const ctx = c.getContext('2d')
       if (!ctx) return
       task = page.render({ canvasContext: ctx, viewport })
-      try {
-        await task.promise
-      } catch {
-        // 画面を離れた時の中断
-      }
+      await task.promise
     }
 
-    const io = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((e) => e.isIntersecting)) {
-          io.disconnect()
-          void draw(canvas)
-        }
-      },
-      { rootMargin: '900px 0px' },
-    )
-    io.observe(box)
+    void draw(canvas).catch((error) => {
+      if (!cancelled) console.error(error)
+    })
     return () => {
       cancelled = true
-      io.disconnect()
       task?.cancel()
     }
-  }, [box, canvas, pdf, n, width])
+  }, [canvas, pdf, n, width, pixelRatio])
+
+  // Safariで画面外に出たキャンバスのメモリを早く解放する。
+  useEffect(() => {
+    if (!canvas) return
+    return () => {
+      canvas.width = 0
+      canvas.height = 0
+    }
+  }, [canvas])
 
   return (
     <div
       ref={setBox}
       data-pdf-page={n}
-      style={{ minHeight: height ?? Math.round(width * ratio), marginBottom: 8, background: 'var(--paper)' }}
+      style={{ height, marginBottom: 8, background: 'var(--paper)' }}
     >
-      <canvas ref={setCanvas} aria-label={`PDF の ${n} ページ目`} style={{ display: 'block' }} />
+      {near && <canvas ref={setCanvas} aria-label={`PDF の ${n} ページ目`} style={{ display: 'block', width, height }} />}
     </div>
   )
 }

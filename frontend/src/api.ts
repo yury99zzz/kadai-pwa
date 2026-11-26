@@ -182,8 +182,12 @@ async function downloadBackup(id: number, name: string): Promise<File> {
   return downloadFile(`/api/backups/${id}`, name)
 }
 
-async function downloadFile(url: string, name: string): Promise<File> {
-  const res = await fetch(url, { credentials: 'include' })
+function textbookUrl(name: string): string {
+  return `/api/textbooks/file?name=${encodeURIComponent(name)}`
+}
+
+async function downloadFile(url: string, name: string, signal?: AbortSignal): Promise<File> {
+  const res = await fetch(url, { credentials: 'include', signal })
   if (!res.ok) {
     let detail = `取り出せませんでした（${res.status}）`
     try {
@@ -432,7 +436,8 @@ export const api = {
   downloadUnblocked,
   downloadBackup,
   textbooks: () => request<Textbook[]>('/api/textbooks'),
-  textbookUrl: (name: string) => `/api/textbooks/file?name=${encodeURIComponent(name)}`,
+  textbookUrl,
+  downloadTextbook: (name: string, signal: AbortSignal) => downloadFile(textbookUrl(name), `${name}.pdf`, signal),
   materials: (courseId: number) => request<Materials>(`/api/courses/${courseId}/materials`),
 
   register: (inviteCode: string, displayName: string) =>
