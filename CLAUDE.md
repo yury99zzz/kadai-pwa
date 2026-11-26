@@ -36,6 +36,7 @@ Canvas LMS の課題を取得し、各メンバーに「自分が未提出の課
 - `UNBLOCK_COURSE_IDS`（解答表示版を作るコースID、カンマ区切り。空なら無効）, `UNBLOCK_NAME_CONTAINS`（初期値 学生配布。ファイル名に含まれる資料だけ処理）
 - `MATERIAL_BACKUP_ENABLED`（初期値 true。全コースの授業資料をロック前にコピーするジョブの止め弁）, `MATERIAL_BACKUP_MAX_MB`（初期値 10240。保存の合計の上限）
 - `SCHEDULED_SUBMIT_ENABLED`（初期値 true。予約提出のジョブの止め弁）
+- `TOKEN_AUTO_EXTEND_ENABLED`（初期値 true。トークンの期限の自動延長の止め弁。全員分）, `TOKEN_EXTEND_BEFORE_DAYS`（初期値 7。残りがこの日数以下になったら延ばす）
 - `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, `GOOGLE_REFRESH_TOKEN`（学部時間割のスプレッドシートを読む OAuth。読み取りのみ。`scripts/google_auth.py` で取る。1つでも空なら取り込みは無効）, `TIMETABLE_SHEET_ID`, `TIMETABLE_SHEET_GID`, `TIMETABLE_SYNC_HOUR`/`TIMETABLE_SYNC_MINUTE`（初期値 12:00 JST）
 - `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`
 - `SESSION_SECRET`, `DOMAIN`

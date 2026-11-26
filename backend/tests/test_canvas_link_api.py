@@ -205,6 +205,63 @@ def test_切れた後に連携し直せる(client: TestClient, db: Session, star
     assert (link.status, link.invalid_notified_at, link.fail_count) == ("ok", None, 0)
 
 
+def test_期限の自動延長は最初からオンで_本人がオフにできる(
+    client: TestClient, db: Session, started: list[int]
+) -> None:
+    uid = register(client)
+    assert client.get("/api/me/canvas").json()["auto_extend"] is True  # 連携前も既定はオン
+    client.put("/api/me/canvas", json={"token": TOKEN})
+    got = client.get("/api/me/canvas").json()
+    assert got["auto_extend"] is True and got["last_extended_at"] is None and got["extend_state"] is None
+
+    res = client.patch("/api/me/canvas", json={"auto_extend": False})
+    assert res.status_code == 200 and res.json()["auto_extend"] is False
+    assert db.get(CanvasLink, uid).auto_extend is False
+    assert client.get("/api/me/canvas").json()["auto_extend"] is False
+
+    link = db.get(CanvasLink, uid)
+    link.extend_state = "denied"
+    db.flush()
+    res = client.patch("/api/me/canvas", json={"auto_extend": True})
+    assert res.json()["auto_extend"] is True and res.json()["extend_state"] is None  # オンに戻すとやり直す
+
+
+@pytest.mark.parametrize("bad", [None, "yes-please", 1, 0, {}, [], "オン"])
+def test_自動延長の切り替えは真偽だけ受け付け入力を返さない(
+    client: TestClient, started: list[int], bad: Any
+) -> None:
+    register(client)
+    client.put("/api/me/canvas", json={"token": TOKEN})
+    res = client.patch("/api/me/canvas", json={"auto_extend": bad})
+    assert res.status_code == 400
+    if isinstance(bad, str):
+        assert bad not in res.text
+
+
+def test_連携前は自動延長を切り替えられない(client: TestClient, started: list[int]) -> None:
+    register(client)
+    assert client.patch("/api/me/canvas", json={"auto_extend": False}).status_code == 404
+
+
+def test_連携し直すと延長がうまくいっていない記録が消え_オフの選択は残る(
+    client: TestClient, db: Session, started: list[int]
+) -> None:
+    uid = register(client)
+    client.put("/api/me/canvas", json={"token": TOKEN})
+    link = db.get(CanvasLink, uid)
+    link.auto_extend, link.extend_state = False, "denied"
+    db.flush()
+    client.put("/api/me/canvas", json={"token": TOKEN})
+    link = db.get(CanvasLink, uid)
+    assert link.extend_state is None
+    assert link.auto_extend is False  # 本人の選択は貼り直しでは変えない
+
+
+def test_自動延長の切り替えは未登録では使えない(client: TestClient) -> None:
+    client.cookies.clear()
+    assert client.patch("/api/me/canvas", json={"auto_extend": False}).status_code == 401
+
+
 def _linked_with_data(client: TestClient, db: Session) -> int:
     """連携済みで、その人だけが受講するコース・取得元の記録・自動の提出済みがある状態。"""
     uid = register(client)

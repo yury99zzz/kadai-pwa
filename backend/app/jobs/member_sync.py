@@ -28,7 +28,7 @@ from ..canvas.token_crypto import TokenDecryptError, decrypt_token, is_available
 from ..config import Settings, get_settings
 from ..course_selection import auto_select_for_user
 from ..locks import sync_job_lock
-from .token_expiry import link_needs_check, read_expiry, set_link_expiry
+from .token_expiry import extend_link_expiry, link_needs_check, read_expiry, set_link_expiry
 from ..models import (
     Assignment,
     AssignmentSource,
@@ -405,12 +405,13 @@ async def sync_link_full(
     if user is not None and added:
         auto_select_for_user(db, user, current_quarter_from_db(db, now), only=added)
 
-    # トークンの期限を1日1回読み直す（通常取得と同じクライアントは閉じたので、開き直す）
+    # トークンの期限を1日1回読み直し、残りが少なければ延ばす（通常取得と同じクライアントは閉じたので、開き直す）
     if link_needs_check(link, now):
         async with client_factory(settings.canvas_base_url_clean, token) as client:
             known, expires_at = await read_expiry(client)
-        if known:
-            set_link_expiry(link, expires_at, now)
+            if known:
+                set_link_expiry(link, expires_at, now)
+                await extend_link_expiry(client, link, now, settings)
 
     record_success(link)
     link.last_sync_at = now

@@ -119,6 +119,39 @@ def test_0003_既存データを埋めてから上げ下げできる(tmp_path: P
     _alembic(db_path, "upgrade", "head")
 
 
+def test_0014_すでに連携している人も最初から自動延長がオンで_上げ下げできる(tmp_path: Path) -> None:
+    db_path = tmp_path / "extend.db"
+    _alembic(db_path, "upgrade", "0013")
+    engine = create_engine(f"sqlite:///{db_path.as_posix()}")
+    with engine.begin() as conn:
+        conn.execute(text(
+            "INSERT INTO users (id, display_name, is_admin, notify_24h, notify_3h, notify_1h,"
+            " notify_new, quiet_start, quiet_end, created_at)"
+            " VALUES (1, 'a', 0, 1, 1, 1, 1, 0, 7, '2026-09-28 00:00:00')"
+        ))
+        conn.execute(text(
+            "INSERT INTO canvas_links (user_id, token_enc, canvas_user_id, auth_kind, status,"
+            " linked_at, fail_count) VALUES (1, 'x', 9, 'token', 'ok', '2026-09-28 00:00:00', 0)"
+        ))
+    engine.dispose()
+
+    _alembic(db_path, "upgrade", "head")
+    engine = create_engine(f"sqlite:///{db_path.as_posix()}")
+    with engine.connect() as conn:
+        row = conn.execute(text(
+            "SELECT auto_extend, last_extended_at, extend_state FROM canvas_links WHERE user_id = 1"
+        )).one()
+        assert tuple(row) == (1, None, None)  # 既存の連携も最初から有効
+    engine.dispose()
+
+    _alembic(db_path, "downgrade", "0013")
+    engine = create_engine(f"sqlite:///{db_path.as_posix()}")
+    cols = {c["name"] for c in inspect(engine).get_columns("canvas_links")}
+    engine.dispose()
+    assert not ({"auto_extend", "last_extended_at", "extend_state"} & cols)
+    _alembic(db_path, "upgrade", "head")
+
+
 def test_done_source_は決まった値だけ(migrated_db: str) -> None:
     from sqlalchemy.exc import IntegrityError
 

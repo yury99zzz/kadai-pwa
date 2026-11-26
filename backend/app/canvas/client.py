@@ -50,6 +50,10 @@ class CanvasRateLimited(CanvasError):
     """403 の Rate Limit Exceeded または 429。"""
 
 
+class CanvasBadRequest(CanvasError):
+    """400。値が受け付けられなかった（トークンの期限が「今から30日以内」を超えた時など）。"""
+
+
 @dataclass(frozen=True)
 class PlannerItem:
     """Planner から取れる課題1件。説明文と unlock_at はここには入らない。"""
@@ -184,6 +188,8 @@ class CanvasClient:
             raise CanvasForbidden(f"403 {url}")
         if res.status_code == 404:
             raise CanvasNotFound(f"404 {url}")
+        if res.status_code == 400:
+            raise CanvasBadRequest(f"400 {url}: {res.text[:200]}")
         if res.status_code >= 400:
             raise CanvasError(f"{res.status_code} {url}: {res.text[:200]}")
         return res
@@ -319,6 +325,26 @@ class CanvasClient:
             raise
         except CanvasError:
             return None
+        body = res.json()
+        return body if isinstance(body, dict) else None
+
+    async def extend_token_expiry(self, expires_at: datetime) -> dict[str, Any] | None:
+        """このトークン自身の期限だけを書き換える（spec「期限の自動延長」）。
+
+        送るのは token[expires_at] だけ。token[regenerate]（文字列の再発行）・purpose・scopes は送らない。
+        再発行は旧トークンがすぐ無効になり、新しい文字列の保存に失敗すると連携が切れるため使わない。
+        Canvas の上限は「更新した時点から30日以内」で、超えると 400（CanvasBadRequest）。
+        401・403 はこのトークンでは更新できないという意味
+        """
+        hint = token_hint(self._token)
+        if hint is None:
+            return None
+        utc = expires_at.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        res = await self._request(
+            "PUT",
+            f"/api/v1/users/self/tokens/{quote(hint, safe='')}",
+            data={"token[expires_at]": utc},
+        )
         body = res.json()
         return body if isinstance(body, dict) else None
 

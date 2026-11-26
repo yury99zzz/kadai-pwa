@@ -19,6 +19,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    true,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 from sqlalchemy.types import TypeDecorator
@@ -401,6 +402,13 @@ class CanvasLink(Base):
     expiry_checked_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
     # 期限が近いことを知らせた段階（7d / 1d）。貼り直して期限が変わったら NULL に戻す
     expiry_notified_stage: Mapped[str | None] = mapped_column(String(8))
+    # 期限の自動延長（spec「期限の自動延長」）。最初から有効。本人がオフにできる
+    auto_extend: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=true()
+    )
+    last_extended_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    # 延長がうまくいっていない理由。NULL=正常 / denied=このトークンでは更新できない（401・403）/ error=一時的な失敗
+    extend_state: Mapped[str | None] = mapped_column(String(8))
 
     __table_args__ = (
         CheckConstraint("auth_kind IN ('token', 'oauth')", name="auth_kind_known"),

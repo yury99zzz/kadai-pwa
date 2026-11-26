@@ -231,6 +231,8 @@ class AdminStatusOut(BaseModel):
     canvas_invalid_count: int = 0
     # 運用者（.env）のトークンの期限
     admin_token_expires_at: datetime | None = None
+    # 運用者のトークンを最後に自動で延ばした時刻
+    admin_token_last_extended_at: datetime | None = None
 
 
 class TimetableStatusOut(BaseModel):
@@ -376,6 +378,11 @@ class CanvasLinkOut(BaseModel):
     last_sync_at: datetime | None
     # トークンの期限（期限なし・まだ読めていなければ None）
     expires_at: datetime | None = None
+    # 期限の自動延長：本人のオン／オフ（初期値オン）、最後に延ばした時刻、うまくいっていない理由
+    # （None=正常 / denied=このトークンでは更新できない / error=一時的な失敗）
+    auto_extend: bool = True
+    last_extended_at: datetime | None = None
+    extend_state: str | None = None
     # 運用者は .env のトークンで提出などができる（連携しなくてよい）
     admin_token: bool = False
     # トークンを発行する Canvas の設定ページ

@@ -29,6 +29,17 @@ from app.terms import current_quarter_from_db
 NOW = datetime(2026, 9, 29, 3, 0, tzinfo=timezone.utc)
 
 
+@pytest.fixture(autouse=True)
+def _延長を切る(monkeypatch: pytest.MonkeyPatch) -> None:
+    """このファイルは従来の「期限の7日前と1日前の通知」を確かめる。自動延長は test_token_extend.py。"""
+    from app.config import Settings
+
+    monkeypatch.setattr(
+        "app.jobs.token_expiry.get_settings",
+        lambda: Settings(token_auto_extend_enabled=False),
+    )
+
+
 def test_トークンのヒントはID_先頭5文字() -> None:
     assert token_hint("1234~abcdefghij") == "1234~abcde"
     assert token_hint("abcdefghij") is None

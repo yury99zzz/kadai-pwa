@@ -67,6 +67,9 @@ def _to_out(link: CanvasLink | None, admin_token: bool = False) -> CanvasLinkOut
         initial_synced=link is not None and link.initial_synced_at is not None,
         last_sync_at=None if link is None else link.last_sync_at,
         expires_at=None if link is None else link.expires_at,
+        auto_extend=True if link is None else link.auto_extend,
+        last_extended_at=None if link is None else link.last_extended_at,
+        extend_state=None if link is None else link.extend_state,
         admin_token=admin_token,
         token_page_url=f"{settings.canvas_base_url_clean}/profile/settings"
         if settings.canvas_base_url
@@ -166,6 +169,7 @@ async def put_link(
         link.retry_after = None
         link.last_error = None
         link.invalid_notified_at = None
+        link.extend_state = None  # 貼り直したので、延長がうまくいっていない記録も消す
         link.next_sync_at = None  # すぐ取得する
         if expiry_known:
             set_link_expiry(link, expires_at, now)
@@ -178,6 +182,37 @@ async def put_link(
     logger.info("Canvas と連携した: user_id=%s", user.id)
 
     start_initial_sync(request, user.id)
+    return _to_out(link)
+
+
+@router.patch("", response_model=CanvasLinkOut)
+async def patch_link(
+    request: Request,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> CanvasLinkOut:
+    """期限の自動延長のオン／オフ（本人）。入力の検証は自前で行う。"""
+    try:
+        body = await request.json()
+    except ValueError:
+        body = None
+    value = body.get("auto_extend") if isinstance(body, dict) else None
+    if not isinstance(value, bool):
+        raise HTTPException(status_code=400, detail="auto_extend は true か false で指定してください")
+
+    def save() -> CanvasLink | None:
+        link = db.get(CanvasLink, user.id)
+        if link is None:
+            return None
+        link.auto_extend = value
+        if value:
+            link.extend_state = None  # オンに戻したら、次の読み直しでもう一度試す
+        db.commit()
+        return link
+
+    link = await run_in_threadpool(save)
+    if link is None:
+        raise HTTPException(status_code=404, detail="Canvasと連携していません")
     return _to_out(link)
 
 

@@ -26,6 +26,11 @@ class Settings(BaseSettings):
     # false：1分に1コースずつ順番に（問い合わせは減るが、気づくまで「コース数」分かかる）
     undated_check_all: bool = True
 
+    # トークンの期限の自動延長（期限が近づいたら、トークン自身で期限だけを延ばす）。false で全員分を止める。
+    # 残りがこの日数以下になったら延ばす
+    token_auto_extend_enabled: bool = True
+    token_extend_before_days: int = 7
+
     # 解答表示版（先生の目隠しを外した授業資料）。対象のコースID（カンマ区切り）。空なら何もしない
     unblock_course_ids: str = ""
     # ファイル名にこの文字が入っているものだけ処理する（空ならすべて）。解答のPDFにある赤枠（答えを囲む線）

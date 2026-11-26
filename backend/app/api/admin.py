@@ -23,7 +23,7 @@ from ..google_sheets import SheetsClient
 from ..jobs import state
 from ..jobs import timetable_sync as ts
 from ..jobs.member_sync import remove_link
-from ..jobs.token_expiry import admin_expires_at
+from ..jobs.token_expiry import admin_expires_at, admin_last_extended_at
 from ..models import (
     Assignment,
     CanvasLink,
@@ -134,6 +134,7 @@ def get_status(db: Session = Depends(get_db)) -> AdminStatusOut:
             select(func.count()).select_from(CanvasLink).where(CanvasLink.status == "invalid")
         ).scalar_one(),
         admin_token_expires_at=admin_expires_at(db),
+        admin_token_last_extended_at=admin_last_extended_at(db),
     )
 
 
