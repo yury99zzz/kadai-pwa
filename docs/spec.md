@@ -687,7 +687,12 @@ MVPが安定してから、効果の大きい順に足す。
    - **問題に画像が含まれる場合：** 問題文・選択肢の`<img>`は、相対URL（`/courses/…/files/…`・数式の`/equation_images/…`）をCanvasのURLに直し、
      **httpsでCanvas／Instructureの配信元（`*.instructure.com`・`*.cloudfront.net`・`*.amazonaws.com`など）だけ**を読み込む（参照元なし・遅延読み込み）。
      許可できない画像は「［画像を表示できません］」と出して問題を読めるようにする。ホットスポットの画像も同じ規則。HTMLは既存のサニタイズを通し、React要素に変換して表示する
-   - **未実測・未作成：** 受験開始（`take`）・問題の取得・提出（`submit`）・タイマー・`session_lock`などの通信、画面の導線（課題詳細からの入口）、MathML・長い数式の表示、ファイル提出
+   - **導線と受験前カード（実装済み。2026-11-26）：** 受験や提出はしない。読み取りと、Canvasを開く直リンクだけ。
+     - 種類の保存：`assignments.quiz_kind`（`new`／`classic`／`none`。NULL＝未取得。マイグレーション0015）。詳細取得の対象にNULLを含め、既存の課題は少しずつ埋まる。一覧に「小テスト」の印を出す
+     - `POST /api/assignments/{id}/canvas-open`：本人のトークンで`/login/session_token`から1回限りのログイン済みURLを作って返す。保存・ログ出力しない（`no-store`）。行き先はCanvasのホストに限る。失敗時は通常のCanvasのリンクで開く
+     - `GET /api/assignments/{id}/quiz-info`：受験前の条件（回数・制限時間・問題数・戻れるか・アクセスコード・IP制限・複数セッション検出）。5分キャッシュ、失敗は30秒。IP制限は**有無だけ**を出し、許可されているかは言わない。`reason`は`locked`／`unavailable`／`no_token`
+     - 画面：課題の詳細に小テスト欄。1回のみ・残り1回は強い警告。クラシックの提出済みの点数は既存の提出欄に出す
+   - **未実測・未作成：** 受験開始（`take`）・問題の取得・提出（`submit`）・タイマー・`session_lock`などの通信、問題ごとの結果の詳細、MathML・長い数式の表示、ファイル提出
 
 ## 旧botからの教訓
 

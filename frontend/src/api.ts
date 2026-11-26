@@ -120,6 +120,39 @@ export type Assignment = {
   muted: boolean
   // 終わったQ・前年度以前のコースの課題（画面で折りたたむ）
   is_past: boolean
+  // 小テストの種類。new（New Quizzes）/ classic（クラシッククイズ）。小テストでなければ、またはまだ分からなければ null
+  quiz_kind: 'new' | 'classic' | null
+}
+
+// 小テストの受験前の条件（読み取りだけ。受験は始めない）
+export type QuizAttempts = {
+  unlimited: boolean
+  max: number | null
+  completed: number | null
+  remaining: number | null
+  cooling_seconds: number | null
+}
+
+export type QuizInfo = {
+  kind: 'new' | 'classic'
+  available: boolean
+  // 読めなかった理由。locked=ロック中・期間外で起動できない / unavailable=読めなかった / no_token=連携がない
+  reason: 'locked' | 'unavailable' | 'no_token' | null
+  unlock_at: string | null
+  lock_at: string | null
+  due_at: string | null
+  status: string | null
+  quiz_type: string | null
+  points_possible: number | null
+  question_count: number | null
+  attempts: QuizAttempts | null
+  time_limit_seconds: number | null
+  allow_backtracking: boolean | null
+  one_at_a_time: boolean | null
+  access_code_required: boolean | null
+  // IP 制限の有無だけ（許可されているかは、サーバーから見た値で本人の端末とは別なので出さない）
+  ip_restricted: boolean | null
+  multiple_session_detection: boolean | null
 }
 
 export type AssignmentDetail = Assignment & { description: string | null }
@@ -505,6 +538,12 @@ export const api = {
 
   mySubmission: (id: string) =>
     request<MySubmission>(`/api/assignments/${encodeURIComponent(id)}/my-submission`),
+
+  quizInfo: (id: string) => request<QuizInfo>(`/api/assignments/${encodeURIComponent(id)}/quiz-info`),
+
+  // ログイン済みの直リンク（SSOを通らない）。1回限り・短時間で切れる。保存しない
+  canvasOpen: (id: string) =>
+    request<{ url: string }>(`/api/assignments/${encodeURIComponent(id)}/canvas-open`, { method: 'POST' }),
 
   setDone: (id: string, done: boolean) =>
     request<void>(`/api/assignments/${encodeURIComponent(id)}/done`, {

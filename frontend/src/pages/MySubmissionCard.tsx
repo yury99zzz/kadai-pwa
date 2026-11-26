@@ -11,14 +11,14 @@ export default function MySubmissionCard({ item }: { item: AssignmentDetail }) {
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
-    if (item.type !== 'assignment') return
+    if (item.type !== 'assignment' && item.type !== 'quiz') return
     api
       .mySubmission(item.id)
       .then(setSub)
       .catch((e) => setError(e instanceof Error ? e.message : '読み込めませんでした'))
   }, [item.id, item.type])
 
-  if (item.type !== 'assignment') return null
+  if (item.type !== 'assignment' && item.type !== 'quiz') return null
   if (error) {
     return (
       <div className="card">

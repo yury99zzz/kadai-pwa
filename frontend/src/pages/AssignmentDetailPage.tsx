@@ -4,6 +4,7 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { api, type AssignmentDetail } from './../api'
 import { sanitizeHtml } from './../sanitize'
 import MySubmissionCard from './MySubmissionCard'
+import QuizCard from './QuizCard'
 import SubmissionPdfCard from './SubmissionPdfCard'
 import { formatFull, remainingText, urgency } from './../time'
 
@@ -88,6 +89,8 @@ export default function AssignmentDetailPage() {
               {item.muted ? 'ミュートを外す' : 'ミュートする'}
             </button>
           </div>
+
+          <QuizCard key={`quiz-${item.id}`} item={item} />
 
           <MySubmissionCard key={`sub-${item.id}-${item.done}`} item={item} />
 
