@@ -233,6 +233,10 @@ class AdminStatusOut(BaseModel):
     admin_token_expires_at: datetime | None = None
     # 運用者のトークンを最後に自動で延ばした時刻
     admin_token_last_extended_at: datetime | None = None
+    # 期限の自動延長の止め弁（.env の TOKEN_AUTO_EXTEND_ENABLED。false なら全員分が止まる）
+    token_auto_extend_enabled: bool = True
+    # 運用者のトークンの延長がうまくいっていない理由（None=正常 / denied / error）
+    admin_token_extend_state: str | None = None
 
 
 class TimetableStatusOut(BaseModel):
@@ -298,6 +302,10 @@ class AdminUserOut(BaseModel):
     canvas_status: str | None = None
     # トークンの期限（Canvas が教えてくれた場合だけ）
     canvas_expires_at: datetime | None = None
+    # 期限の自動延長：本人のオン／オフ、最後に延ばした時刻、うまくいっていない理由
+    canvas_auto_extend: bool = True
+    canvas_last_extended_at: datetime | None = None
+    canvas_extend_state: str | None = None
 
 
 class AdminCanvasProfileOut(BaseModel):

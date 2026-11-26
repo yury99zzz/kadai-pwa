@@ -215,6 +215,35 @@ def test_メンバー一覧で連携が切れている人が分かる(client: Te
     assert TOKEN not in res.text and TOKEN2 not in res.text  # トークンは出ない
 
 
+def test_メンバー一覧と状況に自動延長の状態が出る(client: TestClient, db: Session) -> None:
+    from datetime import datetime, timezone
+
+    on_id = _register(client, db, "オンの人")
+    _link(client)
+    off_id = _register(client, db, "オフの人")
+    _link(client, TOKEN2)
+    _register(client, db, "運用者", admin=True)
+    extended = datetime(2026, 11, 26, 12, 0, tzinfo=timezone.utc)
+    on = db.query(CanvasLink).filter(CanvasLink.user_id == on_id).one()
+    on.last_extended_at = extended
+    off = db.query(CanvasLink).filter(CanvasLink.user_id == off_id).one()
+    off.auto_extend, off.extend_state = False, "denied"
+    db.commit()
+
+    res = client.get("/api/admin/users")
+    users = {u["id"]: u for u in res.json()}
+    assert users[on_id]["canvas_auto_extend"] is True
+    assert users[on_id]["canvas_last_extended_at"].startswith("2026-11-26T12:00")
+    assert users[on_id]["canvas_extend_state"] is None
+    assert users[off_id]["canvas_auto_extend"] is False
+    assert users[off_id]["canvas_extend_state"] == "denied"
+    assert TOKEN not in res.text and TOKEN2 not in res.text
+
+    status = client.get("/api/admin/status").json()
+    assert status["token_auto_extend_enabled"] is True  # 初期値は最初から有効
+    assert status["admin_token_extend_state"] is None
+
+
 def test_連携済み全員の学籍番号を一覧で確認できる(client: TestClient, db: Session) -> None:
     a_id = _register(client, db, "友人A")
     _link(client, TOKEN)

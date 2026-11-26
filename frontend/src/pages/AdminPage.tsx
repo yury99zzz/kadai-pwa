@@ -11,6 +11,24 @@ import {
   type TimetableStatus,
 } from './../api'
 import { daysLeftText, formatFull } from './../time'
+import { adminExtendSummary, userExtendSummary } from './../tokenExtend'
+
+// 状況の「トークンの自動延長」（全体の止め弁と、運用者のトークンの延長の状態）
+function AdminExtendRow({ status }: { status: AdminStatus }) {
+  const s = adminExtendSummary({
+    enabled: status.token_auto_extend_enabled,
+    lastExtendedAt: status.admin_token_last_extended_at,
+    state: status.admin_token_extend_state,
+  })
+  return (
+    <div className="row">
+      <label>トークンの自動延長</label>
+      <span className={s.tone} data-testid="admin-extend">
+        {s.text}
+      </span>
+    </div>
+  )
+}
 
 type Tab = 'status' | 'courses' | 'users' | 'invites' | 'quarters'
 
@@ -336,6 +354,7 @@ export default function AdminPage() {
                   </span>
                 </div>
               )}
+              <AdminExtendRow status={status} />
               <div className="row">
                 <label>Canvas連携</label>
                 <span>
@@ -505,6 +524,12 @@ export default function AdminPage() {
                     Canvas連携：有効
                     {u.canvas_expires_at && `（期限 ${formatFull(u.canvas_expires_at)}・${daysLeftText(u.canvas_expires_at)}）`}
                   </span>
+                )}
+                {u.canvas_status !== null && (
+                  <>
+                    <span data-testid={`user-extend-${u.id}`}>{userExtendSummary(u).text}</span>
+                    {userExtendSummary(u).badge && <span className="badge warn">{userExtendSummary(u).badge}</span>}
+                  </>
                 )}
                 {u.canvas_status === null && <span className="muted">Canvas連携：なし</span>}
               </div>

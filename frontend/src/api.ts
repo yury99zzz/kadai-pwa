@@ -234,6 +234,12 @@ export type AdminStatus = {
   canvas_linked_count: number
   canvas_invalid_count: number
   admin_token_expires_at: string | null
+  // 運用者のトークンを最後に自動で延ばした時刻
+  admin_token_last_extended_at: string | null
+  // 期限の自動延長の止め弁（false なら全員分が止まる）
+  token_auto_extend_enabled: boolean
+  // 運用者のトークンの延長がうまくいっていない理由（null=正常）
+  admin_token_extend_state: 'denied' | 'error' | null
 }
 
 export type TimetableStatus = {
@@ -293,6 +299,10 @@ export type AdminUser = {
   // 連携の状態: ok（使える）/ invalid（切れている）。連携していなければ null
   canvas_status: 'ok' | 'invalid' | null
   canvas_expires_at: string | null
+  // 期限の自動延長：本人のオン／オフ、最後に延ばした時刻、うまくいっていない理由
+  canvas_auto_extend: boolean
+  canvas_last_extended_at: string | null
+  canvas_extend_state: 'denied' | 'error' | null
 }
 
 // 運用者が確認する、連携メンバー本人の Canvas profile。DB には保存されない
@@ -325,6 +335,10 @@ export type CanvasLink = {
   last_sync_at: string | null
   // トークンの期限（期限なし・まだ読めていなければ null）
   expires_at: string | null
+  // 期限の自動延長：本人のオン／オフ（最初からオン）、最後に延ばした時刻、うまくいっていない理由（null=正常）
+  auto_extend: boolean
+  last_extended_at: string | null
+  extend_state: 'denied' | 'error' | null
   // 運用者は .env のトークンで提出などができる（連携しなくてよい）
   admin_token: boolean
   token_page_url: string | null
@@ -522,6 +536,8 @@ export const api = {
   canvasLink: () => request<CanvasLink>('/api/me/canvas'),
   putCanvasLink: (token: string) =>
     request<CanvasLink>('/api/me/canvas', { method: 'PUT', body: JSON.stringify({ token }) }),
+  setCanvasAutoExtend: (autoExtend: boolean) =>
+    request<CanvasLink>('/api/me/canvas', { method: 'PATCH', body: JSON.stringify({ auto_extend: autoExtend }) }),
   deleteCanvasLink: () => request<void>('/api/me/canvas', { method: 'DELETE' }),
   // 開いた時・更新した時に自分の分をすぐ取る（サーバー側で2分に1回まで）
   canvasRefresh: () =>

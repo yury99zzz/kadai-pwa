@@ -23,7 +23,7 @@ from ..google_sheets import SheetsClient
 from ..jobs import state
 from ..jobs import timetable_sync as ts
 from ..jobs.member_sync import remove_link
-from ..jobs.token_expiry import admin_expires_at, admin_last_extended_at
+from ..jobs.token_expiry import ADMIN_EXTEND_STATE, admin_expires_at, admin_last_extended_at
 from ..models import (
     Assignment,
     CanvasLink,
@@ -135,6 +135,8 @@ def get_status(db: Session = Depends(get_db)) -> AdminStatusOut:
         ).scalar_one(),
         admin_token_expires_at=admin_expires_at(db),
         admin_token_last_extended_at=admin_last_extended_at(db),
+        token_auto_extend_enabled=get_settings().token_auto_extend_enabled,
+        admin_token_extend_state=state.get_value(db, ADMIN_EXTEND_STATE),
     )
 
 
@@ -290,6 +292,9 @@ def list_users(db: Session = Depends(get_db)) -> list[AdminUserOut]:
             canvas_linked=u.id in links,
             canvas_status=links[u.id].status if u.id in links else None,
             canvas_expires_at=links[u.id].expires_at if u.id in links else None,
+            canvas_auto_extend=links[u.id].auto_extend if u.id in links else True,
+            canvas_last_extended_at=links[u.id].last_extended_at if u.id in links else None,
+            canvas_extend_state=links[u.id].extend_state if u.id in links else None,
         )
         for u in users
     ]
