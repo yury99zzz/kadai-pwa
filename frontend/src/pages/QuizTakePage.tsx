@@ -5,6 +5,7 @@ import { api, type AssignmentDetail, type QuizInfo } from './../api'
 import { NqClient, NqError, type ItemResult, type ParticipantInfo, type QuizSessionJson } from './../quiz/nqClient'
 import QuestionView from './../quiz/QuestionView'
 import { buildSubmitBody, makeEntry, unansweredNumbers } from './../quiz/response'
+import { resultDetail } from './../quiz/resultDetail'
 import { clearDraft, initialEntries, loadDraft, saveDraft, unsupportedItems } from './../quiz/takeSupport'
 import type { ResponseEntry, ResponseValue, SessionItem } from './../quiz/types'
 import { attemptsText, infoRows } from './../quizInfo'
@@ -382,9 +383,18 @@ export default function QuizTakePage() {
               .map((r) => {
                 const q = items.find((s) => s.position === r.position)
                 const ok = r.scored_data?.correct
+                const detail = q ? resultDetail(q, r.scored_data) : []
                 return (
-                  <li key={r.position} data-testid={`quiz-result-${r.position}`}>
+                  <li key={r.position} data-testid={`quiz-result-${r.position}`} style={{ marginBottom: 8 }}>
                     {ok === true ? '✓' : ok === false ? '✗' : '・'} 問{q?.question_number ?? r.position}：{r.score ?? '—'} / {r.points_possible ?? '—'} 点
+                    {detail.map((d, i) => (
+                      <div key={i} className="muted" style={{ fontSize: 13, marginLeft: 18 }} data-testid={`quiz-detail-${r.position}-${i}`}>
+                        {d.label && <span>{d.label}：</span>}
+                        {d.mine !== null && <span>あなたの答え「{d.mine}」</span>}
+                        {d.ok === false && d.correct !== null && <strong>　正解「{d.correct}」</strong>}
+                        {d.ok === true && <span>　正解</span>}
+                      </div>
+                    ))}
                   </li>
                 )
               })}
