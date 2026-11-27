@@ -96,10 +96,15 @@ async def canvas_open(
     return CanvasOpenOut(url=url)
 
 
-def _with_in_app(info: dict[str, Any]) -> QuizInfoOut:
-    """条件に、アプリ内で受けられるかを付けて返す（機能が無効なら何も付けない）。"""
+def in_app_allowed(settings: Any, user: User) -> bool:
+    """アプリ内で受ける機能を、この人が使えるか（止め弁が有効で、運用者限定の間は運用者だけ）。"""
+    return bool(settings.quiz_in_app_enabled and (user.is_admin or not settings.quiz_in_app_admin_only))
+
+
+def _with_in_app(info: dict[str, Any], user: User) -> QuizInfoOut:
+    """条件に、アプリ内で受けられるかを付けて返す（使えない人・無効なら何も付けない）。"""
     out = dict(info)
-    if get_settings().quiz_in_app_enabled:
+    if in_app_allowed(get_settings(), user):
         ok, reason = new_quizzes.in_app_support(info)
         out["in_app"], out["in_app_reason"] = ok, reason
     return QuizInfoOut(**out)
@@ -135,7 +140,7 @@ async def quiz_info(
     key = (user.id, assignment_id)
     cached = _info_cache.get(key)
     if cached is not None and cached[0] > time.monotonic():
-        return _with_in_app(cached[1])
+        return _with_in_app(cached[1], user)
 
     token, link = _own_token(db, user, settings)
     if token is None:
@@ -170,10 +175,10 @@ async def quiz_info(
         logger.warning("小テストの条件を読めなかった: user_id=%s assignment=%s: %s", user.id, assignment_id, type(e).__name__)
         info = new_quizzes.unavailable(kind, "unavailable")
         _remember(key, info, INFO_FAIL_TTL_SEC)
-        return _with_in_app(info)
+        return _with_in_app(info, user)
 
     _remember(key, info, INFO_TTL_SEC if info.get("available") else INFO_FAIL_TTL_SEC)
-    return _with_in_app(info)
+    return _with_in_app(info, user)
 
 
 @router.post("/{assignment_id}/quiz-launch", response_model=QuizLaunchOut)
@@ -190,7 +195,7 @@ async def quiz_launch(
     （クイズ側から見る IP が本人の IP になる）。トークンは保存もログ出力もしない。
     """
     settings = get_settings()
-    if not settings.quiz_in_app_enabled:
+    if not in_app_allowed(settings, user):
         raise HTTPException(status_code=404, detail="この機能は無効です")
     quiz_launch_limiter.check(f"user:{user.id}")
     assignment = _own_assignment(db, user, assignment_id)

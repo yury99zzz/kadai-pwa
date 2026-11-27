@@ -435,7 +435,7 @@ def test_起動情報は既定では無効(client: TestClient, db: Session) -> N
 def test_起動情報を返す_受験は始めず_ログに秘密を出さない(
     client: TestClient, db: Session, world: World, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    monkeypatch.setattr(quiz, "get_settings", lambda: settings(quiz_in_app_enabled=True))
+    monkeypatch.setattr(quiz, "get_settings", lambda: settings(quiz_in_app_enabled=True, quiz_in_app_admin_only=False))
     uid = register_friend(client)
     setup(db, uid)
     with caplog.at_level(logging.DEBUG):
@@ -457,7 +457,7 @@ def test_起動情報を返す_受験は始めず_ログに秘密を出さない
 def test_起動情報はNew_Quizzesの課題だけ(
     client: TestClient, db: Session, monkeypatch: pytest.MonkeyPatch, kind: str | None, aid: str
 ) -> None:
-    monkeypatch.setattr(quiz, "get_settings", lambda: settings(quiz_in_app_enabled=True))
+    monkeypatch.setattr(quiz, "get_settings", lambda: settings(quiz_in_app_enabled=True, quiz_in_app_admin_only=False))
     uid = register_friend(client)
     setup(db, uid, aid=aid, kind=kind)
     assert client.post(f"/api/assignments/{aid}/quiz-launch").status_code == 404
@@ -466,7 +466,7 @@ def test_起動情報はNew_Quizzesの課題だけ(
 def test_起動情報_ロック中は409_起動の失敗は502(
     client: TestClient, db: Session, world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(quiz, "get_settings", lambda: settings(quiz_in_app_enabled=True))
+    monkeypatch.setattr(quiz, "get_settings", lambda: settings(quiz_in_app_enabled=True, quiz_in_app_admin_only=False))
     uid = register_friend(client)
     setup(db, uid)
     world.launch_status = 403
@@ -477,14 +477,14 @@ def test_起動情報_ロック中は409_起動の失敗は502(
 
 
 def test_起動情報_連携がなければ400(client: TestClient, db: Session, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(quiz, "get_settings", lambda: settings(quiz_in_app_enabled=True))
+    monkeypatch.setattr(quiz, "get_settings", lambda: settings(quiz_in_app_enabled=True, quiz_in_app_admin_only=False))
     uid = register_friend(client)
     setup(db, uid, linked=False)
     assert client.post("/api/assignments/assignment:10/quiz-launch").status_code == 400
 
 
 def test_起動情報_選んでいないコースは404(client: TestClient, db: Session, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(quiz, "get_settings", lambda: settings(quiz_in_app_enabled=True))
+    monkeypatch.setattr(quiz, "get_settings", lambda: settings(quiz_in_app_enabled=True, quiz_in_app_admin_only=False))
     uid = register_friend(client)
     setup(db, uid, selected=False)
     assert client.post("/api/assignments/assignment:10/quiz-launch").status_code == 404
@@ -526,6 +526,27 @@ def test_条件にin_appが付く_機能が無効なら付かない(client: Test
     off = client.get("/api/assignments/assignment:10/quiz-info").json()
     assert off["in_app"] is False and off["in_app_reason"] is None
     quiz._info_cache.clear()
-    monkeypatch.setattr(quiz, "get_settings", lambda: settings(quiz_in_app_enabled=True))
+    monkeypatch.setattr(quiz, "get_settings", lambda: settings(quiz_in_app_enabled=True, quiz_in_app_admin_only=False))
     on = client.get("/api/assignments/assignment:10/quiz-info").json()
     assert on["in_app"] is True and on["in_app_reason"] is None
+
+
+# --- 運用者だけに開く（試験が済むまで） ---
+
+
+def test_運用者限定の間は_運用者だけが起動できる_ふつうのメンバーは404(
+    client: TestClient, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(quiz, "get_settings", lambda: settings(quiz_in_app_enabled=True))  # admin_only は既定の true
+    admin_id = register(client, "運用者")  # 最初に登録した人が運用者
+    setup(db, admin_id)
+    assert client.post("/api/assignments/assignment:10/quiz-launch").status_code == 200
+    assert client.get("/api/assignments/assignment:10/quiz-info").json()["in_app"] is True
+
+    client.cookies.clear()
+    friend_id = register(client, "友人")
+    setup(db, friend_id, linked=False)  # 許可されていれば「連携がない」の400になるので、404なら運用者限定で止まっている
+    assert client.post("/api/assignments/assignment:10/quiz-launch").status_code == 404
+    quiz._info_cache.clear()
+    res = client.get("/api/assignments/assignment:10/quiz-info")
+    assert res.status_code == 200 and res.json()["in_app"] is False

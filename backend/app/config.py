@@ -33,6 +33,8 @@ class Settings(BaseSettings):
 
     # 小テストをアプリ内で受ける機能の止め弁（既定は無効。spec「将来の拡張7」）
     quiz_in_app_enabled: bool = False
+    # true の間は、運用者（管理者）だけが使える。試験が済んだら false にして全員に開く
+    quiz_in_app_admin_only: bool = True
 
     # 解答表示版（先生の目隠しを外した授業資料）。対象のコースID（カンマ区切り）。空なら何もしない
     unblock_course_ids: str = ""
