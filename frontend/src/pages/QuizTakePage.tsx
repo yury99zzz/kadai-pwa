@@ -24,7 +24,7 @@ type Phase =
   | { t: 'starting'; step: string }
   | { t: 'taking'; items: SessionItem[] }
   | { t: 'submitting' }
-  | { t: 'result'; session: QuizSessionJson | null; items: SessionItem[]; results: ItemResult[]; pending: boolean }
+  | { t: 'result'; session: QuizSessionJson | null; items: SessionItem[]; results: ItemResult[]; pending: boolean; restricted?: boolean }
 
 const SUBMITTED = new Set(['graded', 'needs_grading'])
 
@@ -82,6 +82,11 @@ export default function QuizTakePage() {
       setPhase({ t: 'result', session: null, items: itemsRef.current, results: [], pending: true })
       try {
         const r = await c.resultsAccess(psid)
+        if (r.restricted) {
+          // 先生が結果の表示を制限している。提出は済んでいる（点数も出せない）
+          setPhase({ t: 'result', session: null, items: itemsRef.current, results: [], pending: false, restricted: true })
+          return
+        }
         const session = await c.waitGraded(r.host, r.token, r.quizSessionId)
         let items = itemsRef.current
         let results: ItemResult[] = []
@@ -360,7 +365,7 @@ export default function QuizTakePage() {
   }
 
   // result
-  const { session, items, results, pending } = phase
+  const { session, items, results, pending, restricted } = phase
   const ar = session?.authoritative_result
   return (
     <>
@@ -369,7 +374,8 @@ export default function QuizTakePage() {
         <p className="muted" style={{ marginTop: 0 }}>
           提出しました
         </p>
-        {pending && !ar && <p role="status">採点しています…しばらくしてから、もう一度開いてください。</p>}
+        {restricted && <p data-testid="quiz-restricted">この小テストは、先生の設定で結果（点数や正誤）が表示されません。提出は済んでいます。</p>}
+        {pending && !ar && !restricted && <p role="status">採点しています…しばらくしてから、もう一度開いてください。</p>}
         {ar && ar.score !== null && (
           <p className="title" style={{ fontSize: 22 }} data-testid="quiz-score">
             {ar.score} / {ar.points_possible} 点

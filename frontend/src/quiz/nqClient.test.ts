@@ -168,11 +168,22 @@ describe('結果', () => {
       return json({ id: '777', status: ++n < 3 ? 'autograding' : 'graded', authoritative_result: { id: '99', score: 4, points_possible: 4, percentage: 1 } })
     })
     const r = await client.resultsAccess('555')
-    expect(r).toMatchObject({ host: QAPI, token: 'RTOKEN', quizSessionId: '777', status: 'needs_grading' })
+    expect(r).toMatchObject({ restricted: false, host: QAPI, token: 'RTOKEN', quizSessionId: '777', status: 'needs_grading' })
     const s = await client.waitGraded(r.host, r.token, r.quizSessionId)
     expect(s.status).toBe('graded')
     expect(sleeps).toEqual([2000, 2000])
     const items = await client.itemResults(r.host, r.token, r.quizSessionId, s.authoritative_result!.id)
     expect(items[0].scored_data?.correct).toBe(true)
+  })
+
+  it('先生が結果の表示を制限している小テストでは restricted（host・token が返らない）', async () => {
+    const { client } = setup(() =>
+      json({
+        attempt_history: [{ id: 1, authoritative: true, percentage: null, quiz_api_quiz_session_id: 7 }],
+        participant_session: { status: 'graded', view_permissions: { result_view_restricted: true }, can_see_results_page: false, can_see_results_items: false },
+      }),
+    )
+    const r = await client.resultsAccess('555')
+    expect(r).toMatchObject({ restricted: true, host: '', token: '', status: 'graded' })
   })
 })

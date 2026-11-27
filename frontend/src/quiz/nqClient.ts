@@ -233,15 +233,24 @@ export class NqClient {
 
   // --- 結果 ---
 
-  /** 結果用のトークン（results スコープ） */
-  async resultsAccess(psid: string): Promise<{ host: string; token: string; quizSessionId: string; status: string }> {
+  /**
+   * 結果用のトークン（results スコープ）。先生が結果の表示を制限している小テスト（`view_permissions.result_view_restricted`）では
+   * host・token が返らない（2026-11-27 に過去の8件で確認）ので、restricted: true を返す。
+   */
+  async resultsAccess(
+    psid: string,
+  ): Promise<{ restricted: boolean; host: string; token: string; quizSessionId: string; status: string }> {
     const res = await this.call(`${this.ltiOrigin}/api/participant_sessions/${encodeURIComponent(psid)}/results`, { headers: this.ltiHeaders() })
     const j = await this.json<Record<string, any>>(res, '結果の取得')
+    const status = String(j.participant_session?.status ?? '')
+    const hidden = !j.host || !j.token || j.participant_session?.view_permissions?.result_view_restricted === true
+    if (hidden) return { restricted: true, host: '', token: '', quizSessionId: String(j.quiz_api_quiz_session_id ?? ''), status }
     return {
-      host: assertAllowedOrigin(String(j.host ?? '')),
-      token: String(j.token ?? ''),
+      restricted: false,
+      host: assertAllowedOrigin(String(j.host)),
+      token: String(j.token),
       quizSessionId: String(j.quiz_api_quiz_session_id ?? ''),
-      status: String(j.participant_session?.status ?? ''),
+      status,
     }
   }
 
