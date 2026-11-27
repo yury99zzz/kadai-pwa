@@ -213,15 +213,47 @@ export function makeEntry(
   }
 }
 
-/** 提出（POST …/submit）の本文。回答した問題ぶんだけを position 順に入れる */
-export function buildSubmitBody(entries: ResponseEntry[], browserSessionId: string): {
-  session_item_responses: ResponseEntry[]
-  submission_source: string
-} {
-  return {
-    session_item_responses: [...entries].sort((a, b) => a.position - b.position),
-    submission_source: `browser_session_id:${browserSessionId}`,
-  }
+/** 提出（POST …/submit）の本文の1問ぶん。2026-11-27 の実測（taking-flow.md §12）の形に合わせる */
+export type SubmitEntry = {
+  position: number
+  itemId: string
+  userResponse: { value: ResponseValue; properties?: Record<string, unknown> }
+  clientTimestamp: number
+  quizSessionId?: string
+  id?: string
+  invalid?: true
+}
+
+/**
+ * 提出（POST …/submit）の本文。回答した問題ぶんだけを position 順に入れる。
+ * 実測では userResponse は value だけ（properties・invalid は付かない）、quizSessionId と id（<qid>_<position>）が付き、
+ * clientTimestamp は全問同じ値。properties は中身がある時だけ、invalid は true の時だけ付ける。
+ */
+export function buildSubmitBody(
+  entries: ResponseEntry[],
+  browserSessionId: string,
+  options: { quizSessionId?: string; now?: number } = {},
+): { session_item_responses: SubmitEntry[]; submission_source: string } {
+  const { quizSessionId, now } = options
+  const list = [...entries]
+    .sort((a, b) => a.position - b.position)
+    .map((e): SubmitEntry => {
+      const userResponse: SubmitEntry['userResponse'] = { value: e.userResponse.value }
+      if (Object.keys(e.userResponse.properties ?? {}).length > 0) userResponse.properties = e.userResponse.properties
+      const out: SubmitEntry = {
+        position: e.position,
+        itemId: e.itemId,
+        userResponse,
+        clientTimestamp: now ?? e.clientTimestamp,
+      }
+      if (quizSessionId) {
+        out.quizSessionId = quizSessionId
+        out.id = `${quizSessionId}_${e.position}`
+      }
+      if (e.invalid) out.invalid = true
+      return out
+    })
+  return { session_item_responses: list, submission_source: `browser_session_id:${browserSessionId}` }
 }
 
 /** 1問ずつ表示で戻れない設定の「次へ」の本文（POST …/session_item_responses/single_response_submit）。回答なしなら空 */

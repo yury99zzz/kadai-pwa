@@ -160,6 +160,7 @@ def client(db: Session, session_factory: object, world: World, monkeypatch: pyte
     register_limiter.reset()
     quiz.canvas_open_limiter.reset()
     quiz.quiz_info_limiter.reset()
+    quiz.quiz_launch_limiter.reset()
     quiz._info_cache.clear()
     db.add(Invite(code="ABC123", max_uses=10))
     db.flush()
@@ -420,3 +421,111 @@ def test_クラシッククイズの点数も自分の提出として読める(c
     # 課題として返ってくる（New Quizzes を含む）ものは、これまでどおり
     setup(db, uid, aid="assignment:99", kind="none", html_url=f"{BASE}/courses/1/assignments/99")
     assert client.get("/api/assignments/assignment:99/my-submission").json()["available"] is True
+
+
+# --- アプリ内で受ける：起動情報（受験は始めない） ---
+
+
+def test_起動情報は既定では無効(client: TestClient, db: Session) -> None:
+    uid = register_friend(client)
+    setup(db, uid)
+    assert client.post("/api/assignments/assignment:10/quiz-launch").status_code == 404
+
+
+def test_起動情報を返す_受験は始めず_ログに秘密を出さない(
+    client: TestClient, db: Session, world: World, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setattr(quiz, "get_settings", lambda: settings(quiz_in_app_enabled=True))
+    uid = register_friend(client)
+    setup(db, uid)
+    with caplog.at_level(logging.DEBUG):
+        res = client.post("/api/assignments/assignment:10/quiz-launch")
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body == {
+        "lti_origin": LTI,
+        "access_token": "LTI-ACCESS-SECRET",
+        "account_uuid": "u-1",
+        "participant_session_id": "555",
+    }
+    assert res.headers["cache-control"] == "no-store"
+    assert "LTI-ACCESS-SECRET" not in " ".join(r.getMessage() for r in caplog.records)
+    assert not any("/take" in c or "/submit" in c or "participant_sessions" in c for c in world.calls)  # 受験の開始・提出には触れない
+
+
+@pytest.mark.parametrize("kind,aid", [("classic", "assignment:10"), (None, "assignment:10"), ("new", "quiz:5")])
+def test_起動情報はNew_Quizzesの課題だけ(
+    client: TestClient, db: Session, monkeypatch: pytest.MonkeyPatch, kind: str | None, aid: str
+) -> None:
+    monkeypatch.setattr(quiz, "get_settings", lambda: settings(quiz_in_app_enabled=True))
+    uid = register_friend(client)
+    setup(db, uid, aid=aid, kind=kind)
+    assert client.post(f"/api/assignments/{aid}/quiz-launch").status_code == 404
+
+
+def test_起動情報_ロック中は409_起動の失敗は502(
+    client: TestClient, db: Session, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(quiz, "get_settings", lambda: settings(quiz_in_app_enabled=True))
+    uid = register_friend(client)
+    setup(db, uid)
+    world.launch_status = 403
+    assert client.post("/api/assignments/assignment:10/quiz-launch").status_code == 409
+    world.launch_status = 200
+    world.native_status = 500
+    assert client.post("/api/assignments/assignment:10/quiz-launch").status_code == 502
+
+
+def test_起動情報_連携がなければ400(client: TestClient, db: Session, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(quiz, "get_settings", lambda: settings(quiz_in_app_enabled=True))
+    uid = register_friend(client)
+    setup(db, uid, linked=False)
+    assert client.post("/api/assignments/assignment:10/quiz-launch").status_code == 400
+
+
+def test_起動情報_選んでいないコースは404(client: TestClient, db: Session, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(quiz, "get_settings", lambda: settings(quiz_in_app_enabled=True))
+    uid = register_friend(client)
+    setup(db, uid, selected=False)
+    assert client.post("/api/assignments/assignment:10/quiz-launch").status_code == 404
+
+
+# --- アプリ内で受けられる範囲（v1） ---
+
+
+def _info(**over: Any) -> dict:
+    base = {"kind": "new", "available": True, "time_limit_seconds": None, "access_code_required": False, "ip_restricted": False,
+            "multiple_session_detection": False, "one_at_a_time": False, "allow_backtracking": True}
+    base.update(over)
+    return base
+
+
+def test_アプリ内で受けられるのは_実測した設定だけ() -> None:
+    assert new_quizzes.in_app_support(_info()) == (True, None)
+    assert new_quizzes.in_app_support(_info(one_at_a_time=True, allow_backtracking=True)) == (True, None)
+    for over in [
+        {"time_limit_seconds": 1800},
+        {"access_code_required": True},
+        {"access_code_required": None},
+        {"ip_restricted": True},
+        {"ip_restricted": None},
+        {"multiple_session_detection": True},
+        {"multiple_session_detection": None},
+        {"one_at_a_time": True, "allow_backtracking": False},
+        {"one_at_a_time": True, "allow_backtracking": None},
+        {"kind": "classic"},
+    ]:
+        ok, reason = new_quizzes.in_app_support(_info(**over))
+        assert ok is False and reason, over
+    assert new_quizzes.in_app_support(_info(available=False)) == (False, None)
+
+
+def test_条件にin_appが付く_機能が無効なら付かない(client: TestClient, db: Session, monkeypatch: pytest.MonkeyPatch) -> None:
+    uid = register_friend(client)
+    setup(db, uid)
+    off = client.get("/api/assignments/assignment:10/quiz-info").json()
+    assert off["in_app"] is False and off["in_app_reason"] is None
+    quiz._info_cache.clear()
+    monkeypatch.setattr(quiz, "get_settings", lambda: settings(quiz_in_app_enabled=True))
+    on = client.get("/api/assignments/assignment:10/quiz-info").json()
+    assert on["in_app"] is True and on["in_app_reason"] is None

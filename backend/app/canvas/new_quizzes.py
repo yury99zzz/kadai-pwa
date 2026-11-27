@@ -147,6 +147,29 @@ def normalize_classic(detail: dict[str, Any], submission: dict[str, Any] | None)
     }
 
 
+def in_app_support(info: dict[str, Any]) -> tuple[bool, str | None]:
+    """アプリ内で受けられる小テストか（spec「将来の拡張7」の v1 の範囲）。理由は画面に出す文言。
+
+    実測した設定だけを対象にする: New Quizzes で、時間制限・アクセスコード・IP制限・複数セッション検出がなく、
+    「1問ずつで戻れない」ではないもの。条件が読めていない（None）ものは受けられない扱い。
+    """
+    if info.get("kind") != "new":
+        return False, "クラシッククイズはCanvasで受けてください"
+    if not info.get("available"):
+        return False, None
+    if info.get("time_limit_seconds"):
+        return False, "制限時間のある小テストは、アプリではまだ受けられません（Canvasで受けてください）"
+    if info.get("access_code_required") is not False:
+        return False, "アクセスコードのある（または確認できない）小テストは、アプリではまだ受けられません"
+    if info.get("ip_restricted") is not False:
+        return False, "IPアドレスの制限のある（または確認できない）小テストは、アプリではまだ受けられません"
+    if info.get("multiple_session_detection") is not False:
+        return False, "複数端末での受験を検出する（または確認できない）小テストは、アプリではまだ受けられません"
+    if info.get("one_at_a_time") and info.get("allow_backtracking") is not True:
+        return False, "1問ずつで前の問題へ戻れない小テストは、アプリではまだ受けられません"
+    return True, None
+
+
 def unavailable(kind: str, reason: str) -> dict[str, Any]:
     """条件を読めなかった時の応答（画面は「Canvasで確認してください」を出す）。"""
     return {"kind": kind, "available": False, "reason": reason}
@@ -161,21 +184,33 @@ async def fetch_classic_info(client: CanvasClient, course_id: int, quiz_id: int)
     return normalize_classic(detail, submission)
 
 
-async def fetch_new_info(
-    client: CanvasClient, course_id: int, assignment_id: int, *, http: httpx.AsyncClient | None = None
+class QuizLocked(Exception):
+    """起動できない（ロック中・期間外）。"""
+
+
+class QuizUnavailable(CanvasError):
+    """起動URLが返らないなど、この課題では起動できない。"""
+
+
+async def launch_new_quizzes(
+    client: CanvasClient, course_id: int, assignment_id: int, *, http: httpx.AsyncClient
 ) -> dict[str, Any]:
-    """New Quizzes の条件。ロック中などで起動できない時は available=False（reason=locked）。"""
+    """New Quizzes の LTI を起動して、受験用のトークンを得る（受験は始めない。提出は発生しない）。
+
+    戻り値: lti_origin・access_token（2時間）・account_uuid（X-Domain）・participant_session_id・participant_params
+    ロック中・期間外は QuizLocked、起動ページが想定と違えば CanvasError。
+    """
     try:
         res = await client._get(
             f"/api/v1/courses/{course_id}/external_tools/sessionless_launch",
             {"launch_type": "assessment", "assignment_id": assignment_id},
         )
     except (CanvasForbidden, CanvasNotFound):
-        return unavailable("new", "locked")  # 提出権限がない＝ロック中・期間外
+        raise QuizLocked from None  # 提出権限がない＝ロック中・期間外
     body = res.json()
     launch_url = body.get("url") if isinstance(body, dict) else None
     if not isinstance(launch_url, str):
-        return unavailable("new", "unavailable")
+        raise QuizUnavailable("起動URLが返らなかった")
 
     html = await client.fetch_launch_page(launch_url)
     nq, account_id = parse_launch_env(html)
@@ -196,24 +231,51 @@ async def fetch_new_info(
         raise CanvasError("jwts の応答にトークンがない")
 
     guid = str(params.get("tool_consumer_instance_guid") or "").split(":")[0]
-    own = http is None
-    http = http or httpx.AsyncClient(timeout=TIMEOUT)
     try:
         r = await http.post(
             f"{lti_origin}/api/native/launch",
             headers={"Authorization": f"Bearer {jwt}", "X-Domain": guid, "Accept": "application/json"},
             json={"params": params, "signature": nq.get("signature")},
         )
-        if r.status_code != 200:
-            raise CanvasError(f"native/launch が {r.status_code}")
-        nl = r.json()
-        entry = nl.get("entry_path") or {}
+    except httpx.HTTPError as e:
+        raise CanvasError(f"通信に失敗した: {type(e).__name__}") from e
+    if r.status_code != 200:
+        raise CanvasError(f"native/launch が {r.status_code}")
+    nl = r.json()
+    entry = nl.get("entry_path") or {}
+    psid = entry.get("resourceId")
+    token = nl.get("access_token")
+    account_uuid = (nl.get("current_user") or {}).get("account_uuid") or ""
+    if not psid or not isinstance(token, str) or not account_uuid:
+        raise CanvasError("native/launch の応答の形が想定と違う")
+    return {
+        "lti_origin": lti_origin,
+        "access_token": token,
+        "account_uuid": account_uuid,
+        "participant_session_id": str(psid),
+        "participant_params": nl.get("participant_params"),
+    }
+
+
+async def fetch_new_info(
+    client: CanvasClient, course_id: int, assignment_id: int, *, http: httpx.AsyncClient | None = None
+) -> dict[str, Any]:
+    """New Quizzes の条件。ロック中などで起動できない時は available=False（reason=locked）。"""
+    own = http is None
+    http = http or httpx.AsyncClient(timeout=TIMEOUT)
+    try:
+        try:
+            launch = await launch_new_quizzes(client, course_id, assignment_id, http=http)
+        except QuizLocked:
+            return unavailable("new", "locked")
+        except QuizUnavailable:
+            return unavailable("new", "unavailable")
         headers = {
-            "Authorization": f"Bearer {nl.get('access_token')}",
-            "X-Domain": (nl.get("current_user") or {}).get("account_uuid") or "",
+            "Authorization": f"Bearer {launch['access_token']}",
+            "X-Domain": launch["account_uuid"],
             "Accept": "application/json",
         }
-        r = await http.get(f"{lti_origin}/api/participant_sessions/{entry.get('resourceId')}", headers=headers)
+        r = await http.get(f"{launch['lti_origin']}/api/participant_sessions/{launch['participant_session_id']}", headers=headers)
         if r.status_code != 200:
             # まだ一度も受験していない課題など、受験セッションがない場合の挙動は未確認
             return unavailable("new", "unavailable")
@@ -225,7 +287,7 @@ async def fetch_new_info(
         )
         if r.status_code != 200:
             return unavailable("new", "unavailable")
-        return normalize_new(ps, r.json(), nl.get("participant_params"))
+        return normalize_new(ps, r.json(), launch["participant_params"])
     except httpx.HTTPError as e:
         raise CanvasError(f"通信に失敗した: {type(e).__name__}") from e
     finally:

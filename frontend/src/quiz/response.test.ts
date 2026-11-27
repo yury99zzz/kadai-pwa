@@ -190,10 +190,20 @@ describe('送信本文', () => {
     expect(body.session_item_responses[0]).toEqual({
       position: 1,
       itemId: '40',
-      userResponse: { value: 'choice-id', properties: {} },
+      userResponse: { value: 'choice-id' },
       clientTimestamp: 2000,
-      invalid: false,
     })
+  })
+
+  it('実測の形：quizSessionId と id が付き、clientTimestamp は全問同じ値', () => {
+    const e2 = makeEntry(s2, '3.14', { now: 1000 })
+    const e1 = makeEntry(s1, 'choice-id', { now: 2000, properties: { a: 1 } })
+    const body = buildSubmitBody([e2, e1], 'abc', { quizSessionId: '777', now: 5000 })
+    expect(body.session_item_responses).toEqual([
+      { position: 1, itemId: '40', userResponse: { value: 'choice-id', properties: { a: 1 } }, clientTimestamp: 5000, quizSessionId: '777', id: '777_1' },
+      { position: 2, itemId: '41', userResponse: { value: '3.14' }, clientTimestamp: 5000, quizSessionId: '777', id: '777_2' },
+    ])
+    expect(buildSubmitBody([makeEntry(s1, 'x', { invalid: true })], 'a').session_item_responses[0].invalid).toBe(true)
   })
 
   it('1問ずつの「次へ」は sessionItemResponse、回答なしなら空本文', () => {

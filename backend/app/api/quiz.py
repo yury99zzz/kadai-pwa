@@ -11,6 +11,7 @@ import logging
 import time
 from typing import Any
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from sqlalchemy.orm import Session
@@ -21,7 +22,7 @@ from ..config import get_settings
 from ..db import get_db
 from ..jobs.member_sync import invalidate
 from ..models import Assignment, User, UserCourse
-from ..schemas import CanvasOpenOut, QuizInfoOut
+from ..schemas import CanvasOpenOut, QuizInfoOut, QuizLaunchOut
 from ..security import RateLimiter
 from .deps import get_current_user
 from .submit import _client_factory, _own_token
@@ -32,6 +33,7 @@ router = APIRouter(prefix="/api/assignments", tags=["quiz"])
 # 直リンクの発行は1分に20回まで。受験前の条件は30回まで（Canvas への問い合わせが複数回になるため）
 canvas_open_limiter = RateLimiter(max_calls=20)
 quiz_info_limiter = RateLimiter(max_calls=30)
+quiz_launch_limiter = RateLimiter(max_calls=10)
 
 # 受験前の条件は5分間覚えておく（New Quizzes は Canvas への問い合わせが5回前後かかる）。失敗は30秒だけ
 INFO_TTL_SEC = 300
@@ -94,6 +96,15 @@ async def canvas_open(
     return CanvasOpenOut(url=url)
 
 
+def _with_in_app(info: dict[str, Any]) -> QuizInfoOut:
+    """条件に、アプリ内で受けられるかを付けて返す（機能が無効なら何も付けない）。"""
+    out = dict(info)
+    if get_settings().quiz_in_app_enabled:
+        ok, reason = new_quizzes.in_app_support(info)
+        out["in_app"], out["in_app_reason"] = ok, reason
+    return QuizInfoOut(**out)
+
+
 def _remember(key: tuple[int, str], info: dict[str, Any], ttl: int) -> None:
     if len(_info_cache) >= INFO_CACHE_MAX:
         now = time.monotonic()
@@ -124,7 +135,7 @@ async def quiz_info(
     key = (user.id, assignment_id)
     cached = _info_cache.get(key)
     if cached is not None and cached[0] > time.monotonic():
-        return QuizInfoOut(**cached[1])
+        return _with_in_app(cached[1])
 
     token, link = _own_token(db, user, settings)
     if token is None:
@@ -159,7 +170,66 @@ async def quiz_info(
         logger.warning("小テストの条件を読めなかった: user_id=%s assignment=%s: %s", user.id, assignment_id, type(e).__name__)
         info = new_quizzes.unavailable(kind, "unavailable")
         _remember(key, info, INFO_FAIL_TTL_SEC)
-        return QuizInfoOut(**info)
+        return _with_in_app(info)
 
     _remember(key, info, INFO_TTL_SEC if info.get("available") else INFO_FAIL_TTL_SEC)
-    return QuizInfoOut(**info)
+    return _with_in_app(info)
+
+
+@router.post("/{assignment_id}/quiz-launch", response_model=QuizLaunchOut)
+async def quiz_launch(
+    assignment_id: str,
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> QuizLaunchOut:
+    """アプリ内で受けるための起動情報（LTI のトークンと受験セッションのID）を返す。受験は始めない。
+
+    Canvas に触る部分（起動 → jwts → native/launch）だけをここで行い、以降は画面から直接クイズのAPIを呼ぶ
+    （クイズ側から見る IP が本人の IP になる）。トークンは保存もログ出力もしない。
+    """
+    settings = get_settings()
+    if not settings.quiz_in_app_enabled:
+        raise HTTPException(status_code=404, detail="この機能は無効です")
+    quiz_launch_limiter.check(f"user:{user.id}")
+    assignment = _own_assignment(db, user, assignment_id)
+    if assignment.quiz_kind != "new":
+        raise HTTPException(status_code=404, detail="New Quizzes の小テストではありません")
+    prefix, _, canvas_id = assignment_id.partition(":")
+    if prefix != "assignment" or not canvas_id.isdigit():
+        raise HTTPException(status_code=404, detail="New Quizzes の小テストではありません")
+
+    token, link = _own_token(db, user, settings)
+    if token is None:
+        await run_in_threadpool(db.commit)
+        raise _no_token()
+    response.headers["Cache-Control"] = "no-store"
+
+    http = getattr(request.app.state, "quiz_http", None)
+    own = http is None
+    http = http or httpx.AsyncClient(timeout=new_quizzes.TIMEOUT)
+    try:
+        async with _client_factory(request)(settings.canvas_base_url_clean, token, priority=True) as client:
+            launch = await new_quizzes.launch_new_quizzes(client, assignment.course_id, int(canvas_id), http=http)
+    except new_quizzes.QuizLocked:
+        raise HTTPException(status_code=409, detail="まだ受けられない時期（または期間外）です") from None
+    except CanvasAuthError:
+        if link is not None:
+            invalidate(link, "401：トークンが無効（小テストの起動時）")
+            await run_in_threadpool(db.commit)
+        raise HTTPException(status_code=400, detail="Canvasとの連携が切れています。設定から連携し直してください") from None
+    except CanvasError as e:
+        logger.warning("小テストを起動できなかった: user_id=%s assignment=%s: %s", user.id, assignment_id, type(e).__name__)
+        raise HTTPException(status_code=502, detail="小テストを起動できませんでした。Canvasで受けてください") from None
+    finally:
+        if own:
+            await http.aclose()
+
+    logger.info("小テストの起動情報を発行した: user_id=%s assignment=%s", user.id, assignment_id)  # トークンは出さない
+    return QuizLaunchOut(
+        lti_origin=launch["lti_origin"],
+        access_token=launch["access_token"],
+        account_uuid=launch["account_uuid"],
+        participant_session_id=launch["participant_session_id"],
+    )

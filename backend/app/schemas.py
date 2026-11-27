@@ -466,6 +466,9 @@ class QuizInfoOut(BaseModel):
     # IP 制限の有無だけ（許可されているかはサーバーから見た値で、本人の端末とは別なので出さない）
     ip_restricted: bool | None = None
     multiple_session_detection: bool | None = None
+    # アプリ内で受けられるか（機能が有効で、v1 の対象の設定の時だけ true）。受けられない理由は in_app_reason（画面に出す文言）
+    in_app: bool = False
+    in_app_reason: str | None = None
 
 
 class CanvasOpenOut(BaseModel):
@@ -534,3 +537,15 @@ class ScheduleOut(BaseModel):
     last_error: str | None = None
     finished_at: datetime | None = None
     file_names: list[str] = []
+
+
+class QuizLaunchOut(BaseModel):
+    """アプリ内で小テストを受けるための起動情報。トークンを含むので保存・ログ出力しない（no-store）。
+
+    受験は始まっていない（受験の開始は画面が PATCH を呼んだ時）。
+    """
+
+    lti_origin: str
+    access_token: str
+    account_uuid: str
+    participant_session_id: str
