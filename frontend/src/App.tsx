@@ -6,6 +6,7 @@ import NotifyBanner from './NotifyBanner'
 import { refreshPushSubscription } from './push'
 import AdminPage from './pages/AdminPage'
 import AssignmentDetailPage from './pages/AssignmentDetailPage'
+import QuizTakePage from './pages/QuizTakePage'
 import CoursesPage from './pages/CoursesPage'
 import MaterialsPage from './pages/MaterialsPage'
 import HomePage from './pages/HomePage'
@@ -167,6 +168,7 @@ export default function App() {
         <Routes>
           <Route path="/" element={<HomePage />} />
           <Route path="/a/:id" element={<AssignmentDetailPage />} />
+          <Route path="/a/:id/take" element={<QuizTakePage />} />
           <Route path="/courses" element={<CoursesPage />} />
           <Route path="/timetable" element={<TimetablePage />} />
           <Route path="/syllabus" element={<SyllabusPage />} />

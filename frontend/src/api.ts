@@ -153,6 +153,17 @@ export type QuizInfo = {
   // IP 制限の有無だけ（許可されているかは、サーバーから見た値で本人の端末とは別なので出さない）
   ip_restricted: boolean | null
   multiple_session_detection: boolean | null
+  // アプリ内で受けられるか（機能が有効で、対象の設定の時だけ true）。受けられない理由は in_app_reason
+  in_app?: boolean
+  in_app_reason?: string | null
+}
+
+// アプリ内で受けるための起動情報（トークンを含む。保存しない）
+export type QuizLaunch = {
+  lti_origin: string
+  access_token: string
+  account_uuid: string
+  participant_session_id: string
 }
 
 export type AssignmentDetail = Assignment & { description: string | null }
@@ -540,6 +551,10 @@ export const api = {
     request<MySubmission>(`/api/assignments/${encodeURIComponent(id)}/my-submission`),
 
   quizInfo: (id: string) => request<QuizInfo>(`/api/assignments/${encodeURIComponent(id)}/quiz-info`),
+
+  // アプリ内で受けるための起動情報。受験は始まらない。トークンを含むので保存しない
+  quizLaunch: (id: string) =>
+    request<QuizLaunch>(`/api/assignments/${encodeURIComponent(id)}/quiz-launch`, { method: 'POST' }),
 
   // ログイン済みの直リンク（SSOを通らない）。1回限り・短時間で切れる。保存しない
   canvasOpen: (id: string) =>

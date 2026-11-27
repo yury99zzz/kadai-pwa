@@ -1,0 +1,399 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useNavigate, useParams } from 'react-router-dom'
+
+import { api, type AssignmentDetail, type QuizInfo } from './../api'
+import { NqClient, NqError, type ItemResult, type ParticipantInfo, type QuizSessionJson } from './../quiz/nqClient'
+import QuestionView from './../quiz/QuestionView'
+import { buildSubmitBody, makeEntry, unansweredNumbers } from './../quiz/response'
+import { clearDraft, initialEntries, loadDraft, saveDraft, unsupportedItems } from './../quiz/takeSupport'
+import type { ResponseEntry, ResponseValue, SessionItem } from './../quiz/types'
+import { attemptsText, infoRows } from './../quizInfo'
+
+// 小テスト（New Quizzes）をアプリで受ける画面。spec「将来の拡張7」。
+// - 受験の開始（PATCH）は取り消せない。開始前に確認を取り、本人が押した時だけ始める
+// - 提出も取り消せない。提出前に未回答を出して確認する
+// - 通信は、サーバーから受け取った LTI のトークンで、ブラウザから直接クイズ側へ行う（トークンはメモリだけ）
+
+type Take = { host: string; token: string; qid: string }
+
+type Phase =
+  | { t: 'loading' }
+  | { t: 'error'; message: string }
+  | { t: 'ready'; info: QuizInfo; p: ParticipantInfo }
+  | { t: 'starting'; step: string }
+  | { t: 'taking'; items: SessionItem[] }
+  | { t: 'submitting' }
+  | { t: 'result'; session: QuizSessionJson | null; items: SessionItem[]; results: ItemResult[]; pending: boolean }
+
+const SUBMITTED = new Set(['graded', 'needs_grading'])
+
+function browserSessionId(): string {
+  const key = 'nq-browser-session'
+  let v = sessionStorage.getItem(key)
+  if (!v) {
+    v = crypto.randomUUID()
+    sessionStorage.setItem(key, v)
+  }
+  return v
+}
+
+function messageOf(e: unknown, fallback: string): string {
+  return e instanceof Error ? e.message : fallback
+}
+
+export default function QuizTakePage() {
+  const { id = '' } = useParams()
+  const navigate = useNavigate()
+  const [item, setItem] = useState<AssignmentDetail | null>(null)
+  const [phase, setPhase] = useState<Phase>({ t: 'loading' })
+  const [entries, setEntries] = useState<Record<number, ResponseEntry>>({})
+  const [understood, setUnderstood] = useState(false)
+  const [confirmSubmit, setConfirmSubmit] = useState(false)
+  const [notice, setNotice] = useState<string | null>(null)
+  const client = useRef<NqClient | null>(null)
+  const take = useRef<Take | null>(null)
+  const itemsRef = useRef<SessionItem[]>([])
+  const psidRef = useRef('')
+
+  const canvasBase = useMemo(() => {
+    try {
+      return item?.html_url ? new URL(item.html_url).origin : ''
+    } catch {
+      return ''
+    }
+  }, [item])
+
+  const openInCanvas = useCallback(async () => {
+    const w = window.open('', '_blank')
+    if (w) w.opener = null
+    try {
+      const { url } = await api.canvasOpen(id)
+      if (w) w.location.href = url
+    } catch {
+      if (w && item?.html_url) w.location.href = item.html_url
+      else w?.close()
+    }
+  }, [id, item])
+
+  // --- 結果 ---
+  const showResult = useCallback(
+    async (c: NqClient, psid: string) => {
+      setPhase({ t: 'result', session: null, items: itemsRef.current, results: [], pending: true })
+      try {
+        const r = await c.resultsAccess(psid)
+        const session = await c.waitGraded(r.host, r.token, r.quizSessionId)
+        let items = itemsRef.current
+        let results: ItemResult[] = []
+        if (SUBMITTED.has(session.status)) {
+          try {
+            if (items.length === 0) items = await c.sessionItems(r.host, r.token, r.quizSessionId)
+            const rid = session.authoritative_result?.id
+            if (rid) results = await c.itemResults(r.host, r.token, r.quizSessionId, rid)
+          } catch {
+            /* 点数だけは出す */
+          }
+        }
+        setPhase({ t: 'result', session, items, results, pending: session.status !== 'graded' })
+      } catch (e) {
+        setPhase({ t: 'error', message: `結果を読めませんでした（提出は済んでいます）。${messageOf(e, '')}` })
+      }
+    },
+    [],
+  )
+
+  // --- 最初の読み込み：条件と受験セッションの状態だけ読む。受験は始めない ---
+  useEffect(() => {
+    let alive = true
+    void (async () => {
+      try {
+        const [it, info] = await Promise.all([api.assignment(id), api.quizInfo(id)])
+        if (!alive) return
+        setItem(it)
+        if (!info.in_app) {
+          setPhase({ t: 'error', message: info.in_app_reason || 'この小テストは、アプリではまだ受けられません。Canvasで受けてください。' })
+          return
+        }
+        const launch = await api.quizLaunch(id)
+        if (!alive) return
+        const c = new NqClient({ ltiOrigin: launch.lti_origin, accessToken: launch.access_token, accountUuid: launch.account_uuid })
+        client.current = c
+        psidRef.current = launch.participant_session_id
+        const p = await c.participantSession(launch.participant_session_id)
+        if (!alive) return
+        if (SUBMITTED.has(p.status)) {
+          await showResult(c, launch.participant_session_id)
+          return
+        }
+        setPhase({ t: 'ready', info, p })
+      } catch (e) {
+        if (alive) setPhase({ t: 'error', message: messageOf(e, '読み込めませんでした') })
+      }
+    })()
+    return () => {
+      alive = false
+    }
+  }, [id, showResult])
+
+  // 受験中にページを離れようとしたら確認（下書きはこの端末に残る）
+  useEffect(() => {
+    if (phase.t !== 'taking' && phase.t !== 'submitting') return
+    const h = (e: BeforeUnloadEvent) => {
+      e.preventDefault()
+    }
+    window.addEventListener('beforeunload', h)
+    return () => window.removeEventListener('beforeunload', h)
+  }, [phase.t])
+
+  // --- 開始（取り消せない） ---
+  async function start() {
+    const c = client.current
+    if (!c || phase.t !== 'ready') return
+    setNotice(null)
+    setPhase({ t: 'starting', step: '受験を開始しています…' })
+    try {
+      const psid = psidRef.current
+      await c.start(psid)
+      setPhase({ t: 'starting', step: '問題を準備しています…' })
+      const tk = await c.take(psid)
+      await c.quizTake(tk.host, tk.token, tk.quizSessionId)
+      await c.waitReady(tk.host, tk.token, tk.quizSessionId)
+      const items = await c.sessionItems(tk.host, tk.token, tk.quizSessionId)
+      const resume = await c.resumeData(tk.host, tk.token, tk.quizSessionId).catch(() => new Map<number, unknown>())
+      take.current = { host: tk.host, token: tk.token, qid: tk.quizSessionId }
+      itemsRef.current = items
+      setEntries(initialEntries(items, resume, loadDraft(localStorage, tk.quizSessionId)))
+      setPhase({ t: 'taking', items })
+    } catch (e) {
+      // 開始してしまっていても、Canvas で再開できる
+      setPhase({
+        t: 'error',
+        message: `${messageOf(e, '受験を始められませんでした')}　受験を開始していた場合は、Canvasで続きを受けられます（回数は戻りません）。`,
+      })
+    }
+  }
+
+  function onChange(si: SessionItem, v: ResponseValue) {
+    setEntries((prev) => {
+      const next = { ...prev, [si.position]: makeEntry(si, v) }
+      if (take.current) saveDraft(localStorage, take.current.qid, next)
+      return next
+    })
+  }
+
+  // --- 提出（取り消せない） ---
+  async function submit() {
+    const c = client.current
+    const tk = take.current
+    if (!c || !tk || phase.t !== 'taking') return
+    setConfirmSubmit(false)
+    setNotice(null)
+    const items = phase.items
+    setPhase({ t: 'submitting' })
+    try {
+      await c.submit(tk.host, tk.token, tk.qid, Object.values(entries), browserSessionId())
+    } catch (e) {
+      if (e instanceof NqError && e.kind === 'already_submitted') {
+        // すでに提出済み。結果へ
+      } else {
+        // 答えは残したまま、もう一度押せる
+        setPhase({ t: 'taking', items })
+        setNotice(`${messageOf(e, '提出できませんでした')}　答えはこの画面に残っています。もう一度提出できます。`)
+        return
+      }
+    }
+    clearDraft(localStorage, tk.qid)
+    await c.finish(psidRef.current).catch(() => undefined) // 確定に失敗しても答えは提出済み
+    await showResult(c, psidRef.current)
+  }
+
+  // --- 画面 ---
+  const header = (
+    <header className="top">
+      <button onClick={() => navigate(`/a/${encodeURIComponent(id)}`)}>← 戻る</button>
+      <h1>{item ? item.title : '小テスト'}</h1>
+    </header>
+  )
+
+  if (phase.t === 'loading') {
+    return (
+      <>
+        {header}
+        <p className="muted">条件を確認しています…</p>
+      </>
+    )
+  }
+
+  if (phase.t === 'error') {
+    return (
+      <>
+        {header}
+        <div className="card">
+          <p className="error" style={{ marginTop: 0 }}>
+            {phase.message}
+          </p>
+          <div className="btn-row" style={{ marginBottom: 0 }}>
+            <button className="primary" onClick={() => void openInCanvas()}>
+              Canvasで開く（ログイン不要）
+            </button>
+          </div>
+        </div>
+      </>
+    )
+  }
+
+  if (phase.t === 'starting' || phase.t === 'submitting') {
+    return (
+      <>
+        {header}
+        <p className="muted" role="status">
+          {phase.t === 'starting' ? phase.step : '提出しています…画面を閉じないでください。'}
+        </p>
+      </>
+    )
+  }
+
+  if (phase.t === 'ready') {
+    const { info, p } = phase
+    const inProgress = p.status === 'in_progress'
+    const used = p.completedAttempts ?? 0
+    const noAttemptsLeft = !inProgress && p.maxAttempts !== null && used >= p.maxAttempts
+    return (
+      <>
+        {header}
+        <div className="card" data-testid="quiz-ready">
+          <p className="muted" style={{ marginTop: 0 }}>
+            小テスト（New Quizzes）をこのアプリで受けます
+          </p>
+          {infoRows(info).map((r) => (
+            <div className="row" key={r.label}>
+              <label>{r.label}</label>
+              <span>{r.value}</span>
+            </div>
+          ))}
+          {noAttemptsLeft ? (
+            <p className="notice">受験できる回数を使い切っています。</p>
+          ) : (
+            <>
+              <div className="error" role="alert">
+                <p style={{ margin: 0 }}>
+                  {inProgress ? '受験は進行中です。再開できます。' : `開始すると、受験回数（${attemptsText(info.attempts)}）のうち1回分が使われます。取り消せません。`}
+                </p>
+                <p style={{ margin: '6px 0 0' }}>
+                  提出も取り消せません。このアプリは、受験中の画面の切り替えなどをCanvas側に送りません。
+                  アプリで答えられない形式の問題があった場合は、Canvasで続きを受けてください（使った回数は戻りません）。
+                </p>
+              </div>
+              <label className="row" style={{ cursor: 'pointer' }}>
+                <input type="checkbox" checked={understood} onChange={(e) => setUnderstood(e.target.checked)} />
+                <span>上の内容を理解して、{inProgress ? '再開' : '開始'}します</span>
+              </label>
+              <div className="btn-row" style={{ marginBottom: 0 }}>
+                <button className="primary" disabled={!understood} onClick={() => void start()}>
+                  {inProgress ? '再開する' : '受験を開始する'}
+                </button>
+                <button onClick={() => void openInCanvas()}>Canvasで受ける</button>
+              </div>
+            </>
+          )}
+        </div>
+      </>
+    )
+  }
+
+  if (phase.t === 'taking') {
+    const items = phase.items
+    const list = Object.values(entries)
+    const missing = unansweredNumbers(items, list)
+    const unsupported = unsupportedItems(items)
+    const body = buildSubmitBody(list, browserSessionId(), { quizSessionId: take.current?.qid })
+    return (
+      <>
+        {header}
+        {notice && <div className="notice">{notice}</div>}
+        {unsupported.length > 0 && (
+          <div className="error" role="alert">
+            問{unsupported.map((s) => s.question_number).join('、')}は、アプリではまだ答えられない形式です。このアプリでは提出できません。
+            Canvasで続きを受けてください（使った回数は戻りません）。
+            <div className="btn-row" style={{ marginBottom: 0 }}>
+              <button onClick={() => void openInCanvas()}>Canvasで開く（ログイン不要）</button>
+            </div>
+          </div>
+        )}
+        {items.map((si) => (
+          <QuestionView
+            key={si.position}
+            sessionItem={si}
+            value={entries[si.position]?.userResponse.value}
+            canvasBase={canvasBase}
+            onChange={(v) => onChange(si, v)}
+            onOpenInCanvas={() => void openInCanvas()}
+          />
+        ))}
+        <div className="card" data-testid="quiz-summary">
+          <p style={{ marginTop: 0 }}>
+            回答済み：{items.length - missing.length} / {items.length}
+            {missing.length > 0 && <span className="muted">（未回答：問{missing.join('、')}）</span>}
+          </p>
+          <p className="muted" style={{ fontSize: 13 }}>
+            答えはこの端末に自動で保存されます（閉じても、同じ端末で再開すれば戻ります）。提出するまでサーバーには送られません。
+          </p>
+          {!confirmSubmit ? (
+            <button className="primary" disabled={unsupported.length > 0 || body.session_item_responses.length === 0} onClick={() => setConfirmSubmit(true)}>
+              提出する…
+            </button>
+          ) : (
+            <div className="error" role="alertdialog" aria-label="提出の確認">
+              <p style={{ margin: 0 }}>提出すると、答えは変えられません。提出しますか？</p>
+              {missing.length > 0 && <p style={{ margin: '6px 0 0' }}>未回答の問題があります：問{missing.join('、')}</p>}
+              <div className="btn-row" style={{ marginBottom: 0 }}>
+                <button className="primary" onClick={() => void submit()}>
+                  提出する（取り消せません）
+                </button>
+                <button onClick={() => setConfirmSubmit(false)}>戻る</button>
+              </div>
+            </div>
+          )}
+        </div>
+      </>
+    )
+  }
+
+  // result
+  const { session, items, results, pending } = phase
+  const ar = session?.authoritative_result
+  return (
+    <>
+      {header}
+      <div className="card" data-testid="quiz-result">
+        <p className="muted" style={{ marginTop: 0 }}>
+          提出しました
+        </p>
+        {pending && !ar && <p role="status">採点しています…しばらくしてから、もう一度開いてください。</p>}
+        {ar && ar.score !== null && (
+          <p className="title" style={{ fontSize: 22 }} data-testid="quiz-score">
+            {ar.score} / {ar.points_possible} 点
+            {typeof ar.percentage === 'number' && <span className="muted">（{Math.round(ar.percentage * 100)}%）</span>}
+          </p>
+        )}
+        {results.length > 0 && (
+          <ul style={{ listStyle: 'none', padding: 0 }}>
+            {[...results]
+              .sort((a, b) => a.position - b.position)
+              .map((r) => {
+                const q = items.find((s) => s.position === r.position)
+                const ok = r.scored_data?.correct
+                return (
+                  <li key={r.position} data-testid={`quiz-result-${r.position}`}>
+                    {ok === true ? '✓' : ok === false ? '✗' : '・'} 問{q?.question_number ?? r.position}：{r.score ?? '—'} / {r.points_possible ?? '—'} 点
+                  </li>
+                )
+              })}
+          </ul>
+        )}
+        <div className="btn-row" style={{ marginBottom: 0 }}>
+          <button onClick={() => void openInCanvas()}>Canvasで結果を見る</button>
+        </div>
+      </div>
+    </>
+  )
+}

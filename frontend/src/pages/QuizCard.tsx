@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 
 import { api, type AssignmentDetail, type QuizInfo } from './../api'
 import { infoRows, unavailableText, warnings } from './../quizInfo'
@@ -10,6 +11,7 @@ export default function QuizCard({ item }: { item: AssignmentDetail }) {
   const [loadFailed, setLoadFailed] = useState(false)
   const [opening, setOpening] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
+  const navigate = useNavigate()
 
   useEffect(() => {
     if (!item.quiz_kind) return
@@ -78,8 +80,14 @@ export default function QuizCard({ item }: { item: AssignmentDetail }) {
       {info && !info.available && <p className="muted">{unavailableText(info)}</p>}
 
       {notice && <div className="notice">{notice}</div>}
+      {info && info.in_app === false && info.in_app_reason && <p className="muted">{info.in_app_reason}</p>}
       <div className="btn-row" style={{ marginBottom: 0 }}>
-        <button className="primary" disabled={opening} onClick={() => void openInCanvas()}>
+        {info?.in_app && (
+          <button className="primary" onClick={() => navigate(`/a/${encodeURIComponent(item.id)}/take`)}>
+            アプリで受ける
+          </button>
+        )}
+        <button className={info?.in_app ? '' : 'primary'} disabled={opening} onClick={() => void openInCanvas()}>
           {opening ? '開いています…' : '小テストをCanvasで開く（ログイン不要）'}
         </button>
       </div>
