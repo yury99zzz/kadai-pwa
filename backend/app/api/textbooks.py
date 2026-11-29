@@ -15,6 +15,7 @@ from ..config import get_settings
 from ..models import User
 from ..security import RateLimiter
 from ..textbook_answers import SCIENCE_ENGLISH_ANSWERS, SCIENCE_ENGLISH_TITLE
+from ..textbook_vocab import SCIENCE_ENGLISH_VOCAB, VOCAB_LABEL
 from .deps import get_current_user
 from .materials import _disposition
 
@@ -55,7 +56,11 @@ def get_textbook_answers(
     textbooks_limiter.check(f"user:{user.id}")
     response.headers["Cache-Control"] = "private, no-store"
     if name == SCIENCE_ENGLISH_TITLE and name in _listing():
-        return SCIENCE_ENGLISH_ANSWERS
+        # 練習問題の解答例に、本文ページの単語の意味を足して返す
+        merged = {page: dict(groups) for page, groups in SCIENCE_ENGLISH_ANSWERS.items()}
+        for page, words in SCIENCE_ENGLISH_VOCAB.items():
+            merged.setdefault(page, {})[VOCAB_LABEL] = words
+        return merged
     return {}
 
 
