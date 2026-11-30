@@ -284,8 +284,8 @@ def collect_mismatch(db: Session, user: User, now: datetime) -> list[Candidate]:
         )
     ).all()
     out: list[Candidate] = []
-    for assignment, course, state in rows:
-        if not canvas_unsubmitted(db, user, assignment, state):
+    for assignment, course, ua_state in rows:
+        if not canvas_unsubmitted(db, user, assignment, ua_state):
             continue
         if _already(db, user.id, assignment.id, "mismatch", assignment.due_at) is not None:
             continue

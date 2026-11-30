@@ -138,7 +138,7 @@ def test_深夜が明ける前に締切なら保留しない() -> None:
 
 
 def test_一番締切に近い段階だけ送る(world) -> None:
-    db, user = world["db"], world["user"]
+    db = world["db"]
     due = jst(2026, 9, 29, 12)
     add_assignment(db, due_at=due)
 

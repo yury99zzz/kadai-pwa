@@ -16,7 +16,6 @@ from sqlalchemy.orm import Session
 from app.api import materials as materials_api
 from app.api import submit as submit_api
 from app.canvas.client import CanvasError, CanvasForbidden
-from app.canvas.token_crypto import encrypt_token
 from app.config import Settings
 from app.db import get_db
 from app.jobs import material_backup as job

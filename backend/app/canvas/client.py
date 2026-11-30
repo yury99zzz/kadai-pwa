@@ -9,7 +9,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import logging
 import re
 from urllib.parse import quote, urlsplit

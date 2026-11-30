@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 
 from app.api import quiz
 from app.api.deps import get_current_user
-from app.canvas.client import CanvasClient, CanvasRateLimited, CanvasError
+from app.canvas.client import CanvasClient, CanvasRateLimited
 from app.canvas.quiz_results import ResultReader
 from app.canvas.token_crypto import encrypt_token
 from app.config import Settings

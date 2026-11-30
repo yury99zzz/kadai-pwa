@@ -21,7 +21,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from sqlalchemy.orm import Session
 
-from app.config import Settings, get_settings
+from app.config import Settings
 from app.models import PushSubscription, User
 from app.push import TAG_FEEDBACK, TAG_REMINDER, send_to_user
 
