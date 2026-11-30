@@ -118,7 +118,7 @@ export class NqClient {
     if (s === 401) return new NqError(`${what}：認証が切れました。もう一度開き直してください`, 'unauthorized', s)
     if (s === 403) return new NqError(`${what}：権限がありません`, 'forbidden', s)
     if (s === 409) return new NqError(`${what}：いまは受けられません（別の受験が進行中の可能性があります）`, 'conflict', s)
-    if (s === 422) return new NqError(`${what}：すでに提出されています`, 'already_submitted', s)
+    if (s === 422) return new NqError(`${what}：要求が受け付けられませんでした。提出状態を確認してください`, 'other', s)
     return new NqError(`${what}に失敗しました（${s}）`, 'other', s)
   }
 

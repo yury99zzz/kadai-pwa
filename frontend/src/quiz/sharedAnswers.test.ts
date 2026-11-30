@@ -11,6 +11,23 @@ const catalog = (): SharedAnswers => ({ all_correct_detected: true, conflicts: 0
 })
 
 describe('shared answer matching', () => {
+  it('matches image signature changes but rejects different files, content parameters and conflicting verified answers', () => {
+    const source = question()
+    source.item.item_body = '<img src="https://a.cloudfront.net/file1?Signature=old&amp;Expires=1&amp;version=2">'
+    const target = structuredClone(source)
+    target.item.item_body = target.item.item_body.replace('old', 'new').replace('Expires=1', 'Expires=2')
+    const shared = catalog()
+    shared.answers[0].identity = answerIdentity(source)
+    expect(findSharedAnswer(target, shared)?.response).toBe('b')
+    const conflict = structuredClone(shared.answers[0])
+    conflict.response = 'a'
+    shared.answers.push(conflict)
+    expect(findSharedAnswer(target, shared)).toBeUndefined()
+    shared.answers.pop()
+    for (const body of [target.item.item_body.replace('file1', 'file2'), target.item.item_body.replace('version=2', 'version=3')]) {
+      expect(findSharedAnswer({ ...target, item: { ...target.item, item_body: body } }, shared)).toBeUndefined()
+    }
+  })
   it('collapses only display duplicates with the same original image, without changing submission matching', () => {
     const first = catalog().answers[0]
     first.identity.body = '<p>Question</p><img src="https://example.org/a?token=1" data-old-link="/courses/1/files/2/preview">'

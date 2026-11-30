@@ -12,10 +12,12 @@ const ALLOWED_ATTRS: Record<string, Set<string>> = {
   IMG: new Set(['src', 'alt', 'title']),
 }
 
-function isSafeUrl(value: string): boolean {
-  const v = value.trim().toLowerCase()
-  if (v.startsWith('javascript:') || v.startsWith('data:') || v.startsWith('vbscript:')) return false
-  return true
+export function isSafeUrl(value: string, image = false): boolean {
+  if (/[\u0000-\u001f\u007f]/.test(value)) return false
+  try {
+    const url = new URL(value, 'https://relative.invalid/')
+    return (image ? ['https:', 'http:'] : ['https:', 'http:', 'mailto:', 'tel:']).includes(url.protocol)
+  } catch { return false }
 }
 
 export function sanitizeHtml(html: string): string {
@@ -32,7 +34,7 @@ export function sanitizeHtml(html: string): string {
       }
       for (const attr of Array.from(child.attributes)) {
         const allowed = ALLOWED_ATTRS[child.tagName]
-        if (!allowed?.has(attr.name.toLowerCase()) || !isSafeUrl(attr.value)) {
+        if (!allowed?.has(attr.name.toLowerCase()) || (['href', 'src'].includes(attr.name.toLowerCase()) && !isSafeUrl(attr.value, child.tagName === 'IMG'))) {
           child.removeAttribute(attr.name)
         }
       }

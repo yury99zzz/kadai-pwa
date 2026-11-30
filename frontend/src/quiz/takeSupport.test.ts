@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { clearDraft, initialEntries, loadDraft, saveDraft, unsupportedItems } from './takeSupport'
+import { clearDraft, draftConflicts, initialEntries, loadDraft, saveDraft, unsupportedItems } from './takeSupport'
 import { makeEntry } from './response'
 import type { SessionItem } from './types'
 
@@ -26,11 +26,14 @@ describe('下書き', () => {
   it('保存して読み戻せる。別のセッションのものは読まない。消せる', () => {
     const st = memory()
     const s1 = si('choice', 1)
-    saveDraft(st, '777', { 1: makeEntry(s1, 'c-1') })
-    expect(loadDraft(st, '777')).toEqual({ 1: 'c-1' })
+    saveDraft(st, '777', { 1: makeEntry(s1, 'c-1') }, [s1])
+    expect(loadDraft(st, '777', [s1])).toEqual({ 1: 'c-1' })
     expect(loadDraft(st, '888')).toEqual({})
+    expect(loadDraft(st, '777', [{ ...s1, stimulus: { body: 'changed' } }])).toEqual({})
+    st.setItem('quizdraft:legacy', JSON.stringify({ 1: 'a' }))
+    expect(loadDraft(st, 'legacy', [s1])).toEqual({})
     clearDraft(st, '777')
-    expect(loadDraft(st, '777')).toEqual({})
+    expect(loadDraft(st, '777', [s1])).toEqual({})
   })
 
   it('壊れた下書きは空として扱う（例外にしない）', () => {
@@ -41,7 +44,7 @@ describe('下書き', () => {
 
   it('下書きにトークンらしい文字列を入れない（値だけを保存する）', () => {
     const st = memory()
-    saveDraft(st, '777', { 1: makeEntry(si('choice', 1), 'c-1') })
+    saveDraft(st, '777', { 1: makeEntry(si('choice', 1), 'c-1') }, [si('choice', 1)])
     expect([...st.m.values()].join('')).not.toMatch(/token|authorization/i)
   })
 })
@@ -58,5 +61,7 @@ describe('initialEntries', () => {
     expect(Object.keys(e).sort()).toEqual(['1', '2'])
     expect(e[1].userResponse.value).toBe('server-1')
     expect(e[2].userResponse.value).toBe('2.5')
+    expect(draftConflicts(resume, { 2: '2.5' })).toBe(true)
+    expect(draftConflicts(resume, { 2: '1.5' })).toBe(false)
   })
 })

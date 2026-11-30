@@ -55,8 +55,35 @@ export function displayAnswers(answers: SharedAnswer[]): SharedAnswer[] {
 }
 
 export function findSharedAnswer(item: SessionItem, shared: SharedAnswers | null): SharedAnswer | undefined {
-  const identity = canonical(answerIdentity(item))
-  return shared?.answers.find((a) => canonical(a.identity) === identity)
+  const identity = matchingIdentity(answerIdentity(item))
+  const matches = shared?.answers.filter((a) => matchingIdentity(a.identity) === identity) ?? []
+  const verified = matches.filter(a => a.response !== null)
+  const candidates = verified.length ? verified : matches
+  if (new Set(candidates.map(a => canonical({ response: a.response, lines: a.lines }))).size !== 1) return undefined
+  return candidates[0]
+}
+
+/** 画像の配信先・パスを維持し、既知の署名パラメータだけを除外する。元リンク属性だけでは同一視しない。 */
+export function matchingIdentity(identity: AnswerIdentity): string {
+  const normalize = (value: unknown): unknown => {
+    if (Array.isArray(value)) return value.map(normalize)
+    if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, normalize(v)]))
+    if (typeof value !== 'string') return value
+    return value.replace(/<img\b[^>]*>/gi, tag => tag.replace(/\bsrc=(["'])(.*?)\1/i, (attr, quote, src) => {
+      try {
+        const url = new URL(src.replace(/&amp;/g, '&'))
+        if (url.protocol !== 'https:') return attr
+        let keys: string[] = []
+        if (url.hostname.endsWith('.cloudfront.net')) keys = ['Signature', 'Policy', 'Key-Pair-Id', 'Expires']
+        if (url.hostname.endsWith('.instructure.com') && /\/files\/\d+(?:\/|$)/.test(url.pathname)) keys = ['verifier', 'download_frd']
+        if (!keys.some(k => url.searchParams.has(k))) return attr
+        keys.forEach(k => url.searchParams.delete(k))
+        url.searchParams.sort()
+        return `src=${quote}${url.toString()}${quote}`
+      } catch { return attr }
+    }))
+  }
+  return canonical(normalize(identity))
 }
 
 export function sharedEntries(items: SessionItem[], shared: SharedAnswers | null): ResponseEntry[] | null {

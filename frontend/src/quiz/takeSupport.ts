@@ -1,6 +1,7 @@
 // アプリ内受験の補助（純粋な関数）。対応形式の判定と、端末の下書き（localStorage）。
 // 下書きはこの端末にだけ残る。サーバーへの自動保存はしない（spec「将来の拡張7」）。
 
+import { answerIdentity, canonical } from './sharedAnswers'
 import { makeEntry, slugOf } from './response'
 import { SLUG, type ResponseEntry, type ResponseValue, type SessionItem } from './types'
 
@@ -33,27 +34,29 @@ export function draftKey(quizSessionId: string): string {
 
 type StorageLike = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
 
-export function loadDraft(storage: StorageLike, quizSessionId: string): Record<number, ResponseValue> {
+export function loadDraft(storage: StorageLike, quizSessionId: string, items: SessionItem[] = []): Record<number, ResponseValue> {
   try {
-    const raw = storage.getItem(draftKey(quizSessionId))
-    if (!raw) return {}
-    const j = JSON.parse(raw) as Record<string, ResponseValue>
+    const j = JSON.parse(storage.getItem(draftKey(quizSessionId)) ?? 'null')
+    if (j?.version !== 2 || !Array.isArray(j.entries)) return {}
     const out: Record<number, ResponseValue> = {}
-    for (const [k, v] of Object.entries(j)) if (/^\d+$/.test(k)) out[Number(k)] = v
+    for (const item of items) {
+      const entry = j.entries.find((e: { position: number; identity: string }) => e.position === item.position && e.identity === canonical(answerIdentity(item)))
+      if (entry && entry.value !== undefined) out[item.position] = entry.value
+    }
     return out
-  } catch {
-    return {}
-  }
+  } catch { return {} }
 }
 
-export function saveDraft(storage: StorageLike, quizSessionId: string, entries: Record<number, ResponseEntry>): void {
+export function saveDraft(storage: StorageLike, quizSessionId: string, entries: Record<number, ResponseEntry>, items: SessionItem[] = []): void {
   try {
-    const j: Record<string, ResponseValue> = {}
-    for (const [pos, e] of Object.entries(entries)) j[pos] = e.userResponse.value
-    storage.setItem(draftKey(quizSessionId), JSON.stringify(j))
-  } catch {
-    /* 容量超過・無効化は無視（下書きが残らないだけ） */
-  }
+    storage.setItem(draftKey(quizSessionId), JSON.stringify({ version: 2, savedAt: Date.now(),
+      entries: items.filter(i => entries[i.position]).map(i => ({ position: i.position,
+        identity: canonical(answerIdentity(i)), value: entries[i.position].userResponse.value })) }))
+  } catch { /* 容量超過時は画面の回答を維持する */ }
+}
+
+export function draftConflicts(resume: Map<number, unknown>, draft: Record<number, ResponseValue>): boolean {
+  return Object.entries(draft).some(([pos, value]) => resume.has(Number(pos)) && canonical(resume.get(Number(pos))) !== canonical(value))
 }
 
 export function clearDraft(storage: StorageLike, quizSessionId: string): void {
@@ -65,7 +68,7 @@ export function clearDraft(storage: StorageLike, quizSessionId: string): void {
 }
 
 /**
- * 画面に出す回答の初期値。サーバーに保存済みの答え（再開用）に、この端末の下書きを重ねる（下書きが新しいので優先）。
+ * 画面に出す回答の初期値。サーバーに保存済みの答え（再開用）に、内容照合・競合確認済みの下書きを重ねる。
  * 問題にない position は捨てる。
  */
 export function initialEntries(

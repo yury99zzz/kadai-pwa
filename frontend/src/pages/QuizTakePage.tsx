@@ -2,11 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
 
 import { api, type AssignmentDetail, type QuizInfo } from './../api'
-import { NqClient, NqError, type ItemResult, type ParticipantInfo, type QuizSessionJson } from './../quiz/nqClient'
+import { NqClient, type ItemResult, type ParticipantInfo, type QuizSessionJson } from './../quiz/nqClient'
 import QuestionView from './../quiz/QuestionView'
 import { buildSubmitBody, makeEntry, unansweredNumbers } from './../quiz/response'
 import { resultDetail } from './../quiz/resultDetail'
-import { clearDraft, initialEntries, loadDraft, saveDraft, unsupportedItems } from './../quiz/takeSupport'
+import { clearDraft, draftConflicts, initialEntries, loadDraft, saveDraft, unsupportedItems } from './../quiz/takeSupport'
 import type { ResponseEntry, ResponseValue, SessionItem } from './../quiz/types'
 import { attemptsText, infoRows } from './../quizInfo'
 import SharedAnswersPanel, { SharedAnswerLines } from './../quiz/SharedAnswerPanel'
@@ -68,6 +68,7 @@ export default function QuizTakePage() {
   const [sharedChecking, setSharedChecking] = useState(false)
   const [preparedShared, setPreparedShared] = useState<string | null>(null)
   const actionBusy = useRef(false)
+  const [restoreChoice, setRestoreChoice] = useState<{ items: SessionItem[]; resume: Map<number, unknown>; draft: Record<number, ResponseValue> } | null>(null)
 
   useEffect(() => {
     let alive = true
@@ -211,9 +212,12 @@ export default function QuizTakePage() {
       const resume = await c.resumeData(tk.host, tk.token, tk.quizSessionId).catch(() => new Map<number, unknown>())
       take.current = { host: tk.host, token: tk.token, qid: tk.quizSessionId }
       itemsRef.current = items
-      setEntries(initialEntries(items, resume, loadDraft(localStorage, tk.quizSessionId)))
+      const draft = loadDraft(localStorage, tk.quizSessionId, items)
+      const conflict = draftConflicts(resume, draft)
+      setRestoreChoice(conflict ? { items, resume, draft } : null)
+      setEntries(initialEntries(items, resume, conflict ? {} : draft))
       setPhase({ t: 'taking', items })
-      if (useShared) {
+      if (useShared && !conflict) {
         await prepareShared()
       }
     } catch (e) {
@@ -228,7 +232,7 @@ export default function QuizTakePage() {
   function onChange(si: SessionItem, v: ResponseValue) {
     setEntries((prev) => {
       const next = { ...prev, [si.position]: makeEntry(si, v) }
-      if (take.current) saveDraft(localStorage, take.current.qid, next)
+      if (take.current) saveDraft(localStorage, take.current.qid, next, itemsRef.current)
       return next
     })
   }
@@ -240,6 +244,7 @@ export default function QuizTakePage() {
     if (!c || !tk || phase.t !== 'taking' || actionBusy.current) return
     actionBusy.current = true
     try { await submitEntries(phase.items, Object.values(entries)) }
+    catch (e) { setNotice(messageOf(e, '提出前の確認に失敗しました。回答は保持しています。')) }
     finally { actionBusy.current = false }
   }
 
@@ -257,7 +262,7 @@ export default function QuizTakePage() {
       }
       const next = Object.fromEntries(selected.map((e) => [e.position, e]))
       setEntries(next)
-      if (take.current) saveDraft(localStorage, take.current.qid, next)
+      if (take.current) saveDraft(localStorage, take.current.qid, next, itemsRef.current)
       await submitEntries(items, selected)
     } catch (e) {
       setNotice(messageOf(e, '正答を確認できなかったため、提出していません。'))
@@ -278,7 +283,7 @@ export default function QuizTakePage() {
     const previousItems = itemsRef.current
     setEntries((previous) => {
       const retained = retainMatchingEntries(previousItems, items, previous)
-      saveDraft(localStorage, tk.qid, retained)
+      saveDraft(localStorage, tk.qid, retained, items)
       return retained
     })
     itemsRef.current = items
@@ -311,19 +316,24 @@ export default function QuizTakePage() {
   async function submitEntries(items: SessionItem[], selected: ResponseEntry[]) {
     const c = client.current
     const tk = take.current
-    if (!c || !tk) return
+    if (!c || !tk || restoreChoice) return
+    const session = await c.quizSession(tk.host, tk.token, tk.qid)
+    if (session.status !== 'in_progress') throw new Error('受験中の状態ではありません。提出状態をCanvasで確認してください。')
+    const current = await c.sessionItems(tk.host, tk.token, tk.qid)
+    if (!completeItems(current, session) || submissionFingerprint(items, selected) !== submissionFingerprint(current, selected)) {
+      throw new Error('問題の取得漏れ、重複、または変更を検出しました。提出していません。画面を開き直して確認してください。')
+    }
     setConfirmSubmit(false)
     setNotice(null)
     setPhase({ t: 'submitting' })
     try {
       await c.submit(tk.host, tk.token, tk.qid, selected, browserSessionId())
     } catch (e) {
-      if (e instanceof NqError && e.kind === 'already_submitted') {
-        // すでに提出済み。結果へ
-      } else {
-        // 答えは残したまま、もう一度押せる
+      // エラー応答・通信切断は成功とみなさず、サーバーの状態を再確認する。
+      const state = await c.quizSession(tk.host, tk.token, tk.qid).catch(() => null)
+      if (!state || !['creating_responses', 'autograding', 'needs_grading', 'graded'].includes(state.status)) {
         setPhase({ t: 'taking', items })
-        setNotice(`${messageOf(e, '提出できませんでした')}　答えはこの画面に残っています。もう一度提出できます。`)
+        setNotice(`${messageOf(e, '提出できませんでした')}　提出済みを確認できません。答えはこの画面に残っています。Canvasで状態を確認してから再試行してください。`)
         return
       }
     }
@@ -433,6 +443,26 @@ export default function QuizTakePage() {
         </div>
       </>
     )
+  }
+
+  if (phase.t === 'taking' && restoreChoice) {
+    const choose = (local: boolean) => {
+      const next = initialEntries(restoreChoice.items, restoreChoice.resume, local ? restoreChoice.draft : {})
+      setEntries(next)
+      if (take.current) saveDraft(localStorage, take.current.qid, next, restoreChoice.items)
+      setRestoreChoice(null)
+    }
+    return <>{header}<div className="card" role="alertdialog" aria-label="回答の復元確認">
+      <p>Canvasの保存済み回答と、この端末の下書きが異なります。どちらが新しいか確認できません。使用する回答を選んでください。</p>
+      {restoreChoice.items.filter(i => restoreChoice.draft[i.position] !== undefined).map(i => <div key={i.position}>
+        <h3>Canvasの保存済み回答</h3>
+        <QuestionView sessionItem={i} value={restoreChoice.resume.get(i.position) as ResponseValue | undefined} onChange={() => {}} canvasBase={canvasBase} readOnly />
+        <h3>端末の下書き</h3>
+        <QuestionView sessionItem={i} value={restoreChoice.draft[i.position]} onChange={() => {}} canvasBase={canvasBase} readOnly />
+      </div>)}
+      <button onClick={() => choose(false)}>Canvasの回答を使う</button>
+      <button onClick={() => choose(true)}>端末の下書きを使う</button>
+    </div></>
   }
 
   if (phase.t === 'taking') {

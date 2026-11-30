@@ -142,7 +142,7 @@ describe('受験の通信', () => {
     expect(m.get(3)).toEqual([{ id: 'b', value: 'c', type: 'Text' }])
   })
 
-  it('提出は実測の本文で送る。422 は already_submitted', async () => {
+  it('提出は実測の本文で送る。422 だけでは提出済みと判断しない', async () => {
     const si: SessionItem = {
       position: 1,
       question_number: 1,
@@ -168,7 +168,7 @@ describe('受験の通信', () => {
     })
     expect(ok.calls[0].body).not.toMatch(/QTOKEN|LTI-ACCESS/)
     const dup = setup(() => new Response('{}', { status: 422 }))
-    await expect(dup.client.submit(QAPI, 'T', '777', [entry], 'b')).rejects.toMatchObject({ kind: 'already_submitted' })
+    await expect(dup.client.submit(QAPI, 'T', '777', [entry], 'b')).rejects.toMatchObject({ kind: 'other' })
   })
 
   it('通信できない時は network のエラー（例外の中身にトークンを入れない）', async () => {

@@ -304,11 +304,20 @@ def test_通知判定は同時に2つ走らない(monkeypatch: pytest.MonkeyPatc
     from app.jobs import token_expiry
 
     monkeypatch.setattr(token_expiry, "notify_token_expiry", lambda _db, _now: 0)
-    threads = [threading.Thread(target=notify.run_notify_job, args=(DummySession,)) for _ in range(3)]
+    from app.jobs import timetable_notify
+    monkeypatch.setattr(timetable_notify, "notify_timetable_changes", lambda _db, _now: type("Result", (), {"sent_users": [], "deferred_users": []})())
+    errors = []
+    def run():
+        try:
+            notify.run_notify_job(DummySession)
+        except BaseException as exc:
+            errors.append(exc)
+    threads = [threading.Thread(target=run) for _ in range(3)]
     for t in threads:
         t.start()
     for t in threads:
         t.join()
+    assert not errors
     assert max_running == 1
 
 
