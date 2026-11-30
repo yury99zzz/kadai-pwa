@@ -84,7 +84,7 @@ export default function QuizCard({ item }: { item: AssignmentDetail }) {
       {notice && <div className="notice">{notice}</div>}
       {info && info.in_app === false && info.in_app_reason && <p className="muted">{info.in_app_reason}</p>}
       <div className="btn-row" style={{ marginBottom: 0 }}>
-        {item.quiz_kind === 'new' && (
+        {(item.quiz_kind === 'new' || item.quiz_kind === 'classic') && (
           <button onClick={() => navigate(`/a/${encodeURIComponent(item.id)}/take?shared=1`, { state: returnState })}>共有された正答を見る</button>
         )}
         {info?.in_app && (

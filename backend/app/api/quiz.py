@@ -42,8 +42,8 @@ async def refresh_quiz_answers(assignment_id: str, request: Request, response: R
     if not settings.quiz_sharing_enabled:
         raise HTTPException(status_code=404, detail="正答共有は無効です")
     assignment = _own_assignment(db, user, assignment_id)
-    if assignment.quiz_kind != "new":
-        raise HTTPException(status_code=404, detail="New Quizzes ではありません")
+    if assignment.quiz_kind not in ("new", "classic"):
+        raise HTTPException(status_code=404, detail="小テストではありません")
     quiz_refresh_limiter.check(f"user:{user.id}")
     response.headers["Cache-Control"] = "no-store"
     # 監視と同じ読み取り専用経路でCanvasを再確認。今回は確認できなかった古い結果を混ぜない。
@@ -57,8 +57,8 @@ def quiz_answers(assignment_id: str, response: Response, db: Session = Depends(g
     if not get_settings().quiz_sharing_enabled:
         raise HTTPException(status_code=404, detail="正答共有は無効です")
     assignment = _own_assignment(db, user, assignment_id)
-    if assignment.quiz_kind != "new":
-        raise HTTPException(status_code=404, detail="New Quizzes ではありません")
+    if assignment.quiz_kind not in ("new", "classic"):
+        raise HTTPException(status_code=404, detail="小テストではありません")
     response.headers["Cache-Control"] = "no-store"
     return shared_catalog(db, assignment_id, datetime.now(timezone.utc))
 
@@ -137,7 +137,13 @@ def _with_in_app(info: dict[str, Any], user: User) -> QuizInfoOut:
     """条件に、アプリ内で受けられるかを付けて返す（使えない人・無効なら何も付けない）。"""
     out = dict(info)
     if in_app_allowed(get_settings(), user):
-        ok, reason = new_quizzes.in_app_support(info)
+        if info.get("kind") == "classic":
+            ok = bool(info.get("available") and info.get("reason") != "locked" and not info.get("time_limit_seconds")
+                and info.get("access_code_required") is False and info.get("ip_restricted") is False and info.get("one_at_a_time") is False
+                and info.get("classic_supported") is True)
+            reason = None if ok else "この設定のクラシッククイズはCanvasで受けてください"
+        else:
+            ok, reason = new_quizzes.in_app_support(info)
         out["in_app"], out["in_app_reason"] = ok, reason
     return QuizInfoOut(**out)
 

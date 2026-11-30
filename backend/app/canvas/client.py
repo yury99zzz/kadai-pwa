@@ -156,7 +156,7 @@ class CanvasClient:
         return await self._request("POST", url, data=data)
 
     async def _request(
-        self, method: str, url: str, *, params: Any = None, data: Any = None
+        self, method: str, url: str, *, params: Any = None, data: Any = None, json: Any = None
     ) -> httpx.Response:
         if self._client is None:
             raise RuntimeError("async with で使うこと")
@@ -168,7 +168,7 @@ class CanvasClient:
         async with canvas_request_lock().hold(priority=self._priority):
             try:
                 res = await self._client.request(
-                    method, url, params=params, data=data, headers=headers
+                    method, url, params=params, data=data, json=json, headers=headers
                 )
             except httpx.HTTPError as e:
                 raise CanvasError(f"通信に失敗した: {e}") from e

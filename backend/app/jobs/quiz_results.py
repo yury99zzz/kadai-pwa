@@ -13,6 +13,7 @@ from sqlalchemy import select
 from ..canvas.client import CanvasClient, CanvasAuthError, CanvasRateLimited
 from ..canvas.new_quizzes import QuizLocked
 from ..canvas.quiz_results import reader
+from ..canvas.classic_quizzes import read_result as read_classic_result
 from ..canvas.token_crypto import decrypt_token
 from ..config import get_settings
 from ..locks import loop_lock
@@ -47,18 +48,18 @@ def plan(factory, settings, now, assignment_id=None):
                 continue
             tasks = []
             assignments = db.execute(select(Assignment).join(UserCourse, UserCourse.course_id == Assignment.course_id)
-                .where(UserCourse.user_id == user.id, Assignment.quiz_kind == "new", Assignment.deleted_at.is_(None))
+                .where(UserCourse.user_id == user.id, Assignment.quiz_kind.in_(("new", "classic")), Assignment.deleted_at.is_(None))
                 .order_by(Assignment.course_id, Assignment.id)).scalars()
             for a in assignments:
                 if assignment_id is not None and a.id != assignment_id:
                     continue
                 prefix, _, number = a.id.partition(":")
-                if prefix != "assignment" or not number.isdigit():
+                if prefix not in ("assignment", "quiz") or not number.isdigit():
                     continue
                 row = db.get(QuizResultSnapshot, (user.id, a.id))
                 if row and row.retry_after and row.retry_after > now:
                     continue
-                tasks.append((a.course_id, a.id, int(number)))
+                tasks.append((a.course_id, a.id, int(number), a.quiz_kind))
             if tasks:
                 out.append((user.id, token, tasks))
         return out
@@ -110,9 +111,14 @@ async def run_quiz_results_job(factory, *, now=None, settings=None, client_facto
         for uid, token, assignments in tasks:
             failed = False
             async with client_factory(settings.canvas_base_url_clean, token) as client:
-                for cid, aid, number in assignments:
+                for cid, aid, number, kind in assignments:
                     try:
                         # 新しい受験や未提出の回答には触れない。
+                        if kind == "classic":
+                            result = await read_classic_result(client, cid, aid)
+                            checked_at = fixed_now or datetime.now(timezone.utc)
+                            await asyncio.to_thread(store_result, factory, uid, aid, result, checked_at)
+                            continue
                         sub = await client.fetch_my_submission(cid, number)
                         if not sub.get("submitted_at") or sub.get("workflow_state") not in ("submitted", "graded"):
                             result = {"status": "unsubmitted"}

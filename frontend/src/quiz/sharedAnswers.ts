@@ -9,6 +9,7 @@ export type AnswerIdentity = {
 }
 export type SharedAnswer = {
   identity: AnswerIdentity
+  verified?: boolean
   response: ResponseValue
   lines: { label: string; answers: string[] }[]
 }

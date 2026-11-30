@@ -3,6 +3,7 @@ import { useLocation, useNavigate, useParams } from 'react-router-dom'
 
 import { api, type AssignmentDetail, type QuizInfo } from './../api'
 import { NqClient, type ItemResult, type ParticipantInfo, type QuizSessionJson } from './../quiz/nqClient'
+import ClassicQuizTakePage from './ClassicQuizTakePage'
 import QuestionView from './../quiz/QuestionView'
 import { buildSubmitBody, makeEntry, unansweredNumbers } from './../quiz/response'
 import { resultDetail } from './../quiz/resultDetail'
@@ -20,6 +21,7 @@ import { completeItems, findSharedAnswer, retainMatchingEntries, sharedEntries, 
 type Take = { host: string; token: string; qid: string }
 
 type Phase =
+  | { t: 'classic'; info: QuizInfo }
   | { t: 'loading' }
   | { t: 'error'; message: string }
   | { t: 'ready'; info: QuizInfo; p: ParticipantInfo }
@@ -146,6 +148,7 @@ export default function QuizTakePage() {
         const [it, info] = await Promise.all([api.assignment(id), api.quizInfo(id)])
         if (!alive) return
         setItem(it)
+        if (it.quiz_kind === 'classic') { setPhase({ t:'classic', info }); return }
         if (!info.in_app) {
           setPhase({ t: 'error', message: info.in_app_reason || 'この小テストは、アプリではまだ受けられません。Canvasで受けてください。' })
           return
@@ -350,7 +353,9 @@ export default function QuizTakePage() {
     </header>
   )
 
-  if (phase.t === 'loading') {
+  if (phase.t === 'classic' && item) return <ClassicQuizTakePage key={item.id} item={item} info={phase.info} />
+
+  if (phase.t === 'loading' || phase.t === 'classic') {
     return (
       <>
         {header}

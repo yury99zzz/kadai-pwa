@@ -1,0 +1,93 @@
+import { useEffect, useRef, useState } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
+import { api, type AssignmentDetail, type QuizInfo } from '../api'
+import QuestionView from '../quiz/QuestionView'
+import SharedAnswersPanel from '../quiz/SharedAnswerPanel'
+import { type SharedAnswers } from '../quiz/sharedAnswers'
+import { classicAnswer, type ClassicSession } from '../quiz/classic'
+import { clearDraft, draftConflicts, initialEntries, loadDraft, saveDraft, unsupportedItems } from '../quiz/takeSupport'
+import { makeEntry, unansweredNumbers } from '../quiz/response'
+import type { ResponseEntry, ResponseValue } from '../quiz/types'
+
+export default function ClassicQuizTakePage({ item, info }: { item: AssignmentDetail; info: QuizInfo }) {
+  const navigate = useNavigate(), location = useLocation()
+  const [session, setSession] = useState<ClassicSession | null>(null)
+  const [shared, setShared] = useState<SharedAnswers | null>(null)
+  const [entries, setEntries] = useState<Record<number, ResponseEntry>>({})
+  const [understood, setUnderstood] = useState(false), [confirm, setConfirm] = useState(false)
+  const [busy, setBusy] = useState(false), [error, setError] = useState('')
+  const [conflict, setConflict] = useState<{ draft: Record<number, ResponseValue>; resume: Map<number, unknown> } | null>(null)
+  const action = useRef(false)
+  const base = new URL(item.html_url || 'https://nu.instructure.com').origin
+  const completed = !!session?.submission && ['complete', 'pending_review'].includes(session.submission.workflow_state)
+  const taking = !!session?.submission && !completed && session.items.length > 0
+  const key = (s: ClassicSession) => `classic-${item.id}-${s.submission!.id}-${s.submission!.attempt}`
+  function accept(s: ClassicSession) {
+    setSession(s)
+    if (!s.submission || ['complete', 'pending_review'].includes(s.submission.workflow_state)) return
+    const resume = new Map(Object.entries(s.responses).map(([p,v]) => [Number(p),v]))
+    const draft = loadDraft(localStorage, key(s), s.items)
+    const clashes = draftConflicts(resume,draft)
+    setConflict(clashes ? { draft, resume } : null)
+    setEntries(initialEntries(s.items,resume,clashes ? {} : draft))
+  }
+  useEffect(() => {
+    let alive = true, timer: ReturnType<typeof setTimeout>
+    const refresh = async () => {
+      try { const value = await api.quizAnswers(item.id); if(alive) setShared(value) } catch { if(alive) setShared(null) }
+      if(alive) timer = setTimeout(() => void refresh(), 60_000)
+    }
+    void refresh()
+    api.classicSession(item.id).then(s => { if(alive) accept(s) }).catch(e => { if(alive) setError(e.message) })
+    return () => { alive = false; clearTimeout(timer) }
+  }, [item.id])
+  useEffect(() => {
+    if(!taking) return
+    const handler = (e: BeforeUnloadEvent) => e.preventDefault()
+    window.addEventListener('beforeunload',handler)
+    return () => window.removeEventListener('beforeunload',handler)
+  }, [taking])
+  async function start() {
+    if(action.current || !understood) return
+    action.current = true; setBusy(true); setError('')
+    try { accept(await api.classicStart(item.id)) } catch(e) { setError((e as Error).message) }
+    finally { action.current = false; setBusy(false) }
+  }
+  async function submit() {
+    if(!session?.submission || !confirm || action.current || conflict) return
+    action.current = true; setBusy(true); setError('')
+    try {
+      const result = await api.classicSubmit(item.id, { submission_id: session.submission.id, attempt: session.submission.attempt,
+        fingerprint: session.fingerprint, answers: session.items.filter(i => entries[i.position]).map(i => ({ id: Number(i.item.id), answer: classicAnswer(i,entries[i.position].userResponse.value) })) })
+      clearDraft(localStorage,key(session)); setSession(result); setConfirm(false)
+    } catch(e) { setError((e as Error).message + ' 入力はこの画面に保持しています。') }
+    finally { action.current = false; setBusy(false) }
+  }
+  const back = () => location.state?.quizReturnTo === `/a/${encodeURIComponent(item.id)}` ? navigate(-1) : navigate(`/a/${encodeURIComponent(item.id)}`, { replace:true, state:{quizDirectReturn:true} })
+  return <><header className="top"><button onClick={back}>← 戻る</button><h1>{item.title}</h1></header>
+    <SharedAnswersPanel shared={shared} />
+    {error && <p className="error" role="alert">{error}</p>}
+    {!session && !error && <p>受験状態を確認しています…</p>}
+    {completed && <div className="card" data-testid="classic-result"><p>提出済みです。採点結果の詳細はCanvasで確認してください。</p></div>}
+    {!taking && session && info.in_app && <div className="card">
+      <p>クラシッククイズをアプリで受けます。開始すると受験回数を1回使い、提出は取り消せません。</p>
+      <label><input type="checkbox" checked={understood} onChange={e=>setUnderstood(e.target.checked)} />説明を理解して開始します</label>
+      <button disabled={!understood || busy} onClick={() => void start()}>{completed ? 'もう一度受験する' : '受験を開始する'}</button>
+    </div>}
+    {!taking && !info.in_app && <p>{info.in_app_reason || 'この設定はCanvasで受けてください。'}</p>}
+    {taking && session && <>
+      {conflict ? <div className="card" role="alertdialog" aria-label="回答の復元確認"><p>Canvasの回答と端末の下書きが異なります。使用する回答を選んでください。</p>
+        {session.items.filter(i=>conflict.draft[i.position] !== undefined).map(i=><div key={i.position}><h3>Canvas</h3><QuestionView sessionItem={i} value={conflict.resume.get(i.position) as ResponseValue} onChange={()=>{}} canvasBase={base} readOnly /><h3>端末の下書き</h3><QuestionView sessionItem={i} value={conflict.draft[i.position]} onChange={()=>{}} canvasBase={base} readOnly /></div>)}
+        {[false,true].map(local=><button key={String(local)} onClick={()=>{ const next=initialEntries(session.items,conflict.resume,local?conflict.draft:{}); setEntries(next); saveDraft(localStorage,key(session),next,session.items);setConflict(null) }}>{local?'端末の下書きを使う':'Canvasの回答を使う'}</button>)}
+      </div> : <>
+      {session.items.map(i=><QuestionView key={i.position} sessionItem={i} value={entries[i.position]?.userResponse.value} readOnly={busy} canvasBase={base} onChange={value=>setEntries(previous=>{const next={...previous,[i.position]:makeEntry(i,value)};saveDraft(localStorage,key(session),next,session.items);return next})} />)}
+      <div className="card"><p>回答はこの端末に下書き保存されます。提出時にCanvasへ回答保存と提出を行います。</p>
+      {unsupportedItems(session.items).length > 0 && <p className="error">未対応の問題形式があります。Canvasで続きを受けてください。</p>}
+      {!confirm ? <button disabled={busy || !Object.keys(entries).length || unsupportedItems(session.items).length>0} onClick={()=>setConfirm(true)}>提出する…</button> : <div role="alertdialog" aria-label="提出の確認"><p>提出すると取り消せません。提出しますか？</p>
+        {unansweredNumbers(session.items,Object.values(entries)).length>0 && <p>未回答の問題があります。</p>}
+        <button disabled={busy} onClick={()=>void submit()}>提出する（取り消せません）</button><button disabled={busy} onClick={()=>setConfirm(false)}>戻る</button></div>}
+      </div></>}
+    </>}
+    <a className="btn" href={item.html_url || '#'} target="_blank" rel="noreferrer noopener">Canvasで開く</a>
+  </>
+}

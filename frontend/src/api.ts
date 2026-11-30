@@ -551,6 +551,9 @@ export const api = {
   mySubmission: (id: string) =>
     request<MySubmission>(`/api/assignments/${encodeURIComponent(id)}/my-submission`),
 
+  classicSession: (id: string) => request<import('./quiz/classic').ClassicSession>(`/api/assignments/${encodeURIComponent(id)}/classic-session`),
+  classicStart: (id: string) => request<import('./quiz/classic').ClassicSession>(`/api/assignments/${encodeURIComponent(id)}/classic-start`, { method: 'POST' }),
+  classicSubmit: (id: string, body: unknown) => request<import('./quiz/classic').ClassicSession>(`/api/assignments/${encodeURIComponent(id)}/classic-submit`, { method: 'POST', body: JSON.stringify(body) }),
   quizInfo: (id: string) => request<QuizInfo>(`/api/assignments/${encodeURIComponent(id)}/quiz-info`),
   quizAnswers: (id: string) => request<SharedAnswers>(`/api/assignments/${encodeURIComponent(id)}/quiz-answers`),
   refreshQuizAnswers: (id: string) => request<SharedAnswers>(`/api/assignments/${encodeURIComponent(id)}/quiz-answers/refresh`, { method: 'POST' }),

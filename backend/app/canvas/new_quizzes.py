@@ -107,6 +107,7 @@ def normalize_new(ps: dict[str, Any], quiz_session: dict[str, Any], participant_
 
 def normalize_classic(detail: dict[str, Any], submission: dict[str, Any] | None) -> dict[str, Any]:
     """クラシッククイズの詳細（GET /courses/:cid/quizzes/:qid）と自分の受験状況から、画面に出す条件を作る。"""
+    from .classic_quizzes import supported
     allowed = detail.get("allowed_attempts")
     unlimited = allowed == -1
     completed = None
@@ -122,6 +123,7 @@ def normalize_classic(detail: dict[str, Any], submission: dict[str, Any] | None)
     ip_filter = detail.get("ip_filter")
     return {
         "kind": "classic",
+        "classic_supported": supported(detail),
         "available": True,
         "reason": "locked" if detail.get("locked_for_user") else None,
         "unlock_at": parse_dt(detail.get("unlock_at")),

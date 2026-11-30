@@ -1,0 +1,187 @@
+import asyncio
+from copy import deepcopy
+import json
+from datetime import datetime, timezone
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+
+from app.api import classic_quiz as api
+from app.api.deps import get_current_user
+from app.canvas import classic_quizzes as classic
+from app.canvas.client import CanvasClient, CanvasError
+from app.config import Settings
+from app.db import get_db
+from app.main import app
+from app.models import User, Course, Assignment, UserCourse, QuizResultSnapshot
+from app.jobs.quiz_results import run_quiz_results_job
+
+BASE = "https://nu.instructure.com"
+Q = {"id": 7, "question_type": "multiple_choice_question", "question_text": "Choose", "answers": [{"id": 10,"text":"A"},{"id":11,"text":"B"}], "correct":True}
+DETAIL = {"published":True, "locked_for_user":False, "quiz_type":"assignment", "time_limit":None, "question_count":1}
+
+@pytest.fixture
+def world(db,monkeypatch):
+    user=User(display_name="Test",is_admin=True)
+    db.add(user); db.flush()
+    db.add(Course(id=1,name="Course")); db.flush()
+    db.add(Assignment(id="quiz:5",course_id=1,title="Classic",type="quiz",quiz_kind="classic"))
+    db.add(UserCourse(user_id=user.id,course_id=1)); db.commit()
+    class Client:
+        base_url=BASE
+        sub=None
+        rows=[deepcopy(Q)]
+        detail=deepcopy(DETAIL)
+        calls=[]
+        fail=False
+        def __init__(self,*args,**kwargs): pass
+        async def __aenter__(self): return self
+        async def __aexit__(self,*args): pass
+        async def fetch_quiz_detail(self,*args): return self.detail
+        async def fetch_classic_quiz_submission(self,*args): return deepcopy(self.sub)
+        async def _get(self,path):
+            self.calls.append(("GET",path))
+            return httpx.Response(200,json={"quiz_submission_questions":self.rows})
+        async def _request(self,method,path,**kwargs):
+            self.calls.append((method,path,kwargs))
+            if path.endswith('/submissions'):
+                Client.sub={"id":8,"attempt":1,"workflow_state":"untaken","validation_token":"SECRET"}
+            elif path.endswith('/complete'):
+                if self.fail: raise CanvasError("failed SECRET")
+                Client.sub['workflow_state']='complete'
+            return httpx.Response(200,json={"quiz_submissions":[self.sub]})
+    monkeypatch.setattr(api,'get_settings',lambda:Settings(canvas_base_url=BASE,canvas_token="PRIVATE",quiz_in_app_enabled=True))
+    monkeypatch.setattr(api,'_client_factory',lambda _:Client)
+    monkeypatch.setattr(api,'_own_token',lambda *args:("PRIVATE",None))
+    api.limiter.reset()
+    app.dependency_overrides[get_db]=lambda:db
+    app.dependency_overrides[get_current_user]=lambda:user
+    try: yield TestClient(app),Client,user
+    finally: app.dependency_overrides.clear()
+
+def test_start_answer_complete_and_no_secret_in_response(world):
+    c,w,_=world
+    r=c.get('/api/assignments/quiz:5/classic-session')
+    assert r.json()['submission'] is None and not w.calls
+    started=c.post('/api/assignments/quiz:5/classic-start').json()
+    assert 'SECRET' not in json.dumps(started)
+    assert c.get('/api/assignments/quiz:5/classic-session').json()['submission']['id']==8
+    result=c.post('/api/assignments/quiz:5/classic-submit',json={"submission_id":8,"attempt":1,"fingerprint":started['fingerprint'],"answers":[{"id":7,"answer":11}]})
+    assert result.status_code==200 and result.json()['submission']['workflow_state']=='complete'
+    assert 'SECRET' not in result.text
+    assert w.calls[-2][2]['json']['quiz_questions']==[{"id":7,"answer":11}]
+    assert w.calls[-1][1].endswith('/complete')
+
+@pytest.mark.parametrize('change',["question","attempt","choice","count","unsupported"])
+def test_mismatch_stops_before_any_answer_or_complete(world,change):
+    c,w,_=world
+    started=c.post('/api/assignments/quiz:5/classic-start').json()
+    body={"submission_id":8,"attempt":1,"fingerprint":started['fingerprint'],"answers":[{"id":7,"answer":11}]}
+    if change=='question': w.rows[0]['question_text']='Different'
+    if change=='attempt': body['attempt']=2
+    if change=='choice': body['answers'][0]['answer']=999
+    if change=='count': w.detail['question_count']=2
+    if change=='unsupported': w.rows[0]['question_type']='file_upload_question'
+    before=len(w.calls)
+    assert c.post('/api/assignments/quiz:5/classic-submit',json=body).status_code in (409,502)
+    assert not any(x[0]=='POST' for x in w.calls[before:])
+
+def test_access_restrictions_and_feature_flag(world,db,monkeypatch):
+    c,w,u=world
+    db.delete(db.get(UserCourse,(u.id,1)));db.commit()
+    assert c.post('/api/assignments/quiz:5/classic-start').status_code==404
+    assert not w.calls
+
+@pytest.mark.parametrize('setting',['time_limit','access_code','ip_filter','one_question_at_a_time','require_lockdown_browser'])
+def test_restricted_settings_do_not_start(world,setting):
+    c,w,_=world
+    w.detail[setting]=1
+    assert c.post('/api/assignments/quiz:5/classic-start').status_code==409
+    assert not w.calls
+
+def test_complete_failure_is_not_success(world):
+    c,w,_=world
+    started=c.post('/api/assignments/quiz:5/classic-start').json();w.fail=True
+    r=c.post('/api/assignments/quiz:5/classic-submit',json={"submission_id":8,"attempt":1,"fingerprint":started['fingerprint'],"answers":[{"id":7,"answer":11}]})
+    assert r.status_code==502 and 'SECRET' not in r.text
+    assert w.sub['workflow_state']=='untaken'
+
+def test_result_extraction_requires_public_correct_markers():
+    html='<div class="question correct" id="question_7"><div class="answer wrong_answer"><div class="answer_text">A</div></div><div class="answer correct_answer"><div class="answer_text">B</div></div></div>'
+    r=classic.extract_result([Q],html)
+    assert r['all_correct'] and r['answers'][0]['verified']
+    assert r['answers'][0]['lines']==[{"label":"","answers":["B"]}]
+    assert 'A' not in json.dumps(r['answers'][0]['lines'])
+    assert classic.extract_result([Q],html.replace('correct_answer','unspecified_answer'))['answers']==[]
+    assert not classic.extract_result([Q,{**Q,'id':9}],html)['all_correct']
+    assert not classic.extract_result([{**Q,'correct':False}],html)['all_correct']
+
+@pytest.mark.parametrize('kind,value,expected',[
+ ('multiple_choice_question','11',11),('true_false_question','10',10),('multiple_answers_question',['10','11'],[10,11]),
+ ('numerical_question','87.50','87.50'),('short_answer_question','<p>text</p>','text'),('essay_question','<p>text</p>','<p>text</p>')])
+def test_answer_formats(kind,value,expected):
+    assert classic.validate_answers([{**Q,'question_type':kind}],[{'id':7,'answer':value}])[0]['answer']==expected
+
+def test_questions_pagination_rejects_cross_host():
+    async def run():
+        async def handler(req): return httpx.Response(200,json={'quiz_submission_questions':[Q]},headers={'Link':'<https://evil.example/x>; rel="next"'})
+        async with CanvasClient(BASE,'secret',client=httpx.AsyncClient(transport=httpx.MockTransport(handler))) as c:
+            with pytest.raises(CanvasError): await classic.questions(c,8)
+    asyncio.run(run())
+
+def test_classic_monitor_is_read_only(world,db,session_factory,monkeypatch):
+    _,w,user=world
+    async def read(client,cid,aid):
+        assert cid==1 and aid=='quiz:5'
+        return classic.extract_result([Q],'<div class="question correct" id="question_7"><div class="answer correct_answer"><div class="answer_text">B</div></div></div>')
+    monkeypatch.setattr('app.jobs.quiz_results.read_classic_result',read)
+    settings=Settings(canvas_base_url=BASE,canvas_token='PRIVATE',quiz_sharing_enabled=True)
+    asyncio.run(run_quiz_results_job(session_factory,settings=settings,client_factory=w))
+    assert db.get(QuizResultSnapshot,(user.id,'quiz:5')).all_correct
+    assert not w.calls
+
+
+def test_blank_question_normalization_and_validation():
+    q={**Q,'question_type':'multiple_dropdowns_question','question_text':'Choose [x] then [y]',
+       'answers':[{'id':10,'text':'A','blank_id':'x'},{'id':11,'text':'B','blank_id':'y'}]}
+    si=classic.normalize(q,0)
+    assert 'blank_x' in si['item']['item_body']
+    assert si['item']['interaction_data']['blanks'][1]['choices'][0]['id']=='11'
+    assert classic.validate_answers([q],[{'id':7,'answer':{'x':'10','y':'11'}}])[0]['answer']=={'x':10,'y':11}
+    with pytest.raises(CanvasError): classic.validate_answers([q],[{'id':7,'answer':{'x':'11'}}])
+    with pytest.raises(CanvasError): classic.validate_answers([q],[{'id':7,'answer':{'z':'10'}}])
+
+
+def test_result_reader_never_starts_and_checks_result_url():
+    class C:
+        base_url=BASE
+        reads=[]
+        async def fetch_quiz_detail(self,*a): return DETAIL
+        async def fetch_classic_quiz_submission(self,*a): return {'id':8,'workflow_state':'complete','result_url':BASE+'/courses/1/quizzes/5/history?quiz_submission_id=8'}
+        async def _get(self,path): self.reads.append(path); return httpx.Response(200,json={'quiz_submission_questions':[Q]})
+        async def create_session_url(self,url): self.reads.append('auth');return BASE+'/login/session_token?token=secret'
+        async def fetch_launch_page(self,url): self.reads.append('html');return '<div class="question correct" id="question_7"><div class="answer correct_answer"><div class="answer_text">B</div></div></div>'
+    c=C();result=asyncio.run(classic.read_result(c,1,'quiz:5'))
+    assert result['all_correct'] and c.reads[-2:]==['auth','html']
+    assert 'secret' not in json.dumps(result)
+
+
+def test_feature_disabled_blocks_start_and_submit(world,monkeypatch):
+    c,w,_=world
+    monkeypatch.setattr(api,'get_settings',lambda:Settings(canvas_base_url=BASE,canvas_token='PRIVATE',quiz_in_app_enabled=False))
+    assert c.post('/api/assignments/quiz:5/classic-start').status_code==404
+    assert c.post('/api/assignments/quiz:5/classic-submit',json={'submission_id':8,'attempt':1,'fingerprint':'f','answers':[]}).status_code==404
+    assert not w.calls
+
+
+def test_resume_reuses_attempt_without_start_post_and_hides_answer_weights(world):
+    c,w,_=world
+    w.sub={'id':8,'attempt':1,'workflow_state':'untaken','validation_token':'SECRET'}
+    w.rows[0]['answers'][0]['weight']=0
+    w.rows[0]['answers'][1]['weight']=100
+    w.rows[0]['answer']=11
+    response=c.post('/api/assignments/quiz:5/classic-start')
+    assert response.status_code==200 and response.json()['responses']=={'0':'11'}
+    assert all(call[0]=='GET' for call in w.calls)
+    assert 'weight' not in response.text and 'SECRET' not in response.text

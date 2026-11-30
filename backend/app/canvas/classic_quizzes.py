@@ -1,0 +1,173 @@
+"""Classic Quizzes: own submission API and publicly rendered result extraction."""
+from __future__ import annotations
+
+import re
+from urllib.parse import urlsplit, urljoin
+from bs4 import BeautifulSoup
+
+from .client import CanvasError, CanvasForbidden, CanvasNotFound, next_link
+from ..quiz_answers import identity
+
+SUPPORTED = {"multiple_choice_question", "true_false_question", "multiple_answers_question",
+             "numerical_question", "short_answer_question", "essay_question",
+             "fill_in_multiple_blanks_question", "multiple_dropdowns_question", "text_only_question"}
+COMPLETED = {"complete", "pending_review"}
+
+async def quiz_id(client, course_id, assignment_id):
+    prefix, _, number = assignment_id.partition(":")
+    if not number.isdigit() or prefix not in ("quiz", "assignment"):
+        raise CanvasError("小テストIDを確認できません")
+    result = int(number) if prefix == "quiz" else (await client.fetch_assignment_detail(course_id, int(number))).get("quiz_id")
+    if type(result) is not int or result <= 0:
+        raise CanvasError("クラシッククイズIDを確認できません")
+    return result
+
+def supported(detail):
+    return (detail.get("published") is True and not detail.get("locked_for_user", True)
+        and not detail.get("time_limit") and not detail.get("access_code")
+        and not detail.get("ip_filter") and not detail.get("one_question_at_a_time")
+        and not detail.get("require_lockdown_browser") and not detail.get("require_lockdown_browser_for_results")
+        and detail.get("quiz_type") in ("assignment", "practice_quiz"))
+
+async def questions(client, sid):
+    path = f"/api/v1/quiz_submissions/{int(sid)}/questions"
+    seen, out = set(), []
+    for _ in range(50):
+        absolute = urljoin(client.base_url, path)
+        if (urlsplit(absolute).scheme != urlsplit(client.base_url).scheme
+                or urlsplit(absolute).netloc != urlsplit(client.base_url).netloc or absolute in seen):
+            raise CanvasError("問題のページ送りが不正です")
+        seen.add(absolute)
+        res = await client._get(path)
+        body = res.json()
+        rows = body.get("quiz_submission_questions") if isinstance(body, dict) else None
+        if not isinstance(rows, list):
+            raise CanvasError("問題を取得できません")
+        out.extend(rows)
+        path = next_link(res.headers.get("link"))
+        if not path:
+            if len({str(q.get("id")) for q in out}) != len(out):
+                raise CanvasError("問題が重複しています")
+            return out
+    raise CanvasError("問題の全ページを取得できません")
+
+def normalize(q, position):
+    kind = q.get("question_type")
+    choices = [{"id": str(a["id"]), "item_body": a.get("html") or a.get("text") or ""} for a in q.get("answers") or []]
+    slug = {"multiple_choice_question": "choice", "true_false_question": "choice", "multiple_answers_question": "multi-answer",
+        "numerical_question": "numeric", "short_answer_question": "essay", "essay_question": "essay",
+        "text_only_question": "no-interaction", "fill_in_multiple_blanks_question": "rich-fill-blank", "multiple_dropdowns_question": "rich-fill-blank"}.get(kind, "unsupported")
+    body = q.get("question_text") or ""
+    data = {}
+    if slug in ("choice", "multi-answer"):
+        data["choices"] = choices
+    if slug == "rich-fill-blank":
+        names = list(dict.fromkeys(re.findall(r"\[([A-Za-z0-9_]+)\]", BeautifulSoup(body, "html.parser").get_text())))
+        data["blanks"] = [{"id": n, "answer_type": "dropdown" if kind == "multiple_dropdowns_question" else "openEntry",
+            "choices": [c for c, a in zip(choices, q.get("answers") or []) if str(a.get("blank_id")) == n]} for n in names]
+        for n in names:
+            body = body.replace(f"[{n}]", f'<span id="blank_{n}"></span>')
+    return {"position": position, "question_number": position + 1, "item": {"id": str(q["id"]), "item_body": body,
+        "interaction_type": {"slug": slug}, "interaction_data": data, "properties": {"classic_type": kind}}}
+
+def response_value(q):
+    value = q.get("answer")
+    if q.get("question_type") in ("multiple_choice_question", "true_false_question"):
+        return str(value) if value is not None else None
+    if q.get("question_type") == "multiple_answers_question":
+        return [str(v) for v in value] if isinstance(value, list) else None
+    if q.get("question_type") in ("fill_in_multiple_blanks_question", "multiple_dropdowns_question"):
+        return [{"id": k, "value": str(v), "type": "Text"} for k,v in value.items()] if isinstance(value, dict) else None
+    return str(value) if isinstance(value, (str, int, float)) else None
+
+def validate_answers(rows, incoming):
+    by_id = {str(q["id"]): q for q in rows}
+    if len({str(a["id"]) for a in incoming}) != len(incoming):
+        raise CanvasError("回答の問題IDが重複しています")
+    out = []
+    if any(q.get("question_type") not in SUPPORTED for q in rows):
+        raise CanvasError("未対応の問題形式があります。Canvasで受けてください")
+    for a in incoming:
+        q = by_id.get(str(a["id"]))
+        if q is None: raise CanvasError("回答の問題が一致しません")
+        kind, value = q["question_type"], a["answer"]
+        allowed = {str(c["id"]) for c in q.get("answers") or []}
+        if kind in ("multiple_choice_question", "true_false_question"):
+            if str(value) not in allowed: raise CanvasError("選択肢が一致しません")
+            value = int(value)
+        elif kind == "multiple_answers_question":
+            if not isinstance(value, list) or any(str(v) not in allowed for v in value): raise CanvasError("選択肢が一致しません")
+            value = [int(v) for v in value]
+        elif kind in ("fill_in_multiple_blanks_question", "multiple_dropdowns_question"):
+            names = {b["id"] for b in normalize(q, 0)["item"]["interaction_data"]["blanks"]}
+            if not isinstance(value, dict) or set(value) - names: raise CanvasError("空欄が一致しません")
+            if kind == "multiple_dropdowns_question":
+                for k, v in value.items():
+                    if str(v) not in {str(c["id"]) for c in q.get("answers") or [] if str(c.get("blank_id")) == k}: raise CanvasError("空欄の選択肢が一致しません")
+                value = {k: int(v) for k,v in value.items()}
+            elif any(not isinstance(v, str) or len(v) > 16384 for v in value.values()): raise CanvasError("空欄の回答が不正です")
+        elif kind == "numerical_question":
+            if not isinstance(value, str) or not re.fullmatch(r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?", value): raise CanvasError("数値を入力してください")
+        elif kind in ("short_answer_question", "essay_question"):
+            if not isinstance(value, str) or len(value) > 16384: raise CanvasError("回答が長すぎるか不正です")
+            if kind == "short_answer_question": value = BeautifulSoup(value, "html.parser").get_text()
+        else: continue
+        out.append({"id": int(q["id"]), "answer": value})
+    return out
+
+async def read_result(client, course_id, assignment_id):
+    qid = await quiz_id(client, course_id, assignment_id)
+    sub = await client.fetch_classic_quiz_submission(course_id, qid)
+    if not sub or sub.get("workflow_state") not in COMPLETED:
+        return {"status": "unsubmitted"}
+    try:
+        detail = await client.fetch_quiz_detail(course_id, qid)
+        rows = await questions(client, sub["id"])
+        # Result URL is checked before requesting a one-use authenticated session.
+        url = sub.get("result_url")
+        expected = f"/courses/{course_id}/quizzes/{qid}/history"
+        if (not isinstance(url, str) or urlsplit(url).scheme != urlsplit(client.base_url).scheme
+                or urlsplit(url).netloc != urlsplit(client.base_url).netloc or urlsplit(url).path != expected):
+            return {"status": "restricted"}
+        session_url = await client.create_session_url(url)
+        html = await client.fetch_launch_page(session_url)
+    except (CanvasForbidden, CanvasNotFound):
+        return {"status": "restricted"}
+    result = extract_result(rows, html)
+    if type(detail.get("question_count")) is not int or detail["question_count"] != len(rows):
+        result["all_correct"] = False
+    return result
+
+def extract_result(rows, html):
+    soup = BeautifulSoup(html, "html.parser")
+    answers, complete = [], bool(rows)
+    for pos, q in enumerate(rows):
+        if q.get("question_type") == "text_only_question": continue
+        node = soup.select_one(f"#question_{int(q['id'])}")
+        if not node or "question" not in node.get("class", []):
+            complete = False
+            continue
+        correct = "correct" in node.get("class", []) and q.get("correct") is True
+        complete &= correct
+        # Only explicit, visible correct-answer elements; never infer from a score.
+        texts = []
+        for a in node.select(".answer.correct_answer"):
+            text = a.select_one(".answer_html") or a.select_one(".answer_text")
+            value = text.get_text(" ", strip=True) if text else ""
+            if not value:
+                field = a.select_one('input[name="answer_text"]')
+                if field: value = field.get("value", "")
+            if not value:
+                exact = a.select_one(".answer_exact")
+                lower, upper = a.select_one(".answer_range_start"), a.select_one(".answer_range_end")
+                if exact: value = exact.get_text(strip=True)
+                elif lower and upper: value = f"{lower.get_text(strip=True)} ～ {upper.get_text(strip=True)}"
+            if value:
+                blank = a.select_one(".blank_id")
+                label = blank.get_text(strip=True) if blank else ""
+                texts.append(f"{label}：{value}" if label and label != "none" else value)
+        if texts:
+            si = normalize(q, pos)
+            answers.append({"identity": identity(si["item"], si), "response": None, "verified": True,
+                "lines": [{"label": "", "answers": list(dict.fromkeys(texts))}]})
+    return {"status": "available" if answers else "restricted", "answers": answers, "all_correct": bool(complete and answers)}
