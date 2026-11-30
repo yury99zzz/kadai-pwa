@@ -200,3 +200,43 @@ def test_null_ip_filter_allows_classic_in_app_but_missing_filter_is_unknown(monk
     assert quiz._with_in_app(normalize_classic(detail,None),user).in_app is False
     detail['has_access_code']=True
     assert classic.supported(detail) is False
+
+
+def test_real_classic_rendered_blank_ids_are_mapped_by_digest_not_answer_order():
+    q={**Q,'question_type':'fill_in_multiple_blanks_question',
+       'question_text':'<p><input name="question_7_245bc927f014bea9c6fc830b7fdaf6e9" value="{{old}}"> runs <input name="question_7_668a3aa58c4c0036e6f3be31bca6aa5b"></p>',
+       'answers':None,'answer':{'bracket2':None,'bracket1':'The'}}
+    si=classic.normalize(q,0)
+    assert [b['id'] for b in si['item']['interaction_data']['blanks']]==['bracket1','bracket2']
+    assert 'blank_bracket1' in si['item']['item_body'] and '<input' not in si['item']['item_body']
+    assert classic.response_value(q)==[{'id':'bracket2','value':None,'type':'Text'},{'id':'bracket1','value':'The','type':'Text'}]
+    assert classic.validate_answers([q],[{'id':7,'answer':{'bracket1':'The','bracket2':'faster'}}])[0]['answer']['bracket2']=='faster'
+    q['answer']={}
+    assert classic.normalize(q,0)['item']['interaction_type']['slug']=='unsupported'
+    with pytest.raises(CanvasError):classic.validate_answers([q],[{'id':7,'answer':{}}])
+
+
+def test_text_only_rows_are_preserved_but_not_counted_as_questions(world):
+    c,w,_=world
+    w.rows.insert(0,{'id':6,'question_type':'text_only_question','question_text':'Instructions'})
+    started=c.post('/api/assignments/quiz:5/classic-start').json()
+    assert len(started['items'])==2 and started['items'][1]['question_number']==1
+    assert classic.question_count(w.rows)==1
+    response=c.post('/api/assignments/quiz:5/classic-submit',json={'submission_id':8,'attempt':1,'fingerprint':started['fingerprint'],'answers':[{'id':7,'answer':11}]})
+    assert response.status_code==200
+
+
+def test_explanation_only_result_never_counts_as_all_correct():
+    rows=[{'id':6,'question_type':'text_only_question','question_text':'Instructions'}]
+    assert not classic.extract_result(rows,'')['all_correct']
+
+
+def test_unresolved_rendered_blanks_block_submission_before_writes(world):
+    c,w,_=world
+    w.rows=[{**Q,'question_type':'fill_in_multiple_blanks_question','answers':None,'answer':{'bracket1':None},
+       'question_text':'<input name="question_7_00000000000000000000000000000000">'}]
+    started=c.post('/api/assignments/quiz:5/classic-start').json()
+    assert started['items'][0]['item']['interaction_type']['slug']=='unsupported'
+    before=len(w.calls)
+    r=c.post('/api/assignments/quiz:5/classic-submit',json={'submission_id':8,'attempt':1,'fingerprint':started['fingerprint'],'answers':[{'id':7,'answer':{'bracket1':'x'}}]})
+    assert r.status_code==502 and not any(call[0]=='POST' for call in w.calls[before:])

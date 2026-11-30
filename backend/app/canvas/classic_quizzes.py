@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+import hashlib
 from urllib.parse import urlsplit, urljoin
 from bs4 import BeautifulSoup
 
@@ -62,10 +63,32 @@ def normalize(q, position):
     if slug in ("choice", "multi-answer"):
         data["choices"] = choices
     if slug == "rich-fill-blank":
-        names = list(dict.fromkeys(re.findall(r"\[([A-Za-z0-9_]+)\]", BeautifulSoup(body, "html.parser").get_text())))
+        soup = BeautifulSoup(body, "html.parser")
+        markers = list(dict.fromkeys(re.findall(r"\[([A-Za-z0-9_]+)\]", soup.get_text())))
+        candidates = set(markers)
+        if isinstance(q.get("answer"), dict): candidates.update(q["answer"])
+        candidates.update(str(a["blank_id"]) for a in q.get("answers") or [] if a.get("blank_id") is not None)
+        digests = {hashlib.md5(f"dropdown,{name},instructure-key".encode()).hexdigest(): name for name in candidates}
+        names, unresolved = [], False
+        for control in soup.select("input[name], select[name]"):
+            match = re.fullmatch(rf"question_{int(q['id'])}_([0-9a-f]{{32}})", control.get("name", ""))
+            if not match:
+                unresolved = True
+                continue
+            name = digests.get(match[1])
+            if not name:
+                unresolved = True
+                continue
+            names.append(name)
+            span = soup.new_tag("span", id=f"blank_{name}")
+            control.replace_with(span)
+        names = list(dict.fromkeys(names + markers))
+        if unresolved or not names:
+            slug = "unsupported"
         data["blanks"] = [{"id": n, "answer_type": "dropdown" if kind == "multiple_dropdowns_question" else "openEntry",
             "choices": [c for c, a in zip(choices, q.get("answers") or []) if str(a.get("blank_id")) == n]} for n in names]
-        for n in names:
+        body = str(soup)
+        for n in markers:
             body = body.replace(f"[{n}]", f'<span id="blank_{n}"></span>')
     return {"position": position, "question_number": position + 1, "item": {"id": str(q["id"]), "item_body": body,
         "interaction_type": {"slug": slug}, "interaction_data": data, "properties": {"classic_type": kind}}}
@@ -77,15 +100,19 @@ def response_value(q):
     if q.get("question_type") == "multiple_answers_question":
         return [str(v) for v in value] if isinstance(value, list) else None
     if q.get("question_type") in ("fill_in_multiple_blanks_question", "multiple_dropdowns_question"):
-        return [{"id": k, "value": str(v), "type": "Text"} for k,v in value.items()] if isinstance(value, dict) else None
+        return [{"id": k, "value": str(v) if v is not None else None, "type": "Text"} for k,v in value.items()] if isinstance(value, dict) else None
     return str(value) if isinstance(value, (str, int, float)) else None
+
+def question_count(rows):
+    return sum(q.get("question_type") != "text_only_question" for q in rows)
+
 
 def validate_answers(rows, incoming):
     by_id = {str(q["id"]): q for q in rows}
     if len({str(a["id"]) for a in incoming}) != len(incoming):
         raise CanvasError("回答の問題IDが重複しています")
     out = []
-    if any(q.get("question_type") not in SUPPORTED for q in rows):
+    if any(q.get("question_type") not in SUPPORTED or normalize(q, pos)["item"]["interaction_type"]["slug"] == "unsupported" for pos, q in enumerate(rows)):
         raise CanvasError("未対応の問題形式があります。Canvasで受けてください")
     for a in incoming:
         q = by_id.get(str(a["id"]))
@@ -134,13 +161,13 @@ async def read_result(client, course_id, assignment_id):
     except (CanvasForbidden, CanvasNotFound):
         return {"status": "restricted"}
     result = extract_result(rows, html)
-    if type(detail.get("question_count")) is not int or detail["question_count"] != len(rows):
+    if type(detail.get("question_count")) is not int or detail["question_count"] != question_count(rows):
         result["all_correct"] = False
     return result
 
 def extract_result(rows, html):
     soup = BeautifulSoup(html, "html.parser")
-    answers, complete = [], bool(rows)
+    answers, complete = [], question_count(rows) > 0
     for pos, q in enumerate(rows):
         if q.get("question_type") == "text_only_question": continue
         node = soup.select_one(f"#question_{int(q['id'])}")

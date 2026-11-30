@@ -209,3 +209,28 @@ describe('結果', () => {
     expect(r).toMatchObject({ restricted: true, host: '', token: '', status: 'graded' })
   })
 })
+
+
+describe('New Quizzes result visibility', () => {
+  it('does not return result credentials when the instructor hides items or the results page', async () => {
+    for (const permission of ['can_see_results_items', 'can_see_results_page']) {
+      const { client } = setup(() => new Response(JSON.stringify({ host: QAPI, token: 'SECRET', quiz_api_quiz_session_id:'7', participant_session:{status:'graded',view_permissions:{[permission]:false}} }),{status:200}))
+      expect(await client.resultsAccess('p')).toMatchObject({restricted:true,host:'',token:''})
+    }
+  })
+})
+
+
+describe('New Quizzes result pages', () => {
+  it('reads every result page and refuses circular or cross-origin pagination', async () => {
+    const next = `${QAPI}/page2`
+    const { client, calls } = setup(c => new Response(JSON.stringify([{position:c.url === next ? 2 : 1}]), {status:200,headers:c.url === next ? {} : {Link:`<${next}>; rel="next"`}}))
+    expect(await client.itemResults(QAPI,'T','q','r')).toHaveLength(2)
+    expect(calls).toHaveLength(2)
+    for (const url of [`${QAPI}/api/quiz_sessions/q/results/r/session_item_results`, 'https://evil.example/x']) {
+      const other = setup(() => new Response('[]',{status:200,headers:{Link:`<${url}>; rel="next"`}}))
+      await expect(other.client.itemResults(QAPI,'T','q','r')).rejects.toThrow(/ページ送り|許可/)
+      expect(other.calls).toHaveLength(1)
+    }
+  })
+})

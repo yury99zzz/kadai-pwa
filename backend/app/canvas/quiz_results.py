@@ -59,7 +59,8 @@ class ResultReader:
                 {"Authorization": f"Bearer {launch['access_token']}", "X-Domain": launch["account_uuid"]})).json()
             permissions = (access.get("participant_session") or {}).get("view_permissions") or {}
             if (not access.get("host") or not access.get("token") or permissions.get("result_view_restricted")
-                    or permissions.get("can_see_results_items") is False):
+                    or permissions.get("can_see_results_items") is False
+                    or permissions.get("can_see_results_page") is False):
                 return {"status": "restricted", "answers": [], "all_correct": False}
             host = allowed_origin(access["host"])
             qid = str(access["quiz_api_quiz_session_id"])

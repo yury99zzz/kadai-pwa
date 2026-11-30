@@ -264,7 +264,7 @@ def test_refresh_api_checks_access_and_invokes_live_reader(db, setup, session_fa
         app.dependency_overrides.clear()
 
 
-@pytest.mark.parametrize("restricted", [False, True])
+@pytest.mark.parametrize("restricted", [False, True, "page", "items"])
 def test_result_reader_only_authentication_posts_and_result_gets(restricted):
     calls = []
     def handle(req):
@@ -278,7 +278,8 @@ def test_result_reader_only_authentication_posts_and_result_gets(restricted):
         if p == '/api/v1/jwts': return httpx.Response(200,json={"token":"secret"})
         if p == '/api/native/launch': return httpx.Response(200,json={"entry_path":{"resourceId":"p1"},"access_token":"secret","current_user":{"account_uuid":"a"}})
         if p.endswith('/p1/results'):
-            return httpx.Response(200,json={"participant_session":{"view_permissions":{"result_view_restricted":restricted}},
+            return httpx.Response(200,json={"participant_session":{"view_permissions":{"result_view_restricted":restricted is True,
+                "can_see_results_page": restricted != "page", "can_see_results_items": restricted != "items"}},
                 "host":HOST,"token":"secret","quiz_api_quiz_session_id":"q1"})
         if p.endswith('/quiz_sessions/q1'): return httpx.Response(200,json={"status":"graded","authoritative_result":{"id":"r1"}})
         if p.endswith('/session_items'): return httpx.Response(200,json=[item()])

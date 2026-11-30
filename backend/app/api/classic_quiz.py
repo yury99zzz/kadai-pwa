@@ -37,8 +37,14 @@ def fingerprint(rows):
     return hashlib.sha256(json.dumps(data, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
 def output(sub, rows):
+    items, number = [], 0
+    for pos, q in enumerate(rows):
+        si = classic.normalize(q, pos)
+        if q.get("question_type") != "text_only_question": number += 1
+        si["question_number"] = number
+        items.append(si)
     return {"submission": {k: sub.get(k) for k in ("id", "attempt", "workflow_state", "score", "quiz_points_possible", "end_at")},
-        "items": [classic.normalize(q,pos) for pos,q in enumerate(rows)],
+        "items": items,
         "responses": {str(pos): classic.response_value(q) for pos,q in enumerate(rows) if classic.response_value(q) is not None},
         "fingerprint": fingerprint(rows)}
 
@@ -91,7 +97,7 @@ async def submit(aid: str, body: Submit, request: Request, response: Response, d
             if sub.get("workflow_state") in classic.COMPLETED: return output(sub,[])
             if sub.get("workflow_state") != "untaken" or not sub.get("validation_token"): raise HTTPException(409,"受験中の状態を確認できません")
             rows = await classic.questions(client,sub["id"])
-            if not rows or len(rows) != detail.get("question_count") or fingerprint(rows) != body.fingerprint:
+            if not rows or classic.question_count(rows) != detail.get("question_count") or fingerprint(rows) != body.fingerprint:
                 raise HTTPException(409,"問題数または問題内容が変わりました。提出していません")
             answers = classic.validate_answers(rows,[a.model_dump() for a in body.answers])
             if not answers: raise HTTPException(400,"回答を入力してください")

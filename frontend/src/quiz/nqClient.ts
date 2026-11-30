@@ -247,7 +247,9 @@ export class NqClient {
     const res = await this.call(`${this.ltiOrigin}/api/participant_sessions/${encodeURIComponent(psid)}/results`, { headers: this.ltiHeaders() })
     const j = await this.json<Record<string, any>>(res, '結果の取得')
     const status = String(j.participant_session?.status ?? '')
-    const hidden = !j.host || !j.token || j.participant_session?.view_permissions?.result_view_restricted === true
+    const permissions = j.participant_session?.view_permissions
+    const hidden = !j.host || !j.token || permissions?.result_view_restricted === true
+      || permissions?.can_see_results_items === false || permissions?.can_see_results_page === false
     if (hidden) return { restricted: true, host: '', token: '', quizSessionId: String(j.quiz_api_quiz_session_id ?? ''), status }
     return {
       restricted: false,
@@ -270,10 +272,18 @@ export class NqClient {
   }
 
   async itemResults(host: string, token: string, qid: string, resultId: string): Promise<ItemResult[]> {
-    const res = await this.call(`${host}/api/quiz_sessions/${encodeURIComponent(qid)}/results/${encodeURIComponent(resultId)}/session_item_results`, {
-      headers: this.quizHeaders(token),
-    })
-    const j = await this.json<ItemResult[]>(res, '問題ごとの結果の取得')
-    return Array.isArray(j) ? j : []
+    let url: string | null = `${host}/api/quiz_sessions/${encodeURIComponent(qid)}/results/${encodeURIComponent(resultId)}/session_item_results`
+    const out: ItemResult[] = [], seen = new Set<string>()
+    for (let page = 0; url && page < 50; page++) {
+      if (assertAllowedOrigin(url) !== assertAllowedOrigin(host) || seen.has(url)) throw new NqError('結果のページ送りが不正です', 'other')
+      seen.add(url)
+      const res: Response = await this.call(url, { headers: this.quizHeaders(token) })
+      const rows = await this.json<ItemResult[]>(res, '問題ごとの結果の取得')
+      if (!Array.isArray(rows)) throw new NqError('問題ごとの結果の形が不正です', 'other')
+      out.push(...rows)
+      url = /<([^>]+)>;\s*rel="?next"?/.exec(res.headers.get('Link') ?? '')?.[1] ?? null
+    }
+    if (url) throw new NqError('すべての結果を取得できませんでした', 'other')
+    return out
   }
 }
