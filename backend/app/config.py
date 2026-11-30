@@ -35,6 +35,8 @@ class Settings(BaseSettings):
     quiz_in_app_enabled: bool = False
     # true の間は、運用者（管理者）だけが使える。試験が済んだら false にして全員に開く
     quiz_in_app_admin_only: bool = True
+    # 公開済み採点結果の取得・共有。受験開始や提出は監視ジョブでは行わない。
+    quiz_sharing_enabled: bool = False
 
     # 解答表示版（先生の目隠しを外した授業資料）。対象のコースID（カンマ区切り）。空なら何もしない
     unblock_course_ids: str = ""

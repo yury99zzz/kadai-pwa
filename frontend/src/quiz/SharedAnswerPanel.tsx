@@ -1,0 +1,28 @@
+import { plainText } from './html'
+import type { SharedAnswer, SharedAnswers } from './sharedAnswers'
+
+export function SharedAnswerLines({ answer }: { answer: SharedAnswer | undefined }) {
+  if (!answer) return null
+  return <div className="notice" data-testid="shared-answer">
+    <strong>共有された正答</strong>
+    {answer.lines.map((line, i) => <p key={i} style={{ margin: '4px 0' }}>
+      {line.label && `${line.label}：`}{line.answers.join('、')}
+    </p>)}
+    {answer.response === null && <p className="muted">一部の正答のみ確認できています。自動提出には使いません。</p>}
+  </div>
+}
+
+export default function SharedAnswersPanel({ shared }: { shared: SharedAnswers | null }) {
+  if (!shared) return null
+  return <div className="card" data-testid="shared-answers">
+    <h2>共有された正答</h2>
+    {shared.all_correct_detected && <p>全問正解の結果が確認されています。</p>}
+    {!shared.answers.length && <p className="muted">現在、共有できる正答はありません。</p>}
+    {shared.conflicts > 0 && <p className="notice">採点結果が一致しない問題があるため、自動提出はできません。</p>}
+    {shared.answers.map((a, i) => <div key={i}>
+      <p>{plainText(a.identity.body) || `問題 ${i + 1}`}</p>
+      <SharedAnswerLines answer={a} />
+    </div>)}
+    <p className="muted">問題や選択肢があなたの受験内容と一致する場合に利用できます。</p>
+  </div>
+}

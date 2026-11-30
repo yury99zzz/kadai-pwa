@@ -94,6 +94,33 @@ class User(Base):
     )
 
 
+class QuizResultSnapshot(Base):
+    """公開された正答だけを保存。トークン・不正解の回答・氏名は payload に含めない。"""
+    __tablename__ = "quiz_result_snapshots"
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    assignment_id: Mapped[str] = mapped_column(ForeignKey("assignments.id", ondelete="CASCADE"), primary_key=True)
+    status: Mapped[str] = mapped_column(String(24), default="pending")
+    payload: Mapped[str] = mapped_column(Text, default="[]")
+    all_correct: Mapped[bool] = mapped_column(Boolean, default=False)
+    checked_at: Mapped[datetime] = mapped_column(UtcDateTime)
+    retry_after: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    fail_count: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class QuizMonitorState(Base):
+    __tablename__ = "quiz_monitor_states"
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    fail_count: Mapped[int] = mapped_column(Integer, default=0)
+    retry_after: Mapped[datetime | None] = mapped_column(UtcDateTime)
+
+
+class QuizAnswerNotice(Base):
+    __tablename__ = "quiz_answer_notices"
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    assignment_id: Mapped[str] = mapped_column(ForeignKey("assignments.id", ondelete="CASCADE"), primary_key=True)
+    sent_at: Mapped[datetime] = mapped_column(UtcDateTime)
+
+
 class UserSession(Base):
     """端末ごとのセッション（テーブル名は sessions）。
 
@@ -672,4 +699,7 @@ ALL_TABLES = (
     "timetable_rows",
     "timetable_changes",
     "syllabus_courses",
+    "quiz_result_snapshots",
+    "quiz_monitor_states",
+    "quiz_answer_notices",
 )

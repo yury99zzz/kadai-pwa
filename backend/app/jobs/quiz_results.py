@@ -1,0 +1,166 @@
+"""全連携ユーザーの公開済み結果を直列取得。監視から受験開始・提出しない。"""
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import threading
+from datetime import datetime, timedelta, timezone
+from urllib.parse import quote
+
+from sqlalchemy import select
+
+from ..canvas.client import CanvasClient, CanvasAuthError, CanvasRateLimited
+from ..canvas.new_quizzes import QuizLocked
+from ..canvas.quiz_results import reader
+from ..canvas.token_crypto import decrypt_token
+from ..config import get_settings
+from ..locks import loop_lock
+from ..models import (Assignment, CanvasLink, QuizAnswerNotice, QuizMonitorState,
+                      QuizResultSnapshot, User, UserCourse)
+from ..push import send_to_user
+from ..quiz_answers import shared_catalog
+from .notify import in_quiet_hours
+from .sync import admin_user_id
+
+logger = logging.getLogger(__name__)
+_notice_lock = threading.Lock()
+
+
+def plan(factory, settings, now):
+    with factory() as db:
+        out = []
+        owner = admin_user_id(db)
+        for user in db.execute(select(User).order_by(User.id)).scalars():
+            state = db.get(QuizMonitorState, user.id)
+            if state and state.retry_after and state.retry_after > now:
+                continue
+            link = db.get(CanvasLink, user.id)
+            if link and link.status == "ok":
+                try:
+                    token = decrypt_token(link.token_enc, settings.canvas_token_key)
+                except Exception:
+                    continue
+            elif user.id == owner and settings.canvas_token:
+                token = settings.canvas_token
+            else:
+                continue
+            tasks = []
+            assignments = db.execute(select(Assignment).join(UserCourse, UserCourse.course_id == Assignment.course_id)
+                .where(UserCourse.user_id == user.id, Assignment.quiz_kind == "new", Assignment.deleted_at.is_(None))
+                .order_by(Assignment.course_id, Assignment.id)).scalars()
+            for a in assignments:
+                prefix, _, number = a.id.partition(":")
+                if prefix != "assignment" or not number.isdigit():
+                    continue
+                row = db.get(QuizResultSnapshot, (user.id, a.id))
+                if row and row.retry_after and row.retry_after > now:
+                    continue
+                tasks.append((a.course_id, a.id, int(number)))
+            if tasks:
+                out.append((user.id, token, tasks))
+        return out
+
+
+def store_result(factory, uid, aid, result, now):
+    with factory() as db:
+        if db.get(User, uid) is None or db.get(Assignment, aid) is None:
+            return
+        row = db.get(QuizResultSnapshot, (uid, aid))
+        if row is None:
+            row = QuizResultSnapshot(user_id=uid, assignment_id=aid, fail_count=0)
+            db.add(row)
+        status = result["status"]
+        row.status, row.checked_at = status, now
+        row.payload = json.dumps(result.get("answers", []), ensure_ascii=False)
+        row.all_correct = bool(result.get("all_correct", False))
+        if status in ("error", "locked"):
+            row.fail_count += 1
+            row.retry_after = now + timedelta(seconds=min(60 * 2 ** min(row.fail_count - 1, 7), 7200))
+        else:
+            row.fail_count, row.retry_after = 0, None
+        db.commit()
+
+
+def member_failure(factory, uid, now, failed):
+    with factory() as db:
+        if db.get(User, uid) is None:
+            return
+        row = db.get(QuizMonitorState, uid)
+        if row is None:
+            row = QuizMonitorState(user_id=uid, fail_count=0)
+            db.add(row)
+        row.fail_count = row.fail_count + 1 if failed else 0
+        row.retry_after = now + timedelta(seconds=min(60 * 2 ** min(row.fail_count - 1, 7), 7200)) if failed else None
+        db.commit()
+
+
+async def run_quiz_results_job(factory, *, now=None, settings=None, client_factory=CanvasClient, result_reader=None):
+    settings = settings or get_settings()
+    if not settings.quiz_sharing_enabled:
+        return
+    fixed_now = now
+    now = now or datetime.now(timezone.utc)
+    result_reader = result_reader or reader
+    async with loop_lock("quiz_results_job"):
+        tasks = await asyncio.to_thread(plan, factory, settings, now)
+        for uid, token, assignments in tasks:
+            failed = False
+            async with client_factory(settings.canvas_base_url_clean, token) as client:
+                for cid, aid, number in assignments:
+                    try:
+                        # 新しい受験や未提出の回答には触れない。
+                        sub = await client.fetch_my_submission(cid, number)
+                        if not sub.get("submitted_at") or sub.get("workflow_state") not in ("submitted", "graded"):
+                            result = {"status": "unsubmitted"}
+                        else:
+                            result = await result_reader.read(client, cid, number, token,
+                                attempt=(sub.get("attempt"), sub.get("submitted_at")))
+                    except QuizLocked:
+                        result = {"status": "locked"}
+                    except (CanvasAuthError, CanvasRateLimited):
+                        result, failed = {"status": "error"}, True
+                    except Exception as exc:
+                        # 例外の本文にはトークンや応答内容が混ざりうるので種類だけ。
+                        logger.warning("小テスト結果取得失敗 user_id=%s assignment=%s type=%s", uid, aid, type(exc).__name__)
+                        result = {"status": "error"}
+                    checked_at = fixed_now or datetime.now(timezone.utc)
+                    await asyncio.to_thread(store_result, factory, uid, aid, result, checked_at)
+                    if failed:
+                        break
+            await asyncio.to_thread(member_failure, factory, uid, fixed_now or datetime.now(timezone.utc), failed)
+
+
+def notify_quiz_answers(factory, *, now=None, settings=None, sender=send_to_user):
+    with _notice_lock:
+        _notify_quiz_answers(factory, now=now, settings=settings, sender=sender)
+
+
+def _notify_quiz_answers(factory, *, now=None, settings=None, sender=send_to_user):
+    settings = settings or get_settings()
+    if not settings.quiz_sharing_enabled:
+        return
+    now = now or datetime.now(timezone.utc)
+    with factory() as db:
+        ids = db.execute(select(QuizResultSnapshot.assignment_id).where(
+            QuizResultSnapshot.all_correct.is_(True), QuizResultSnapshot.status == "available").distinct()).scalars().all()
+        for aid in ids:
+            catalog = shared_catalog(db, aid, now)
+            if not catalog["all_correct_detected"] or not catalog["answers"] or catalog["conflicts"]:
+                continue
+            a = db.get(Assignment, aid)
+            if a is None or a.deleted_at:
+                continue
+            users = db.execute(select(User).join(UserCourse, UserCourse.user_id == User.id)
+                .where(UserCourse.course_id == a.course_id)).scalars().all()
+            for user in users:
+                if not user.notify_feedback or in_quiet_hours(now, user.quiet_start, user.quiet_end):
+                    continue
+                if db.get(QuizAnswerNotice, (user.id, aid)):
+                    continue
+                sent, _ = sender(db, user.id, title="小テストの全問正解を確認しました",
+                    body=f"{a.title}：共有された正答を確認できます。",
+                    url=f"/a/{quote(aid, safe='')}/take?shared=1", tag=f"kadai-quiz-{aid}")
+                if sent:
+                    db.add(QuizAnswerNotice(user_id=user.id, assignment_id=aid, sent_at=now))
+                    db.commit()

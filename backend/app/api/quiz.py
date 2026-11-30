@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 import time
+from datetime import datetime, timezone
 from typing import Any
 
 import httpx
@@ -26,9 +27,22 @@ from ..schemas import CanvasOpenOut, QuizInfoOut, QuizLaunchOut
 from ..security import RateLimiter
 from .deps import get_current_user
 from .submit import _client_factory, _own_token
+from ..quiz_answers import shared_catalog
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/assignments", tags=["quiz"])
+
+
+@router.get("/{assignment_id}/quiz-answers")
+def quiz_answers(assignment_id: str, response: Response, db: Session = Depends(get_db),
+                 user: User = Depends(get_current_user)):
+    if not get_settings().quiz_sharing_enabled:
+        raise HTTPException(status_code=404, detail="正答共有は無効です")
+    assignment = _own_assignment(db, user, assignment_id)
+    if assignment.quiz_kind != "new":
+        raise HTTPException(status_code=404, detail="New Quizzes ではありません")
+    response.headers["Cache-Control"] = "no-store"
+    return shared_catalog(db, assignment_id, datetime.now(timezone.utc))
 
 # 直リンクの発行は1分に20回まで。受験前の条件は30回まで（Canvas への問い合わせが複数回になるため）
 canvas_open_limiter = RateLimiter(max_calls=20)

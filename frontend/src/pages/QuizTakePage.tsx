@@ -9,6 +9,8 @@ import { resultDetail } from './../quiz/resultDetail'
 import { clearDraft, initialEntries, loadDraft, saveDraft, unsupportedItems } from './../quiz/takeSupport'
 import type { ResponseEntry, ResponseValue, SessionItem } from './../quiz/types'
 import { attemptsText, infoRows } from './../quizInfo'
+import SharedAnswersPanel, { SharedAnswerLines } from './../quiz/SharedAnswerPanel'
+import { findSharedAnswer, sharedEntries, type SharedAnswers } from './../quiz/sharedAnswers'
 
 // 小テスト（New Quizzes）をアプリで受ける画面。spec「将来の拡張7」。
 // - 受験の開始（PATCH）は取り消せない。開始前に確認を取り、本人が押した時だけ始める
@@ -55,6 +57,26 @@ export default function QuizTakePage() {
   const take = useRef<Take | null>(null)
   const itemsRef = useRef<SessionItem[]>([])
   const psidRef = useRef('')
+  const [shared, setShared] = useState<SharedAnswers | null>(null)
+  const [confirmShared, setConfirmShared] = useState(false)
+  const actionBusy = useRef(false)
+
+  useEffect(() => {
+    let alive = true
+    let timer: ReturnType<typeof setTimeout>
+    const refresh = async () => {
+      try {
+        const value = await api.quizAnswers(id)
+        if (alive) setShared(value)
+      } catch {
+        if (alive) setShared(null)
+      }
+      if (alive) timer = setTimeout(() => void refresh(), 60_000)
+    }
+    setShared(null)
+    void refresh()
+    return () => { alive = false; clearTimeout(timer) }
+  }, [id])
 
   const canvasBase = useMemo(() => {
     try {
@@ -151,31 +173,58 @@ export default function QuizTakePage() {
   }, [phase.t])
 
   // --- 開始（取り消せない） ---
-  async function start() {
+  async function start(useShared = false) {
     const c = client.current
-    if (!c || phase.t !== 'ready') return
+    if (!c || phase.t !== 'ready' || actionBusy.current) return
+    actionBusy.current = true
     setNotice(null)
     setPhase({ t: 'starting', step: '受験を開始しています…' })
     try {
+      if (useShared) {
+        const fresh = await api.quizAnswers(id)
+        setShared(fresh)
+        if (!fresh.all_correct_detected || fresh.conflicts || !fresh.answers.some((a) => a.response !== null)) {
+          setPhase(phase)
+          setNotice('共有正答を確認できなくなったため、受験を開始していません。')
+          return
+        }
+      }
       const psid = psidRef.current
-      await c.start(psid)
+      if (phase.p.status !== 'in_progress') await c.start(psid)
       setPhase({ t: 'starting', step: '問題を準備しています…' })
       const tk = await c.take(psid)
       await c.quizTake(tk.host, tk.token, tk.quizSessionId)
-      await c.waitReady(tk.host, tk.token, tk.quizSessionId)
+      const ready = await c.waitReady(tk.host, tk.token, tk.quizSessionId)
+      if (ready.status !== 'in_progress') {
+        await showResult(c, psid)
+        return
+      }
       const items = await c.sessionItems(tk.host, tk.token, tk.quizSessionId)
       const resume = await c.resumeData(tk.host, tk.token, tk.quizSessionId).catch(() => new Map<number, unknown>())
       take.current = { host: tk.host, token: tk.token, qid: tk.quizSessionId }
       itemsRef.current = items
       setEntries(initialEntries(items, resume, loadDraft(localStorage, tk.quizSessionId)))
       setPhase({ t: 'taking', items })
+      if (useShared) {
+        const fresh = await api.quizAnswers(id)
+        setShared(fresh)
+        const selected = sharedEntries(items, fresh)
+        if (!selected || unsupportedItems(items).length) {
+          setNotice('全問分の正答をあなたの問題と対応付けられないため、自動提出していません。回答を確認してください。')
+          return
+        }
+        const next = Object.fromEntries(selected.map((e) => [e.position, e]))
+        setEntries(next)
+        saveDraft(localStorage, tk.quizSessionId, next)
+        await submitEntries(items, selected)
+      }
     } catch (e) {
       // 開始してしまっていても、Canvas で再開できる
       setPhase({
         t: 'error',
         message: `${messageOf(e, '受験を始められませんでした')}　受験を開始していた場合は、Canvasで続きを受けられます（回数は戻りません）。`,
       })
-    }
+    } finally { actionBusy.current = false }
   }
 
   function onChange(si: SessionItem, v: ResponseValue) {
@@ -190,13 +239,42 @@ export default function QuizTakePage() {
   async function submit() {
     const c = client.current
     const tk = take.current
-    if (!c || !tk || phase.t !== 'taking') return
+    if (!c || !tk || phase.t !== 'taking' || actionBusy.current) return
+    actionBusy.current = true
+    try { await submitEntries(phase.items, Object.values(entries)) }
+    finally { actionBusy.current = false }
+  }
+
+  async function submitShared() {
+    if (phase.t !== 'taking' || actionBusy.current) return
+    actionBusy.current = true
+    setConfirmShared(false)
+    try {
+      const fresh = await api.quizAnswers(id)
+      setShared(fresh)
+      const selected = sharedEntries(phase.items, fresh)
+      if (!selected || unsupportedItems(phase.items).length) {
+        setNotice('全問分の正答を確認できなくなったため、提出していません。')
+        return
+      }
+      const next = Object.fromEntries(selected.map((e) => [e.position, e]))
+      setEntries(next)
+      if (take.current) saveDraft(localStorage, take.current.qid, next)
+      await submitEntries(phase.items, selected)
+    } catch (e) {
+      setNotice(messageOf(e, '正答を確認できなかったため、提出していません。'))
+    } finally { actionBusy.current = false }
+  }
+
+  async function submitEntries(items: SessionItem[], selected: ResponseEntry[]) {
+    const c = client.current
+    const tk = take.current
+    if (!c || !tk) return
     setConfirmSubmit(false)
     setNotice(null)
-    const items = phase.items
     setPhase({ t: 'submitting' })
     try {
-      await c.submit(tk.host, tk.token, tk.qid, Object.values(entries), browserSessionId())
+      await c.submit(tk.host, tk.token, tk.qid, selected, browserSessionId())
     } catch (e) {
       if (e instanceof NqError && e.kind === 'already_submitted') {
         // すでに提出済み。結果へ
@@ -233,6 +311,7 @@ export default function QuizTakePage() {
     return (
       <>
         {header}
+        <SharedAnswersPanel shared={shared} />
         <div className="card">
           <p className="error" style={{ marginTop: 0 }}>
             {phase.message}
@@ -266,7 +345,9 @@ export default function QuizTakePage() {
     return (
       <>
         {header}
+        <SharedAnswersPanel shared={shared} />
         <div className="card" data-testid="quiz-ready">
+          {notice && <p className="notice">{notice}</p>}
           <p className="muted" style={{ marginTop: 0 }}>
             小テスト（New Quizzes）をこのアプリで受けます
           </p>
@@ -299,6 +380,12 @@ export default function QuizTakePage() {
                 </button>
                 <button onClick={() => void openInCanvas()}>Canvasで受ける</button>
               </div>
+              {shared?.all_correct_detected && shared.answers.length > 0 && !shared.conflicts && (
+                <div className="notice">
+                  <p>共有された正答で{inProgress ? '再開' : '受験を開始'}し、全問分が一致した場合に自動選択して提出しますか？ 提出後は取り消せません。全問正解を保証するものではありません。</p>
+                  <button disabled={!understood} onClick={() => void start(true)}>はい、共有正答で{inProgress ? '再開して' : '開始して'}提出する</button>
+                </div>
+              )}
             </>
           )}
         </div>
@@ -326,15 +413,28 @@ export default function QuizTakePage() {
           </div>
         )}
         {items.map((si) => (
+          <div key={si.position}>
           <QuestionView
-            key={si.position}
             sessionItem={si}
             value={entries[si.position]?.userResponse.value}
             canvasBase={canvasBase}
             onChange={(v) => onChange(si, v)}
             onOpenInCanvas={() => void openInCanvas()}
           />
+          <SharedAnswerLines answer={findSharedAnswer(si.item, shared)} />
+          </div>
         ))}
+        {sharedEntries(items, shared) && unsupported.length === 0 && (
+          <div className="card">
+            {!confirmShared ? <button onClick={() => setConfirmShared(true)}>共有正答で全問を選択して提出する…</button> : (
+              <div role="alertdialog" aria-label="共有正答で提出の確認">
+                <p>入力済みの回答を共有正答に置き換えて提出しますか？ 提出後は取り消せません。</p>
+                <button className="primary" onClick={() => void submitShared()}>はい、選択して提出する</button>
+                <button onClick={() => setConfirmShared(false)}>いいえ</button>
+              </div>
+            )}
+          </div>
+        )}
         <div className="card" data-testid="quiz-summary">
           <p style={{ marginTop: 0 }}>
             回答済み：{items.length - missing.length} / {items.length}
@@ -370,6 +470,7 @@ export default function QuizTakePage() {
   return (
     <>
       {header}
+      <SharedAnswersPanel shared={shared} />
       <div className="card" data-testid="quiz-result">
         <p className="muted" style={{ marginTop: 0 }}>
           提出しました

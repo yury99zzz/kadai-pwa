@@ -23,6 +23,7 @@ from .jobs import state
 from .jobs.notify import run_notify_job
 from .jobs.material_backup import run_material_backup_job
 from .jobs.member_sync import run_member_sync
+from .jobs.quiz_results import run_quiz_results_job, notify_quiz_answers
 from .jobs.scheduled_submit import run_scheduled_submit_job
 from .jobs.sync import run_sync_job
 from .jobs.timetable_sync import run_timetable_job
@@ -141,8 +142,17 @@ def _notify_job(session_factory: Callable[[], Session]) -> None:
     """1分ごとの通知判定。DB だけを見る（Canvas には問い合わせない）。"""
     try:
         run_notify_job(session_factory)
+        notify_quiz_answers(session_factory)
     except Exception:  # noqa: BLE001 - ジョブが死ぬとスケジューラが止まるので握る
         logger.exception("通知ジョブで想定外の例外")
+
+
+async def _quiz_results_job(session_factory: Callable[[], Session]) -> None:
+    try:
+        await run_quiz_results_job(session_factory)
+        await asyncio.to_thread(notify_quiz_answers, session_factory)
+    except Exception as exc:
+        logger.warning("小テスト結果の監視失敗: %s", type(exc).__name__)
 
 
 @asynccontextmanager
@@ -157,6 +167,10 @@ async def lifespan(app_: FastAPI) -> AsyncIterator[None]:
     # スケジューラは起動ごとに作る（同じプロセスで2回起動してもジョブが衝突しない）
     scheduler = AsyncIOScheduler(timezone="UTC")
     app_.state.scheduler = scheduler
+    if settings.quiz_sharing_enabled:
+        scheduler.add_job(_quiz_results_job, "interval", args=[session_factory], seconds=60,
+            id="quiz_results", max_instances=1, coalesce=True, misfire_grace_time=30,
+            next_run_time=datetime.now(timezone.utc) + timedelta(seconds=10))
     scheduler.add_job(
         _sync_job,
         "interval",
