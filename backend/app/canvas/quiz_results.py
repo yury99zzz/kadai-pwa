@@ -92,6 +92,8 @@ class ResultReader:
             items = await pages(base + "/session_items")
             results = await pages(base + f"/results/{result_id}/session_item_results")
             answers, all_correct = extract_answers(items, results)
+            expected = (session.get("quiz") or {}).get("quiz_entries_count")
+            all_correct = all_correct and type(expected) is int and expected > 0 and expected == len(items)
             return {"status": "available", "answers": answers, "all_correct": all_correct}
         finally:
             if own:

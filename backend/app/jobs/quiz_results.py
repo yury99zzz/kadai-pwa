@@ -27,7 +27,7 @@ logger = logging.getLogger(__name__)
 _notice_lock = threading.Lock()
 
 
-def plan(factory, settings, now):
+def plan(factory, settings, now, assignment_id=None):
     with factory() as db:
         out = []
         owner = admin_user_id(db)
@@ -50,6 +50,8 @@ def plan(factory, settings, now):
                 .where(UserCourse.user_id == user.id, Assignment.quiz_kind == "new", Assignment.deleted_at.is_(None))
                 .order_by(Assignment.course_id, Assignment.id)).scalars()
             for a in assignments:
+                if assignment_id is not None and a.id != assignment_id:
+                    continue
                 prefix, _, number = a.id.partition(":")
                 if prefix != "assignment" or not number.isdigit():
                     continue
@@ -95,7 +97,7 @@ def member_failure(factory, uid, now, failed):
         db.commit()
 
 
-async def run_quiz_results_job(factory, *, now=None, settings=None, client_factory=CanvasClient, result_reader=None):
+async def run_quiz_results_job(factory, *, now=None, settings=None, client_factory=CanvasClient, result_reader=None, assignment_id=None):
     settings = settings or get_settings()
     if not settings.quiz_sharing_enabled:
         return
@@ -103,7 +105,8 @@ async def run_quiz_results_job(factory, *, now=None, settings=None, client_facto
     now = now or datetime.now(timezone.utc)
     result_reader = result_reader or reader
     async with loop_lock("quiz_results_job"):
-        tasks = await asyncio.to_thread(plan, factory, settings, now)
+        started_at = fixed_now or datetime.now(timezone.utc)
+        tasks = await asyncio.to_thread(plan, factory, settings, started_at, assignment_id)
         for uid, token, assignments in tasks:
             failed = False
             async with client_factory(settings.canvas_base_url_clean, token) as client:
@@ -129,6 +132,11 @@ async def run_quiz_results_job(factory, *, now=None, settings=None, client_facto
                     if failed:
                         break
             await asyncio.to_thread(member_failure, factory, uid, fixed_now or datetime.now(timezone.utc), failed)
+        if assignment_id is not None:
+            def catalog():
+                with factory() as db:
+                    return shared_catalog(db, assignment_id, fixed_now or datetime.now(timezone.utc), checked_after=started_at)
+            return await asyncio.to_thread(catalog)
 
 
 def notify_quiz_answers(factory, *, now=None, settings=None, sender=send_to_user):

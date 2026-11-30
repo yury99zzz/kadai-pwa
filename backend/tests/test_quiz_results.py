@@ -41,7 +41,7 @@ def result(correct=False, position=1):
 def test_extract_wrong_answer_returns_published_correct_choice_only():
     answers, all_correct = extract_answers([item()], [result()])
     assert not all_correct
-    assert answers[0]["response"] == "b"
+    assert answers[0]["response"] is None  # 公開された候補だけでは自動提出しない
     assert answers[0]["lines"] == [{"label": "", "answers": ["B"]}]
     assert "user_responded" not in json.dumps(answers)
 
@@ -61,7 +61,39 @@ def test_fill_blank_extracts_wrong_and_right_selections():
     r = {"position": 1, "scored_data": {"correct": False, "value": {"blank": {"correct": False,
         "value": {"c": {"user_responded": True, "result_score": 0}, "f": {"result_score": 1}}}}}}
     answer = extract_answers([q], [r])[0][0]
-    assert answer["response"] == [{"id": "blank", "value": "f", "type": "Text"}]
+    assert answer["response"] is None
+    r["scored_data"]["correct"] = True
+    r["scored_data"]["value"]["blank"]["correct"] = True
+    r["scored_data"]["value"]["blank"]["value"]["c"]["user_responded"] = False
+    r["scored_data"]["value"]["blank"]["value"]["f"]["user_responded"] = True
+    assert extract_answers([q], [r])[0][0]["response"] == [{"id": "blank", "value": "f", "type": "Text"}]
+
+
+def test_single_choice_partial_credit_never_becomes_automatic_answer():
+    r = {"position": 1, "scored_data": {"correct": False, "value": {"a": {"result_score": 0.5, "user_responded": True}}}}
+    answers, full = extract_answers([item()], [r])
+    assert not full and answers[0]["response"] is None
+
+
+def test_numeric_uses_actual_correct_response_preserving_precision():
+    r = {"position": 1, "scored_data": {"correct": True, "value": {"user_response": "1.200", "correct_answer": 1.2}}}
+    assert extract_answers([item('numeric')], [r])[0][0]['response'] == '1.200'
+    r['scored_data']['correct'] = False
+    assert extract_answers([item('numeric')], [r])[0][0]['response'] is None
+
+
+def test_stimulus_and_response_settings_are_part_of_identity():
+    q = item()
+    a = identity(q['item'], {**q, 'stimulus': {'body': '10,20'}})
+    b = identity(q['item'], {**q, 'stimulus': {'body': '5,10'}})
+    assert a != b
+    assert a['version'] == 2
+
+
+def test_wrong_result_item_id_and_duplicate_positions_are_rejected():
+    r = {**result(True), 'item_id': 'different-question'}
+    assert extract_answers([item()], [r]) == ([], False)
+    assert extract_answers([item(), item()], [result(True)]) == ([], False)
 
 
 def test_identity_ignores_choice_order_but_not_changed_content():
@@ -165,6 +197,35 @@ def test_notice_once_per_recipient_and_failed_delivery_retries(db, setup, sessio
     assert calls[0][1]["url"] == "/a/assignment%3A10/take?shared=1"
 
 
+def test_confirmed_answer_beats_unverified_candidate_but_old_schema_is_ignored(db, setup, session_factory):
+    save(session_factory, setup[0].id)
+    save(session_factory, setup[1].id, correct=False)
+    catalog = shared_catalog(db, 'assignment:10', NOW)
+    assert catalog['conflicts'] == 0 and catalog['answers'][0]['response'] == 'b'
+    row = db.get(QuizResultSnapshot, (setup[0].id, 'assignment:10'))
+    payload = json.loads(row.payload); payload[0]['identity'].pop('version')
+    row.payload = json.dumps(payload); db.commit()
+    catalog = shared_catalog(db, 'assignment:10', NOW)
+    assert not catalog['all_correct_detected'] and catalog['answers'][0]['response'] is None
+
+
+def test_refresh_rechecks_canvas_and_excludes_old_results_on_failure(db, setup, session_factory):
+    for u in setup:
+        save(session_factory, u.id, now=NOW - timedelta(minutes=1))
+    calls = []
+    class Client:
+        def __init__(self, base, token): self.token = token
+        async def __aenter__(self): return self
+        async def __aexit__(self, *args): pass
+        async def fetch_my_submission(self, cid, aid):
+            calls.append(self.token)
+            raise CanvasRateLimited('limited')
+    catalog = asyncio.run(run_quiz_results_job(session_factory, now=NOW, settings=settings(),
+        client_factory=Client, assignment_id='assignment:10'))
+    assert len(calls) == 3
+    assert not catalog['answers'] and not catalog['all_correct_detected']
+
+
 def test_shared_api_requires_selected_course_and_hides_source_user(db, setup, session_factory, monkeypatch):
     save(session_factory, setup[0].id, now=datetime.now(timezone.utc))
     monkeypatch.setattr(quiz, "get_settings", settings)
@@ -177,6 +238,28 @@ def test_shared_api_requires_selected_course_and_hides_source_user(db, setup, se
         assert "private-name" not in res.text and "user_id" not in res.text and "token" not in res.text
         db.delete(db.get(UserCourse, (setup[1].id, 1)));db.commit()
         assert client.get("/api/assignments/assignment:10/quiz-answers").status_code == 404
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_refresh_api_checks_access_and_invokes_live_reader(db, setup, session_factory, monkeypatch):
+    calls = []
+    async def run(factory, **kwargs):
+        calls.append(kwargs['assignment_id'])
+        return {'answers': [], 'all_correct_detected': False, 'conflicts': 0, 'checked_at': None}
+    monkeypatch.setattr(quiz, 'run_quiz_results_job', run)
+    monkeypatch.setattr(quiz, 'get_settings', settings)
+    quiz.quiz_refresh_limiter.reset()
+    app.dependency_overrides[get_db] = lambda: db
+    app.dependency_overrides[get_current_user] = lambda: setup[1]
+    try:
+        client = TestClient(app)
+        res = client.post('/api/assignments/assignment:10/quiz-answers/refresh')
+        assert res.status_code == 200 and res.headers['cache-control'] == 'no-store'
+        assert calls == ['assignment:10']
+        db.delete(db.get(UserCourse, (setup[1].id, 1))); db.commit()
+        assert client.post('/api/assignments/assignment:10/quiz-answers/refresh').status_code == 404
+        assert len(calls) == 1
     finally:
         app.dependency_overrides.clear()
 

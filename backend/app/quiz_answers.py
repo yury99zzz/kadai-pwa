@@ -23,32 +23,42 @@ def choices(data: dict) -> list[dict]:
     return value if isinstance(value, list) else []
 
 
-def identity(item: dict) -> dict:
+def identity(item: dict, session_item: dict | None = None) -> dict:
     data = item.get("interaction_data") or {}
+    session_item = session_item or {}
     def pairs(cs):
         return sorted([[str(c["id"]), str(c.get("item_body") or "")] for c in cs])
-    return {"id": str(item.get("id", "")), "body": item.get("item_body") or "",
+    return {"version": 2, "id": str(item.get("id", "")), "body": item.get("item_body") or "",
             "slug": (item.get("interaction_type") or {}).get("slug", ""),
             "choices": pairs(choices(data)),
             "blanks": [[str(b["id"]), b.get("answer_type", ""), pairs(choices(b))]
-                       for b in data.get("blanks") or []]}
+                       for b in data.get("blanks") or []],
+            "context": {"stimulus": session_item.get("stimulus"), "stimulus_key": session_item.get("stimulus_key"),
+                        "properties": item.get("properties") or {},
+                        "response_type": item.get("user_response_type"),
+                        "settings": {k: v for k, v in data.items() if k not in ("choices", "blanks", "shuffled_order")}}}
 
 
 def extract_answers(items: list[dict], results: list[dict]) -> tuple[list[dict], bool]:
     questions = [s for s in items if (s.get("item", {}).get("interaction_type") or {}).get("slug") != "no-interaction"]
     by_position = {r.get("position"): r for r in results}
+    if len(by_position) != len(results) or len({s.get("position") for s in items}) != len(items):
+        return [], False
     all_correct = bool(questions) and len(by_position) == len(results)
     out = []
     for si in questions:
         item = si.get("item") or {}
         result = by_position.get(si.get("position")) or {}
+        if result.get("item_id") is not None and str(result["item_id"]) != str(item.get("id")):
+            all_correct = False
+            continue
         scored = result.get("scored_data") or {}
         # 欠けた結果・記述・部分点・満点だけでは全問正解とは判定しない。
         all_correct &= scored.get("correct") is True
         value = scored.get("value")
         if not isinstance(value, dict):
             continue
-        key = identity(item)
+        key = identity(item, si)
         data = item.get("interaction_data") or {}
         lines, response = [], None
 
@@ -61,12 +71,18 @@ def extract_answers(items: list[dict], results: list[dict]) -> tuple[list[dict],
 
         if key["slug"] in ("choice", "true-false", "multi-answer"):
             selected = pick(choices(data), value)
+            # 自動選択には、その設問で完全正解した本人の回答だけを使う。
+            verified = scored.get("correct") is True
+            if verified:
+                selected = [c for c in choices(data) if isinstance(value.get(str(c["id"])), dict)
+                            and value[str(c["id"])].get("user_responded") is True]
+                selected.sort(key=lambda c: str(c["id"]))
             if selected:
                 lines.append({"label": "", "answers": [plain(c.get("item_body") or "") for c in selected]})
                 if key["slug"] == "multi-answer":
-                    if scored.get("correct") is True:
+                    if verified:
                         response = [str(c["id"]) for c in selected]
-                elif len(selected) == 1:
+                elif verified and len(selected) == 1:
                     value_id = str(selected[0]["id"])
                     if key["slug"] == "true-false":
                         response = (value_id == "true") if value_id in ("true", "false") else None
@@ -78,42 +94,52 @@ def extract_answers(items: list[dict], results: list[dict]) -> tuple[list[dict],
             for n, blank in enumerate(blanks):
                 score = value.get(str(blank["id"])) or {}
                 selected = pick(choices(blank), score.get("value")) if isinstance(score, dict) else []
+                verified = scored.get("correct") is True and isinstance(score, dict) and score.get("correct") is True
+                if verified:
+                    scores = score.get("value") or {}
+                    selected = [c for c in choices(blank) if isinstance(scores.get(str(c["id"])), dict)
+                                and scores[str(c["id"])].get("user_responded") is True]
                 if selected:
                     lines.append({"label": f"空欄{n + 1}", "answers": [plain(c.get("item_body") or "") for c in selected]})
-                if len(selected) == 1:
+                if verified and len(selected) == 1:
                     filled.append({"id": str(blank["id"]), "value": str(selected[0]["id"]), "type": "Text"})
             if blanks and len(filled) == len(blanks):
                 response = filled
         elif key["slug"] == "numeric":
-            correct = value.get("correct_answer")
-            if correct is None and scored.get("correct") is True:
-                correct = value.get("user_response")
+            correct = value.get("user_response") if scored.get("correct") is True else value.get("correct_answer")
             if isinstance(correct, (str, int, float)):
                 lines.append({"label": "", "answers": [str(correct)]})
                 # 範囲・許容誤差などの文字列を数値の回答として送らない。
-                if re.fullmatch(r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?", str(correct).strip()):
+                if scored.get("correct") is True and re.fullmatch(r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?", str(correct).strip()):
                     response = str(correct)
         if lines:
             out.append({"identity": key, "response": response, "lines": lines})
     return out, bool(all_correct)
 
 
-def shared_catalog(db: Session, assignment_id: str, now: datetime) -> dict:
+def shared_catalog(db: Session, assignment_id: str, now: datetime, *, checked_after: datetime | None = None) -> dict:
     rows = db.execute(select(QuizResultSnapshot).join(User, User.id == QuizResultSnapshot.user_id)
         .outerjoin(CanvasLink, CanvasLink.user_id == User.id).where(
             QuizResultSnapshot.assignment_id == assignment_id,
             QuizResultSnapshot.status == "available",
-            QuizResultSnapshot.checked_at >= now - timedelta(minutes=10),
+            QuizResultSnapshot.checked_at >= (checked_after or now - timedelta(minutes=10)),
             (CanvasLink.status == "ok") | (User.is_admin.is_(True)),
         )).scalars().all()
     variants: dict[str, dict[str, dict]] = {}
+    verified_all_correct = False
     for row in rows:
-        for answer in json.loads(row.payload):
+        payload = json.loads(row.payload)
+        if payload and all(a.get("identity", {}).get("version") == 2 for a in payload):
+            verified_all_correct |= row.all_correct
+        for answer in payload:
+            if answer.get("identity", {}).get("version") != 2:
+                continue  # 旧形式の照合・正答判定を再利用しない
             key = json.dumps(answer["identity"], sort_keys=True, ensure_ascii=False)
             candidate = json.dumps({"response": answer["response"], "lines": answer["lines"]}, sort_keys=True, ensure_ascii=False)
             variants.setdefault(key, {})[candidate] = answer
     # 同一問題に異なる採点結果がある場合は共有・自動選択に使わない。
-    answers = [next(iter(v.values())) for v in variants.values() if len(v) == 1]
-    return {"answers": answers, "all_correct_detected": any(r.all_correct for r in rows),
-            "conflicts": sum(len(v) > 1 for v in variants.values()),
+    groups = [[a for a in v.values() if a["response"] is not None] or list(v.values()) for v in variants.values()]
+    answers = [v[0] for v in groups if len(v) == 1]
+    return {"answers": answers, "all_correct_detected": bool(verified_all_correct) and bool(answers),
+            "conflicts": sum(len(v) > 1 for v in groups),
             "checked_at": max((r.checked_at for r in rows), default=None)}

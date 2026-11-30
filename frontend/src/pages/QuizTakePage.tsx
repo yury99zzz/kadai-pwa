@@ -10,7 +10,7 @@ import { clearDraft, initialEntries, loadDraft, saveDraft, unsupportedItems } fr
 import type { ResponseEntry, ResponseValue, SessionItem } from './../quiz/types'
 import { attemptsText, infoRows } from './../quizInfo'
 import SharedAnswersPanel, { SharedAnswerLines } from './../quiz/SharedAnswerPanel'
-import { findSharedAnswer, sharedEntries, type SharedAnswers } from './../quiz/sharedAnswers'
+import { completeItems, findSharedAnswer, retainMatchingEntries, sharedEntries, submissionFingerprint, type SharedAnswers } from './../quiz/sharedAnswers'
 
 // 小テスト（New Quizzes）をアプリで受ける画面。spec「将来の拡張7」。
 // - 受験の開始（PATCH）は取り消せない。開始前に確認を取り、本人が押した時だけ始める
@@ -59,6 +59,8 @@ export default function QuizTakePage() {
   const psidRef = useRef('')
   const [shared, setShared] = useState<SharedAnswers | null>(null)
   const [confirmShared, setConfirmShared] = useState(false)
+  const [sharedChecking, setSharedChecking] = useState(false)
+  const [preparedShared, setPreparedShared] = useState<string | null>(null)
   const actionBusy = useRef(false)
 
   useEffect(() => {
@@ -206,17 +208,7 @@ export default function QuizTakePage() {
       setEntries(initialEntries(items, resume, loadDraft(localStorage, tk.quizSessionId)))
       setPhase({ t: 'taking', items })
       if (useShared) {
-        const fresh = await api.quizAnswers(id)
-        setShared(fresh)
-        const selected = sharedEntries(items, fresh)
-        if (!selected || unsupportedItems(items).length) {
-          setNotice('全問分の正答をあなたの問題と対応付けられないため、自動提出していません。回答を確認してください。')
-          return
-        }
-        const next = Object.fromEntries(selected.map((e) => [e.position, e]))
-        setEntries(next)
-        saveDraft(localStorage, tk.quizSessionId, next)
-        await submitEntries(items, selected)
+        await prepareShared()
       }
     } catch (e) {
       // 開始してしまっていても、Canvas で再開できる
@@ -246,24 +238,68 @@ export default function QuizTakePage() {
   }
 
   async function submitShared() {
-    if (phase.t !== 'taking' || actionBusy.current) return
+    if (phase.t !== 'taking' || actionBusy.current || !confirmShared || !preparedShared) return
     actionBusy.current = true
     setConfirmShared(false)
+    setSharedChecking(true)
     try {
-      const fresh = await api.quizAnswers(id)
-      setShared(fresh)
-      const selected = sharedEntries(phase.items, fresh)
-      if (!selected || unsupportedItems(phase.items).length) {
-        setNotice('全問分の正答を確認できなくなったため、提出していません。')
+      const { items, selected } = await verifyShared()
+      if (submissionFingerprint(items, selected) !== preparedShared) {
+        setPreparedShared(null)
+        setNotice('確認画面から問題または正答が変わりました。提出していません。もう一度対応を確認してください。')
         return
       }
       const next = Object.fromEntries(selected.map((e) => [e.position, e]))
       setEntries(next)
       if (take.current) saveDraft(localStorage, take.current.qid, next)
-      await submitEntries(phase.items, selected)
+      await submitEntries(items, selected)
     } catch (e) {
       setNotice(messageOf(e, '正答を確認できなかったため、提出していません。'))
-    } finally { actionBusy.current = false }
+    } finally { actionBusy.current = false; setSharedChecking(false); setPreparedShared(null) }
+  }
+
+  // Canvasから正答と本人の現在の問題を読み直す。どちらも確認できなければ提出しない。
+  async function verifyShared() {
+    const c = client.current
+    const tk = take.current
+    if (!c || !tk) throw new Error('受験の状態を確認できません。提出していません。')
+    const fresh = await api.refreshQuizAnswers(id)
+    setShared(fresh)
+    const session = await c.quizSession(tk.host, tk.token, tk.qid)
+    if (session.status !== 'in_progress') throw new Error('受験中の状態ではありません。提出していません。Canvasで提出状況を確認してください。')
+    const items = await c.sessionItems(tk.host, tk.token, tk.qid)
+    if (!completeItems(items, session)) throw new Error('全問題を取得できたことを確認できないため、提出していません。Canvasで確認してください。')
+    const previousItems = itemsRef.current
+    setEntries((previous) => {
+      const retained = retainMatchingEntries(previousItems, items, previous)
+      saveDraft(localStorage, tk.qid, retained)
+      return retained
+    })
+    itemsRef.current = items
+    setPhase({ t: 'taking', items })
+    const selected = sharedEntries(items, fresh)
+    if (!selected || unsupportedItems(items).length) throw new Error('全問分の正答をあなたの問題と対応付けられないため、自動提出していません。回答を確認してください。')
+    return { items, selected }
+  }
+
+  async function prepareShared() {
+    setSharedChecking(true)
+    setConfirmShared(false)
+    setPreparedShared(null)
+    setNotice(null)
+    try {
+      const { items, selected } = await verifyShared()
+      setPreparedShared(submissionFingerprint(items, selected))
+      setConfirmShared(true)
+    } catch (e) {
+      setNotice(messageOf(e, '正答を確認できませんでした。提出していません。'))
+    } finally { setSharedChecking(false) }
+  }
+
+  async function previewShared() {
+    if (phase.t !== 'taking' || actionBusy.current) return
+    actionBusy.current = true
+    try { await prepareShared() } finally { actionBusy.current = false }
   }
 
   async function submitEntries(items: SessionItem[], selected: ResponseEntry[]) {
@@ -382,8 +418,8 @@ export default function QuizTakePage() {
               </div>
               {shared?.all_correct_detected && shared.answers.length > 0 && !shared.conflicts && (
                 <div className="notice">
-                  <p>共有された正答で{inProgress ? '再開' : '受験を開始'}し、全問分が一致した場合に自動選択して提出しますか？ 提出後は取り消せません。全問正解を保証するものではありません。</p>
-                  <button disabled={!understood} onClick={() => void start(true)}>はい、共有正答で{inProgress ? '再開して' : '開始して'}提出する</button>
+                  <p>受験を{inProgress ? '再開' : '開始'}して、取得した問題と共有正答を照合します。この操作では提出しません。開始後に一致しない場合も受験回数は戻りません。</p>
+                  <button disabled={!understood} onClick={() => void start(true)}>受験を{inProgress ? '再開' : '開始'}して正答を確認する</button>
                 </div>
               )}
             </>
@@ -403,6 +439,7 @@ export default function QuizTakePage() {
       <>
         {header}
         {notice && <div className="notice">{notice}</div>}
+        {sharedChecking && <p role="status">Canvasの結果と全問題を再確認しています。まだ提出していません…</p>}
         {unsupported.length > 0 && (
           <div className="error" role="alert">
             問{unsupported.map((s) => s.question_number).join('、')}は、アプリではまだ答えられない形式です。このアプリでは提出できません。
@@ -421,16 +458,16 @@ export default function QuizTakePage() {
             onChange={(v) => onChange(si, v)}
             onOpenInCanvas={() => void openInCanvas()}
           />
-          <SharedAnswerLines answer={findSharedAnswer(si.item, shared)} />
+          <SharedAnswerLines answer={findSharedAnswer(si, shared)} />
           </div>
         ))}
-        {sharedEntries(items, shared) && unsupported.length === 0 && (
+        {(sharedEntries(items, shared) || confirmShared) && unsupported.length === 0 && (
           <div className="card">
-            {!confirmShared ? <button onClick={() => setConfirmShared(true)}>共有正答で全問を選択して提出する…</button> : (
+            {!confirmShared ? <button disabled={sharedChecking} onClick={() => void previewShared()}>共有正答と全問題の対応を確認する</button> : (
               <div role="alertdialog" aria-label="共有正答で提出の確認">
-                <p>入力済みの回答を共有正答に置き換えて提出しますか？ 提出後は取り消せません。</p>
+                <p>全問題と共有正答の対応を確認しました。各問題の下に表示した回答で、入力済みの回答を置き換えて提出しますか？ 提出後は取り消せません。</p>
                 <button className="primary" onClick={() => void submitShared()}>はい、選択して提出する</button>
-                <button onClick={() => setConfirmShared(false)}>いいえ</button>
+                <button onClick={() => { setConfirmShared(false); setPreparedShared(null) }}>いいえ</button>
               </div>
             )}
           </div>

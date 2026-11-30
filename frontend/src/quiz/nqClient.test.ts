@@ -50,6 +50,28 @@ describe('assertAllowedOrigin', () => {
 })
 
 describe('受験の通信', () => {
+  it('21ページ目も取得し、上限で続きがある場合は不完全な一覧を返さない', async () => {
+    let page = 0
+    const { client } = setup(() => {
+      page++
+      return new Response(JSON.stringify([{ position: page }]), { headers: page < 21 ? {
+        Link: `<${QAPI}/api/quiz_sessions/777/session_items?page=${page + 1}>; rel=next`,
+      } : {} })
+    })
+    expect(await client.sessionItems(QAPI, 'token', '777')).toHaveLength(21)
+    let more = 0
+    const unlimited = setup(() => new Response('[]', { headers: {
+      Link: `<${QAPI}/api/quiz_sessions/777/session_items?page=${++more}>; rel="next"`,
+    } }))
+    await expect(unlimited.client.sessionItems(QAPI, 'token', '777')).rejects.toThrow('すべての問題')
+  })
+
+  it('ページ送りが循環したり別ホストに移る場合は停止する', async () => {
+    const loop = setup(() => new Response('[]', { headers: { Link: `<${QAPI}/api/quiz_sessions/777/session_items>; rel="next"` } }))
+    await expect(loop.client.sessionItems(QAPI, 'token', '777')).rejects.toThrow('ページ送り')
+    const other = setup(() => new Response('[]', { headers: { Link: '<https://other.instructure.com/items>; rel="next"' } }))
+    await expect(other.client.sessionItems(QAPI, 'token', '777')).rejects.toThrow('ページ送り')
+  })
   it('参加の状態を読む（受験は始めない）。Bearer と X-Domain を付ける', async () => {
     const { client, calls } = setup(() =>
       json({ quiz_api_quiz_session_id: 777, max_attempts: 1, completed_attempt_count: 0, host: QAPI, token: 'QTOKEN', participant_session: { status: 'pending' } }),

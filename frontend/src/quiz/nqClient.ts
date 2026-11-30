@@ -200,14 +200,18 @@ export class NqClient {
   async sessionItems(host: string, token: string, qid: string): Promise<SessionItem[]> {
     const out: SessionItem[] = []
     let url: string | null = `${host}/api/quiz_sessions/${encodeURIComponent(qid)}/session_items`
-    for (let page = 0; url && page < 20; page++) {
+    const seen = new Set<string>()
+    for (let page = 0; url && page < 50; page++) {
+      if (assertAllowedOrigin(url) !== assertAllowedOrigin(host) || seen.has(url)) throw new NqError('問題のページ送りが不正です', 'other')
+      seen.add(url)
       const res: Response = await this.call(url, { headers: this.quizHeaders(token) })
       const j = await this.json<SessionItem[]>(res, '問題の取得')
       if (!Array.isArray(j)) throw new NqError('問題の取得：応答の形が想定と違います', 'other')
       out.push(...j)
-      const m = /<([^>]+)>;\s*rel="next"/.exec(res.headers.get('Link') ?? '')
+      const m = /<([^>]+)>;\s*rel="?next"?/.exec(res.headers.get('Link') ?? '')
       url = m ? assertAllowedOrigin(m[1]) && m[1] : null
     }
+    if (url) throw new NqError('すべての問題を取得できませんでした。提出せず、Canvasで確認してください', 'other')
     return out
   }
 

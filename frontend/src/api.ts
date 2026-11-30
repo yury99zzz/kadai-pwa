@@ -553,6 +553,7 @@ export const api = {
 
   quizInfo: (id: string) => request<QuizInfo>(`/api/assignments/${encodeURIComponent(id)}/quiz-info`),
   quizAnswers: (id: string) => request<SharedAnswers>(`/api/assignments/${encodeURIComponent(id)}/quiz-answers`),
+  refreshQuizAnswers: (id: string) => request<SharedAnswers>(`/api/assignments/${encodeURIComponent(id)}/quiz-answers/refresh`, { method: 'POST' }),
 
   // アプリ内で受けるための起動情報。受験は始まらない。トークンを含むので保存しない
   quizLaunch: (id: string) =>

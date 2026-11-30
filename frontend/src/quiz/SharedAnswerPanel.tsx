@@ -4,11 +4,11 @@ import type { SharedAnswer, SharedAnswers } from './sharedAnswers'
 export function SharedAnswerLines({ answer }: { answer: SharedAnswer | undefined }) {
   if (!answer) return null
   return <div className="notice" data-testid="shared-answer">
-    <strong>共有された正答</strong>
+    <strong>{answer.response === null ? '採点結果に含まれる候補' : '正解が確認できた回答'}</strong>
     {answer.lines.map((line, i) => <p key={i} style={{ margin: '4px 0' }}>
       {line.label && `${line.label}：`}{line.answers.join('、')}
     </p>)}
-    {answer.response === null && <p className="muted">一部の正答のみ確認できています。自動提出には使いません。</p>}
+    {answer.response === null && <p className="muted">完全に正解した回答としては未確認のため、自動提出には使いません。</p>}
   </div>
 }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { answerIdentity, findSharedAnswer, sharedEntries, type SharedAnswers } from './sharedAnswers'
+import { answerIdentity, completeItems, findSharedAnswer, retainMatchingEntries, sharedEntries, submissionFingerprint, type SharedAnswers } from './sharedAnswers'
 import type { SessionItem } from './types'
 
 const question = (): SessionItem => ({ position: 1, question_number: 1, item: {
@@ -7,7 +7,7 @@ const question = (): SessionItem => ({ position: 1, question_number: 1, item: {
   interaction_data: { choices: [{ id: 'a', item_body: 'A' }, { id: 'b', item_body: 'B' }] },
 } })
 const catalog = (): SharedAnswers => ({ all_correct_detected: true, conflicts: 0, checked_at: '2026-12-01T00:00:00Z',
-  answers: [{ identity: answerIdentity(question().item), response: 'b', lines: [{ label: '', answers: ['B'] }] }],
+  answers: [{ identity: answerIdentity(question()), response: 'b', lines: [{ label: '', answers: ['B'] }] }],
 })
 
 describe('shared answer matching', () => {
@@ -15,7 +15,7 @@ describe('shared answer matching', () => {
     const q = question()
     q.position = 7
     ;(q.item.interaction_data.choices as { id: string; item_body: string }[]).reverse()
-    expect(findSharedAnswer(q.item, catalog())?.response).toBe('b')
+    expect(findSharedAnswer(q, catalog())?.response).toBe('b')
     expect(sharedEntries([q], catalog())?.[0]).toMatchObject({ position: 7, itemId: 'q1', userResponse: { value: 'b' } })
   })
   it('rejects different questions, missing answers, partial credit and conflicting results', () => {
@@ -34,5 +34,29 @@ describe('shared answer matching', () => {
     info.item.interaction_type.slug = 'no-interaction'
     expect(sharedEntries([info], catalog())).toBeNull()
     expect(sharedEntries([info, question()], catalog())).toHaveLength(1)
+  })
+  it('rejects changed stimulus even when item ids and choices match', () => {
+    const source = { ...question(), stimulus: { body: '10,20' } }
+    const target = { ...question(), stimulus: { body: '5,10' } }
+    const shared = catalog()
+    shared.answers[0].identity = answerIdentity(source)
+    expect(sharedEntries([target], shared)).toBeNull()
+  })
+  it('requires known total count and all unique positions', () => {
+    expect(completeItems([question()], { id: 's', status: 'in_progress', quiz: { quiz_entries_count: 2 } })).toBe(false)
+    expect(completeItems([question()], { id: 's', status: 'in_progress' })).toBe(false)
+    expect(completeItems([question()], { id: 's', status: 'in_progress', quiz: { quiz_entries_count: 1 } })).toBe(true)
+  })
+  it('changes the confirmation fingerprint when answers or question context changes', () => {
+    const q = question(), entries = sharedEntries([q], catalog())!
+    const before = submissionFingerprint([q], entries)
+    q.stimulus = { body: 'Changed' }
+    expect(submissionFingerprint([q], entries)).not.toBe(before)
+  })
+  it('drops old manual answers when reloading reveals a different question at the same position', () => {
+    const q = question(), entry = sharedEntries([q], catalog())![0]
+    expect(retainMatchingEntries([q], [q], { 1: entry })).toEqual({ 1: entry })
+    const changed = { ...q, stimulus: { body: 'changed' } }
+    expect(retainMatchingEntries([q], [changed], { 1: entry })).toEqual({})
   })
 })
