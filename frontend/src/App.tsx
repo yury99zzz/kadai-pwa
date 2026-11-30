@@ -1,7 +1,7 @@
 import { Suspense, lazy, useCallback, useEffect, useState } from 'react'
 import { NavLink, Navigate, Route, Routes } from 'react-router-dom'
 
-import { ApiError, api, type Me } from './api'
+import { ApiError, UNAUTHORIZED_EVENT, api, type Me } from './api'
 import NotifyBanner from './NotifyBanner'
 import { refreshPushSubscription } from './push'
 import AdminPage from './pages/AdminPage'
@@ -96,6 +96,14 @@ export default function App() {
   useEffect(() => {
     void reload()
   }, [reload])
+
+  // 開いている途中で登録が外れた（別の端末で登録を削除した、サーバーのセッションが消えたなど）時は、
+  // 各画面にエラーを出し続けず、登録・ログインの画面に戻す
+  useEffect(() => {
+    const onUnauthorized = () => setMe(null)
+    window.addEventListener(UNAUTHORIZED_EVENT, onUnauthorized)
+    return () => window.removeEventListener(UNAUTHORIZED_EVENT, onUnauthorized)
+  }, [])
 
   // 通知の送り先を、いまのアカウントに付け直す。アプリを開いた時だけでなく、登録・コードでのログインの
   // 直後にも行う（端末が前のアカウントの送り先を持ったままだと、設定には「許可済み」と出るのに、

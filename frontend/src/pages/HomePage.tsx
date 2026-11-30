@@ -43,7 +43,12 @@ function loadScroll(tab: Tab): number {
 
 export default function HomePage() {
   const [tab, setTabState] = useState<Tab>(loadTab)
+  // 今開いているタブ。読み込みの返事が遅れて届いた時に、別のタブの一覧を上書きしないための印
+  const tabRef = useRef<Tab>(tab)
+  // 読み込み中の数。古い読み込みが終わっただけで「更新中」が消えないようにする
+  const inflight = useRef(0)
   const setTab = (t: Tab) => {
+    tabRef.current = t
     setTabState(t)
     // タブを替えたら、そのタブの前の一覧（なければ空）に替える。上までスクロールして始める
     setItems(listCache[t] ?? null)
@@ -94,15 +99,18 @@ export default function HomePage() {
   const load = useCallback(
     async (which: Tab) => {
       setError(null)
+      inflight.current += 1
       setRefreshing(true)
       try {
         const fresh = await api.assignments(which)
         listCache[which] = fresh
-        setItems(fresh)
+        // 返事を待つ間に別のタブへ替えていたら、そのタブの一覧は上書きしない（次に開いた時にキャッシュを使う）
+        if (tabRef.current === which) setItems(fresh)
       } catch (e) {
-        setError(e instanceof Error ? e.message : '読み込めませんでした')
+        if (tabRef.current === which) setError(e instanceof Error ? e.message : '読み込めませんでした')
       } finally {
-        setRefreshing(false)
+        inflight.current -= 1
+        setRefreshing(inflight.current > 0)
       }
     },
     [],

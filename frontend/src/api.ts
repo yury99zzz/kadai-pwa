@@ -236,6 +236,7 @@ function textbookUrl(name: string): string {
 async function downloadFile(url: string, name: string, signal?: AbortSignal): Promise<File> {
   const res = await fetch(url, { credentials: 'include', signal })
   if (!res.ok) {
+    notifyUnauthorized(res.status)
     let detail = `取り出せませんでした（${res.status}）`
     try {
       const body = await res.json()
@@ -411,6 +412,13 @@ export class ApiError extends Error {
   }
 }
 
+// 登録が外れた（401）ことを画面全体に知らせる。App が受けて登録画面に戻す
+// （Canvas 側の 401 は別の fetch で扱うので、ここに来る 401 はこのアプリのセッション切れだけ）
+export const UNAUTHORIZED_EVENT = 'kadai:unauthorized'
+function notifyUnauthorized(status: number): void {
+  if (status === 401) window.dispatchEvent(new Event(UNAUTHORIZED_EVENT))
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, {
     ...init,
@@ -418,6 +426,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     headers: init?.body ? { 'Content-Type': 'application/json', ...init?.headers } : init?.headers,
   })
   if (!res.ok) {
+    notifyUnauthorized(res.status)
     let detail = `通信に失敗しました（${res.status}）`
     try {
       const body = await res.json()
@@ -444,6 +453,7 @@ async function submitAssignment(
     credentials: 'include',
   })
   if (!res.ok) {
+    notifyUnauthorized(res.status)
     let detail = `提出に失敗しました（${res.status}）`
     try {
       const body = await res.json()
@@ -476,6 +486,7 @@ async function scheduleCall(id: string, method: string, files?: File[]): Promise
   }
   const res = await fetch(url, { method, body, credentials: 'include' })
   if (!res.ok) {
+    notifyUnauthorized(res.status)
     let detail = `予約できませんでした（${res.status}）`
     try {
       const j = await res.json()
