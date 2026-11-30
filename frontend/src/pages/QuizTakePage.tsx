@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useLocation, useNavigate, useParams } from 'react-router-dom'
 
 import { api, type AssignmentDetail, type QuizInfo } from './../api'
 import { NqClient, NqError, type ItemResult, type ParticipantInfo, type QuizSessionJson } from './../quiz/nqClient'
@@ -47,6 +47,12 @@ function messageOf(e: unknown, fallback: string): string {
 export default function QuizTakePage() {
   const { id = '' } = useParams()
   const navigate = useNavigate()
+  const location = useLocation()
+  const detailPath = `/a/${encodeURIComponent(id)}`
+  const goBack = () => {
+    if (location.state?.quizReturnTo === detailPath) navigate(-1)
+    else navigate(detailPath, { replace: true, state: { quizDirectReturn: true } })
+  }
   const [item, setItem] = useState<AssignmentDetail | null>(null)
   const [phase, setPhase] = useState<Phase>({ t: 'loading' })
   const [entries, setEntries] = useState<Record<number, ResponseEntry>>({})
@@ -329,7 +335,7 @@ export default function QuizTakePage() {
   // --- 画面 ---
   const header = (
     <header className="top">
-      <button onClick={() => navigate(`/a/${encodeURIComponent(id)}`)}>← 戻る</button>
+      <button onClick={goBack}>← 戻る</button>
       <h1>{item ? item.title : '小テスト'}</h1>
     </header>
   )

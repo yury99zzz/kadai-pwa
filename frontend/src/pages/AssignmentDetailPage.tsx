@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useLocation, useNavigate, useParams } from 'react-router-dom'
 
 import { api, type AssignmentDetail } from './../api'
 import { sanitizeHtml } from './../sanitize'
@@ -11,6 +11,7 @@ import { formatFull, remainingText, urgency } from './../time'
 export default function AssignmentDetailPage() {
   const { id = '' } = useParams()
   const navigate = useNavigate()
+  const location = useLocation()
   const [item, setItem] = useState<AssignmentDetail | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -46,7 +47,7 @@ export default function AssignmentDetailPage() {
   return (
     <>
       <header className="top">
-        <button onClick={() => navigate(-1)}>← 戻る</button>
+        <button onClick={() => location.state?.quizDirectReturn ? navigate('/', { replace: true }) : navigate(-1)}>← 戻る</button>
         <h1>課題の詳細</h1>
       </header>
 

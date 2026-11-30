@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 
 import { api, type AssignmentDetail, type QuizInfo } from './../api'
 import { infoRows, unavailableText, warnings } from './../quizInfo'
@@ -12,6 +12,8 @@ export default function QuizCard({ item }: { item: AssignmentDetail }) {
   const [opening, setOpening] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
   const navigate = useNavigate()
+  const location = useLocation()
+  const returnState = { quizReturnTo: location.pathname }
 
   useEffect(() => {
     if (!item.quiz_kind) return
@@ -83,10 +85,10 @@ export default function QuizCard({ item }: { item: AssignmentDetail }) {
       {info && info.in_app === false && info.in_app_reason && <p className="muted">{info.in_app_reason}</p>}
       <div className="btn-row" style={{ marginBottom: 0 }}>
         {item.quiz_kind === 'new' && (
-          <button onClick={() => navigate(`/a/${encodeURIComponent(item.id)}/take?shared=1`)}>共有された正答を見る</button>
+          <button onClick={() => navigate(`/a/${encodeURIComponent(item.id)}/take?shared=1`, { state: returnState })}>共有された正答を見る</button>
         )}
         {info?.in_app && (
-          <button className="primary" onClick={() => navigate(`/a/${encodeURIComponent(item.id)}/take`)}>
+          <button className="primary" onClick={() => navigate(`/a/${encodeURIComponent(item.id)}/take`, { state: returnState })}>
             アプリで受ける
           </button>
         )}

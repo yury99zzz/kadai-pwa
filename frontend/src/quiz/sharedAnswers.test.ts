@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { answerIdentity, completeItems, findSharedAnswer, retainMatchingEntries, sharedEntries, submissionFingerprint, type SharedAnswers } from './sharedAnswers'
+import { answerIdentity, completeItems, displayAnswers, findSharedAnswer, retainMatchingEntries, sharedEntries, submissionFingerprint, type SharedAnswers } from './sharedAnswers'
 import type { SessionItem } from './types'
 
 const question = (): SessionItem => ({ position: 1, question_number: 1, item: {
@@ -11,6 +11,28 @@ const catalog = (): SharedAnswers => ({ all_correct_detected: true, conflicts: 0
 })
 
 describe('shared answer matching', () => {
+  it('collapses only display duplicates with the same original image, without changing submission matching', () => {
+    const first = catalog().answers[0]
+    first.identity.body = '<p>Question</p><img src="https://example.org/a?token=1" data-old-link="/courses/1/files/2/preview">'
+    const other = structuredClone(first)
+    other.identity.body = other.identity.body.replace('token=1', 'token=2')
+    expect(displayAnswers([first, other])).toEqual([first])
+    const q = question()
+    q.item.item_body = other.identity.body
+    expect(findSharedAnswer(q, { ...catalog(), answers: [first] })).toBeUndefined()
+    for (const change of [
+      (a: typeof first) => { a.identity.body = a.identity.body.replace('files/2', 'files/3') },
+      (a: typeof first) => { a.identity.body = a.identity.body.replace('Question', 'Different') },
+      (a: typeof first) => { a.identity.context.stimulus = { body: 'Different figure' } },
+      (a: typeof first) => { a.lines[0].answers = ['A']; a.response = 'a' },
+      (a: typeof first) => { a.response = null },
+    ]) {
+      const changed = structuredClone(other)
+      change(changed)
+      expect(displayAnswers([first, changed])).toHaveLength(2)
+    }
+    expect([first, other]).toHaveLength(2)
+  })
   it('matches shuffled choices and changed positions by content and identity', () => {
     const q = question()
     q.position = 7

@@ -38,6 +38,22 @@ export function canonical(value: unknown): string {
   return JSON.stringify(value) ?? 'null'
 }
 
+// 一覧表示だけをまとめる。受験者ごとの画像URLは元のCanvasファイルで識別する。
+// 自動提出には元の answers と厳密な identity を引き続き使う。
+export function displayAnswers(answers: SharedAnswer[]): SharedAnswer[] {
+  const seen = new Set<string>()
+  return answers.filter((answer) => {
+    const body = answer.identity.body.replace(/<img\b[^>]*>/gi, (tag) => {
+      const original = tag.match(/\bdata-old-link=["'](\/courses\/\d+\/files\/\d+\/preview)["']/i)?.[1]
+      return original ? tag.replace(/\bsrc=(["']).*?\1/i, `src="${original}"`) : tag
+    })
+    const key = canonical({ ...answer, identity: { ...answer.identity, body } })
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
+}
+
 export function findSharedAnswer(item: SessionItem, shared: SharedAnswers | null): SharedAnswer | undefined {
   const identity = canonical(answerIdentity(item))
   return shared?.answers.find((a) => canonical(a.identity) === identity)
