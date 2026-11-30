@@ -161,6 +161,7 @@ async def read_result(client, course_id, assignment_id):
     except (CanvasForbidden, CanvasNotFound):
         return {"status": "restricted"}
     result = extract_result(rows, html)
+    result["submitted_at"] = sub.get("finished_at")
     if type(detail.get("question_count")) is not int or detail["question_count"] != question_count(rows):
         result["all_correct"] = False
     return result

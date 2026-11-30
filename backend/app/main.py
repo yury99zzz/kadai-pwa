@@ -23,7 +23,7 @@ from .jobs import state
 from .jobs.notify import run_notify_job
 from .jobs.material_backup import run_material_backup_job
 from .jobs.member_sync import run_member_sync
-from .jobs.quiz_results import run_quiz_results_job, notify_quiz_answers
+from .jobs.quiz_results import run_quiz_results_job, notify_quiz_answers, ensure_notice_start
 from .jobs.scheduled_submit import run_scheduled_submit_job
 from .jobs.sync import run_sync_job
 from .jobs.timetable_sync import run_timetable_job
@@ -168,6 +168,7 @@ async def lifespan(app_: FastAPI) -> AsyncIterator[None]:
     scheduler = AsyncIOScheduler(timezone="UTC")
     app_.state.scheduler = scheduler
     if settings.quiz_sharing_enabled:
+        await asyncio.to_thread(ensure_notice_start, session_factory)
         scheduler.add_job(_quiz_results_job, "interval", args=[session_factory], seconds=60,
             id="quiz_results", max_instances=1, coalesce=True, misfire_grace_time=30,
             next_run_time=datetime.now(timezone.utc) + timedelta(seconds=10))

@@ -10,7 +10,7 @@ from urllib.parse import quote
 
 from sqlalchemy import select
 
-from ..canvas.client import CanvasClient, CanvasAuthError, CanvasRateLimited
+from ..canvas.client import CanvasClient, CanvasAuthError, CanvasRateLimited, parse_dt
 from ..canvas.new_quizzes import QuizLocked
 from ..canvas.quiz_results import reader
 from ..canvas.classic_quizzes import read_result as read_classic_result
@@ -23,9 +23,28 @@ from ..push import send_to_user
 from ..quiz_answers import shared_catalog
 from .notify import in_quiet_hours
 from .sync import admin_user_id
+from . import state
 
 logger = logging.getLogger(__name__)
 _notice_lock = threading.Lock()
+NOTICE_STARTED_AT = "quiz_answer_notice_started_at"
+
+
+def _notice_start(db, now):
+    started = state.get_dt(db, NOTICE_STARTED_AT)
+    if started is None:
+        started = now
+        state.set_dt(db, NOTICE_STARTED_AT, started)
+    return started
+
+
+def ensure_notice_start(factory, *, now=None):
+    """最初の有効化時刻を固定する。再起動・再同期では変更しない。"""
+    with _notice_lock, factory() as db:
+        started = _notice_start(db, now or datetime.now(timezone.utc))
+        db.commit()
+        return started
+
 
 
 def plan(factory, settings, now, assignment_id=None):
@@ -77,6 +96,7 @@ def store_result(factory, uid, aid, result, now):
         row.status, row.checked_at = status, now
         row.payload = json.dumps(result.get("answers", []), ensure_ascii=False)
         row.all_correct = bool(result.get("all_correct", False))
+        row.submitted_at = parse_dt(result.get("submitted_at"))
         if status in ("error", "locked"):
             row.fail_count += 1
             row.retry_after = now + timedelta(seconds=min(60 * 2 ** min(row.fail_count - 1, 7), 7200))
@@ -125,6 +145,7 @@ async def run_quiz_results_job(factory, *, now=None, settings=None, client_facto
                         else:
                             result = await result_reader.read(client, cid, number, token,
                                 attempt=(sub.get("attempt"), sub.get("submitted_at")))
+                            result = {**result, "submitted_at": sub.get("submitted_at")}
                     except QuizLocked:
                         result = {"status": "locked"}
                     except (CanvasAuthError, CanvasRateLimited):
@@ -156,8 +177,13 @@ def _notify_quiz_answers(factory, *, now=None, settings=None, sender=send_to_use
         return
     now = now or datetime.now(timezone.utc)
     with factory() as db:
+        started = _notice_start(db, now)
+        db.commit()
         ids = db.execute(select(QuizResultSnapshot.assignment_id).where(
-            QuizResultSnapshot.all_correct.is_(True), QuizResultSnapshot.status == "available").distinct()).scalars().all()
+            QuizResultSnapshot.all_correct.is_(True), QuizResultSnapshot.status == "available",
+            QuizResultSnapshot.submitted_at >= started,
+            QuizResultSnapshot.submitted_at <= now,
+            QuizResultSnapshot.checked_at >= now - timedelta(minutes=10)).distinct()).scalars().all()
         for aid in ids:
             catalog = shared_catalog(db, aid, now)
             if not catalog["all_correct_detected"] or not catalog["answers"] or catalog["conflicts"]:

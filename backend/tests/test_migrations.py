@@ -193,3 +193,18 @@ def test_done_source_は決まった値だけ(migrated_db: str) -> None:
                 " VALUES (1, 'x', 'unknown')"
             ))
     engine.dispose()
+
+
+def test_0017_submission_time_is_nullable_and_can_be_rolled_back(tmp_path):
+    path=tmp_path/'quiz_notice.db'
+    _alembic(path,'upgrade','0016')
+    _alembic(path,'upgrade','head')
+    engine=create_engine(f"sqlite:///{path.as_posix()}")
+    columns={c['name']:c for c in inspect(engine).get_columns('quiz_result_snapshots')}
+    assert columns['submitted_at']['nullable']
+    engine.dispose()
+    _alembic(path,'downgrade','0016')
+    engine=create_engine(f"sqlite:///{path.as_posix()}")
+    assert 'submitted_at' not in {c['name'] for c in inspect(engine).get_columns('quiz_result_snapshots')}
+    engine.dispose()
+    _alembic(path,'upgrade','head')

@@ -158,12 +158,13 @@ def test_result_reader_never_starts_and_checks_result_url():
         base_url=BASE
         reads=[]
         async def fetch_quiz_detail(self,*a): return DETAIL
-        async def fetch_classic_quiz_submission(self,*a): return {'id':8,'workflow_state':'complete','result_url':BASE+'/courses/1/quizzes/5/history?quiz_submission_id=8'}
+        async def fetch_classic_quiz_submission(self,*a): return {'id':8,'workflow_state':'complete','finished_at':'2026-12-01T01:00:00Z','result_url':BASE+'/courses/1/quizzes/5/history?quiz_submission_id=8'}
         async def _get(self,path): self.reads.append(path); return httpx.Response(200,json={'quiz_submission_questions':[Q]})
         async def create_session_url(self,url): self.reads.append('auth');return BASE+'/login/session_token?token=secret'
         async def fetch_launch_page(self,url): self.reads.append('html');return '<div class="question correct" id="question_7"><div class="answer correct_answer"><div class="answer_text">B</div></div></div>'
     c=C();result=asyncio.run(classic.read_result(c,1,'quiz:5'))
     assert result['all_correct'] and c.reads[-2:]==['auth','html']
+    assert result['submitted_at']=='2026-12-01T01:00:00Z'
     assert 'secret' not in json.dumps(result)
 
 

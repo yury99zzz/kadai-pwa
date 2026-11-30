@@ -102,6 +102,7 @@ class QuizResultSnapshot(Base):
     status: Mapped[str] = mapped_column(String(24), default="pending")
     payload: Mapped[str] = mapped_column(Text, default="[]")
     all_correct: Mapped[bool] = mapped_column(Boolean, default=False)
+    submitted_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
     checked_at: Mapped[datetime] = mapped_column(UtcDateTime)
     retry_after: Mapped[datetime | None] = mapped_column(UtcDateTime)
     fail_count: Mapped[int] = mapped_column(Integer, default=0)

@@ -126,7 +126,7 @@ def settings():
 
 def save(factory, uid, correct=True, now=NOW):
     answers, full = extract_answers([item()], [result(correct)])
-    store_result(factory, uid, "assignment:10", {"status": "available", "answers": answers, "all_correct": full}, now)
+    store_result(factory, uid, "assignment:10", {"status": "available", "answers": answers, "all_correct": full, "submitted_at": now.isoformat()}, now)
 
 
 def test_catalog_conflicts_stale_and_revoked_results(db, setup, session_factory):
@@ -159,6 +159,7 @@ def test_monitor_checks_every_member_and_never_reads_unsubmitted_result(db, setu
             return {"status": "available", "answers": extract_answers([item()], [result(True)])[0], "all_correct": True}
     asyncio.run(run_quiz_results_job(session_factory, now=NOW, settings=settings(), client_factory=Client, result_reader=Reader()))
     assert len(called) == 3 and len(read) == 2
+    assert db.get(QuizResultSnapshot, (setup[0].id, "assignment:10")).submitted_at == datetime(2026,12,1,1,tzinfo=timezone.utc)
     assert db.get(QuizResultSnapshot, (setup[2].id, "assignment:10")).status == "unsubmitted"
     assert db.get(QuizResultSnapshot, (setup[0].id, "assignment:10")).all_correct
 
@@ -298,3 +299,47 @@ def test_result_reader_only_authentication_posts_and_result_gets(restricted):
     assert all(method == 'GET' or (method == 'POST' and path in ('/api/v1/jwts','/api/native/launch')) for method,path in calls)
     assert not any('/take' in path or '/submit' in path for _,path in calls)
     assert calls.count(('POST', '/api/native/launch')) == 2  # 同じ受験は再利用、再受験なら更新
+
+
+def test_historical_completion_never_notifies_even_when_first_fetched_after_cutover(db,setup,session_factory):
+    from app.jobs.quiz_results import ensure_notice_start
+    assert ensure_notice_start(session_factory,now=NOW)==NOW
+    answers,full=extract_answers([item()],[result(True)])
+    later=NOW+timedelta(minutes=1)
+    store_result(session_factory,setup[0].id,'assignment:10',{'status':'available','answers':answers,'all_correct':full,'submitted_at':(NOW-timedelta(days=7)).isoformat()},later)
+    calls=[]
+    notify_quiz_answers(session_factory,now=later,settings=settings(),sender=lambda *a,**k:calls.append(k) or (1,0))
+    assert calls==[]
+    assert shared_catalog(db,'assignment:10',later)['all_correct_detected']
+    assert ensure_notice_start(session_factory,now=later)==NOW
+
+
+def test_new_completion_after_cutover_notifies_once(db,setup,session_factory):
+    from app.jobs.quiz_results import ensure_notice_start
+    ensure_notice_start(session_factory,now=NOW-timedelta(minutes=1))
+    save(session_factory,setup[0].id)
+    calls=[]
+    sender=lambda *a,**k:calls.append(k) or (1,0)
+    notify_quiz_answers(session_factory,now=NOW,settings=settings(),sender=sender)
+    notify_quiz_answers(session_factory,now=NOW+timedelta(seconds=30),settings=settings(),sender=sender)
+    assert len(calls)==3
+
+
+@pytest.mark.parametrize('submitted',[None,'2099-01-01T00:00:00Z'])
+def test_unknown_or_future_submission_time_does_not_notify(db,setup,session_factory,submitted):
+    answers,full=extract_answers([item()],[result(True)])
+    store_result(session_factory,setup[0].id,'assignment:10',{'status':'available','answers':answers,'all_correct':full,'submitted_at':submitted},NOW)
+    calls=[]
+    notify_quiz_answers(session_factory,now=NOW,settings=settings(),sender=lambda *a,**k:calls.append(k) or (1,0))
+    assert not calls
+
+
+def test_old_full_score_cannot_unlock_notice_using_a_recent_incorrect_submission(db,setup,session_factory):
+    from app.jobs.quiz_results import ensure_notice_start
+    ensure_notice_start(session_factory,now=NOW)
+    for u,correct,date in [(setup[0],True,NOW-timedelta(days=3)),(setup[1],False,NOW+timedelta(seconds=10))]:
+        answers,full=extract_answers([item()],[result(correct)])
+        store_result(session_factory,u.id,'assignment:10',{'status':'available','answers':answers,'all_correct':full,'submitted_at':date.isoformat()},NOW+timedelta(seconds=20))
+    calls=[]
+    notify_quiz_answers(session_factory,now=NOW+timedelta(seconds=20),settings=settings(),sender=lambda *a,**k:calls.append(k) or (1,0))
+    assert not calls
