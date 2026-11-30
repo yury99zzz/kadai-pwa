@@ -24,7 +24,7 @@ async def quiz_id(client, course_id, assignment_id):
 
 def supported(detail):
     return (detail.get("published") is True and not detail.get("locked_for_user", True)
-        and not detail.get("time_limit") and not detail.get("access_code")
+        and not detail.get("time_limit") and not detail.get("access_code") and not detail.get("has_access_code")
         and not detail.get("ip_filter") and not detail.get("one_question_at_a_time")
         and not detail.get("require_lockdown_browser") and not detail.get("require_lockdown_browser_for_results")
         and detail.get("quiz_type") in ("assignment", "practice_quiz"))

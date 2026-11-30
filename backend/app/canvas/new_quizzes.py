@@ -144,7 +144,7 @@ def normalize_classic(detail: dict[str, Any], submission: dict[str, Any] | None)
         "allow_backtracking": not detail.get("cant_go_back") if detail.get("one_question_at_a_time") else True,
         "one_at_a_time": bool(detail.get("one_question_at_a_time")),
         "access_code_required": bool(detail.get("has_access_code")),
-        "ip_restricted": bool(ip_filter) if ip_filter is not None else None,
+        "ip_restricted": bool(ip_filter) if "ip_filter" in detail else None,
         "multiple_session_detection": None,
     }
 

@@ -185,3 +185,18 @@ def test_resume_reuses_attempt_without_start_post_and_hides_answer_weights(world
     assert response.status_code==200 and response.json()['responses']=={'0':'11'}
     assert all(call[0]=='GET' for call in w.calls)
     assert 'weight' not in response.text and 'SECRET' not in response.text
+
+
+def test_null_ip_filter_allows_classic_in_app_but_missing_filter_is_unknown(monkeypatch):
+    from app.canvas.new_quizzes import normalize_classic
+    from app.api import quiz
+    monkeypatch.setattr(quiz,'get_settings',lambda:Settings(quiz_in_app_enabled=True))
+    user=User(display_name='Test',is_admin=True)
+    detail={**DETAIL,'ip_filter':None,'has_access_code':False,'one_question_at_a_time':False}
+    info=normalize_classic(detail,None)
+    assert info['ip_restricted'] is False
+    assert quiz._with_in_app(info,user).in_app is True
+    detail.pop('ip_filter')
+    assert quiz._with_in_app(normalize_classic(detail,None),user).in_app is False
+    detail['has_access_code']=True
+    assert classic.supported(detail) is False
