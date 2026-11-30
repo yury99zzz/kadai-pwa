@@ -90,4 +90,4 @@ def test_基礎英語の掲載中だけメンバーに解答例を返す(client:
         "88", "94", "96", "98", "102", "104", "106", "108",
     }
     assert answers["61"]["Practice A"] == ["neutral", "negatively", "positively", "imbalance"]
-    assert "imbalance：不均衡、アンバランス" in answers["60"]["本文の単語（出てくる順）"]
+    assert "imbalance［インバランス］（名）：不均衡、アンバランス" in answers["60"]["本文の単語（出てくる順）"]
