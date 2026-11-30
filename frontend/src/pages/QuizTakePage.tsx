@@ -4,6 +4,7 @@ import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { api, type AssignmentDetail, type QuizInfo } from './../api'
 import { NqClient, type ItemResult, type ParticipantInfo, type QuizSessionJson } from './../quiz/nqClient'
 import ClassicQuizTakePage from './ClassicQuizTakePage'
+import { openCanvas } from '../canvasNavigation'
 import QuestionView from './../quiz/QuestionView'
 import { buildSubmitBody, makeEntry, unansweredNumbers } from './../quiz/response'
 import { resultDetail } from './../quiz/resultDetail'
@@ -98,15 +99,8 @@ export default function QuizTakePage() {
   }, [item])
 
   const openInCanvas = useCallback(async () => {
-    const w = window.open('', '_blank')
-    if (w) w.opener = null
-    try {
-      const { url } = await api.canvasOpen(id)
-      if (w) w.location.href = url
-    } catch {
-      if (w && item?.html_url) w.location.href = item.html_url
-      else w?.close()
-    }
+    const message = await openCanvas(id, item?.html_url ?? null)
+    if (message) setNotice(message)
   }, [id, item])
 
   // --- 結果 ---

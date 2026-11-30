@@ -18,6 +18,8 @@ assignments.first_seen_at を courses.first_synced_at と同じ値にするこ�
 
 from __future__ import annotations
 
+from ..canvas.urls import assignment_url
+
 import json
 import logging
 from dataclasses import dataclass, field
@@ -294,7 +296,7 @@ def apply_planner_items(
                     type=item.type,
                     title=item.title,
                     due_at=item.due_at,
-                    html_url=item.html_url,
+                    html_url=assignment_url(item.html_url, item.course_id, item.assignment_id),
                     canvas_updated_at=item.canvas_updated_at,
                     first_seen_at=course.first_synced_at if is_first_sync_of_course else now,
                     no_new_notice=no_new_notice,
@@ -311,7 +313,7 @@ def apply_planner_items(
 
         row.title = item.title
         row.course_id = item.course_id
-        row.html_url = item.html_url or row.html_url
+        row.html_url = assignment_url(item.html_url or row.html_url, item.course_id, item.assignment_id)
         row.canvas_updated_at = item.canvas_updated_at
         if row.deleted_at is not None:
             row.deleted_at = None

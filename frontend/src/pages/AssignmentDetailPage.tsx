@@ -5,6 +5,7 @@ import { api, type AssignmentDetail } from './../api'
 import { sanitizeHtml } from './../sanitize'
 import MySubmissionCard from './MySubmissionCard'
 import QuizCard from './QuizCard'
+import CanvasOpenButton from '../CanvasOpenButton'
 import SubmissionPdfCard from './SubmissionPdfCard'
 import { formatFull, remainingText, urgency } from './../time'
 
@@ -120,9 +121,7 @@ export default function AssignmentDetailPage() {
 
           {item.html_url && (
             <div className="btn-row">
-              <a className="btn" href={item.html_url} target="_blank" rel="noreferrer noopener">
-                Canvas で開く
-              </a>
+              <CanvasOpenButton id={item.id} url={item.html_url} label="Canvas で開く" />
             </div>
           )}
 

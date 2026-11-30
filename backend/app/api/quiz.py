@@ -18,6 +18,7 @@ from fastapi.concurrency import run_in_threadpool
 from sqlalchemy.orm import Session
 
 from ..canvas import new_quizzes
+from ..canvas.urls import assignment_url
 from ..canvas.client import CanvasAuthError, CanvasError
 from ..config import get_settings
 from ..db import get_db, SessionLocal
@@ -102,9 +103,9 @@ async def canvas_open(
     canvas_open_limiter.check(f"user:{user.id}")
     settings = get_settings()
     assignment = _own_assignment(db, user, assignment_id)
-    target = assignment.html_url or ""
     base = settings.canvas_base_url_clean
-    if not base or not target.startswith(base + "/"):
+    target = assignment_url(assignment.html_url, assignment.course_id, assignment.id, base)
+    if not base or not target:
         raise HTTPException(status_code=400, detail="この課題のCanvasのURLが分かりません")
 
     token, link = _own_token(db, user, settings)

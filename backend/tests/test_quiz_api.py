@@ -550,3 +550,13 @@ def test_運用者限定の間は_運用者だけが起動できる_ふつうの
     quiz._info_cache.clear()
     res = client.get("/api/assignments/assignment:10/quiz-info")
     assert res.status_code == 200 and res.json()["in_app"] is False
+
+
+def test_別の利用者の提出物URLは課題共通URLで開く(client,db,world):
+    uid=register(client)
+    setup(db,uid,html_url=BASE+'/courses/1/assignments/10/submissions/999?preview=1')
+    response=client.post('/api/assignments/assignment:10/canvas-open')
+    assert response.status_code==200
+    assert world.return_to==[BASE+'/courses/1/assignments/10']
+    detail=client.get('/api/assignments/assignment:10')
+    assert detail.status_code==200 and detail.json()['html_url']==BASE+'/courses/1/assignments/10'

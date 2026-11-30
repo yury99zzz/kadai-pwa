@@ -1,3 +1,4 @@
+import CanvasOpenButton from '../CanvasOpenButton'
 import { useEffect, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 
@@ -9,8 +10,6 @@ import { infoRows, unavailableText, warnings } from './../quizInfo'
 export default function QuizCard({ item }: { item: AssignmentDetail }) {
   const [info, setInfo] = useState<QuizInfo | null>(null)
   const [loadFailed, setLoadFailed] = useState(false)
-  const [opening, setOpening] = useState(false)
-  const [notice, setNotice] = useState<string | null>(null)
   const navigate = useNavigate()
   const location = useLocation()
   const returnState = { quizReturnTo: location.pathname }
@@ -28,29 +27,6 @@ export default function QuizCard({ item }: { item: AssignmentDetail }) {
   }, [item.id, item.quiz_kind])
 
   if (!item.quiz_kind) return null
-
-  async function openInCanvas() {
-    setNotice(null)
-    setOpening(true)
-    // ポップアップがブロックされないよう、押した直後にウィンドウを開いてから、あとで行き先を入れる
-    const w = window.open('', '_blank')
-    if (w) w.opener = null
-    try {
-      // 直リンクは1回限りで短時間で切れる。保存せず、受け取ってすぐ開く
-      const { url } = await api.canvasOpen(item.id)
-      if (w) w.location.href = url
-      else window.location.assign(url)
-    } catch (e) {
-      if (w && item.html_url) w.location.href = item.html_url
-      else w?.close()
-      setNotice(
-        (e instanceof Error ? e.message : 'ログイン済みのリンクを作れませんでした') +
-          (item.html_url ? '。通常のCanvasのリンクで開きました（ログインが必要なことがあります）' : ''),
-      )
-    } finally {
-      setOpening(false)
-    }
-  }
 
   const kindLabel = item.quiz_kind === 'new' ? 'New Quizzes' : 'クラシッククイズ'
 
@@ -81,7 +57,6 @@ export default function QuizCard({ item }: { item: AssignmentDetail }) {
       )}
       {info && !info.available && <p className="muted">{unavailableText(info)}</p>}
 
-      {notice && <div className="notice">{notice}</div>}
       {info && info.in_app === false && info.in_app_reason && <p className="muted">{info.in_app_reason}</p>}
       <div className="btn-row" style={{ marginBottom: 0 }}>
         {(item.quiz_kind === 'new' || item.quiz_kind === 'classic') && (
@@ -92,9 +67,7 @@ export default function QuizCard({ item }: { item: AssignmentDetail }) {
             アプリで受ける
           </button>
         )}
-        <button className={info?.in_app ? '' : 'primary'} disabled={opening} onClick={() => void openInCanvas()}>
-          {opening ? '開いています…' : '小テストをCanvasで開く（ログイン不要）'}
-        </button>
+        <CanvasOpenButton id={item.id} url={item.html_url} className={info?.in_app ? '' : 'primary'} label="小テストをCanvasで開く（ログイン不要）" />
       </div>
       <p className="muted" style={{ marginBottom: 0, fontSize: 13 }}>
         ログイン画面を通らずに開けます。開き直す時は、もう一度ボタンを押してください。

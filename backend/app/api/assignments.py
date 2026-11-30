@@ -13,6 +13,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from ..canvas.urls import assignment_url
+from ..config import get_settings
 from ..db import get_db
 from ..jobs.notify import canvas_unsubmitted
 from ..models import Assignment, Course, User, UserAssignmentState, UserCourse
@@ -56,7 +58,7 @@ def _to_out(
         title=assignment.title,
         due_at=assignment.due_at,
         unlock_at=assignment.unlock_at,
-        html_url=assignment.html_url,
+        html_url=assignment_url(assignment.html_url, assignment.course_id, assignment.id, get_settings().canvas_base_url_clean),
         form_urls=_form_urls(assignment.form_urls),
         done=state is not None and state.done_at is not None,
         done_by_canvas=state is not None

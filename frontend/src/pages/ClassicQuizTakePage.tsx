@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { api, type AssignmentDetail, type QuizInfo } from '../api'
+import CanvasOpenButton from '../CanvasOpenButton'
 import QuestionView from '../quiz/QuestionView'
 import SharedAnswersPanel from '../quiz/SharedAnswerPanel'
 import { type SharedAnswers } from '../quiz/sharedAnswers'
@@ -88,6 +89,6 @@ export default function ClassicQuizTakePage({ item, info }: { item: AssignmentDe
         <button disabled={busy} onClick={()=>void submit()}>提出する（取り消せません）</button><button disabled={busy} onClick={()=>setConfirm(false)}>戻る</button></div>}
       </div></>}
     </>}
-    <a className="btn" href={item.html_url || '#'} target="_blank" rel="noreferrer noopener">Canvasで開く</a>
+    <CanvasOpenButton id={item.id} url={item.html_url} />
   </>
 }
