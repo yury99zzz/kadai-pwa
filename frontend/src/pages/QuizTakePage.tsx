@@ -266,12 +266,12 @@ export default function QuizTakePage() {
     } finally { actionBusy.current = false; setSharedChecking(false); setPreparedShared(null) }
   }
 
-  // Canvasから正答と本人の現在の問題を読み直す。どちらも確認できなければ提出しない。
+  // 正答は監視済みデータを読む。Canvasでは本人の受験状態と問題だけを再確認する。
   async function verifyShared() {
     const c = client.current
     const tk = take.current
     if (!c || !tk) throw new Error('受験の状態を確認できません。提出していません。')
-    const fresh = await api.refreshQuizAnswers(id)
+    const fresh = await api.quizAnswers(id)
     setShared(fresh)
     const session = await c.quizSession(tk.host, tk.token, tk.qid)
     if (session.status !== 'in_progress') throw new Error('受験中の状態ではありません。提出していません。Canvasで提出状況を確認してください。')
@@ -493,7 +493,7 @@ export default function QuizTakePage() {
       <>
         {header}
         {notice && <div className="notice">{notice}</div>}
-        {sharedChecking && <p role="status">Canvasの結果と全問題を再確認しています。まだ提出していません…</p>}
+        {sharedChecking && <p role="status">保存済みの共有正答と、あなたの現在の問題を照合しています。まだ提出していません…</p>}
         {(shared?.all_correct_detected || confirmShared) && unsupported.length === 0 && (
           <div className="card">
             <p>共有正答を全問題と照合し、入力済みの回答を置き換えます。一括入力だけでは提出しません。</p>

@@ -175,8 +175,11 @@ class CanvasClient:
         if res.status_code == 401:
             # Canvas は「権限がない」（締切後のロック・受講していないコースなど）でも 401 を返す。
             # これをトークン無効と取り違えると、連携を切ったり取得を止めたりしてしまうので、
-            # 本文に「user not authorized」とはっきりある時だけ権限がない扱いにする。
-            if "user not authorized" in res.text.lower():
+            # 本文が既知の権限制限を明示する場合だけ、トークン無効と区別する。
+            if any(reason in res.text.lower() for reason in (
+                "user not authorized",
+                "cannot view questions due to quiz settings",
+            )):
                 raise CanvasForbidden(f"401（権限がない） {url}")
             raise CanvasAuthError("401 Unauthorized。Canvas トークンが無効")
         if res.status_code == 429 or (

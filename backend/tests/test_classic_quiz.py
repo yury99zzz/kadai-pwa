@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 from app.api import classic_quiz as api
 from app.api.deps import get_current_user
 from app.canvas import classic_quizzes as classic
-from app.canvas.client import CanvasClient, CanvasError
+from app.canvas.client import CanvasClient, CanvasError, CanvasForbidden
 from app.config import Settings
 from app.db import get_db
 from app.main import app
@@ -165,6 +165,19 @@ def test_result_reader_never_starts_and_checks_result_url():
     assert result['all_correct'] and c.reads[-2:]==['auth','html']
     assert result['submitted_at']=='2026-12-01T01:00:00Z'
     assert 'secret' not in json.dumps(result)
+
+
+def test_question_visibility_restriction_does_not_stop_member_monitor():
+    class C:
+        base_url = BASE
+        async def fetch_quiz_detail(self, *args): return DETAIL
+        async def fetch_classic_quiz_submission(self, *args):
+            return {'id': 8, 'workflow_state': 'complete'}
+        async def _get(self, path):
+            raise CanvasForbidden('Cannot view questions due to quiz settings')
+        async def create_session_url(self, url):
+            raise AssertionError('Restricted results must not be opened')
+    assert asyncio.run(classic.read_result(C(), 1, 'quiz:5')) == {'status': 'restricted'}
 
 
 def test_feature_disabled_blocks_start_and_submit(world,monkeypatch):
