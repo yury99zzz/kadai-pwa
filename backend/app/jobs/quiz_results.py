@@ -28,7 +28,7 @@ from . import state
 logger = logging.getLogger(__name__)
 _notice_lock = threading.Lock()
 NOTICE_STARTED_AT = "quiz_answer_notice_started_at"
-MONITOR_CONCURRENCY = 3
+SLOW_RECHECK_MINUTES = 10
 
 
 def _notice_start(db, now):
@@ -85,8 +85,13 @@ def plan(factory, settings, now, assignment_id=None):
                 if prefix not in ("assignment", "quiz") or not number.isdigit():
                     continue
                 row = db.get(QuizResultSnapshot, (user.id, a.id))
-                if row and row.retry_after and row.retry_after > now:
-                    continue
+                if row:
+                    if assignment_id is None and row.status == "excluded":
+                        continue
+                    # Explicit refresh bypasses classification delays, but not auth/rate-limit backoff.
+                    force_slow = assignment_id is not None and row.status in ("restricted", "no_answers", "excluded")
+                    if row.retry_after and row.retry_after > now and not force_slow:
+                        continue
                 tasks.append((a.course_id, a.id, int(number), a.quiz_kind))
             if tasks:
                 out.append((user.id, token, tasks))
@@ -104,11 +109,15 @@ def store_result(factory, uid, aid, result, now):
         status = result["status"]
         row.status, row.checked_at = status, now
         row.payload = json.dumps(result.get("answers", []), ensure_ascii=False)
+        row.monitor_reason = result.get("monitor_reason")
         row.all_correct = bool(result.get("all_correct", False))
         row.submitted_at = parse_dt(result.get("submitted_at"))
         if status in ("error", "locked"):
             row.fail_count += 1
             row.retry_after = now + timedelta(seconds=min(60 * 2 ** min(row.fail_count - 1, 7), 7200))
+        elif status in ("restricted", "no_answers"):
+            row.fail_count = 0
+            row.retry_after = now + timedelta(minutes=SLOW_RECHECK_MINUTES)
         else:
             row.fail_count, row.retry_after = 0, None
         db.commit()
@@ -137,7 +146,7 @@ async def run_quiz_results_job(factory, *, now=None, settings=None, client_facto
     async with loop_lock("quiz_results_job"):
         started_at = fixed_now or datetime.now(timezone.utc)
         tasks = await asyncio.to_thread(plan, factory, settings, started_at, assignment_id)
-        workers = asyncio.Semaphore(MONITOR_CONCURRENCY)
+        workers = asyncio.Semaphore(min(settings.quiz_monitor_concurrency, settings.canvas_request_concurrency - 1))
         writes = asyncio.Lock()
 
         async def persist(fn, *args):

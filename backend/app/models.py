@@ -101,6 +101,7 @@ class QuizResultSnapshot(Base):
     assignment_id: Mapped[str] = mapped_column(ForeignKey("assignments.id", ondelete="CASCADE"), primary_key=True)
     status: Mapped[str] = mapped_column(String(24), default="pending")
     payload: Mapped[str] = mapped_column(Text, default="[]")
+    monitor_reason: Mapped[str | None] = mapped_column(String(64))
     all_correct: Mapped[bool] = mapped_column(Boolean, default=False)
     submitted_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
     checked_at: Mapped[datetime] = mapped_column(UtcDateTime)

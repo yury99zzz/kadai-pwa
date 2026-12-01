@@ -379,7 +379,8 @@ def test_conflicting_complete_answers_do_not_stop_monitoring(db, setup, session_
     assert len(plan(session_factory, settings(), NOW)) == 3
 
 
-def test_monitor_runs_users_concurrently_with_a_three_user_limit(db, setup, session_factory):
+@pytest.mark.parametrize("workers", [1, 3, 8])
+def test_monitor_runs_users_concurrently_with_a_three_user_limit(db, setup, session_factory, workers):
     extra = User(display_name="parallel-extra")
     db.add(extra);db.flush()
     db.add(UserCourse(user_id=extra.id, course_id=1))
@@ -396,8 +397,10 @@ def test_monitor_runs_users_concurrently_with_a_three_user_limit(db, setup, sess
             await asyncio.sleep(0.01)
             active -= 1
             return {"workflow_state": "unsubmitted"}
-    asyncio.run(run_quiz_results_job(session_factory, now=NOW, settings=settings(), client_factory=Client))
-    assert peak == 3 and count == 4 and active == 0
+    config = settings()
+    config.quiz_monitor_concurrency = workers
+    asyncio.run(run_quiz_results_job(session_factory, now=NOW, settings=config, client_factory=Client))
+    assert peak == min(workers, 3) and count == 4 and active == 0
 
 
 def test_frozen_result_notification_retries_after_quiet_hours_without_refetch(db, setup, session_factory):
@@ -410,3 +413,77 @@ def test_frozen_result_notification_retries_after_quiet_hours_without_refetch(db
     assert len(calls) == 3
     notify_quiz_answers(session_factory, now=NOW + timedelta(hours=3), settings=settings(), sender=sender)
     assert len(calls) == 3
+
+
+@pytest.mark.parametrize("status", ["restricted", "no_answers"])
+def test_uncertain_results_are_rechecked_after_ten_minutes_and_manual_refresh_can_bypass(db, setup, session_factory, status):
+    from app.jobs.quiz_results import plan
+    for u in setup:
+        store_result(session_factory, u.id, "assignment:10", {"status": status, "monitor_reason": "results_hidden"}, NOW)
+    assert plan(session_factory, settings(), NOW + timedelta(minutes=9)) == []
+    assert len(plan(session_factory, settings(), NOW + timedelta(minutes=10))) == 3
+    assert len(plan(session_factory, settings(), NOW + timedelta(minutes=1), assignment_id="assignment:10")) == 3
+    row = db.get(QuizResultSnapshot, (setup[0].id, "assignment:10"))
+    assert row.fail_count == 0 and row.monitor_reason == "results_hidden"
+
+
+def test_excluded_results_are_skipped_until_explicit_refresh(db, setup, session_factory):
+    from app.jobs.quiz_results import plan
+    for u in setup:
+        store_result(session_factory, u.id, "assignment:10", {"status": "excluded", "monitor_reason": "subjective_only"}, NOW)
+    assert plan(session_factory, settings(), NOW + timedelta(days=30)) == []
+    assert len(plan(session_factory, settings(), NOW, assignment_id="assignment:10")) == 3
+
+
+def test_pending_results_stay_on_fast_monitoring_schedule(db, setup, session_factory):
+    from app.jobs.quiz_results import plan
+    for u in setup:
+        store_result(session_factory, u.id, "assignment:10", {"status": "pending"}, NOW)
+    assert len(plan(session_factory, settings(), NOW + timedelta(minutes=1))) == 3
+
+
+def test_results_reappear_after_slow_recheck_and_clear_reason(db, setup, session_factory):
+    uid = setup[1].id
+    store_result(session_factory, uid, "assignment:10", {"status": "no_answers", "monitor_reason": "no_visible_answers"}, NOW)
+    save(session_factory, uid, now=NOW + timedelta(minutes=10))
+    db.expire_all()
+    row = db.get(QuizResultSnapshot, (uid, "assignment:10"))
+    assert row.monitor_reason is None and row.retry_after is None
+    assert shared_catalog(db, "assignment:10", NOW + timedelta(minutes=10))["all_correct_detected"]
+
+
+@pytest.mark.parametrize("mode,expected_status,reason", [
+    ("survey", "excluded", "survey"),
+    ("essay", "excluded", "subjective_only"),
+    ("incomplete_essay", "no_answers", "no_visible_answers"),
+    ("empty_key", "no_answers", "no_visible_answers"),
+    ("mixed", "no_answers", "no_visible_answers"),
+    ("pending", "pending", None),
+])
+def test_new_quiz_distinguishes_confirmed_exclusions_from_unknown_answers(monkeypatch, mode, expected_status, reason):
+    from app.canvas import quiz_results as module
+    calls = []
+    async def launch(*args, **kwargs):
+        return {"lti_origin": LTI, "participant_session_id": "p1", "access_token": "secret", "account_uuid": "a"}
+    monkeypatch.setattr(module, "launch_new_quizzes", launch)
+    q = item("essay" if mode in ("essay", "incomplete_essay", "mixed") else "choice")
+    qs = [q, item(position=2)] if mode == "mixed" else [q]
+    def handle(req):
+        calls.append(req.url.path)
+        p = req.url.path
+        if p.endswith("/results"):
+            return httpx.Response(200, json={"participant_session": {}, "host": HOST, "token": "secret", "quiz_api_quiz_session_id": "q1"})
+        if p.endswith("/quiz_sessions/q1"):
+            return httpx.Response(200, json={"status": "pending" if mode == "pending" else "graded", "quiz": {
+                "quiz_type": "survey" if mode == "survey" else "graded_quiz", "quiz_entries_count": 2 if mode == "incomplete_essay" else len(qs)}, "authoritative_result": {"id": "r1"}})
+        if p.endswith("/session_items"): return httpx.Response(200, json=qs)
+        if p.endswith("/session_item_results"): return httpx.Response(200, json=[])
+        raise AssertionError(p)
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as http:
+            return await ResultReader().read(object(), 1, 10, "secret", http=http)
+    output = asyncio.run(run())
+    assert output["status"] == expected_status
+    assert output.get("monitor_reason") == reason
+    if expected_status in ("excluded", "pending"):
+        assert not any(p.endswith("/session_item_results") for p in calls)

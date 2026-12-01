@@ -144,22 +144,33 @@ def validate_answers(rows, incoming):
 
 async def read_result(client, course_id, assignment_id):
     qid = await quiz_id(client, course_id, assignment_id)
+    detail = await client.fetch_quiz_detail(course_id, qid)
+    if detail.get("quiz_type") in ("survey", "graded_survey"):
+        return {"status": "excluded", "monitor_reason": "survey"}
+    raw_types = detail.get("question_types")
+    types = set(raw_types) if isinstance(raw_types, list) and all(isinstance(t, str) for t in raw_types) else set()
+    subjective = {"essay", "essay_question", "file_upload", "file_upload_question"}
+    if types & subjective and types <= subjective | {"text_only", "text_only_question"}:
+        return {"status": "excluded", "monitor_reason": "subjective_only"}
     sub = await client.fetch_classic_quiz_submission(course_id, qid)
     if not sub or sub.get("workflow_state") not in COMPLETED:
         return {"status": "unsubmitted"}
     try:
-        detail = await client.fetch_quiz_detail(course_id, qid)
         rows = await questions(client, sub["id"])
+        kinds = {q.get("question_type") for q in rows if q.get("question_type") != "text_only_question"}
+        if (type(detail.get("question_count")) is int and detail["question_count"] == question_count(rows)
+                and kinds and kinds <= {"essay_question", "file_upload_question"}):
+            return {"status": "excluded", "monitor_reason": "subjective_only", "submitted_at": sub.get("finished_at")}
         # Result URL is checked before requesting a one-use authenticated session.
         url = sub.get("result_url")
         expected = f"/courses/{course_id}/quizzes/{qid}/history"
         if (not isinstance(url, str) or urlsplit(url).scheme != urlsplit(client.base_url).scheme
                 or urlsplit(url).netloc != urlsplit(client.base_url).netloc or urlsplit(url).path != expected):
-            return {"status": "restricted"}
+            return {"status": "restricted", "monitor_reason": "results_hidden"}
         session_url = await client.create_session_url(url)
         html = await client.fetch_launch_page(session_url)
     except (CanvasForbidden, CanvasNotFound):
-        return {"status": "restricted"}
+        return {"status": "restricted", "monitor_reason": "results_hidden"}
     result = extract_result(rows, html)
     result["submitted_at"] = sub.get("finished_at")
     if type(detail.get("question_count")) is not int or detail["question_count"] != question_count(rows):
@@ -198,4 +209,5 @@ def extract_result(rows, html):
             si = normalize(q, pos)
             answers.append({"identity": identity(si["item"], si), "response": None, "verified": True,
                 "lines": [{"label": "", "answers": list(dict.fromkeys(texts))}]})
-    return {"status": "available" if answers else "restricted", "answers": answers, "all_correct": bool(complete and answers)}
+    return {"status": "available" if answers else "no_answers", "answers": answers,
+            "all_correct": bool(complete and answers), "monitor_reason": None if answers else "no_visible_answers"}

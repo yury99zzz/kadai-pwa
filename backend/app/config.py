@@ -5,6 +5,7 @@ from __future__ import annotations
 from functools import lru_cache
 from pathlib import Path
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -37,6 +38,9 @@ class Settings(BaseSettings):
     quiz_in_app_admin_only: bool = True
     # 公開済み採点結果の取得・共有。受験開始や提出は監視ジョブでは行わない。
     quiz_sharing_enabled: bool = False
+    # 同時通信の上限。1枠は提出など優先操作に残す。
+    canvas_request_concurrency: int = Field(default=4, ge=2, le=32)
+    quiz_monitor_concurrency: int = Field(default=3, ge=1, le=32)
 
     # 解答表示版（先生の目隠しを外した授業資料）。対象のコースID（カンマ区切り）。空なら何もしない
     unblock_course_ids: str = ""

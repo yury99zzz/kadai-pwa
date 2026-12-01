@@ -61,7 +61,7 @@ class ResultReader:
             if (not access.get("host") or not access.get("token") or permissions.get("result_view_restricted")
                     or permissions.get("can_see_results_items") is False
                     or permissions.get("can_see_results_page") is False):
-                return {"status": "restricted", "answers": [], "all_correct": False}
+                return {"status": "restricted", "answers": [], "all_correct": False, "monitor_reason": "results_hidden"}
             host = allowed_origin(access["host"])
             qid = str(access["quiz_api_quiz_session_id"])
             if not qid or not all(c.isalnum() or c == '-' for c in qid):
@@ -69,6 +69,8 @@ class ResultReader:
             headers = {"Authorization": access["token"], "AuthType": "Signature"}
             base = f"{host}/api/quiz_sessions/{qid}"
             session = (await get(base, headers)).json()
+            if (session.get("quiz") or {}).get("quiz_type") in ("survey", "graded_survey"):
+                return {"status": "excluded", "monitor_reason": "survey"}
             if session.get("status") != "graded":
                 return {"status": "pending", "answers": [], "all_correct": False}
             result_id = str((session.get("authoritative_result") or {}).get("id") or "")
@@ -91,11 +93,18 @@ class ResultReader:
                         return out
                 raise CanvasError("結果のページ数が上限を超えた")
             items = await pages(base + "/session_items")
+            expected = (session.get("quiz") or {}).get("quiz_entries_count")
+            questions = [s for s in items if (s.get("item", {}).get("interaction_type") or {}).get("slug") != "no-interaction"]
+            if type(expected) is int and expected == len(items):
+                if not questions:
+                    return {"status": "excluded", "monitor_reason": "no_questions"}
+                if all((s.get("item", {}).get("interaction_type") or {}).get("slug") in ("essay", "file-upload") for s in questions):
+                    return {"status": "excluded", "monitor_reason": "subjective_only"}
             results = await pages(base + f"/results/{result_id}/session_item_results")
             answers, all_correct = extract_answers(items, results)
-            expected = (session.get("quiz") or {}).get("quiz_entries_count")
             all_correct = all_correct and type(expected) is int and expected > 0 and expected == len(items)
-            return {"status": "available", "answers": answers, "all_correct": all_correct}
+            return {"status": "available" if answers else "no_answers", "answers": answers, "all_correct": all_correct,
+                    "monitor_reason": None if answers else "no_visible_answers"}
         finally:
             if own:
                 await http.aclose()

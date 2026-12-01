@@ -177,7 +177,7 @@ def test_question_visibility_restriction_does_not_stop_member_monitor():
             raise CanvasForbidden('Cannot view questions due to quiz settings')
         async def create_session_url(self, url):
             raise AssertionError('Restricted results must not be opened')
-    assert asyncio.run(classic.read_result(C(), 1, 'quiz:5')) == {'status': 'restricted'}
+    assert asyncio.run(classic.read_result(C(), 1, 'quiz:5')) == {'status': 'restricted', 'monitor_reason': 'results_hidden'}
 
 
 def test_feature_disabled_blocks_start_and_submit(world,monkeypatch):
@@ -253,3 +253,24 @@ def test_unresolved_rendered_blanks_block_submission_before_writes(world):
     before=len(w.calls)
     r=c.post('/api/assignments/quiz:5/classic-submit',json={'submission_id':8,'attempt':1,'fingerprint':started['fingerprint'],'answers':[{'id':7,'answer':{'bracket1':'x'}}]})
     assert r.status_code==502 and not any(call[0]=='POST' for call in w.calls[before:])
+
+
+@pytest.mark.parametrize("quiz_type", ["survey", "graded_survey"])
+def test_survey_is_excluded_without_submission_or_question_reads(quiz_type):
+    class C:
+        async def fetch_quiz_detail(self, *args): return {"quiz_type": quiz_type}
+        async def fetch_classic_quiz_submission(self, *args): raise AssertionError("No submission read for survey")
+    assert asyncio.run(classic.read_result(C(), 1, "quiz:5")) == {"status": "excluded", "monitor_reason": "survey"}
+
+
+@pytest.mark.parametrize("types", [["essay"], ["file_upload_question", "text_only_question"]])
+def test_explicit_subjective_types_are_excluded_without_submission_reads(types):
+    class C:
+        async def fetch_quiz_detail(self, *args): return {"quiz_type": "assignment", "question_types": types}
+        async def fetch_classic_quiz_submission(self, *args): raise AssertionError("No submission read for subjective quiz")
+    assert asyncio.run(classic.read_result(C(), 1, "quiz:5"))["monitor_reason"] == "subjective_only"
+
+
+def test_empty_correct_answer_does_not_imply_permanent_exclusion():
+    result = classic.extract_result([Q], '<div class="question" id="question_7"></div>')
+    assert result["status"] == "no_answers" and result["monitor_reason"] == "no_visible_answers"

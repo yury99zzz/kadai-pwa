@@ -77,8 +77,10 @@ class PriorityLock:
 
 
 def canvas_request_lock() -> PriorityLock:
-    """通信は最大4本。通常取得は最大3本で、優先操作用に1本を予約する。"""
-    lock = _per_loop("canvas_request", lambda: PriorityLock(capacity=4, reserved=1))
+    """設定された上限を全体で共有し、優先操作用に1本を予約する（既定4本）。"""
+    from .config import get_settings
+    capacity = get_settings().canvas_request_concurrency
+    lock = _per_loop("canvas_request", lambda: PriorityLock(capacity=capacity, reserved=1))
     assert isinstance(lock, PriorityLock)
     return lock
 

@@ -208,3 +208,19 @@ def test_0017_submission_time_is_nullable_and_can_be_rolled_back(tmp_path):
     assert 'submitted_at' not in {c['name'] for c in inspect(engine).get_columns('quiz_result_snapshots')}
     engine.dispose()
     _alembic(path,'upgrade','head')
+
+
+
+def test_0018_monitor_reason_can_be_added_and_rolled_back(tmp_path):
+    from sqlalchemy import create_engine, inspect
+    path = tmp_path / "monitor_reason.db"
+    url = f"sqlite:///{path.as_posix()}"
+    _alembic(path, "upgrade", "head")
+    engine = create_engine(url)
+    columns = {c["name"]: c for c in inspect(engine).get_columns("quiz_result_snapshots")}
+    assert columns["monitor_reason"]["nullable"]
+    engine.dispose()
+    _alembic(path, "downgrade", "0017")
+    engine = create_engine(url)
+    assert "monitor_reason" not in {c["name"] for c in inspect(engine).get_columns("quiz_result_snapshots")}
+    engine.dispose()
