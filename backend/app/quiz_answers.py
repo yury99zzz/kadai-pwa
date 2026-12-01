@@ -6,7 +6,7 @@ import json
 import re
 from datetime import datetime, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from .models import CanvasLink, QuizResultSnapshot, User
@@ -122,7 +122,10 @@ def shared_catalog(db: Session, assignment_id: str, now: datetime, *, checked_af
         .outerjoin(CanvasLink, CanvasLink.user_id == User.id).where(
             QuizResultSnapshot.assignment_id == assignment_id,
             QuizResultSnapshot.status == "available",
-            QuizResultSnapshot.checked_at >= (checked_after or now - timedelta(minutes=10)),
+            (QuizResultSnapshot.checked_at >= checked_after) if checked_after is not None else or_(
+                QuizResultSnapshot.all_correct.is_(True),
+                QuizResultSnapshot.checked_at >= now - timedelta(minutes=10),
+            ),
             (CanvasLink.status == "ok") | (User.is_admin.is_(True)),
         )).scalars().all()
     variants: dict[str, dict[str, dict]] = {}

@@ -1,4 +1,4 @@
-"""全連携ユーザーの公開済み結果を直列取得。監視から受験開始・提出しない。"""
+"""全連携ユーザーの公開済み結果を最大3ユーザー並列で取得。監視から受験開始・提出しない。"""
 from __future__ import annotations
 
 import asyncio
@@ -28,6 +28,7 @@ from . import state
 logger = logging.getLogger(__name__)
 _notice_lock = threading.Lock()
 NOTICE_STARTED_AT = "quiz_answer_notice_started_at"
+MONITOR_CONCURRENCY = 3
 
 
 def _notice_start(db, now):
@@ -51,6 +52,14 @@ def plan(factory, settings, now, assignment_id=None):
     with factory() as db:
         out = []
         owner = admin_user_id(db)
+        completed = set()
+        if assignment_id is None:
+            candidates = db.scalars(select(QuizResultSnapshot.assignment_id).where(
+                QuizResultSnapshot.status == "available", QuizResultSnapshot.all_correct.is_(True)).distinct())
+            for aid in candidates:
+                catalog = shared_catalog(db, aid, now)
+                if catalog["all_correct_detected"] and not catalog["conflicts"]:
+                    completed.add(aid)
         for user in db.execute(select(User).order_by(User.id)).scalars():
             state = db.get(QuizMonitorState, user.id)
             if state and state.retry_after and state.retry_after > now:
@@ -70,7 +79,7 @@ def plan(factory, settings, now, assignment_id=None):
                 .where(UserCourse.user_id == user.id, Assignment.quiz_kind.in_(("new", "classic")), Assignment.deleted_at.is_(None))
                 .order_by(Assignment.course_id, Assignment.id)).scalars()
             for a in assignments:
-                if assignment_id is not None and a.id != assignment_id:
+                if a.id in completed or (assignment_id is not None and a.id != assignment_id):
                     continue
                 prefix, _, number = a.id.partition(":")
                 if prefix not in ("assignment", "quiz") or not number.isdigit():
@@ -128,37 +137,53 @@ async def run_quiz_results_job(factory, *, now=None, settings=None, client_facto
     async with loop_lock("quiz_results_job"):
         started_at = fixed_now or datetime.now(timezone.utc)
         tasks = await asyncio.to_thread(plan, factory, settings, started_at, assignment_id)
-        for uid, token, assignments in tasks:
-            failed = False
-            async with client_factory(settings.canvas_base_url_clean, token) as client:
-                for cid, aid, number, kind in assignments:
-                    try:
-                        # 新しい受験や未提出の回答には触れない。
-                        if kind == "classic":
-                            result = await read_classic_result(client, cid, aid)
-                            checked_at = fixed_now or datetime.now(timezone.utc)
-                            await asyncio.to_thread(store_result, factory, uid, aid, result, checked_at)
-                            continue
-                        sub = await client.fetch_my_submission(cid, number)
-                        if not sub.get("submitted_at") or sub.get("workflow_state") not in ("submitted", "graded"):
-                            result = {"status": "unsubmitted"}
-                        else:
-                            result = await result_reader.read(client, cid, number, token,
-                                attempt=(sub.get("attempt"), sub.get("submitted_at")))
-                            result = {**result, "submitted_at": sub.get("submitted_at")}
-                    except QuizLocked:
-                        result = {"status": "locked"}
-                    except (CanvasAuthError, CanvasRateLimited):
-                        result, failed = {"status": "error"}, True
-                    except Exception as exc:
-                        # 例外の本文にはトークンや応答内容が混ざりうるので種類だけ。
-                        logger.warning("小テスト結果取得失敗 user_id=%s assignment=%s type=%s", uid, aid, type(exc).__name__)
-                        result = {"status": "error"}
-                    checked_at = fixed_now or datetime.now(timezone.utc)
-                    await asyncio.to_thread(store_result, factory, uid, aid, result, checked_at)
-                    if failed:
-                        break
-            await asyncio.to_thread(member_failure, factory, uid, fixed_now or datetime.now(timezone.utc), failed)
+        workers = asyncio.Semaphore(MONITOR_CONCURRENCY)
+        writes = asyncio.Lock()
+
+        async def persist(fn, *args):
+            async with writes:
+                await asyncio.to_thread(fn, *args)
+
+        async def process_user(uid, token, assignments):
+            async with workers:
+                failed = False
+                async with client_factory(settings.canvas_base_url_clean, token) as client:
+                    for cid, aid, number, kind in assignments:
+                        try:
+                            # 新しい受験や未提出の回答には触れない。
+                            if kind == "classic":
+                                result = await read_classic_result(client, cid, aid)
+                                checked_at = fixed_now or datetime.now(timezone.utc)
+                                await persist(store_result, factory, uid, aid, result, checked_at)
+                                continue
+                            sub = await client.fetch_my_submission(cid, number)
+                            if not sub.get("submitted_at") or sub.get("workflow_state") not in ("submitted", "graded"):
+                                result = {"status": "unsubmitted"}
+                            else:
+                                result = await result_reader.read(client, cid, number, token,
+                                    attempt=(sub.get("attempt"), sub.get("submitted_at")))
+                                result = {**result, "submitted_at": sub.get("submitted_at")}
+                        except QuizLocked:
+                            result = {"status": "locked"}
+                        except (CanvasAuthError, CanvasRateLimited):
+                            result, failed = {"status": "error"}, True
+                        except Exception as exc:
+                            # 例外の本文にはトークンや応答内容が混ざりうるので種類だけ。
+                            logger.warning("小テスト結果取得失敗 user_id=%s assignment=%s type=%s", uid, aid, type(exc).__name__)
+                            result = {"status": "error"}
+                        checked_at = fixed_now or datetime.now(timezone.utc)
+                        await persist(store_result, factory, uid, aid, result, checked_at)
+                        if failed:
+                            break
+                await persist(member_failure, factory, uid, fixed_now or datetime.now(timezone.utc), failed)
+
+        started = asyncio.get_running_loop().time()
+        async with asyncio.TaskGroup() as group:
+            for uid, token, assignments in tasks:
+                group.create_task(process_user(uid, token, assignments))
+        logger.info("小テスト監視完了 users=%s pairs=%s elapsed_ms=%s", len(tasks),
+                    sum(len(assignments) for _, _, assignments in tasks),
+                    round((asyncio.get_running_loop().time() - started) * 1000))
         if assignment_id is not None:
             def catalog():
                 with factory() as db:
@@ -182,8 +207,7 @@ def _notify_quiz_answers(factory, *, now=None, settings=None, sender=send_to_use
         ids = db.execute(select(QuizResultSnapshot.assignment_id).where(
             QuizResultSnapshot.all_correct.is_(True), QuizResultSnapshot.status == "available",
             QuizResultSnapshot.submitted_at >= started,
-            QuizResultSnapshot.submitted_at <= now,
-            QuizResultSnapshot.checked_at >= now - timedelta(minutes=10)).distinct()).scalars().all()
+            QuizResultSnapshot.submitted_at <= now).distinct()).scalars().all()
         for aid in ids:
             catalog = shared_catalog(db, aid, now)
             if not catalog["all_correct_detected"] or not catalog["answers"] or catalog["conflicts"]:

@@ -321,8 +321,8 @@ def test_通知判定は同時に2つ走らない(monkeypatch: pytest.MonkeyPatc
     assert max_running == 1
 
 
-def test_別々のクライアントでもCanvasへは同時に送らない() -> None:
-    """運用者とメンバーの取得が同時に走っても並行しない（錠はアプリ全体で1つ）。"""
+def test_別々のクライアントでも通常通信は合計3本まで() -> None:
+    """運用者とメンバーで通常通信3本の上限を共有する。"""
     in_flight = 0
     max_in_flight = 0
 
@@ -349,4 +349,4 @@ def test_別々のクライアントでもCanvasへは同時に送らない() ->
             )
 
     asyncio.run(run())
-    assert max_in_flight == 1
+    assert max_in_flight == 3

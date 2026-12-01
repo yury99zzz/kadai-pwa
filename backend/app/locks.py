@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import weakref
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 
 _LOCKS: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, dict[str, object]]" = (
@@ -16,7 +16,7 @@ _LOCKS: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, dict[str, object]]
 )
 
 
-def _per_loop(name: str, factory: type) -> object:
+def _per_loop(name: str, factory: Callable[[], object]) -> object:
     loop = asyncio.get_running_loop()
     items = _LOCKS.setdefault(loop, {})
     item = items.get(name)
@@ -34,34 +34,38 @@ def loop_lock(name: str) -> asyncio.Lock:
 
 
 class PriorityLock:
-    """優先して通せる錠。
+    """同時通信を制限し、優先操作用の枠を残す。待機はイベント通知で再開する。"""
 
-    優先の取得者（提出）が待っている間は、通常の取得者（1分ごとの取得）は先に進まない。
-    提出の待ち時間は、その瞬間に送信中の1本が終わるまで（1秒未満）で済む。
-    """
-
-    def __init__(self) -> None:
-        self._lock = asyncio.Lock()
+    def __init__(self, capacity: int = 1, reserved: int = 0) -> None:
+        if capacity < 1 or not 0 <= reserved < capacity:
+            raise ValueError("Invalid request capacity")
+        self._capacity = capacity
+        self._reserved = reserved
+        self._in_use = 0
         self._priority_waiting = 0
+        self._changed = asyncio.Event()
+
+    def _wake(self) -> None:
+        changed, self._changed = self._changed, asyncio.Event()
+        changed.set()
 
     async def acquire(self, priority: bool) -> None:
         if priority:
             self._priority_waiting += 1
-            try:
-                await self._lock.acquire()
-            finally:
+        try:
+            while (self._in_use >= self._capacity or
+                   (not priority and (self._priority_waiting or
+                                      self._in_use >= self._capacity - self._reserved))):
+                await self._changed.wait()
+            self._in_use += 1
+        finally:
+            if priority:
                 self._priority_waiting -= 1
-            return
-        while True:
-            await self._lock.acquire()
-            if self._priority_waiting == 0:
-                return
-            # 優先の取得者が待っているので譲る
-            self._lock.release()
-            await asyncio.sleep(0)
+                self._wake()
 
     def release(self) -> None:
-        self._lock.release()
+        self._in_use -= 1
+        self._wake()
 
     @asynccontextmanager
     async def hold(self, priority: bool = False) -> AsyncIterator[None]:
@@ -73,8 +77,8 @@ class PriorityLock:
 
 
 def canvas_request_lock() -> PriorityLock:
-    """Canvas へのリクエストはアプリ全体で1本ずつ。提出は優先して通す。"""
-    lock = _per_loop("canvas_request", PriorityLock)
+    """通信は最大4本。通常取得は最大3本で、優先操作用に1本を予約する。"""
+    lock = _per_loop("canvas_request", lambda: PriorityLock(capacity=4, reserved=1))
     assert isinstance(lock, PriorityLock)
     return lock
 

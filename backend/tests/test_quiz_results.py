@@ -140,7 +140,8 @@ def test_catalog_conflicts_stale_and_revoked_results(db, setup, session_factory)
     store_result(session_factory, setup[1].id, "assignment:10", {"status": "restricted"}, NOW)
     db.expire_all()
     assert len(shared_catalog(db, "assignment:10", NOW)["answers"]) == 1
-    assert not shared_catalog(db, "assignment:10", NOW + timedelta(minutes=11))["answers"]
+    # 全問正解の確定結果は監視を止めても期限切れにしない。
+    assert shared_catalog(db, "assignment:10", NOW + timedelta(days=30))["all_correct_detected"]
 
 
 def test_monitor_checks_every_member_and_never_reads_unsubmitted_result(db, setup, session_factory):
@@ -343,3 +344,69 @@ def test_old_full_score_cannot_unlock_notice_using_a_recent_incorrect_submission
     calls=[]
     notify_quiz_answers(session_factory,now=NOW+timedelta(seconds=20),settings=settings(),sender=lambda *a,**k:calls.append(k) or (1,0))
     assert not calls
+
+
+def test_only_partial_results_expire_and_revoked_complete_sources_are_excluded(db, setup, session_factory):
+    save(session_factory, setup[1].id, correct=False)
+    assert not shared_catalog(db, "assignment:10", NOW + timedelta(minutes=11))["answers"]
+    save(session_factory, setup[1].id)
+    assert shared_catalog(db, "assignment:10", NOW + timedelta(days=30))["all_correct_detected"]
+    db.get(CanvasLink, setup[1].id).status = "invalid"
+    db.commit()
+    assert not shared_catalog(db, "assignment:10", NOW)["all_correct_detected"]
+
+
+def test_completed_quiz_is_skipped_globally_but_explicit_refresh_can_recheck(db, setup, session_factory):
+    from app.jobs.quiz_results import plan
+    save(session_factory, setup[1].id, now=NOW - timedelta(days=30))
+    assert plan(session_factory, settings(), NOW) == []
+    assert len(plan(session_factory, settings(), NOW, assignment_id="assignment:10")) == 3
+    row = db.get(QuizResultSnapshot, (setup[1].id, "assignment:10"))
+    payload = json.loads(row.payload)
+    payload[0]["identity"]["version"] = 1
+    row.payload = json.dumps(payload)
+    db.commit()
+    assert len(plan(session_factory, settings(), NOW)) == 3
+
+
+def test_conflicting_complete_answers_do_not_stop_monitoring(db, setup, session_factory):
+    from app.jobs.quiz_results import plan
+    save(session_factory, setup[0].id)
+    save(session_factory, setup[1].id)
+    row = db.get(QuizResultSnapshot, (setup[1].id, "assignment:10"))
+    payload = json.loads(row.payload);payload[0]["response"] = "a"
+    row.payload = json.dumps(payload);db.commit()
+    assert len(plan(session_factory, settings(), NOW)) == 3
+
+
+def test_monitor_runs_users_concurrently_with_a_three_user_limit(db, setup, session_factory):
+    extra = User(display_name="parallel-extra")
+    db.add(extra);db.flush()
+    db.add(UserCourse(user_id=extra.id, course_id=1))
+    db.add(CanvasLink(user_id=extra.id, canvas_user_id=extra.id+100, token_enc=encrypt_token("extra",KEY), status="ok"))
+    db.commit()
+    active = peak = count = 0
+    class Client:
+        def __init__(self, base, token): pass
+        async def __aenter__(self): return self
+        async def __aexit__(self, *args): pass
+        async def fetch_my_submission(self, cid, aid):
+            nonlocal active, peak, count
+            active += 1;count += 1;peak = max(peak, active)
+            await asyncio.sleep(0.01)
+            active -= 1
+            return {"workflow_state": "unsubmitted"}
+    asyncio.run(run_quiz_results_job(session_factory, now=NOW, settings=settings(), client_factory=Client))
+    assert peak == 3 and count == 4 and active == 0
+
+
+def test_frozen_result_notification_retries_after_quiet_hours_without_refetch(db, setup, session_factory):
+    from app.jobs.quiz_results import ensure_notice_start
+    ensure_notice_start(session_factory, now=NOW - timedelta(minutes=1))
+    save(session_factory, setup[1].id)
+    calls = []
+    def sender(db, uid, **kwargs): calls.append(uid);return 1, 0
+    notify_quiz_answers(session_factory, now=NOW + timedelta(hours=2), settings=settings(), sender=sender)
+    assert len(calls) == 3
+    notify_quiz_answers(session_factory, now=NOW + timedelta(hours=3), settings=settings(), sender=sender)
+    assert len(calls) == 3
