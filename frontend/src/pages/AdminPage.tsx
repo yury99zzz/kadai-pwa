@@ -81,16 +81,23 @@ export default function AdminPage() {
     setError(null)
     try {
       if (which === 'status') {
-        setStatus(await api.adminStatus())
-        setTimetable(await api.adminTimetable())
+        const [status, timetable, quarters] = await Promise.all([
+          api.adminStatus(),
+          api.adminTimetable(),
+          api.adminQuarters(),
+        ])
+        setStatus(status)
+        setTimetable(timetable)
+        setQuarters(quarters)
       }
       if (which === 'courses') setCourses(await api.adminCourses())
       if (which === 'users') {
-        setUsers(await api.adminUsers())
-        setCourses(await api.adminCourses())
+        const [users, courses] = await Promise.all([api.adminUsers(), api.adminCourses()])
+        setUsers(users)
+        setCourses(courses)
       }
       if (which === 'invites') setInvites(await api.adminInvites())
-      if (which === 'quarters' || which === 'status') setQuarters(await api.adminQuarters())
+      if (which === 'quarters') setQuarters(await api.adminQuarters())
     } catch (e) {
       setError(e instanceof Error ? e.message : '読み込めませんでした')
     }

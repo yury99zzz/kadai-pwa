@@ -7,7 +7,7 @@ import ClassicQuizTakePage from './ClassicQuizTakePage'
 import { openCanvas } from '../canvasNavigation'
 import QuestionView from './../quiz/QuestionView'
 import { buildSubmitBody, makeEntry, unansweredNumbers } from './../quiz/response'
-import { resultDetail } from './../quiz/resultDetail'
+import { resultDetail, summarizeCorrectAnswers } from './../quiz/resultDetail'
 import { clearDraft, draftConflicts, initialEntries, loadDraft, saveDraft, unsupportedItems } from './../quiz/takeSupport'
 import type { ResponseEntry, ResponseValue, SessionItem } from './../quiz/types'
 import { attemptsText, infoRows } from './../quizInfo'
@@ -205,8 +205,10 @@ export default function QuizTakePage() {
         await showResult(c, psid)
         return
       }
-      const items = await c.sessionItems(tk.host, tk.token, tk.quizSessionId)
-      const resume = await c.resumeData(tk.host, tk.token, tk.quizSessionId).catch(() => new Map<number, unknown>())
+      const [items, resume] = await Promise.all([
+        c.sessionItems(tk.host, tk.token, tk.quizSessionId),
+        c.resumeData(tk.host, tk.token, tk.quizSessionId).catch(() => new Map<number, unknown>()),
+      ])
       take.current = { host: tk.host, token: tk.token, qid: tk.quizSessionId }
       itemsRef.current = items
       const draft = loadDraft(localStorage, tk.quizSessionId, items)
@@ -563,6 +565,8 @@ export default function QuizTakePage() {
   // result
   const { session, items, results, pending, restricted } = phase
   const ar = session?.authoritative_result
+  const { correctCount, allCorrect } = summarizeCorrectAnswers(items, results)
+  const fullScore = !pending && typeof ar?.points_possible === 'number' && ar.points_possible > 0 && ar.score === ar.points_possible
   return (
     <>
       {header}
@@ -577,6 +581,11 @@ export default function QuizTakePage() {
           <p className="title" style={{ fontSize: 22 }} data-testid="quiz-score">
             {ar.score} / {ar.points_possible} 点
             {typeof ar.percentage === 'number' && <span className="muted">（{Math.round(ar.percentage * 100)}%）</span>}
+          </p>
+        )}
+        {!restricted && (correctCount > 0 || fullScore) && (
+          <p role="status" data-testid="quiz-correct-summary">
+            {!pending && allCorrect ? '全問正解です。' : fullScore ? '満点です。' : `正解と判定された設問は ${correctCount} 問です。`}
           </p>
         )}
         {results.length > 0 && (
