@@ -310,6 +310,25 @@ export default function QuizTakePage() {
     try { await prepareShared() } finally { actionBusy.current = false }
   }
 
+  async function fillShared() {
+    if (phase.t !== 'taking' || actionBusy.current || restoreChoice) return
+    actionBusy.current = true
+    setSharedChecking(true)
+    setConfirmShared(false)
+    setPreparedShared(null)
+    setConfirmSubmit(false)
+    setNotice(null)
+    try {
+      const { items, selected } = await verifyShared()
+      const next = Object.fromEntries(selected.map((entry) => [entry.position, entry]))
+      setEntries(next)
+      if (take.current) saveDraft(localStorage, take.current.qid, next, items)
+      setNotice('共有正答を一括入力しました。まだ提出していません。各回答を確認してから提出してください。')
+    } catch (e) {
+      setNotice(messageOf(e, '正答を確認できなかったため、一括入力していません。'))
+    } finally { actionBusy.current = false; setSharedChecking(false) }
+  }
+
   async function submitEntries(items: SessionItem[], selected: ResponseEntry[]) {
     const c = client.current
     const tk = take.current
@@ -475,6 +494,22 @@ export default function QuizTakePage() {
         {header}
         {notice && <div className="notice">{notice}</div>}
         {sharedChecking && <p role="status">Canvasの結果と全問題を再確認しています。まだ提出していません…</p>}
+        {(shared?.all_correct_detected || confirmShared) && unsupported.length === 0 && (
+          <div className="card">
+            <p>共有正答を全問題と照合し、入力済みの回答を置き換えます。一括入力だけでは提出しません。</p>
+            <div className="btn-row">
+              <button className="primary" disabled={sharedChecking || !!restoreChoice} onClick={() => void fillShared()}>共有正答を一括入力する</button>
+              {!confirmShared && <button disabled={sharedChecking || !!restoreChoice} onClick={() => void previewShared()}>共有正答と全問題の対応を確認する</button>}
+            </div>
+            {confirmShared && (
+              <div role="alertdialog" aria-label="共有正答で提出の確認">
+                <p>全問題と共有正答の対応を確認しました。各問題の下に表示した回答で、入力済みの回答を置き換えて提出しますか？ 提出後は取り消せません。</p>
+                <button className="primary" onClick={() => void submitShared()}>はい、選択して提出する</button>
+                <button onClick={() => { setConfirmShared(false); setPreparedShared(null) }}>いいえ</button>
+              </div>
+            )}
+          </div>
+        )}
         {unsupported.length > 0 && (
           <div className="error" role="alert">
             問{unsupported.map((s) => s.question_number).join('、')}は、アプリではまだ答えられない形式です。このアプリでは提出できません。
@@ -496,17 +531,6 @@ export default function QuizTakePage() {
           <SharedAnswerLines answer={findSharedAnswer(si, shared)} />
           </div>
         ))}
-        {(sharedEntries(items, shared) || confirmShared) && unsupported.length === 0 && (
-          <div className="card">
-            {!confirmShared ? <button disabled={sharedChecking} onClick={() => void previewShared()}>共有正答と全問題の対応を確認する</button> : (
-              <div role="alertdialog" aria-label="共有正答で提出の確認">
-                <p>全問題と共有正答の対応を確認しました。各問題の下に表示した回答で、入力済みの回答を置き換えて提出しますか？ 提出後は取り消せません。</p>
-                <button className="primary" onClick={() => void submitShared()}>はい、選択して提出する</button>
-                <button onClick={() => { setConfirmShared(false); setPreparedShared(null) }}>いいえ</button>
-              </div>
-            )}
-          </div>
-        )}
         <div className="card" data-testid="quiz-summary">
           <p style={{ marginTop: 0 }}>
             回答済み：{items.length - missing.length} / {items.length}
