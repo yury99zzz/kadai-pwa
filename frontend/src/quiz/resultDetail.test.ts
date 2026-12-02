@@ -18,6 +18,30 @@ describe('summarizeCorrectAnswers', () => {
     expect(summarizeCorrectAnswers(questions, [result])).toEqual({ correctCount: 1, allCorrect: false })
     expect(summarizeCorrectAnswers(questions, [result, { ...result, position: 2 }])).toEqual({ correctCount: 2, allCorrect: true })
   })
+
+  const res = (position: number, scored: unknown) => ({ position, item_id: String(position), score: null, points_possible: null, scored_data: scored as any })
+  const q = (position: number) => ({ ...mk('choice', {}), position })
+
+  it('設問が0件（説明文だけ）なら全問正解にしない', () => {
+    expect(summarizeCorrectAnswers([], [])).toEqual({ correctCount: 0, allCorrect: false })
+    expect(summarizeCorrectAnswers([{ ...mk('no-interaction', {}), position: 1 }], [res(1, { correct: true })])).toEqual({ correctCount: 0, allCorrect: false })
+  })
+
+  it('correct が true 以外（false・欠け・null・文字列）は正解に数えない', () => {
+    const items = [q(1), q(2), q(3), q(4)]
+    const results = [res(1, { correct: false }), res(2, {}), res(3, null), res(4, { correct: 'true' })]
+    expect(summarizeCorrectAnswers(items, results)).toEqual({ correctCount: 0, allCorrect: false })
+  })
+
+  it('設問にない位置の結果は無視する。正解が一部だけなら全問正解にしない', () => {
+    const items = [q(1), q(2)]
+    const results = [res(1, { correct: true }), res(2, { correct: false }), res(9, { correct: true })]
+    expect(summarizeCorrectAnswers(items, results)).toEqual({ correctCount: 1, allCorrect: false })
+  })
+
+  it('結果が空なら（採点待ち・非公開）全問正解にしない', () => {
+    expect(summarizeCorrectAnswers([q(1)], [])).toEqual({ correctCount: 0, allCorrect: false })
+  })
 })
 
 describe('resultDetail', () => {

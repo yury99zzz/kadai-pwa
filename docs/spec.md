@@ -815,3 +815,13 @@ MVPが安定してから、効果の大きい順に足す。
 - quiz_result_snapshots.monitor_reason（0018）にsurvey / subjective_only / no_questions / results_hidden / no_visible_answersを保存し、除外と低頻度確認の理由を区別する。正答が取得できるようになれば理由と待機時刻を解除する。明示的な再取得は除外・低頻度待機を無視できるが、ユーザー全体の認証・レート制限待機は無視しない。
 - 4本は回線やCanvasの固定上限ではなく運用上の初期値。CANVAS_REQUEST_CONCURRENCY（既定4、2〜32）で通信全体、QUIZ_MONITOR_CONCURRENCY（既定3、1〜32）で監視ユーザー数を調整する。実際の監視並列数は通常通信枠（全体-1）までに制限し、優先操作用の1枠を維持する。同一イベントループでは起動時に制限を確定するため、設定変更後はバックエンドを再起動する。
 - Canvasは回線帯域とは別に動的なAPI制限を持ち、並列リクエストには追加の事前コストがある。実際の429等を見ながら上限を調整する。公式資料: https://dhs.instructure.com/doc/api/file.throttling.html 。アンケート型の識別: https://developerdocs.instructure.com/services/canvas/resources/quizzes 。
+
+### 2026-12-03 結果画面の正解数表示とビルド確認
+
+- アプリ内受験（New Quizzes）の提出後の結果画面に、本人の結果だけから作る一行の要約を出す（`QuizTakePage.tsx` の `data-testid="quiz-correct-summary"`、集計は `frontend/src/quiz/resultDetail.ts` の `summarizeCorrectAnswers`）。`3ed81e7` に説明なしで入っていたものを、ここで仕様として記録する。
+- 集計：`no-interaction`（説明文）を除いた設問のうち、問題ごとの結果の `scored_data.correct === true` の数を「正解と判定された設問」とする。`correct` が false・欠け・null・真偽値以外の設問は数えない。設問にない位置の結果は無視する。
+- 表示：採点が済み（`pending` でない）、かつ設問が1問以上あって全設問が正解なら「全問正解です。」、点数が満点なら「満点です。」、それ以外で1問以上正解なら「正解と判定された設問は N 問です。」。結果が非公開（`restricted`）の小テスト、正解0問かつ満点でないとき、採点待ちで結果が空のときは出さない。
+- 正答が結果に含まれない設定の小テストでも、正誤（`correct`）が返れば集計できる。正誤も返らなければ何も出さず、推測しない。
+- 表示専用で、提出・通知・共有には使わない。`QUIZ_SHARING_ENABLED` とは無関係（フラグが false でも出る）。全問正解の通知と共有はバックエンド（`quiz_answers.extract_answers`）の判定で、位置の重複と `item_id` の不一致も弾く点がフロントの集計より厳しい。
+- 単体テスト：`resultDetail.test.ts`（設問0件・説明文のみ・`correct` が true 以外・範囲外の位置・結果が空・一部だけ正解）。ページ側の分岐（満点・採点待ち）は画面テストが無く、未検証。
+- コミット漏れの再発防止：`scripts/check_clean_build.sh` が HEAD だけを取り出して、frontend の `tsc -b --noEmit`・vitest と、backend の pytest を実行する（`3ed81e7` で「コミットに入っていない関数を import した」状態を、この検査は失敗として検出することを確認済み）。`.githooks/pre-push` から自動で呼ぶ。有効化は `git config core.hooksPath .githooks`（clone ごとに1回）、緊急時は `SKIP_CLEAN_CHECK=1 git push`。デプロイ前にも手で `sh scripts/check_clean_build.sh` を実行する。
