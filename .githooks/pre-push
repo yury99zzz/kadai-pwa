@@ -1,0 +1,6 @@
+#!/bin/sh
+# push の前に、コミット済みの内容だけで型検査とテストが通るか確認する（scripts/check_clean_build.sh）。
+# 有効化: git config core.hooksPath .githooks
+# 緊急時に飛ばす: SKIP_CLEAN_CHECK=1 git push
+[ "${SKIP_CLEAN_CHECK:-}" = 1 ] && { echo "pre-push: SKIP_CLEAN_CHECK=1 のため検査を省略"; exit 0; }
+exec sh "$(git rev-parse --show-toplevel)/scripts/check_clean_build.sh"

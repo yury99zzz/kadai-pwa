@@ -49,3 +49,6 @@ data/
 
 # 解析資料・通信の記録（大きく、認証情報を含みうるのでコミットしない）
 docs/reference/
+
+# コミット済み内容の検査用の一時フォルダ（scripts/check_clean_build.sh）
+frontend/.clean-check/
