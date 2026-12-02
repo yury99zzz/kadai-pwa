@@ -6,11 +6,19 @@
 // 正解が返らない小テスト（先生の設定）では、あなたの答えと正誤だけを出す。分からない形は何も出さない。
 
 import { plainText } from './html'
+import type { ItemResult } from './nqClient'
 import { blanksOf, choicesOf, slugOf } from './response'
 import { SLUG, type SessionItem } from './types'
 
 type Scored = Record<string, any> | null | undefined
 export type DetailLine = { label: string; mine: string | null; correct: string | null; ok: boolean | null }
+
+export function summarizeCorrectAnswers(items: SessionItem[], results: ItemResult[]) {
+  const questions = items.filter((item) => slugOf(item.item) !== SLUG.noInteraction)
+  const resultsByPosition = new Map(results.map((result) => [result.position, result]))
+  const correctCount = questions.filter((question) => resultsByPosition.get(question.position)?.scored_data?.correct === true).length
+  return { correctCount, allCorrect: correctCount > 0 && correctCount === questions.length }
+}
 
 function textOf(choices: { id: string; item_body: string }[], id: string): string {
   const c = choices.find((x) => x.id === id)

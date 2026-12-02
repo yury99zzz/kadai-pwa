@@ -1,12 +1,23 @@
 import { describe, expect, it } from 'vitest'
 
-import { resultDetail } from './resultDetail'
+import { resultDetail, summarizeCorrectAnswers } from './resultDetail'
 import type { SessionItem } from './types'
 
 const mk = (slug: string, data: Record<string, unknown>): SessionItem => ({
   position: 1,
   question_number: 1,
   item: { id: '1', item_body: '', interaction_type: { slug }, interaction_data: data as any },
+})
+
+describe('summarizeCorrectAnswers', () => {
+  it('正答が非表示でも本人の正誤を集計し、結果が欠けた設問は全問正解に含めない', () => {
+    const first = mk('choice', {})
+    const questions = [first, { ...first, position: 2 }, { ...mk('no-interaction', {}), position: 3 }]
+    const result = { position: 1, item_id: '1', score: null, points_possible: null, scored_data: { correct: true } }
+
+    expect(summarizeCorrectAnswers(questions, [result])).toEqual({ correctCount: 1, allCorrect: false })
+    expect(summarizeCorrectAnswers(questions, [result, { ...result, position: 2 }])).toEqual({ correctCount: 2, allCorrect: true })
+  })
 })
 
 describe('resultDetail', () => {
