@@ -126,3 +126,81 @@ def test_job_stores_responses_only_when_flag_is_on(db, setup, session_factory):
     _run(session_factory, True, NOW + timedelta(minutes=11))  # 受付制限の再確認間隔（10分）を過ぎてから
     db.expire_all()
     assert all(json.loads(db.get(QuizResultSnapshot, (u.id, "quiz:10")).responses)[0]["values"] == ["A"] for u in setup)
+
+
+# ---- 集計・API ----
+from fastapi.testclient import TestClient  # noqa: E402
+
+from app.api import quiz  # noqa: E402
+from app.api.deps import get_current_user  # noqa: E402
+from app.db import get_db  # noqa: E402
+from app.main import app  # noqa: E402
+from app.quiz_responses import build_detail, build_summary  # noqa: E402
+
+
+def r(qid, values, label="", slug="short", pos=0):
+    return {"id": qid, "position": pos, "label": label, "slug": slug, "body": f"問{qid}", "values": values}
+
+
+def put(factory, uid, responses, score=None, pp=None, status="restricted"):
+    store_result(factory, uid, "quiz:10", {"status": status, "responses": responses, "score": score, "points_possible": pp}, NOW)
+
+
+def test_summary_counts_percent_normalizes_and_skips_long_answers(db, setup, session_factory):
+    long_text = "これは十五文字を超える長い記述の回答です"
+    put(session_factory, setup[0].id, [r("1", ["Apple"]), r("2", [long_text])])
+    put(session_factory, setup[1].id, [r("1", ["ａｐｐｌｅ "]), r("2", ["別の長い記述の回答もここにあります"])])
+    s = build_summary(db, "quiz:10")
+    assert s["respondents"] == 2
+    q1, q2 = s["questions"]
+    assert q1["answered"] == 2 and q1["answers"] == [{"text": "Apple", "count": 2, "percent": 100, "correct": None}]
+    assert q1["correct_known"] is False
+    assert q2["answers"] == [] and q2["long_count"] == 2   # 15文字以上は集計しない
+    # 境界：14文字は集計、15文字は集計しない
+    put(session_factory, setup[0].id, [r("3", ["あ" * 14])])
+    put(session_factory, setup[1].id, [r("3", ["あ" * 15])])
+    q3 = [q for q in build_summary(db, "quiz:10")["questions"] if q["id"] == "3"][0]
+    assert q3["answers"][0]["count"] == 1 and q3["answers"][0]["percent"] == 50 and q3["long_count"] == 1
+
+
+def test_summary_marks_correct_only_when_confirmed(db, setup, session_factory):
+    put(session_factory, setup[0].id, [r("1", ["B"], slug="choice")])
+    put(session_factory, setup[1].id, [r("1", ["A"], slug="choice")])
+    catalog = [{"identity": {"id": "1"}, "response": None, "lines": [{"label": "", "answers": ["B"]}]}]
+    q = build_summary(db, "quiz:10", catalog)["questions"][0]
+    assert {a["text"]: a["correct"] for a in q["answers"]} == {"B": True, "A": False} and q["correct_known"]
+    q = build_summary(db, "quiz:10", [])["questions"][0]
+    assert all(a["correct"] is None for a in q["answers"]) and not q["correct_known"]
+
+
+def test_detail_has_names_scores_sorted_and_excludes_unsubmitted(db, setup, session_factory):
+    put(session_factory, setup[0].id, [r("1", ["A"])], score=5, pp=10)
+    put(session_factory, setup[1].id, [r("1", ["B"])], score=9, pp=10)
+    store_result(session_factory, setup[1].id, "quiz:10", {"status": "unsubmitted"}, NOW)
+    d = build_detail(db, "quiz:10", setup[0].id)
+    assert [m["name"] for m in d["members"]] == ["u0"] and d["members"][0]["is_me"]
+    put(session_factory, setup[1].id, [r("1", ["B"])], score=9, pp=10)
+    d = build_detail(db, "quiz:10", setup[0].id)
+    assert [m["name"] for m in d["members"]] == ["u1", "u0"]  # 得点の高い順
+
+
+def test_api_requires_flags_and_selected_course(db, setup, session_factory, monkeypatch):
+    put(session_factory, setup[0].id, [r("1", ["A"])], score=5, pp=10)
+    app.dependency_overrides[get_db] = lambda: db
+    app.dependency_overrides[get_current_user] = lambda: setup[1]
+    try:
+        c = TestClient(app)
+        for on, expected in ((False, 404), (True, 200)):
+            monkeypatch.setattr(quiz, "get_settings", lambda on=on: Settings(
+                quiz_sharing_enabled=True, quiz_answer_sharing_enabled=on, canvas_token_key=KEY, canvas_token=""))
+            for path in ("quiz-responses", "quiz-responses/detail"):
+                res = c.get(f"/api/assignments/quiz:10/{path}")
+                assert res.status_code == expected
+        assert res.headers["cache-control"] == "no-store" and "u0" in res.text and "token" not in res.text.lower()
+        # 自分が未提出でも見られる（setup[1] は提出していない）
+        # コースを外すと見られない
+        db.delete(db.get(UserCourse, (setup[1].id, 1)))
+        db.commit()
+        assert c.get("/api/assignments/quiz:10/quiz-responses").status_code == 404
+    finally:
+        app.dependency_overrides.clear()

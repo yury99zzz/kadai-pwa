@@ -29,6 +29,7 @@ from ..security import RateLimiter
 from .deps import get_current_user
 from .submit import _client_factory, _own_token
 from ..quiz_answers import shared_catalog
+from ..quiz_responses import build_detail, build_summary
 from ..jobs.quiz_results import run_quiz_results_job
 
 logger = logging.getLogger(__name__)
@@ -62,6 +63,31 @@ def quiz_answers(assignment_id: str, response: Response, db: Session = Depends(g
         raise HTTPException(status_code=404, detail="小テストではありません")
     response.headers["Cache-Control"] = "no-store"
     return shared_catalog(db, assignment_id, datetime.now(timezone.utc))
+
+
+def _responses_ctx(db: Session, user: User, assignment_id: str, response: Response):
+    settings = get_settings()
+    if not (settings.quiz_sharing_enabled and settings.quiz_answer_sharing_enabled):
+        raise HTTPException(status_code=404, detail="みんなの回答は無効です")
+    assignment = _own_assignment(db, user, assignment_id)
+    if assignment.quiz_kind not in ("new", "classic"):
+        raise HTTPException(status_code=404, detail="小テストではありません")
+    response.headers["Cache-Control"] = "no-store"
+    return shared_catalog(db, assignment_id, datetime.now(timezone.utc))["answers"]
+
+
+@router.get("/{assignment_id}/quiz-responses")
+def quiz_responses(assignment_id: str, response: Response, db: Session = Depends(get_db),
+                   user: User = Depends(get_current_user)):
+    """みんなの回答の集計（氏名なし）。DBのみ参照。"""
+    return build_summary(db, assignment_id, _responses_ctx(db, user, assignment_id, response))
+
+
+@router.get("/{assignment_id}/quiz-responses/detail")
+def quiz_responses_detail(assignment_id: str, response: Response, db: Session = Depends(get_db),
+                          user: User = Depends(get_current_user)):
+    """誰がどう答えたか（氏名つき・得点つき）。連携済みメンバー同士の共有（spec「小テストの回答共有」）。"""
+    return build_detail(db, assignment_id, user.id, _responses_ctx(db, user, assignment_id, response))
 
 # 直リンクの発行は1分に20回まで。受験前の条件は30回まで（Canvas への問い合わせが複数回になるため）
 canvas_open_limiter = RateLimiter(max_calls=20)

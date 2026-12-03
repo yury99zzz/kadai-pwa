@@ -122,3 +122,98 @@ def new_quiz_responses(items: list[dict], results: list[dict]) -> list[dict]:
 def normalize_answer(value: str) -> str:
     """表記ゆれ（全角半角・大文字小文字・空白）をそろえた集計用の比較値。"""
     return re.sub(r"\s+", " ", unicodedata.normalize("NFKC", value)).strip().casefold()
+
+
+# ---- 集計・詳細（DBのみ参照。Canvasは呼ばない） ----
+
+def _correct_sets(catalog_answers: list[dict]) -> dict[str, dict[str, set[str]]]:
+    """共有された正答（確認済み）から、問題ID → 空欄の名前 → 正解の集合（正規化済み）を作る。"""
+    out: dict[str, dict[str, set[str]]] = {}
+    for a in catalog_answers:
+        qid = str((a.get("identity") or {}).get("id", ""))
+        sets = out.setdefault(qid, {})
+        for line in a.get("lines") or []:
+            label = line.get("label") or ""
+            for text in line.get("answers") or []:
+                key = normalize_answer(plain(str(text)))
+                if "：" in str(text) and not label:
+                    name, _, rest = str(text).partition("：")
+                    sets.setdefault(f"空欄 {name.strip()}", set()).add(normalize_answer(plain(rest)))
+                sets.setdefault(label, set()).add(key)
+    return out
+
+
+def _is_correct(correct: dict[str, set[str]], label: str, values: list[str]) -> bool | None:
+    """正解が確認できている設問だけ True / False。確認できていなければ None（未確認）。"""
+    known = correct.get(label)
+    if not known:
+        return None
+    return {normalize_answer(v) for v in values} == known
+
+
+def _members(db, assignment_id: str):
+    from sqlalchemy import select
+    from .models import CanvasLink, QuizResultSnapshot, User
+    rows = db.execute(select(QuizResultSnapshot, User).join(User, User.id == QuizResultSnapshot.user_id)
+        .outerjoin(CanvasLink, CanvasLink.user_id == User.id).where(
+            QuizResultSnapshot.assignment_id == assignment_id,
+            QuizResultSnapshot.responses.is_not(None),
+            QuizResultSnapshot.status.not_in(("unsubmitted", "excluded")),
+            (CanvasLink.status == "ok") | (User.is_admin.is_(True)))
+        .order_by(User.id)).all()
+    import json
+    out = []
+    for snap, user in rows:
+        try:
+            responses = json.loads(snap.responses)
+        except ValueError:
+            continue
+        if isinstance(responses, list):
+            out.append((snap, user, responses))
+    return out
+
+
+def build_summary(db, assignment_id: str, catalog_answers: list[dict] | None = None) -> dict:
+    """設問ごとの人数・％（氏名なし）。15文字以上の回答は集計せず、件数だけ返す。"""
+    members = _members(db, assignment_id)
+    correct = _correct_sets(catalog_answers or [])
+    questions: dict[tuple[str, str], dict] = {}
+    for _, _, responses in members:
+        for r in responses:
+            key = (str(r["id"]), r.get("label") or "")
+            q = questions.setdefault(key, {"id": key[0], "label": key[1], "position": r.get("position", 0),
+                "slug": r.get("slug", ""), "body": r.get("body", ""), "answered": 0, "long": 0, "groups": {}})
+            q["answered"] += 1
+            text = "、".join(r["values"])
+            if len(text) >= AGGREGATE_MAX_CHARS:
+                q["long"] += 1
+                continue
+            g = q["groups"].setdefault(normalize_answer("\n".join(sorted(r["values"]))), {"text": text, "values": r["values"], "count": 0})
+            g["count"] += 1
+    out = []
+    for (qid, label), q in sorted(questions.items(), key=lambda kv: (kv[1]["position"], kv[0][1])):
+        cset = correct.get(qid, {})
+        answers = [{"text": g["text"], "count": g["count"], "percent": round(g["count"] * 100 / q["answered"]),
+                    "correct": _is_correct(cset, label, g["values"])}
+                   for g in sorted(q["groups"].values(), key=lambda g: (-g["count"], g["text"]))]
+        out.append({"id": qid, "label": label, "slug": q["slug"], "body": q["body"], "answered": q["answered"],
+                    "long_count": q["long"], "correct_known": bool(cset.get(label)), "answers": answers})
+    return {"respondents": len(members), "questions": out,
+            "checked_at": max((s.checked_at for s, _, _ in members), default=None)}
+
+
+def build_detail(db, assignment_id: str, viewer_id: int, catalog_answers: list[dict] | None = None) -> dict:
+    """誰がどう答えたか（氏名つき）。得点の高い順。"""
+    members = _members(db, assignment_id)
+    correct = _correct_sets(catalog_answers or [])
+    people = []
+    for snap, user, responses in members:
+        people.append({"name": user.display_name, "is_me": user.id == viewer_id,
+                       "score": snap.score, "points_possible": snap.points_possible,
+                       "submitted_at": snap.submitted_at,
+                       "answers": [{"id": str(r["id"]), "label": r.get("label") or "", "position": r.get("position", 0),
+                                    "body": r.get("body", ""), "values": r["values"],
+                                    "correct": _is_correct(correct.get(str(r["id"]), {}), r.get("label") or "", r["values"])}
+                                   for r in sorted(responses, key=lambda r: (r.get("position", 0), r.get("label") or ""))]})
+    people.sort(key=lambda p: (-(p["score"] if p["score"] is not None else -1), p["name"]))
+    return {"members": people}
