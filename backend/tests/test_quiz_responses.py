@@ -235,3 +235,15 @@ def test_summary_uses_members_correct_flags_and_exposes_the_correct_answer(db, s
     put(session_factory, setup[1].id, [mk("A", None)])
     q = build_summary(db, "quiz:10")["questions"][0]
     assert all(a["correct"] is None for a in q["answers"]) and not q["correct_known"]
+
+
+def test_stats_survive_invalid_token_but_not_unlinking(db, setup, session_factory):
+    put(session_factory, setup[0].id, [r("1", ["A"])])
+    put(session_factory, setup[1].id, [r("1", ["A"])])
+    link = db.get(CanvasLink, setup[1].id)
+    link.status = "invalid"                       # トークン切れ：統計は残す
+    db.commit()
+    assert build_summary(db, "quiz:10")["respondents"] == 2
+    db.delete(link)                               # 連携解除：共有をやめたので外す
+    db.commit()
+    assert build_summary(db, "quiz:10")["respondents"] == 1   # 残るのは管理者（setup[0]）だけ
