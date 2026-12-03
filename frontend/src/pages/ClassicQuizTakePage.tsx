@@ -4,6 +4,7 @@ import { api, type AssignmentDetail, type QuizInfo } from '../api'
 import CanvasOpenButton from '../CanvasOpenButton'
 import QuestionView from '../quiz/QuestionView'
 import SharedAnswersPanel from '../quiz/SharedAnswerPanel'
+import MemberResponsesPanel from '../quiz/MemberResponsesPanel'
 import { type SharedAnswers } from '../quiz/sharedAnswers'
 import { classicAnswer, type ClassicSession } from '../quiz/classic'
 import { clearDraft, draftConflicts, initialEntries, loadDraft, saveDraft, unsupportedItems } from '../quiz/takeSupport'
@@ -67,6 +68,7 @@ export default function ClassicQuizTakePage({ item, info }: { item: AssignmentDe
   const back = () => location.state?.quizReturnTo === `/a/${encodeURIComponent(item.id)}` ? navigate(-1) : navigate(`/a/${encodeURIComponent(item.id)}`, { replace:true, state:{quizDirectReturn:true} })
   return <><header className="top"><button onClick={back}>← 戻る</button><h1>{item.title}</h1></header>
     <SharedAnswersPanel shared={shared} />
+    <MemberResponsesPanel assignmentId={item.id} />
     {error && <p className="error" role="alert">{error}</p>}
     {!session && !error && <p>受験状態を確認しています…</p>}
     {completed && <div className="card" data-testid="classic-result"><p>提出済みです。採点結果の詳細はCanvasで確認してください。</p></div>}

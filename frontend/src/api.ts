@@ -1,5 +1,6 @@
 // バックエンドの API を呼ぶ。認証は HttpOnly の Cookie なので credentials: 'include'。
 import type { SharedAnswers } from './quiz/sharedAnswers'
+import type { ResponseDetail, ResponseSummary } from './quiz/memberResponses'
 
 export type Me = {
   id: number
@@ -567,6 +568,8 @@ export const api = {
   classicSubmit: (id: string, body: unknown) => request<import('./quiz/classic').ClassicSession>(`/api/assignments/${encodeURIComponent(id)}/classic-submit`, { method: 'POST', body: JSON.stringify(body) }),
   quizInfo: (id: string) => request<QuizInfo>(`/api/assignments/${encodeURIComponent(id)}/quiz-info`),
   quizAnswers: (id: string) => request<SharedAnswers>(`/api/assignments/${encodeURIComponent(id)}/quiz-answers`),
+  quizResponses: (id: string) => request<ResponseSummary>(`/api/assignments/${encodeURIComponent(id)}/quiz-responses`),
+  quizResponsesDetail: (id: string) => request<ResponseDetail>(`/api/assignments/${encodeURIComponent(id)}/quiz-responses/detail`),
   refreshQuizAnswers: (id: string) => request<SharedAnswers>(`/api/assignments/${encodeURIComponent(id)}/quiz-answers/refresh`, { method: 'POST' }),
 
   // アプリ内で受けるための起動情報。受験は始まらない。トークンを含むので保存しない

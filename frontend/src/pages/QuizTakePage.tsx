@@ -12,6 +12,7 @@ import { clearDraft, draftConflicts, initialEntries, loadDraft, saveDraft, unsup
 import type { ResponseEntry, ResponseValue, SessionItem } from './../quiz/types'
 import { attemptsText, infoRows } from './../quizInfo'
 import SharedAnswersPanel, { SharedAnswerLines } from './../quiz/SharedAnswerPanel'
+import MemberResponsesPanel from '../quiz/MemberResponsesPanel'
 import { completeItems, findSharedAnswer, retainMatchingEntries, sharedEntries, submissionFingerprint, type SharedAnswers } from './../quiz/sharedAnswers'
 
 // 小テスト（New Quizzes）をアプリで受ける画面。spec「将来の拡張7」。
@@ -384,6 +385,7 @@ export default function QuizTakePage() {
       <>
         {header}
         <SharedAnswersPanel shared={shared} />
+        <MemberResponsesPanel assignmentId={id} />
         <div className="card">
           <p className="error" style={{ marginTop: 0 }}>
             {phase.message}
@@ -418,6 +420,7 @@ export default function QuizTakePage() {
       <>
         {header}
         <SharedAnswersPanel shared={shared} />
+        <MemberResponsesPanel assignmentId={id} />
         <div className="card" data-testid="quiz-ready">
           {notice && <p className="notice">{notice}</p>}
           <p className="muted" style={{ marginTop: 0 }}>
@@ -571,6 +574,7 @@ export default function QuizTakePage() {
     <>
       {header}
       <SharedAnswersPanel shared={shared} />
+      <MemberResponsesPanel assignmentId={id} />
       <div className="card" data-testid="quiz-result">
         <p className="muted" style={{ marginTop: 0 }}>
           提出しました

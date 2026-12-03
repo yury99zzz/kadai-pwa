@@ -1,0 +1,61 @@
+import { useEffect, useState } from 'react'
+import { api, ApiError } from '../api'
+import { correctMark, longNote, questionTitle, scoreText, type ResponseDetail, type ResponseSummary } from './memberResponses'
+import { plainText } from './html'
+
+// 小テストの「みんなの回答」。無効（404）・取得失敗の時は何も出さない
+export default function MemberResponsesPanel({ assignmentId }: { assignmentId: string }) {
+  const [summary, setSummary] = useState<ResponseSummary | null>(null)
+  const [detail, setDetail] = useState<ResponseDetail | null>(null)
+  const [showDetail, setShowDetail] = useState(false)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    let alive = true
+    api.quizResponses(assignmentId).then((s) => { if (alive) setSummary(s) }).catch((e) => {
+      if (alive && !(e instanceof ApiError && e.status === 404)) setError('みんなの回答を読み込めませんでした。')
+    })
+    return () => { alive = false }
+  }, [assignmentId])
+
+  async function toggleDetail() {
+    if (showDetail) return setShowDetail(false)
+    setShowDetail(true)
+    if (detail) return
+    try { setDetail(await api.quizResponsesDetail(assignmentId)) } catch { setError('詳細を読み込めませんでした。'); setShowDetail(false) }
+  }
+
+  if (error) return <div className="card"><p className="muted" style={{ margin: 0 }}>{error}</p></div>
+  if (!summary) return null
+  return <div className="card" data-testid="member-responses">
+    <h2>みんなの回答</h2>
+    {summary.respondents === 0
+      ? <p className="muted">まだ回答を読み込めたメンバーはいません。提出した人が出ると、ここに表示されます。</p>
+      : <p className="muted" style={{ marginTop: 0 }}>{summary.respondents} 人の回答です（Canvasと連携しているメンバーのみ）。<strong>正解が確認できていない回答は、正解かどうか分かりません。</strong>参考として見てください。</p>}
+    {summary.questions.map((q, i) => <div key={`${q.id}-${q.label}`} style={{ marginBottom: 14 }}>
+      <p style={{ margin: '0 0 4px', fontWeight: 600 }}>{i + 1}. {plainText(questionTitle(q, i))}</p>
+      {!q.correct_known && <p className="muted" style={{ margin: '0 0 4px', fontSize: 13 }}>正解かは未確認です</p>}
+      {q.answers.map((a) => <div key={a.text} style={{ margin: '4px 0' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 14 }}>
+          <span>{a.text}{correctMark(a.correct) && <strong style={{ marginLeft: 8 }}>{correctMark(a.correct)}</strong>}</span>
+          <span>{a.count}人（{a.percent}%）</span>
+        </div>
+        <div style={{ background: 'rgba(128,128,128,.2)', borderRadius: 4, height: 6 }} aria-hidden="true">
+          <div style={{ width: `${a.percent}%`, height: 6, borderRadius: 4, background: a.correct === false ? '#c0392b' : '#2e7d32' }} />
+        </div>
+      </div>)}
+      {longNote(q) && <p className="muted" style={{ margin: '4px 0 0', fontSize: 13 }}>{longNote(q)}</p>}
+    </div>)}
+    {summary.respondents > 0 && <button onClick={() => void toggleDetail()} aria-expanded={showDetail}>{showDetail ? '詳細を閉じる' : '詳細を見る（誰が何を回答したか）'}</button>}
+    {showDetail && !detail && <p className="muted" role="status">読み込んでいます…</p>}
+    {showDetail && detail && <div data-testid="member-responses-detail" style={{ marginTop: 12 }}>
+      {detail.members.map((m) => <details key={m.name + String(m.submitted_at)} style={{ margin: '8px 0' }} open={m.is_me}>
+        <summary><strong>{m.name}{m.is_me ? '（あなた）' : ''}</strong>　{scoreText(m.score, m.points_possible)}</summary>
+        {m.answers.map((a, i) => <p key={`${a.id}-${a.label}-${i}`} style={{ margin: '4px 0 4px 12px', fontSize: 14 }}>
+          <span className="muted">{plainText(questionTitle(a, i))}：</span>{a.values.join('、')}
+          {correctMark(a.correct) && <strong style={{ marginLeft: 8 }}>{correctMark(a.correct)}</strong>}
+        </p>)}
+      </details>)}
+    </div>}
+  </div>
+}
