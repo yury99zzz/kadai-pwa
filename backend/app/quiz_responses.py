@@ -36,21 +36,45 @@ def _question_correct(flag, rows: int):
     return False if flag is False and rows == 1 else None
 
 
-def classic_history_responses(submission_data: list[dict]) -> list[dict]:
+def classic_history_responses(submission_data: list[dict], rows: list[dict] | None = None) -> list[dict]:
     """クラシックの `submissions/self?include[]=submission_history` の submission_data から。
 
     結果画面が非表示でも読める本人の回答（spec「小テストの回答共有」）。correct は設問ごとの正誤（採点済みの時だけ bool）。
+    選択式は `text` に選択肢のIDが入っている（2026-12-03 実測）ので、問題一覧（rows）が読めれば選択肢の文字に直す。
+    読めない時は、IDのままでは意味が通らないので、その設問は保存しない（推測しない）。
     """
+    by_id = {str(q.get("id")): q for q in (rows or [])}
+
+    def option(q, value, blank=None):
+        for a in (q.get("answers") or []):
+            if str(a.get("id")) == str(value) and (blank is None or str(a.get("blank_id")) == str(blank)):
+                return a.get("html") or a.get("text") or None
+        return None
+
     out = []
     for pos, d in enumerate(submission_data[:MAX_ROWS]):
         if not isinstance(d, dict) or d.get("question_id") is None:
             continue
+        q = by_id.get(str(d["question_id"]), {})
+        kind = q.get("question_type")
         found = []
-        if isinstance(d.get("text"), str) and d["text"].strip():
-            found.append(("", "essay", d["text"]))
+        text = d.get("text")
+        if kind in ("multiple_choice_question", "true_false_question") or (
+                not kind and d.get("answer_id") is not None and str(text) == str(d.get("answer_id"))):
+            hit = option(q, d.get("answer_id") if d.get("answer_id") is not None else text)
+            if hit:
+                found.append(("", "choice", hit))
+            # 選択肢の文字に直せない時は保存しない
+        elif isinstance(text, str) and text.strip():
+            found.append(("", "essay", text))
         for key in sorted(k for k in d if k.startswith("answer_for_")):
-            if isinstance(d[key], (str, int, float)) and not isinstance(d[key], bool):
-                found.append((f"空欄 {key[len('answer_for_'):]}", "fill-blank", str(d[key])))
+            name = key[len("answer_for_"):]
+            value = d[key]
+            if kind == "multiple_dropdowns_question":
+                # ドロップダウンは、IDから選択肢の文字に直す
+                value = option(q, d.get(f"answer_id_for_{name}") if d.get(f"answer_id_for_{name}") is not None else value, name)
+            if isinstance(value, (str, int, float)) and not isinstance(value, bool):
+                found.append((f"空欄 {name}", "fill-blank", str(value)))
         for label, slug, value in found:
             row = _row(d["question_id"], pos, label, slug, "", [value], _question_correct(d.get("correct"), len(found)))
             if row:

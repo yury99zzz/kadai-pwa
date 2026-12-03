@@ -247,3 +247,25 @@ def test_stats_survive_invalid_token_but_not_unlinking(db, setup, session_factor
     db.delete(link)                               # 連携解除：共有をやめたので外す
     db.commit()
     assert build_summary(db, "quiz:10")["respondents"] == 1   # 残るのは管理者（setup[0]）だけ
+
+
+def test_history_choice_ids_become_option_text_and_unresolved_ones_are_dropped():
+    rows = [
+        {"id": 9, "question_type": "multiple_choice_question", "question_text": "Q9",
+         "answers": [{"id": 2752, "text": "the more"}, {"id": 7321, "html": "<b>the more current</b>"}]},
+        {"id": 10, "question_type": "short_answer_question", "question_text": "Q10"},
+        {"id": 11, "question_type": "multiple_dropdowns_question", "question_text": "Q11",
+         "answers": [{"id": 51, "blank_id": "d1", "text": "red"}, {"id": 52, "blank_id": "d1", "text": "blue"}]},
+    ]
+    data = [
+        {"question_id": 9, "answer_id": "7321", "text": "7321", "correct": False},          # 選択式：textはID
+        {"question_id": 10, "answer_id": "5", "text": "works", "correct": True},           # 短答：textは入力文字
+        {"question_id": 11, "answer_for_d1": "52", "answer_id_for_d1": "52", "correct": True},
+    ]
+    out = {(r["id"], r["label"]): (r["values"], r["correct"]) for r in classic_history_responses(data, rows)}
+    assert out[("9", "")] == (["the more current"], False)
+    assert out[("10", "")] == (["works"], True)          # 短答は文字のまま（IDと取り違えない）
+    assert out[("11", "空欄 d1")] == (["blue"], True)
+    # 問題一覧が読めない時：選択式（textがanswer_idと同じ）はIDのままにせず保存しない。短答は保存する
+    out = {(r["id"], r["label"]) for r in classic_history_responses(data, [])}
+    assert ("9", "") not in out and ("10", "") in out

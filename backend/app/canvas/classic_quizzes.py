@@ -157,22 +157,28 @@ async def read_result(client, course_id, assignment_id):
     if not sub or sub.get("workflow_state") not in COMPLETED:
         return {"status": "unsubmitted"}
     # 「みんなの回答」用の本人の回答と得点。結果画面・問題一覧が非表示でも、提出履歴から読める。
+    history: list = []
+    try:
+        if type(detail.get("assignment_id")) is int:
+            history = await client.fetch_submission_data(course_id, detail["assignment_id"])
+    except (CanvasError, ValueError):
+        pass  # 読めなければ回答なしのまま（結果の判定は続ける）
     extra: dict = {"responses": [],
         "score": sub.get("kept_score") if sub.get("kept_score") is not None else sub.get("score"),
         "points_possible": detail.get("points_possible") if detail.get("points_possible") is not None else sub.get("quiz_points_possible")}
-    try:
-        if type(detail.get("assignment_id")) is int:
-            extra["responses"] = classic_history_responses(await client.fetch_submission_data(course_id, detail["assignment_id"]))
-    except (CanvasError, ValueError):
-        pass  # 読めなければ回答なしのまま（結果の判定は続ける）
+    rows: list = []
+
+    def responses():
+        # 選択肢のIDは、問題一覧が読めた時だけ文字に直せる
+        return add_question_bodies(classic_history_responses(history, rows), rows)
     try:
         rows = await questions(client, sub["id"])
         kinds = {q.get("question_type") for q in rows if q.get("question_type") != "text_only_question"}
         if (type(detail.get("question_count")) is int and detail["question_count"] == question_count(rows)
                 and kinds and kinds <= {"essay_question", "file_upload_question"}):
             return {"status": "excluded", "monitor_reason": "subjective_only", "submitted_at": sub.get("finished_at")}
+        extra["responses"] = responses()
         # Result URL is checked before requesting a one-use authenticated session.
-        add_question_bodies(extra["responses"], rows)
         url = sub.get("result_url")
         expected = f"/courses/{course_id}/quizzes/{qid}/history"
         if (not isinstance(url, str) or urlsplit(url).scheme != urlsplit(client.base_url).scheme
@@ -181,6 +187,7 @@ async def read_result(client, course_id, assignment_id):
         session_url = await client.create_session_url(url)
         html = await client.fetch_launch_page(session_url)
     except (CanvasForbidden, CanvasNotFound):
+        extra["responses"] = responses()
         return {"status": "restricted", "monitor_reason": "results_hidden", **extra}
     result = extract_result(rows, html)
     result.update(extra)
