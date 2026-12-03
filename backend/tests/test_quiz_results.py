@@ -487,3 +487,11 @@ def test_new_quiz_distinguishes_confirmed_exclusions_from_unknown_answers(monkey
     assert output.get("monitor_reason") == reason
     if expected_status in ("excluded", "pending"):
         assert not any(p.endswith("/session_item_results") for p in calls)
+
+
+def test_recheck_interval_is_spread_and_stable():
+    from app.jobs.quiz_results import recheck_interval
+    values = {recheck_interval(u, f"quiz:{n}") for u in range(1, 12) for n in range(5)}
+    assert len(values) >= 10
+    assert all(timedelta(minutes=20) <= v <= timedelta(minutes=40) for v in values)
+    assert recheck_interval(3, "quiz:1") == recheck_interval(3, "quiz:1")

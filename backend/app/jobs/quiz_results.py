@@ -5,6 +5,7 @@ import asyncio
 import json
 import logging
 import threading
+import zlib
 from datetime import datetime, timedelta, timezone
 from urllib.parse import quote
 
@@ -30,6 +31,12 @@ _notice_lock = threading.Lock()
 NOTICE_STARTED_AT = "quiz_answer_notice_started_at"
 SLOW_RECHECK_MINUTES = 10
 ANSWER_RECHECK_MINUTES = 30
+ANSWER_RECHECK_SPREAD = 10  # 取り直しの間隔は 30±10 分。人・小テストごとに固定でずらし、同じ周への集中を防ぐ
+
+
+def recheck_interval(user_id, assignment_id):
+    offset = zlib.crc32(f"{user_id}:{assignment_id}".encode()) % (2 * ANSWER_RECHECK_SPREAD + 1) - ANSWER_RECHECK_SPREAD
+    return timedelta(minutes=ANSWER_RECHECK_MINUTES + offset)
 
 
 def _notice_start(db, now):
@@ -97,7 +104,7 @@ def plan(factory, settings, now, assignment_id=None):
                     # 回答を取得済みの人は、毎分ではなく一定間隔でだけ取り直す（採点の変更を拾う）
                     if (settings.quiz_answer_sharing_enabled and assignment_id is None and row.responses is not None
                             and row.status in ("available", "no_answers", "restricted")
-                            and row.checked_at > now - timedelta(minutes=ANSWER_RECHECK_MINUTES)):
+                            and row.checked_at > now - recheck_interval(user.id, a.id)):
                         continue
                 tasks.append((a.course_id, a.id, int(number), a.quiz_kind))
             if tasks:
