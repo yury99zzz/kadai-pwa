@@ -1,6 +1,7 @@
 // バックエンドの API を呼ぶ。認証は HttpOnly の Cookie なので credentials: 'include'。
 import type { SharedAnswers } from './quiz/sharedAnswers'
 import type { ResponseDetail, ResponseSummary } from './quiz/memberResponses'
+import type { PatchNote } from './patchNotes'
 
 export type Me = {
   id: number
@@ -11,6 +12,7 @@ export type Me = {
   notify_1h: boolean
   notify_new: boolean
   notify_feedback: boolean
+  notify_patch: boolean
   quiet_start: number
   quiet_end: number
   course_count: number
@@ -568,6 +570,7 @@ export const api = {
   classicSubmit: (id: string, body: unknown) => request<import('./quiz/classic').ClassicSession>(`/api/assignments/${encodeURIComponent(id)}/classic-submit`, { method: 'POST', body: JSON.stringify(body) }),
   quizInfo: (id: string) => request<QuizInfo>(`/api/assignments/${encodeURIComponent(id)}/quiz-info`),
   quizAnswers: (id: string) => request<SharedAnswers>(`/api/assignments/${encodeURIComponent(id)}/quiz-answers`),
+  patchNotes: () => request<PatchNote[]>('/api/patch-notes'),
   quizResponses: (id: string) => request<ResponseSummary>(`/api/assignments/${encodeURIComponent(id)}/quiz-responses`),
   quizResponsesDetail: (id: string) => request<ResponseDetail>(`/api/assignments/${encodeURIComponent(id)}/quiz-responses/detail`),
   refreshQuizAnswers: (id: string) => request<SharedAnswers>(`/api/assignments/${encodeURIComponent(id)}/quiz-answers/refresh`, { method: 'POST' }),

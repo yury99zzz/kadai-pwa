@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 
 import { api, type Me } from './../api'
 import { currentPushState, disablePush, enablePush, type PushState } from './../push'
@@ -120,6 +121,10 @@ export default function SettingsPage({ me, onChange }: { me: Me; onChange: (me: 
         </button>
       </div>
 
+      <div className="card">
+        <Link to="/patch-notes" data-testid="patch-notes-link">パッチノート（アプリの更新内容）を見る →</Link>
+      </div>
+
       <CanvasLinkCard />
 
       <div className="card">
@@ -133,6 +138,7 @@ export default function SettingsPage({ me, onChange }: { me: Me; onChange: (me: 
             ['notify_1h', '締切の1時間前'],
             ['notify_new', '新しい課題が出た時'],
             ['notify_feedback', '採点・コメント・再提出の依頼（Canvasと連携している時）'],
+            ['notify_patch', 'アプリの更新のお知らせ（パッチノート）'],
           ] as const
         ).map(([key, label]) => (
           <div className="row" key={key}>

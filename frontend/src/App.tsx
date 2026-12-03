@@ -10,6 +10,7 @@ import QuizTakePage from './pages/QuizTakePage'
 import CoursesPage from './pages/CoursesPage'
 import MaterialsPage from './pages/MaterialsPage'
 import HomePage from './pages/HomePage'
+import PatchNotesPage from './pages/PatchNotesPage'
 import RegisterPage from './pages/RegisterPage'
 import SettingsPage from './pages/SettingsPage'
 import SyllabusPage, { SyllabusDetailPage } from './pages/SyllabusPage'
@@ -200,6 +201,7 @@ export default function App() {
               </Suspense>
             }
           />
+          <Route path="/patch-notes" element={<PatchNotesPage />} />
           <Route path="/settings" element={<SettingsPage me={me} onChange={setMe} />} />
           <Route
             path="/admin"
