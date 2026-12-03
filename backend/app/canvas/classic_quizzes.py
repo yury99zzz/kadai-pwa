@@ -8,6 +8,7 @@ from bs4 import BeautifulSoup
 
 from .client import CanvasError, CanvasForbidden, CanvasNotFound, next_link
 from ..quiz_answers import identity
+from ..quiz_responses import classic_responses
 
 SUPPORTED = {"multiple_choice_question", "true_false_question", "multiple_answers_question",
              "numerical_question", "short_answer_question", "essay_question",
@@ -155,6 +156,7 @@ async def read_result(client, course_id, assignment_id):
     sub = await client.fetch_classic_quiz_submission(course_id, qid)
     if not sub or sub.get("workflow_state") not in COMPLETED:
         return {"status": "unsubmitted"}
+    extra: dict = {}
     try:
         rows = await questions(client, sub["id"])
         kinds = {q.get("question_type") for q in rows if q.get("question_type") != "text_only_question"}
@@ -162,16 +164,21 @@ async def read_result(client, course_id, assignment_id):
                 and kinds and kinds <= {"essay_question", "file_upload_question"}):
             return {"status": "excluded", "monitor_reason": "subjective_only", "submitted_at": sub.get("finished_at")}
         # Result URL is checked before requesting a one-use authenticated session.
+        # 「みんなの回答」用の本人の回答と得点（結果画面が非公開でも、問題一覧から読めた分だけ）
+        extra = {"responses": classic_responses(rows),
+                 "score": sub.get("kept_score") if sub.get("kept_score") is not None else sub.get("score"),
+                 "points_possible": detail.get("points_possible") if detail.get("points_possible") is not None else sub.get("quiz_points_possible")}
         url = sub.get("result_url")
         expected = f"/courses/{course_id}/quizzes/{qid}/history"
         if (not isinstance(url, str) or urlsplit(url).scheme != urlsplit(client.base_url).scheme
                 or urlsplit(url).netloc != urlsplit(client.base_url).netloc or urlsplit(url).path != expected):
-            return {"status": "restricted", "monitor_reason": "results_hidden"}
+            return {"status": "restricted", "monitor_reason": "results_hidden", **extra}
         session_url = await client.create_session_url(url)
         html = await client.fetch_launch_page(session_url)
     except (CanvasForbidden, CanvasNotFound):
-        return {"status": "restricted", "monitor_reason": "results_hidden"}
+        return {"status": "restricted", "monitor_reason": "results_hidden", **extra}
     result = extract_result(rows, html)
+    result.update(extra)
     result["submitted_at"] = sub.get("finished_at")
     if type(detail.get("question_count")) is not int or detail["question_count"] != question_count(rows):
         result["all_correct"] = False

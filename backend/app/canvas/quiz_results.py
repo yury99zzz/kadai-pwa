@@ -10,6 +10,7 @@ from .client import CanvasClient, CanvasError, CanvasRateLimited, next_link
 from .new_quizzes import allowed_origin, launch_new_quizzes
 from ..locks import canvas_request_lock
 from ..quiz_answers import extract_answers
+from ..quiz_responses import new_quiz_responses
 
 
 class ResultReader:
@@ -103,8 +104,11 @@ class ResultReader:
             results = await pages(base + f"/results/{result_id}/session_item_results")
             answers, all_correct = extract_answers(items, results)
             all_correct = all_correct and type(expected) is int and expected > 0 and expected == len(items)
+            authoritative = session.get("authoritative_result") or {}
             return {"status": "available" if answers else "no_answers", "answers": answers, "all_correct": all_correct,
-                    "monitor_reason": None if answers else "no_visible_answers"}
+                    "monitor_reason": None if answers else "no_visible_answers",
+                    "responses": new_quiz_responses(items, results),
+                    "score": authoritative.get("score"), "points_possible": authoritative.get("points_possible")}
         finally:
             if own:
                 await http.aclose()

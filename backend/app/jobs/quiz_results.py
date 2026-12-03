@@ -29,6 +29,7 @@ logger = logging.getLogger(__name__)
 _notice_lock = threading.Lock()
 NOTICE_STARTED_AT = "quiz_answer_notice_started_at"
 SLOW_RECHECK_MINUTES = 10
+ANSWER_RECHECK_MINUTES = 30
 
 
 def _notice_start(db, now):
@@ -53,7 +54,8 @@ def plan(factory, settings, now, assignment_id=None):
         out = []
         owner = admin_user_id(db)
         completed = set()
-        if assignment_id is None:
+        # 「みんなの回答」が有効な間は、全問正解が確定しても取得を省かない（他の人の回答が集まらなくなるため）
+        if assignment_id is None and not settings.quiz_answer_sharing_enabled:
             candidates = db.scalars(select(QuizResultSnapshot.assignment_id).where(
                 QuizResultSnapshot.status == "available", QuizResultSnapshot.all_correct.is_(True)).distinct())
             for aid in candidates:
@@ -92,10 +94,19 @@ def plan(factory, settings, now, assignment_id=None):
                     force_slow = assignment_id is not None and row.status in ("restricted", "no_answers", "excluded")
                     if row.retry_after and row.retry_after > now and not force_slow:
                         continue
+                    # 回答を取得済みの人は、毎分ではなく一定間隔でだけ取り直す（採点の変更を拾う）
+                    if (settings.quiz_answer_sharing_enabled and assignment_id is None and row.responses is not None
+                            and row.status in ("available", "no_answers", "restricted")
+                            and row.checked_at > now - timedelta(minutes=ANSWER_RECHECK_MINUTES)):
+                        continue
                 tasks.append((a.course_id, a.id, int(number), a.quiz_kind))
             if tasks:
                 out.append((user.id, token, tasks))
         return out
+
+
+def _number(value):
+    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
 
 
 def store_result(factory, uid, aid, result, now):
@@ -112,6 +123,13 @@ def store_result(factory, uid, aid, result, now):
         row.monitor_reason = result.get("monitor_reason")
         row.all_correct = bool(result.get("all_correct", False))
         row.submitted_at = parse_dt(result.get("submitted_at"))
+        # 「みんなの回答」用。止め弁が切れている間や、取得に失敗した時は触らない（古い回答を残す）。
+        # 未提出に戻った時は消す。
+        if status == "unsubmitted":
+            row.responses = row.score = row.points_possible = None
+        elif "responses" in result:
+            row.responses = json.dumps(result["responses"], ensure_ascii=False)
+            row.score, row.points_possible = _number(result.get("score")), _number(result.get("points_possible"))
         if status in ("error", "locked"):
             row.fail_count += 1
             row.retry_after = now + timedelta(seconds=min(60 * 2 ** min(row.fail_count - 1, 7), 7200))
@@ -162,6 +180,9 @@ async def run_quiz_results_job(factory, *, now=None, settings=None, client_facto
                             # 新しい受験や未提出の回答には触れない。
                             if kind == "classic":
                                 result = await read_classic_result(client, cid, aid)
+                                if not settings.quiz_answer_sharing_enabled:
+                                    for k in ("responses", "score", "points_possible"):
+                                        result.pop(k, None)
                                 checked_at = fixed_now or datetime.now(timezone.utc)
                                 await persist(store_result, factory, uid, aid, result, checked_at)
                                 continue
@@ -172,6 +193,9 @@ async def run_quiz_results_job(factory, *, now=None, settings=None, client_facto
                                 result = await result_reader.read(client, cid, number, token,
                                     attempt=(sub.get("attempt"), sub.get("submitted_at")))
                                 result = {**result, "submitted_at": sub.get("submitted_at")}
+                            if not settings.quiz_answer_sharing_enabled:
+                                for k in ("responses", "score", "points_possible"):
+                                    result.pop(k, None)
                         except QuizLocked:
                             result = {"status": "locked"}
                         except (CanvasAuthError, CanvasRateLimited):
