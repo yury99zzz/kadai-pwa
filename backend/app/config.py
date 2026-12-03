@@ -40,6 +40,9 @@ class Settings(BaseSettings):
     quiz_sharing_enabled: bool = False
     # 提出済みの人の回答・得点を保存し、「みんなの回答」として集計・詳細表示する（spec「小テストの回答共有」）。
     quiz_answer_sharing_enabled: bool = False
+    # パッチノートを全員に通知する対象のID（patch_notes.json の id）。空なら通知しない。
+    # 通知は取り消せないので、デプロイ後に運用者が .env に明示した時だけ送る（spec「パッチノート」）
+    patch_notify_id: str = ""
     # 同時通信の上限。1枠は提出など優先操作に残す。
     canvas_request_concurrency: int = Field(default=4, ge=2, le=32)
     quiz_monitor_concurrency: int = Field(default=3, ge=1, le=32)

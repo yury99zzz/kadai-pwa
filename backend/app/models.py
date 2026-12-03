@@ -81,6 +81,8 @@ class User(Base):
     notify_new: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     # 採点・コメント・再提出の依頼の通知（Canvas と連携している人だけ）
     notify_feedback: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    # アプリの更新（パッチノート）のお知らせ
+    notify_patch: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default=true())
 
     # 深夜の通知を止める時間帯。日本時間の「時」で持つ（初期値 0時〜7時）
     quiet_start: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
@@ -125,6 +127,14 @@ class QuizAnswerNotice(Base):
     __tablename__ = "quiz_answer_notices"
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
     assignment_id: Mapped[str] = mapped_column(ForeignKey("assignments.id", ondelete="CASCADE"), primary_key=True)
+    sent_at: Mapped[datetime] = mapped_column(UtcDateTime)
+
+
+class PatchNotice(Base):
+    """パッチノートを通知した記録。同じ人に同じパッチを2回送らない。"""
+    __tablename__ = "patch_notices"
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    patch_id: Mapped[str] = mapped_column(String(64), primary_key=True)
     sent_at: Mapped[datetime] = mapped_column(UtcDateTime)
 
 
@@ -709,4 +719,5 @@ ALL_TABLES = (
     "quiz_result_snapshots",
     "quiz_monitor_states",
     "quiz_answer_notices",
+    "patch_notices",
 )

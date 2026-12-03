@@ -31,6 +31,10 @@ Canvas LMS の課題を取得し、各メンバーに「自分が未提出の課
 - 教室は講義コード（Canvas の course_code の末尾）で引く。複数の教室が並ぶ行は「班などで分かれる候補」なので、決め打ちせず「A または B」と出す
 - UI の文言は日本語
 
+## パッチノート（デプロイのたびに必ず）
+- デプロイの前に、`backend/app/patch_notes.json` の先頭へ最新の1件（利用者向けの言葉・日本語）を足す。`notify: true` は最新の1件だけ、古い件は `false`
+- パッチノートの通知は全員宛てで取り消せない。**ユーザーが明示的に指示するまで `PATCH_NOTIFY_ID` を設定しない**。先に `POST /api/patch-notes/test-push` で運用者だけに試し送りして内容を確認する。詳細は `docs/spec.md`「パッチノート」
+
 ## 環境変数（.env）
 - `CANVAS_BASE_URL`, `CANVAS_TOKEN`
 - `SYNC_INTERVAL_SEC`（初期値 60）
@@ -39,6 +43,7 @@ Canvas LMS の課題を取得し、各メンバーに「自分が未提出の課
 - `MATERIAL_BACKUP_ENABLED`（初期値 true。全コースの授業資料をロック前にコピーするジョブの止め弁）, `MATERIAL_BACKUP_MAX_MB`（初期値 10240。保存の合計の上限）
 - `SCHEDULED_SUBMIT_ENABLED`（初期値 true。予約提出のジョブの止め弁）
 - `QUIZ_IN_APP_ADMIN_ONLY`（初期値 true。true の間は運用者だけが小テストのアプリ内受験を使える。試験が済んだら false）
+- `PATCH_NOTIFY_ID`（初期値 空。パッチノートを全員に通知する対象の id。**通知は取り消せないので、デプロイ後に運用者が明示した時だけ送る**。送り終えたら空に戻す）
 - `QUIZ_ANSWER_SHARING_ENABLED`（初期値 false。小テストの「みんなの回答」（他メンバーの回答の保存・集計・詳細表示）の止め弁）
 - `QUIZ_SHARING_ENABLED`（初期値 false。公開済み小テスト結果を連携した全員分から毎分取得し、正答の共有・全問正解の通知を有効にする止め弁）
 - `QUIZ_IN_APP_ENABLED`（初期値 false。小テストをアプリ内で受ける機能の止め弁。有効にする前に spec「将来の拡張7」の確認を済ませる）

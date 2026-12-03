@@ -16,7 +16,7 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from fastapi import Depends, FastAPI, Response
 from sqlalchemy.orm import Session
 
-from .api import classic_quiz, admin, assignments, auth, canvas_link, materials, me, push, quiz, scheduled_submit, submit, syllabus as syllabus_api, textbooks, timetable as timetable_api
+from .api import classic_quiz, admin, patch_notes as patch_notes_api, assignments, auth, canvas_link, materials, me, push, quiz, scheduled_submit, submit, syllabus as syllabus_api, textbooks, timetable as timetable_api
 from .config import get_settings
 from .db import SessionLocal, get_db
 from .jobs import state
@@ -24,6 +24,7 @@ from .jobs.notify import run_notify_job
 from .jobs.material_backup import run_material_backup_job
 from .jobs.member_sync import run_member_sync
 from .jobs.quiz_results import run_quiz_results_job, notify_quiz_answers, ensure_notice_start
+from .patch_notes import notify_patch
 from .jobs.scheduled_submit import run_scheduled_submit_job
 from .jobs.sync import run_sync_job
 from .jobs.timetable_sync import run_timetable_job
@@ -143,6 +144,7 @@ def _notify_job(session_factory: Callable[[], Session]) -> None:
     try:
         run_notify_job(session_factory)
         notify_quiz_answers(session_factory)
+        notify_patch(session_factory)
     except Exception:  # noqa: BLE001 - ジョブが死ぬとスケジューラが止まるので握る
         logger.exception("通知ジョブで想定外の例外")
 
@@ -269,6 +271,7 @@ app.include_router(timetable_api.router)
 app.include_router(syllabus_api.router)
 app.include_router(push.router)
 app.include_router(admin.router)
+app.include_router(patch_notes_api.router)
 
 
 # UptimeRobot などの監視は既定で HEAD を投げてくるので、HEAD も受ける
