@@ -38,6 +38,8 @@ class Settings(BaseSettings):
     quiz_in_app_admin_only: bool = True
     # 公開済み採点結果の取得・共有。受験開始や提出は監視ジョブでは行わない。
     quiz_sharing_enabled: bool = False
+    # 提出済みの人の回答・得点を保存し、「みんなの回答」として集計・詳細表示する（spec「小テストの回答共有」）。
+    quiz_answer_sharing_enabled: bool = False
     # 同時通信の上限。1枠は提出など優先操作に残す。
     canvas_request_concurrency: int = Field(default=4, ge=2, le=32)
     quiz_monitor_concurrency: int = Field(default=3, ge=1, le=32)

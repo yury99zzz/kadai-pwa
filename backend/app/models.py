@@ -13,6 +13,7 @@ from sqlalchemy import (
     CheckConstraint,
     Date,
     DateTime,
+    Float,
     ForeignKey,
     Integer,
     MetaData,
@@ -102,6 +103,10 @@ class QuizResultSnapshot(Base):
     status: Mapped[str] = mapped_column(String(24), default="pending")
     payload: Mapped[str] = mapped_column(Text, default="[]")
     monitor_reason: Mapped[str | None] = mapped_column(String(64))
+    # 「みんなの回答」用。本人の設問ごとの回答（表示用）のJSONと、得点・満点。NULL は未取得
+    responses: Mapped[str | None] = mapped_column(Text)
+    score: Mapped[float | None] = mapped_column(Float)
+    points_possible: Mapped[float | None] = mapped_column(Float)
     all_correct: Mapped[bool] = mapped_column(Boolean, default=False)
     submitted_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
     checked_at: Mapped[datetime] = mapped_column(UtcDateTime)
