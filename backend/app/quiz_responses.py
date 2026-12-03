@@ -15,6 +15,8 @@ from .quiz_answers import choices, plain
 AGGREGATE_MAX_CHARS = 15
 MAX_VALUE_CHARS = 2000
 MAX_ROWS = 200
+# 選択肢から選ぶ設問（回答が選択肢の文字なので、長さに関係なく集計する）
+CHOICE_SLUGS = {"choice", "true-false", "multi-answer"}
 
 
 def _text(value) -> str:
@@ -74,7 +76,7 @@ def classic_history_responses(submission_data: list[dict], rows: list[dict] | No
                 # ドロップダウンは、IDから選択肢の文字に直す
                 value = option(q, d.get(f"answer_id_for_{name}") if d.get(f"answer_id_for_{name}") is not None else value, name)
             if isinstance(value, (str, int, float)) and not isinstance(value, bool):
-                found.append((f"空欄 {name}", "fill-blank", str(value)))
+                found.append((f"空欄 {name}", "choice" if kind == "multiple_dropdowns_question" else "fill-blank", str(value)))
         for label, slug, value in found:
             row = _row(d["question_id"], pos, label, slug, "", [value], _question_correct(d.get("correct"), len(found)))
             if row:
@@ -258,7 +260,8 @@ def build_summary(db, assignment_id: str, catalog_answers: list[dict] | None = N
                 "slug": r.get("slug", ""), "body": r.get("body", ""), "answered": 0, "long": 0, "groups": {}})
             q["answered"] += 1
             text = "、".join(r["values"])
-            if len(text) >= AGGREGATE_MAX_CHARS:
+            # 15文字以上の回答は、自由記述の時だけ集計に使わない。選択式は選択肢の文字が長くても集計する
+            if len(text) >= AGGREGATE_MAX_CHARS and r.get("slug") not in CHOICE_SLUGS:
                 q["long"] += 1
                 continue
             g = q["groups"].setdefault(normalize_answer("\n".join(sorted(r["values"]))), {"text": text, "values": r["values"], "count": 0, "flags": []})

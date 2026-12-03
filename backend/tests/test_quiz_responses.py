@@ -269,3 +269,12 @@ def test_history_choice_ids_become_option_text_and_unresolved_ones_are_dropped()
     # 問題一覧が読めない時：選択式（textがanswer_idと同じ）はIDのままにせず保存しない。短答は保存する
     out = {(r["id"], r["label"]) for r in classic_history_responses(data, [])}
     assert ("9", "") not in out and ("10", "") in out
+
+
+def test_long_choice_text_is_still_aggregated_but_long_free_text_is_not(db, setup, session_factory):
+    long_choice = "the more current flows"          # 15文字以上でも、選択式は集計する
+    put(session_factory, setup[0].id, [r("9", [long_choice], slug="choice"), r("2", ["これは十五文字を超える長い記述の回答です"], slug="essay")])
+    put(session_factory, setup[1].id, [r("9", [long_choice], slug="choice"), r("2", ["別の十五文字を超える長い記述の回答です"], slug="essay")])
+    qs = {q["id"]: q for q in build_summary(db, "quiz:10")["questions"]}
+    assert qs["9"]["answers"][0]["count"] == 2 and qs["9"]["answers"][0]["percent"] == 100 and qs["9"]["long_count"] == 0
+    assert qs["2"]["answers"] == [] and qs["2"]["long_count"] == 2
