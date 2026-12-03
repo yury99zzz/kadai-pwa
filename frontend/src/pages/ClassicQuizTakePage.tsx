@@ -4,18 +4,18 @@ import { api, type AssignmentDetail, type QuizInfo } from '../api'
 import CanvasOpenButton from '../CanvasOpenButton'
 import QuestionView from '../quiz/QuestionView'
 import SharedAnswersPanel from '../quiz/SharedAnswerPanel'
-import MemberResponsesPanel, { QuestionHint, useResponseSummary } from '../quiz/MemberResponsesPanel'
+import MemberResponsesPanel, { QuestionHint } from '../quiz/MemberResponsesPanel'
+import type { ResponseSummary } from '../quiz/memberResponses'
 import { type SharedAnswers } from '../quiz/sharedAnswers'
 import { classicAnswer, type ClassicSession } from '../quiz/classic'
 import { clearDraft, draftConflicts, initialEntries, loadDraft, saveDraft, unsupportedItems } from '../quiz/takeSupport'
 import { makeEntry, unansweredNumbers } from '../quiz/response'
 import type { ResponseEntry, ResponseValue } from '../quiz/types'
 
-export default function ClassicQuizTakePage({ item, info }: { item: AssignmentDetail; info: QuizInfo }) {
+export default function ClassicQuizTakePage({ item, info, responses }: { item: AssignmentDetail; info: QuizInfo; responses: { summary: ResponseSummary | null; error: string } }) {
   const navigate = useNavigate(), location = useLocation()
   const [session, setSession] = useState<ClassicSession | null>(null)
   const [shared, setShared] = useState<SharedAnswers | null>(null)
-  const responses = useResponseSummary(item.id)
   const [entries, setEntries] = useState<Record<number, ResponseEntry>>({})
   const [understood, setUnderstood] = useState(false), [confirm, setConfirm] = useState(false)
   const [busy, setBusy] = useState(false), [error, setError] = useState('')

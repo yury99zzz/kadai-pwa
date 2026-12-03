@@ -370,13 +370,15 @@ export default function QuizTakePage() {
     </header>
   )
 
-  if (phase.t === 'classic' && item) return <ClassicQuizTakePage key={item.id} item={item} info={phase.info} />
+  if (phase.t === 'classic' && item) return <ClassicQuizTakePage key={item.id} item={item} info={phase.info} responses={responses} />
 
   if (phase.t === 'loading' || phase.t === 'classic') {
     return (
       <>
         {header}
         <p className="muted">条件を確認しています…</p>
+        {/* 条件の確認（Canvasへの問い合わせ）を待たずに、DBだけで出せる「みんなの回答」を先に出す */}
+        <MemberResponsesPanel assignmentId={id} state={responses} />
       </>
     )
   }

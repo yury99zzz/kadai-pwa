@@ -3,16 +3,26 @@ import { api, ApiError } from '../api'
 import { correctMark, hintsFor, longNote, questionTitle, scoreText, type ResponseDetail, type ResponseSummary } from './memberResponses'
 import { plainText } from './html'
 
-// 「みんなの回答」の集計を1回だけ読み込む。無効（404）・取得失敗の時は summary が null のまま
+export const RESPONSES_REFRESH_MS = 60_000
+
+// 「みんなの回答」の集計を読み込み、画面を開いている間は1分ごとに取り直す（監視の間隔と同じ。DBを読むだけ）。
+// 無効（404）・取得失敗の時は summary が null のまま
 export function useResponseSummary(assignmentId: string): { summary: ResponseSummary | null; error: string } {
   const [summary, setSummary] = useState<ResponseSummary | null>(null)
   const [error, setError] = useState('')
   useEffect(() => {
     let alive = true
-    api.quizResponses(assignmentId).then((s) => { if (alive) setSummary(s) }).catch((e) => {
-      if (alive && !(e instanceof ApiError && e.status === 404)) setError('みんなの回答を読み込めませんでした。')
-    })
-    return () => { alive = false }
+    let timer: ReturnType<typeof setTimeout>
+    const load = () => {
+      api.quizResponses(assignmentId).then((s) => { if (alive) { setSummary(s); setError('') } }).catch((e) => {
+        if (alive && !(e instanceof ApiError && e.status === 404)) setError('みんなの回答を読み込めませんでした。')
+      }).finally(() => {
+        // 画面が裏にある間は取り直さない（開き直したときに、次の周期で追いつく）
+        if (alive) timer = setTimeout(load, RESPONSES_REFRESH_MS)
+      })
+    }
+    load()
+    return () => { alive = false; clearTimeout(timer) }
   }, [assignmentId])
   return { summary, error }
 }
