@@ -10,7 +10,7 @@ from app.canvas.token_crypto import encrypt_token
 from app.config import Settings
 from app.jobs.quiz_results import run_quiz_results_job, store_result
 from app.models import Assignment, CanvasLink, Course, QuizResultSnapshot, User, UserCourse
-from app.quiz_responses import classic_responses, new_quiz_responses, normalize_answer
+from app.quiz_responses import classic_history_responses, classic_responses, new_quiz_responses, normalize_answer
 
 NOW = datetime(2026, 12, 3, 4, tzinfo=timezone.utc)
 KEY = Fernet.generate_key().decode()
@@ -204,3 +204,34 @@ def test_api_requires_flags_and_selected_course(db, setup, session_factory, monk
         assert c.get("/api/assignments/quiz:10/quiz-responses").status_code == 404
     finally:
         app.dependency_overrides.clear()
+
+
+def test_history_submission_data_short_answer_fill_blank_and_skips_empty():
+    data = [
+        {"question_id": 1, "text": "neutral", "answer_id": 5, "correct": True, "points": 1.0},
+        {"question_id": 2, "text": "", "correct": "no_score", "points": 0},                      # 説明・未回答
+        {"question_id": 3, "text": "", "answer_for_1": "ｍｂℓ", "answer_id_for_1": None, "correct": False},
+        {"question_id": 4, "text": "", "answer_for_a": "x", "answer_for_b": "y", "correct": False},
+        {"question_id": 5, "text": "", "answer_for_a": "x", "answer_for_b": "y", "correct": True},
+        {"question_id": 6, "text": "<p>long <b>essay</b></p>", "correct": "undefined"},
+    ]
+    out = {(r["id"], r["label"]): (r["values"], r["correct"]) for r in classic_history_responses(data)}
+    assert out[("1", "")] == (["neutral"], True)
+    assert ("2", "") not in out
+    assert out[("3", "空欄 1")] == (["ｍｂℓ"], False)                  # 空欄が1つなら不正解と言える
+    assert out[("4", "空欄 a")] == (["x"], None) and out[("4", "空欄 b")] == (["y"], None)  # 複数空欄の不正解はどこが違うか不明
+    assert out[("5", "空欄 a")] == (["x"], True)
+    assert out[("6", "")] == (["long essay"], None)
+
+
+def test_summary_uses_members_correct_flags_and_exposes_the_correct_answer(db, setup, session_factory):
+    def mk(v, c):
+        return {"id": "1", "position": 0, "label": "", "slug": "essay", "body": "", "values": [v], "correct": c}
+    put(session_factory, setup[0].id, [mk("B", True)])
+    put(session_factory, setup[1].id, [mk("A", False)])
+    q = build_summary(db, "quiz:10")["questions"][0]
+    assert {a["text"]: a["correct"] for a in q["answers"]} == {"B": True, "A": False} and q["correct_known"]
+    put(session_factory, setup[0].id, [mk("B", None)])
+    put(session_factory, setup[1].id, [mk("A", None)])
+    q = build_summary(db, "quiz:10")["questions"][0]
+    assert all(a["correct"] is None for a in q["answers"]) and not q["correct_known"]

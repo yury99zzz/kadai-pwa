@@ -1,15 +1,12 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { api, ApiError } from '../api'
-import { correctMark, longNote, questionTitle, scoreText, type ResponseDetail, type ResponseSummary } from './memberResponses'
+import { correctMark, hintsFor, longNote, questionTitle, scoreText, type ResponseDetail, type ResponseSummary } from './memberResponses'
 import { plainText } from './html'
 
-// 小テストの「みんなの回答」。無効（404）・取得失敗の時は何も出さない
-export default function MemberResponsesPanel({ assignmentId }: { assignmentId: string }) {
+// 「みんなの回答」の集計を1回だけ読み込む。無効（404）・取得失敗の時は summary が null のまま
+export function useResponseSummary(assignmentId: string): { summary: ResponseSummary | null; error: string } {
   const [summary, setSummary] = useState<ResponseSummary | null>(null)
-  const [detail, setDetail] = useState<ResponseDetail | null>(null)
-  const [showDetail, setShowDetail] = useState(false)
   const [error, setError] = useState('')
-
   useEffect(() => {
     let alive = true
     api.quizResponses(assignmentId).then((s) => { if (alive) setSummary(s) }).catch((e) => {
@@ -17,15 +14,36 @@ export default function MemberResponsesPanel({ assignmentId }: { assignmentId: s
     })
     return () => { alive = false }
   }, [assignmentId])
+  return { summary, error }
+}
+
+// 各設問の下に出す、正解（分かっていれば）または多数派
+export function QuestionHint({ summary, questionId }: { summary: ResponseSummary | null; questionId: string }): ReactNode {
+  const lines = hintsFor(summary, questionId)
+  if (!lines.length) return null
+  return <div className="notice" data-testid="question-hint" style={{ margin: '4px 0 12px', fontSize: 14 }}>
+    {lines.map((h) => <p key={h.label} style={{ margin: '2px 0' }}>
+      <strong>{h.kind === 'correct' ? '正解' : '多数派'}{h.label && `（${h.label}）`}：</strong>{h.text}
+      <span className="muted">　{h.detail}</span>
+    </p>)}
+  </div>
+}
+
+// 小テストの「みんなの回答」。無効（404）・取得失敗の時は何も出さない
+export default function MemberResponsesPanel({ assignmentId, state }: { assignmentId: string; state: { summary: ResponseSummary | null; error: string } }) {
+  const { summary, error } = state
+  const [detail, setDetail] = useState<ResponseDetail | null>(null)
+  const [showDetail, setShowDetail] = useState(false)
+  const [detailError, setDetailError] = useState('')
 
   async function toggleDetail() {
     if (showDetail) return setShowDetail(false)
     setShowDetail(true)
     if (detail) return
-    try { setDetail(await api.quizResponsesDetail(assignmentId)) } catch { setError('詳細を読み込めませんでした。'); setShowDetail(false) }
+    try { setDetail(await api.quizResponsesDetail(assignmentId)) } catch { setDetailError('詳細を読み込めませんでした。'); setShowDetail(false) }
   }
 
-  if (error) return <div className="card"><p className="muted" style={{ margin: 0 }}>{error}</p></div>
+  if (error || detailError) return <div className="card"><p className="muted" style={{ margin: 0 }}>{error || detailError}</p></div>
   if (!summary) return null
   return <div className="card" data-testid="member-responses">
     <h2>みんなの回答</h2>

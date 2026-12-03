@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { correctMark, longNote, questionTitle, scoreText } from './memberResponses'
+import { correctMark, hintsFor, longNote, questionTitle, scoreText, type ResponseSummary } from './memberResponses'
 
 describe('member responses formatting', () => {
   it('formats scores', () => {
@@ -19,5 +19,29 @@ describe('member responses formatting', () => {
     expect(longNote({ long_count: 0, answers: [] })).toBe('')
     expect(longNote({ long_count: 2, answers: [] })).toContain('集計していません')
     expect(longNote({ long_count: 1, answers: [{ text: 'a', count: 1, percent: 50, correct: null }] })).toContain('ほか 1 人')
+  })
+})
+
+const summary = (): ResponseSummary => ({ respondents: 4, checked_at: null, questions: [
+  { id: '1', label: '', slug: 'essay', body: 'Q1', answered: 4, long_count: 0, correct_known: true,
+    answers: [{ text: 'A', count: 3, percent: 75, correct: false }, { text: 'B', count: 1, percent: 25, correct: true }] },
+  { id: '2', label: '空欄 a', slug: 'fill-blank', body: 'Q2', answered: 4, long_count: 0, correct_known: false,
+    answers: [{ text: 'x', count: 2, percent: 50, correct: null }, { text: 'y', count: 2, percent: 50, correct: null }] },
+  { id: '3', label: '', slug: 'essay', body: 'Q3', answered: 2, long_count: 2, correct_known: false, answers: [] },
+] })
+
+describe('hintsFor', () => {
+  it('shows the correct answer even when it is the minority', () => {
+    expect(hintsFor(summary(), '1')).toEqual([{ label: '', kind: 'correct', text: 'B', detail: '1人が回答' }])
+  })
+  it('falls back to the majority and says it is unconfirmed', () => {
+    const [h] = hintsFor(summary(), '2')
+    expect(h).toMatchObject({ label: '空欄 a', kind: 'majority', text: 'x' })
+    expect(h.detail).toContain('4人中2人（50%）') ; expect(h.detail).toContain('同数') ; expect(h.detail).toContain('未確認')
+  })
+  it('shows nothing without data, unknown questions, or only long answers', () => {
+    expect(hintsFor(null, '1')).toEqual([])
+    expect(hintsFor(summary(), '99')).toEqual([])
+    expect(hintsFor(summary(), '3')).toEqual([])
   })
 })

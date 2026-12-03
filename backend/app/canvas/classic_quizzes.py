@@ -8,7 +8,7 @@ from bs4 import BeautifulSoup
 
 from .client import CanvasError, CanvasForbidden, CanvasNotFound, next_link
 from ..quiz_answers import identity
-from ..quiz_responses import classic_responses
+from ..quiz_responses import add_question_bodies, classic_history_responses
 
 SUPPORTED = {"multiple_choice_question", "true_false_question", "multiple_answers_question",
              "numerical_question", "short_answer_question", "essay_question",
@@ -156,7 +156,15 @@ async def read_result(client, course_id, assignment_id):
     sub = await client.fetch_classic_quiz_submission(course_id, qid)
     if not sub or sub.get("workflow_state") not in COMPLETED:
         return {"status": "unsubmitted"}
-    extra: dict = {}
+    # 「みんなの回答」用の本人の回答と得点。結果画面・問題一覧が非表示でも、提出履歴から読める。
+    extra: dict = {"responses": [],
+        "score": sub.get("kept_score") if sub.get("kept_score") is not None else sub.get("score"),
+        "points_possible": detail.get("points_possible") if detail.get("points_possible") is not None else sub.get("quiz_points_possible")}
+    try:
+        if type(detail.get("assignment_id")) is int:
+            extra["responses"] = classic_history_responses(await client.fetch_submission_data(course_id, detail["assignment_id"]))
+    except (CanvasError, ValueError):
+        pass  # 読めなければ回答なしのまま（結果の判定は続ける）
     try:
         rows = await questions(client, sub["id"])
         kinds = {q.get("question_type") for q in rows if q.get("question_type") != "text_only_question"}
@@ -164,10 +172,7 @@ async def read_result(client, course_id, assignment_id):
                 and kinds and kinds <= {"essay_question", "file_upload_question"}):
             return {"status": "excluded", "monitor_reason": "subjective_only", "submitted_at": sub.get("finished_at")}
         # Result URL is checked before requesting a one-use authenticated session.
-        # 「みんなの回答」用の本人の回答と得点（結果画面が非公開でも、問題一覧から読めた分だけ）
-        extra = {"responses": classic_responses(rows),
-                 "score": sub.get("kept_score") if sub.get("kept_score") is not None else sub.get("score"),
-                 "points_possible": detail.get("points_possible") if detail.get("points_possible") is not None else sub.get("quiz_points_possible")}
+        add_question_bodies(extra["responses"], rows)
         url = sub.get("result_url")
         expected = f"/courses/{course_id}/quizzes/{qid}/history"
         if (not isinstance(url, str) or urlsplit(url).scheme != urlsplit(client.base_url).scheme

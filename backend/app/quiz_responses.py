@@ -21,12 +21,49 @@ def _text(value) -> str:
     return re.sub(r"\s+", " ", plain(str(value))).strip()[:MAX_VALUE_CHARS]
 
 
-def _row(qid, position, label, slug, body, values):
+def _row(qid, position, label, slug, body, values, correct=None):
     values = [v for v in (_text(v) for v in values) if v != ""]
     if not values:
         return None
     return {"id": str(qid), "position": position, "label": label, "slug": slug,
-            "body": _text(body)[:500], "values": values}
+            "body": _text(body)[:500], "values": values, "correct": correct if isinstance(correct, bool) else None}
+
+
+def _question_correct(flag, rows: int):
+    """設問全体の正誤を、行（空欄）ごとの正誤に直す。複数の空欄は、全問正解の時だけ正解と言える。"""
+    if flag is True:
+        return True
+    return False if flag is False and rows == 1 else None
+
+
+def classic_history_responses(submission_data: list[dict]) -> list[dict]:
+    """クラシックの `submissions/self?include[]=submission_history` の submission_data から。
+
+    結果画面が非表示でも読める本人の回答（spec「小テストの回答共有」）。correct は設問ごとの正誤（採点済みの時だけ bool）。
+    """
+    out = []
+    for pos, d in enumerate(submission_data[:MAX_ROWS]):
+        if not isinstance(d, dict) or d.get("question_id") is None:
+            continue
+        found = []
+        if isinstance(d.get("text"), str) and d["text"].strip():
+            found.append(("", "essay", d["text"]))
+        for key in sorted(k for k in d if k.startswith("answer_for_")):
+            if isinstance(d[key], (str, int, float)) and not isinstance(d[key], bool):
+                found.append((f"空欄 {key[len('answer_for_'):]}", "fill-blank", str(d[key])))
+        for label, slug, value in found:
+            row = _row(d["question_id"], pos, label, slug, "", [value], _question_correct(d.get("correct"), len(found)))
+            if row:
+                out.append(row)
+    return out
+
+
+def add_question_bodies(responses: list[dict], rows: list[dict]) -> list[dict]:
+    """問題一覧が読めた時だけ、設問の本文を足す（読めなければ空のまま）。"""
+    bodies = {str(q.get("id")): _text(q.get("question_text") or "")[:500] for q in rows}
+    for r in responses:
+        r["body"] = r.get("body") or bodies.get(r["id"], "")
+    return responses
 
 
 def classic_responses(rows: list[dict]) -> list[dict]:
@@ -82,7 +119,8 @@ def new_quiz_responses(items: list[dict], results: list[dict]) -> list[dict]:
         result = by_position.get(si.get("position")) or {}
         if result.get("item_id") is not None and str(result["item_id"]) != str(item.get("id")):
             continue
-        value = (result.get("scored_data") or {}).get("value")
+        scored = result.get("scored_data") or {}
+        value = scored.get("value")
         data = item.get("interaction_data") or {}
         qid, body, pos = item.get("id"), item.get("item_body") or "", si.get("position") or 0
         found = []
@@ -113,7 +151,7 @@ def new_quiz_responses(items: list[dict], results: list[dict]) -> list[dict]:
         elif slug == "essay" and isinstance(value, str):
             found.append(("", "essay", [value]))
         for label, s, values in found:
-            row = _row(qid, pos, label, s, body, values)
+            row = _row(qid, pos, label, s, body, values, _question_correct(scored.get("correct"), len(found)))
             if row:
                 out.append(row)
     return out
@@ -173,6 +211,16 @@ def _members(db, assignment_id: str):
     return out
 
 
+def _group_correct(flags: list, cset, label: str, values: list[str]) -> bool | None:
+    """同じ回答をした人のうち、1人でも正解になっていれば正解。全員が不正解なら不正解。分からなければ None。
+    採点結果が取れない時だけ、共有された正答（New Quizzes）で補う。"""
+    if True in flags:
+        return True
+    if flags and all(f is False for f in flags):
+        return False
+    return _is_correct(cset, label, values)
+
+
 def build_summary(db, assignment_id: str, catalog_answers: list[dict] | None = None) -> dict:
     """設問ごとの人数・％（氏名なし）。15文字以上の回答は集計せず、件数だけ返す。"""
     members = _members(db, assignment_id)
@@ -188,16 +236,17 @@ def build_summary(db, assignment_id: str, catalog_answers: list[dict] | None = N
             if len(text) >= AGGREGATE_MAX_CHARS:
                 q["long"] += 1
                 continue
-            g = q["groups"].setdefault(normalize_answer("\n".join(sorted(r["values"]))), {"text": text, "values": r["values"], "count": 0})
+            g = q["groups"].setdefault(normalize_answer("\n".join(sorted(r["values"]))), {"text": text, "values": r["values"], "count": 0, "flags": []})
             g["count"] += 1
+            g["flags"].append(r.get("correct"))
     out = []
     for (qid, label), q in sorted(questions.items(), key=lambda kv: (kv[1]["position"], kv[0][1])):
         cset = correct.get(qid, {})
+        groups = sorted(q["groups"].values(), key=lambda g: (-g["count"], g["text"]))
         answers = [{"text": g["text"], "count": g["count"], "percent": round(g["count"] * 100 / q["answered"]),
-                    "correct": _is_correct(cset, label, g["values"])}
-                   for g in sorted(q["groups"].values(), key=lambda g: (-g["count"], g["text"]))]
+                    "correct": _group_correct(g["flags"], cset, label, g["values"])} for g in groups]
         out.append({"id": qid, "label": label, "slug": q["slug"], "body": q["body"], "answered": q["answered"],
-                    "long_count": q["long"], "correct_known": bool(cset.get(label)), "answers": answers})
+                    "long_count": q["long"], "correct_known": any(a["correct"] is True for a in answers), "answers": answers})
     return {"respondents": len(members), "questions": out,
             "checked_at": max((s.checked_at for s, _, _ in members), default=None)}
 
@@ -213,7 +262,8 @@ def build_detail(db, assignment_id: str, viewer_id: int, catalog_answers: list[d
                        "submitted_at": snap.submitted_at,
                        "answers": [{"id": str(r["id"]), "label": r.get("label") or "", "position": r.get("position", 0),
                                     "body": r.get("body", ""), "values": r["values"],
-                                    "correct": _is_correct(correct.get(str(r["id"]), {}), r.get("label") or "", r["values"])}
+                                    "correct": r["correct"] if isinstance(r.get("correct"), bool)
+                                    else _is_correct(correct.get(str(r["id"]), {}), r.get("label") or "", r["values"])}
                                    for r in sorted(responses, key=lambda r: (r.get("position", 0), r.get("label") or ""))]})
     people.sort(key=lambda p: (-(p["score"] if p["score"] is not None else -1), p["name"]))
     return {"members": people}

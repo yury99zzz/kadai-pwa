@@ -177,7 +177,27 @@ def test_question_visibility_restriction_does_not_stop_member_monitor():
             raise CanvasForbidden('Cannot view questions due to quiz settings')
         async def create_session_url(self, url):
             raise AssertionError('Restricted results must not be opened')
-    assert asyncio.run(classic.read_result(C(), 1, 'quiz:5')) == {'status': 'restricted', 'monitor_reason': 'results_hidden'}
+    result = asyncio.run(classic.read_result(C(), 1, 'quiz:5'))
+    assert (result['status'], result['monitor_reason']) == ('restricted', 'results_hidden')
+    assert result['responses'] == []   # 提出履歴を読めない（または assignment_id がない）時は回答なし
+
+
+def test_history_answers_are_read_even_when_results_and_questions_are_hidden():
+    class C:
+        base_url = BASE
+        async def fetch_quiz_detail(self, *args): return {**DETAIL, 'assignment_id': 77, 'points_possible': 10}
+        async def fetch_classic_quiz_submission(self, *args):
+            return {'id': 8, 'workflow_state': 'complete', 'kept_score': 7}
+        async def fetch_submission_data(self, cid, aid):
+            assert aid == 77
+            return [{'question_id': 1, 'text': 'apple', 'correct': True, 'points': 1.0}]
+        async def _get(self, path):
+            raise CanvasForbidden('401')
+        async def create_session_url(self, url):
+            raise AssertionError('Restricted results must not be opened')
+    result = asyncio.run(classic.read_result(C(), 1, 'quiz:5'))
+    assert result['status'] == 'restricted' and (result['score'], result['points_possible']) == (7, 10)
+    assert [(r['id'], r['values'], r['correct']) for r in result['responses']] == [('1', ['apple'], True)]
 
 
 def test_feature_disabled_blocks_start_and_submit(world,monkeypatch):

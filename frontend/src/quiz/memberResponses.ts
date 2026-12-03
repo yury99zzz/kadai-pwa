@@ -33,3 +33,24 @@ export function longNote(q: Pick<ResponseQuestion, 'long_count' | 'answers'>): s
   if (!q.long_count) return ''
   return q.answers.length ? `ほか ${q.long_count} 人は長い回答（詳細で確認できます）` : `長い記述のため集計していません（${q.long_count} 人。詳細で確認できます）`
 }
+
+export type QuestionHintLine = { label: string; kind: 'correct' | 'majority'; text: string; detail: string }
+
+// 受験画面の各設問の下に出す一言。正解が分かっていれば正解、なければ多数派（正解かは未確認）
+export function hintsFor(summary: ResponseSummary | null, questionId: string): QuestionHintLine[] {
+  if (!summary) return []
+  const out: QuestionHintLine[] = []
+  for (const q of summary.questions) {
+    if (q.id !== questionId || q.answered === 0 || q.answers.length === 0) continue
+    const right = q.answers.find((a) => a.correct === true)
+    if (right) {
+      out.push({ label: q.label, kind: 'correct', text: right.text, detail: `${right.count}人が回答` })
+      continue
+    }
+    const top = q.answers[0]
+    const tied = q.answers.filter((a) => a.count === top.count).length > 1
+    out.push({ label: q.label, kind: 'majority', text: top.text,
+      detail: `${q.answered}人中${top.count}人（${top.percent}%）${tied ? '・同数の回答あり' : ''}。正解かは未確認` })
+  }
+  return out
+}

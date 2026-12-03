@@ -4,7 +4,7 @@ import { api, type AssignmentDetail, type QuizInfo } from '../api'
 import CanvasOpenButton from '../CanvasOpenButton'
 import QuestionView from '../quiz/QuestionView'
 import SharedAnswersPanel from '../quiz/SharedAnswerPanel'
-import MemberResponsesPanel from '../quiz/MemberResponsesPanel'
+import MemberResponsesPanel, { QuestionHint, useResponseSummary } from '../quiz/MemberResponsesPanel'
 import { type SharedAnswers } from '../quiz/sharedAnswers'
 import { classicAnswer, type ClassicSession } from '../quiz/classic'
 import { clearDraft, draftConflicts, initialEntries, loadDraft, saveDraft, unsupportedItems } from '../quiz/takeSupport'
@@ -15,6 +15,7 @@ export default function ClassicQuizTakePage({ item, info }: { item: AssignmentDe
   const navigate = useNavigate(), location = useLocation()
   const [session, setSession] = useState<ClassicSession | null>(null)
   const [shared, setShared] = useState<SharedAnswers | null>(null)
+  const responses = useResponseSummary(item.id)
   const [entries, setEntries] = useState<Record<number, ResponseEntry>>({})
   const [understood, setUnderstood] = useState(false), [confirm, setConfirm] = useState(false)
   const [busy, setBusy] = useState(false), [error, setError] = useState('')
@@ -68,7 +69,7 @@ export default function ClassicQuizTakePage({ item, info }: { item: AssignmentDe
   const back = () => location.state?.quizReturnTo === `/a/${encodeURIComponent(item.id)}` ? navigate(-1) : navigate(`/a/${encodeURIComponent(item.id)}`, { replace:true, state:{quizDirectReturn:true} })
   return <><header className="top"><button onClick={back}>← 戻る</button><h1>{item.title}</h1></header>
     <SharedAnswersPanel shared={shared} />
-    <MemberResponsesPanel assignmentId={item.id} />
+    <MemberResponsesPanel assignmentId={item.id} state={responses} />
     {error && <p className="error" role="alert">{error}</p>}
     {!session && !error && <p>受験状態を確認しています…</p>}
     {completed && <div className="card" data-testid="classic-result"><p>提出済みです。採点結果の詳細はCanvasで確認してください。</p></div>}
@@ -83,7 +84,7 @@ export default function ClassicQuizTakePage({ item, info }: { item: AssignmentDe
         {session.items.filter(i=>conflict.draft[i.position] !== undefined).map(i=><div key={i.position}><h3>Canvas</h3><QuestionView sessionItem={i} value={conflict.resume.get(i.position) as ResponseValue} onChange={()=>{}} canvasBase={base} readOnly /><h3>端末の下書き</h3><QuestionView sessionItem={i} value={conflict.draft[i.position]} onChange={()=>{}} canvasBase={base} readOnly /></div>)}
         {[false,true].map(local=><button key={String(local)} onClick={()=>{ const next=initialEntries(session.items,conflict.resume,local?conflict.draft:{}); setEntries(next); saveDraft(localStorage,key(session),next,session.items);setConflict(null) }}>{local?'端末の下書きを使う':'Canvasの回答を使う'}</button>)}
       </div> : <>
-      {session.items.map(i=><QuestionView key={i.position} sessionItem={i} value={entries[i.position]?.userResponse.value} readOnly={busy} canvasBase={base} onChange={value=>setEntries(previous=>{const next={...previous,[i.position]:makeEntry(i,value)};saveDraft(localStorage,key(session),next,session.items);return next})} />)}
+      {session.items.map(i=><div key={i.position}><QuestionView sessionItem={i} value={entries[i.position]?.userResponse.value} readOnly={busy} canvasBase={base} onChange={value=>setEntries(previous=>{const next={...previous,[i.position]:makeEntry(i,value)};saveDraft(localStorage,key(session),next,session.items);return next})} /><QuestionHint summary={responses.summary} questionId={String(i.item.id)} /></div>)}
       <div className="card"><p>回答はこの端末に下書き保存されます。提出時にCanvasへ回答保存と提出を行います。</p>
       {unsupportedItems(session.items).length > 0 && <p className="error">未対応の問題形式があります。Canvasで続きを受けてください。</p>}
       {!confirm ? <button disabled={busy || !Object.keys(entries).length || unsupportedItems(session.items).length>0} onClick={()=>setConfirm(true)}>提出する…</button> : <div role="alertdialog" aria-label="提出の確認"><p>提出すると取り消せません。提出しますか？</p>

@@ -12,7 +12,7 @@ import { clearDraft, draftConflicts, initialEntries, loadDraft, saveDraft, unsup
 import type { ResponseEntry, ResponseValue, SessionItem } from './../quiz/types'
 import { attemptsText, infoRows } from './../quizInfo'
 import SharedAnswersPanel, { SharedAnswerLines } from './../quiz/SharedAnswerPanel'
-import MemberResponsesPanel from '../quiz/MemberResponsesPanel'
+import MemberResponsesPanel, { QuestionHint, useResponseSummary } from '../quiz/MemberResponsesPanel'
 import { completeItems, findSharedAnswer, retainMatchingEntries, sharedEntries, submissionFingerprint, type SharedAnswers } from './../quiz/sharedAnswers'
 
 // 小テスト（New Quizzes）をアプリで受ける画面。spec「将来の拡張7」。
@@ -68,6 +68,7 @@ export default function QuizTakePage() {
   const itemsRef = useRef<SessionItem[]>([])
   const psidRef = useRef('')
   const [shared, setShared] = useState<SharedAnswers | null>(null)
+  const responses = useResponseSummary(id)
   const [confirmShared, setConfirmShared] = useState(false)
   const [sharedChecking, setSharedChecking] = useState(false)
   const [preparedShared, setPreparedShared] = useState<string | null>(null)
@@ -385,7 +386,7 @@ export default function QuizTakePage() {
       <>
         {header}
         <SharedAnswersPanel shared={shared} />
-        <MemberResponsesPanel assignmentId={id} />
+        <MemberResponsesPanel assignmentId={id} state={responses} />
         <div className="card">
           <p className="error" style={{ marginTop: 0 }}>
             {phase.message}
@@ -420,7 +421,7 @@ export default function QuizTakePage() {
       <>
         {header}
         <SharedAnswersPanel shared={shared} />
-        <MemberResponsesPanel assignmentId={id} />
+        <MemberResponsesPanel assignmentId={id} state={responses} />
         <div className="card" data-testid="quiz-ready">
           {notice && <p className="notice">{notice}</p>}
           <p className="muted" style={{ marginTop: 0 }}>
@@ -534,6 +535,7 @@ export default function QuizTakePage() {
             onOpenInCanvas={() => void openInCanvas()}
           />
           <SharedAnswerLines answer={findSharedAnswer(si, shared)} />
+          <QuestionHint summary={responses.summary} questionId={String(si.item.id)} />
           </div>
         ))}
         <div className="card" data-testid="quiz-summary">
@@ -574,7 +576,7 @@ export default function QuizTakePage() {
     <>
       {header}
       <SharedAnswersPanel shared={shared} />
-      <MemberResponsesPanel assignmentId={id} />
+      <MemberResponsesPanel assignmentId={id} state={responses} />
       <div className="card" data-testid="quiz-result">
         <p className="muted" style={{ marginTop: 0 }}>
           提出しました

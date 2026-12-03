@@ -441,6 +441,24 @@ class CanvasClient:
             raise CanvasError("提出の形が想定と違う")
         return body
 
+    async def fetch_submission_data(self, course_id: int, assignment_id: int) -> list[dict[str, Any]]:
+        """クイズ課題の自分の最新の試行の submission_data（設問ごとの本人の回答と正誤）。読み取りのみ。
+
+        結果画面・問題一覧が非表示でも、この経路には本人の回答が入っている（2026-12-03 実測）。
+        """
+        res = await self._get(
+            f"/api/v1/courses/{course_id}/assignments/{assignment_id}/submissions/self",
+            {"include[]": ["submission_history"]},
+        )
+        body = res.json()
+        history = body.get("submission_history") if isinstance(body, dict) else None
+        if not isinstance(history, list):
+            return []
+        done = [h for h in history if isinstance(h, dict) and isinstance(h.get("submission_data"), list)
+                and h.get("workflow_state") in ("complete", "graded", "submitted", "pending_review")]
+        done.sort(key=lambda h: h.get("attempt") or 0)
+        return done[-1]["submission_data"] if done else []
+
     async def upload_submission_file(
         self, course_id: int, assignment_id: int, name: str, data: bytes, content_type: str
     ) -> int:
