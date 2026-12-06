@@ -19,6 +19,15 @@ export function scoreText(score: number | null, possible: number | null): string
   return possible ? `${num(score)} / ${num(possible)} 点` : `${num(score)} 点`
 }
 
+// 設問の正誤と Canvas の得点が合わない時の注釈。配点は分からないので、確実に食い違うと言える場合だけ出す
+// （全問が正解なのに満点でない／正解があるのに 0 点）。
+export function scoreMismatchNote(score: number | null, possible: number | null, answers: { correct: boolean | null }[]): string {
+  if (score === null || score === undefined || !possible || answers.length === 0) return ''
+  const trues = answers.filter((a) => a.correct === true).length
+  const mismatch = (trues === answers.length && score < possible) || (score === 0 && trues > 0)
+  return mismatch ? '※ 設問の正誤と、Canvas が付けた得点が合っていません（遅れての提出や、先生による採点などの可能性があります）' : ''
+}
+
 export function questionTitle(q: { body: string; label: string }, index: number): string {
   const body = q.body.trim() || `問題 ${index + 1}`
   return q.label ? `${body}（${q.label}）` : body

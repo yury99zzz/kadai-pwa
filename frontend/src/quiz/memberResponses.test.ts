@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { correctMark, hintsFor, longNote, questionTitle, scoreText, type ResponseSummary } from './memberResponses'
+import { correctMark, hintsFor, longNote, questionTitle, scoreMismatchNote, scoreText, type ResponseSummary } from './memberResponses'
 
 describe('member responses formatting', () => {
   it('formats scores', () => {
@@ -43,5 +43,20 @@ describe('hintsFor', () => {
     expect(hintsFor(null, '1')).toEqual([])
     expect(hintsFor(summary(), '99')).toEqual([])
     expect(hintsFor(summary(), '3')).toEqual([])
+  })
+})
+
+describe('scoreMismatchNote', () => {
+  const t = { correct: true as boolean | null }, f = { correct: false as boolean | null }, n = { correct: null as boolean | null }
+  it('全問正解なのに満点でない／正解があるのに0点の時だけ注釈を出す', () => {
+    expect(scoreMismatchNote(0, 10, [t, t, f])).not.toBe('')
+    expect(scoreMismatchNote(8, 10, [t, t, t])).not.toBe('')
+  })
+  it('配点が分からず食い違いと言えない時や、得点が不明な時は出さない', () => {
+    expect(scoreMismatchNote(10, 10, [t, t, t])).toBe('')
+    expect(scoreMismatchNote(6, 10, [t, t, f])).toBe('')
+    expect(scoreMismatchNote(0, 10, [f, n])).toBe('')
+    expect(scoreMismatchNote(null, 10, [t])).toBe('')
+    expect(scoreMismatchNote(5, null, [t])).toBe('')
   })
 })

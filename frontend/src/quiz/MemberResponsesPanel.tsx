@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { api, ApiError } from '../api'
-import { correctMark, hintsFor, longNote, questionTitle, scoreText, type ResponseDetail, type ResponseSummary } from './memberResponses'
+import { correctMark, hintsFor, longNote, questionTitle, scoreMismatchNote, scoreText, type ResponseDetail, type ResponseSummary } from './memberResponses'
 import { plainText } from './html'
 
 export const RESPONSES_REFRESH_MS = 60_000
@@ -79,6 +79,7 @@ export default function MemberResponsesPanel({ assignmentId, state }: { assignme
     {showDetail && detail && <div data-testid="member-responses-detail" style={{ marginTop: 12 }}>
       {detail.members.map((m) => <details key={m.name + String(m.submitted_at)} style={{ margin: '8px 0' }} open={m.is_me}>
         <summary><strong>{m.name}{m.is_me ? '（あなた）' : ''}</strong>　{scoreText(m.score, m.points_possible)}</summary>
+        {scoreMismatchNote(m.score, m.points_possible, m.answers) && <p className="muted" style={{ margin: '4px 0 4px 12px', fontSize: 13 }}>{scoreMismatchNote(m.score, m.points_possible, m.answers)}</p>}
         {m.answers.map((a, i) => <p key={`${a.id}-${a.label}-${i}`} style={{ margin: '4px 0 4px 12px', fontSize: 14 }}>
           <span className="muted">{plainText(questionTitle(a, i))}：</span>{a.values.join('、')}
           {correctMark(a.correct) && <strong style={{ marginLeft: 8 }}>{correctMark(a.correct)}</strong>}
