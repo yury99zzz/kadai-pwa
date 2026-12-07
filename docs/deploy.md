@@ -160,10 +160,16 @@ DB と `.env`（メンバーのトークンを暗号化する鍵・VAPID 鍵）�
 `backup.sh` がログに「注意: バックアップは VM の中にしかありません」と出す。どちらかを行う：
 
 - Object Storage に送る：`oci` CLI を設定してから `OCI_BUCKET` を渡す（cron の行にも同じように書く。
-  `sudo` で動かす時は、root から `oci` が使える設定になっているかを手で1回確かめる）
+  `sudo` で動かす時は、root から `oci` が使える設定になっているかを手で1回確かめる）。
+  **DB と平文の `.env` を同じバケットに置くと `CANVAS_TOKEN_KEY` の暗号化の意味がなくなるため、`.env` は平文では送らない。**
+  `.env` も Object Storage に送りたい場合は、パスフレーズを書いたファイル（`chmod 600`、VM 外にも控える）を
+  `ENV_BACKUP_PASSPHRASE_FILE`（または `ENV_BACKUP_PASSPHRASE`）で渡すと `openssl` で暗号化（`env/env-*.bak.enc`）してから送る。
+  渡さない場合は DB だけ送り、`.env` は手元の PC に別に控える
 
   ```sh
   OCI_BUCKET=kadai-backup ./scripts/backup.sh
+  # .env も暗号化して送る場合
+  OCI_BUCKET=kadai-backup ENV_BACKUP_PASSPHRASE_FILE=/root/.env-backup-pass ./scripts/backup.sh
   ```
 
 - 手元の PC に写す：週に1回など、`scp` で `backups/` の最新の `app-*.db.gz` と `env-*.bak` を取ってくる
@@ -178,7 +184,12 @@ docker run --rm -v kadai-pwa_db_data:/data -v /tmp:/restore alpine \
 docker compose up -d
 ```
 
-`.env`（VAPID 鍵）も `backups/env-*.bak` から戻す。これがないと全員が通知を登録し直しになる。
+`.env`（VAPID 鍵・`CANVAS_TOKEN_KEY`）も `backups/env-*.bak`（または手元の控え）から戻す。これがないと全員が通知を登録し直し・Canvas 再連携になる。暗号化して Object Storage に送った `env-*.bak.enc` を戻す時は次で復号する：
+
+```sh
+openssl enc -d -aes-256-cbc -pbkdf2 -in env-20260928-043000.bak.enc -out .env
+chmod 600 .env
+```
 
 ## 10. 更新のしかた
 
