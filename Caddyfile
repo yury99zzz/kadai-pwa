@@ -2,6 +2,16 @@
 (app) {
 	encode gzip
 
+	# 基本的なセキュリティヘッダ（既存ヘッダと重複しないよう上書き設定）
+	# CSP は PWA（Service Worker・PDF.js ワーカー・blob:/data:・インラインスタイル・
+	# New Quizzes の *.instructure.com 直接通信）への影響を実機で確認できるよう Report-Only で導入する
+	header {
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Content-Security-Policy-Report-Only "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self' blob: data: https://*.instructure.com; worker-src 'self' blob:; font-src 'self' data:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'"
+	}
+
 	handle /api/* {
 		reverse_proxy backend:8000
 	}
