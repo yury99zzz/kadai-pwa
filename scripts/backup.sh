@@ -46,12 +46,35 @@ chmod 600 "$BACKUP_DIR"/env-*.bak
 find "$BACKUP_DIR" -name 'env-*.bak' -mtime "+$KEEP_DAYS" -delete
 
 # Oracle Object Storage にも送る（oci CLI を設定済みで、バケット名を渡した時だけ）
+# DB と平文の .env を同じバケットに置くと CANVAS_TOKEN_KEY の暗号化の意味がなくなる（spec「セキュリティ・プライバシー」）。
+# そのため .env は平文では送らず、ENV_BACKUP_PASSPHRASE_FILE（または ENV_BACKUP_PASSPHRASE）が
+# 指定されている時だけ openssl で暗号化してから送る。
 if [ -n "${OCI_BUCKET:-}" ] && command -v oci > /dev/null 2>&1; then
   oci os object put --bucket-name "$OCI_BUCKET" --file "$OUT.gz" \
     --name "db/app-$STAMP.db.gz" --force > /dev/null
-  oci os object put --bucket-name "$OCI_BUCKET" --file "$BACKUP_DIR/env-$STAMP.bak" \
-    --name "env/env-$STAMP.bak" --force > /dev/null
-  echo "[$(date -Is)] Object Storage に送信: $OCI_BUCKET"
+  echo "[$(date -Is)] Object Storage に DB を送信: $OCI_BUCKET"
+
+  PASS_ARG=""
+  if [ -n "${ENV_BACKUP_PASSPHRASE_FILE:-}" ] && [ -r "$ENV_BACKUP_PASSPHRASE_FILE" ]; then
+    PASS_ARG="file:$ENV_BACKUP_PASSPHRASE_FILE"
+  elif [ -n "${ENV_BACKUP_PASSPHRASE:-}" ]; then
+    PASS_ARG="env:ENV_BACKUP_PASSPHRASE"
+  fi
+
+  if [ -n "$PASS_ARG" ] && command -v openssl > /dev/null 2>&1; then
+    ENC_ENV="$(mktemp "$BACKUP_DIR/env-$STAMP.XXXXXX.enc")"
+    chmod 600 "$ENC_ENV"
+    trap 'rm -f "$ENC_ENV"' EXIT INT TERM
+    openssl enc -aes-256-cbc -pbkdf2 -salt -in "$BACKUP_DIR/env-$STAMP.bak" -out "$ENC_ENV" -pass "$PASS_ARG"
+    oci os object put --bucket-name "$OCI_BUCKET" --file "$ENC_ENV" \
+      --name "env/env-$STAMP.bak.enc" --force > /dev/null
+    rm -f "$ENC_ENV"
+    trap - EXIT INT TERM
+    echo "[$(date -Is)] Object Storage に暗号化済み .env を送信: $OCI_BUCKET"
+  else
+    echo "[$(date -Is)] 注意: .env は平文では Object Storage に送りません（DB と同じ場所に置くと暗号化の意味がなくなるため）。" \
+      "外にも残す場合は ENV_BACKUP_PASSPHRASE_FILE で暗号化して送るか、手元の PC に別に控えてください" >&2
+  fi
 else
   # VM の中にしか残っていない。VM が壊れると DB と .env（暗号化の鍵・VAPID 鍵）を同時に失う
   echo "[$(date -Is)] 注意: バックアップは VM の中にしかありません。OCI_BUCKET を渡して外にも送るか、" \

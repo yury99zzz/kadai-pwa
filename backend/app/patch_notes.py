@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+import threading
 from datetime import date, datetime, timedelta, timezone
 from functools import lru_cache
 from pathlib import Path
@@ -29,6 +30,8 @@ logger = logging.getLogger(__name__)
 PATH = Path(__file__).with_name("patch_notes.json")
 MAX_AGE_DAYS = 7
 TAG_PATCH = "kadai-patch"
+# 定期の _notify_job と _sync_job 経由の呼び出しが重なって二重送信・IntegrityError になるのを防ぐ
+_PATCH_NOTIFY_LOCK = threading.Lock()
 
 
 @lru_cache(maxsize=1)
@@ -63,17 +66,18 @@ def notify_patch(factory: Callable[[], Session], *, now: datetime | None = None,
     if note is None:
         return 0
     sent_total = 0
-    with factory() as db:
-        done = set(db.scalars(select(PatchNotice.user_id).where(PatchNotice.patch_id == note["id"])))
-        for user in db.scalars(select(User).where(User.notify_patch.is_(True)).order_by(User.id)).all():
-            if user.id in done or in_quiet_hours(now, user.quiet_start, user.quiet_end):
-                continue
-            sent, _ = sender(db, user.id, title=f"アプリを更新しました：{note['title']}", body=note["summary"],
-                             url=f"/patch-notes#{note['id']}", tag=TAG_PATCH)
-            if sent:
-                db.add(PatchNotice(user_id=user.id, patch_id=note["id"], sent_at=now))
-                db.commit()
-                sent_total += 1
+    with _PATCH_NOTIFY_LOCK:
+        with factory() as db:
+            done = set(db.scalars(select(PatchNotice.user_id).where(PatchNotice.patch_id == note["id"])))
+            for user in db.scalars(select(User).where(User.notify_patch.is_(True)).order_by(User.id)).all():
+                if user.id in done or in_quiet_hours(now, user.quiet_start, user.quiet_end):
+                    continue
+                sent, _ = sender(db, user.id, title=f"アプリを更新しました：{note['title']}", body=note["summary"],
+                                 url=f"/patch-notes#{note['id']}", tag=TAG_PATCH)
+                if sent:
+                    db.add(PatchNotice(user_id=user.id, patch_id=note["id"], sent_at=now))
+                    db.commit()
+                    sent_total += 1
     if sent_total:
         logger.info("パッチノートを通知した: id=%s 人数=%s", note["id"], sent_total)
     return sent_total

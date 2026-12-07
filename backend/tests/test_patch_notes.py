@@ -124,3 +124,44 @@ def test_me_has_patch_setting(db, users):
         assert c.patch("/api/me", json={"notify_patch": False}).json()["notify_patch"] is False
     finally:
         app.dependency_overrides.clear()
+
+
+def test_concurrent_notify_patch_sends_only_once(db, users, session_factory):
+    """定期の _notify_job と _sync_job 経由の呼び出しが重なっても二重送信・IntegrityError にならない。"""
+    import threading
+
+    entered = threading.Event()
+    release = threading.Event()
+    calls: list[int] = []
+    errors: list[Exception] = []
+    results: list[int] = []
+
+    def slow_sender(_db, uid, **_kw):
+        calls.append(uid)
+        if len(calls) == 1:
+            entered.set()
+            assert release.wait(timeout=5)
+        return 1, 0
+
+    def worker():
+        try:
+            results.append(pn.notify_patch(session_factory, now=NOW, settings=settings("2026-12-03"), sender=slow_sender))
+        except Exception as exc:  # noqa: BLE001
+            errors.append(exc)
+
+    t1 = threading.Thread(target=worker)
+    t2 = threading.Thread(target=worker)
+    t1.start()
+    assert entered.wait(timeout=5)
+    t2.start()
+    # t2 がロック待ちに入る時間を少し置いてから t1 を解放する
+    t2.join(timeout=0.05)
+    assert t2.is_alive()
+    release.set()
+    t1.join(timeout=5)
+    t2.join(timeout=5)
+
+    assert not errors
+    assert sorted(results) == [0, 3]
+    assert len(calls) == 3
+    assert db.query(PatchNotice).count() == 3
