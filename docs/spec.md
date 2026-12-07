@@ -278,7 +278,7 @@ Canvasのドメインとトークンは環境変数（`CANVAS_BASE_URL`、`CANVA
 - `GET /api/textbooks`（一覧）と`GET /api/textbooks/file?name=`（PDF）はログインが必要（未ログインは401）。`name`は一覧にある名前と照らすだけで、パスには使わない。50MBの上限はかけない
 - PDFは`Range`要求に応える。閲覧画面（`/materials/view/0?k=textbook&n=<名前>`）はPDF.jsにURLを渡して**必要なページだけ**2MBずつ取る（先読みと小刻みの要求はしない）（丸ごと読むとスマホのメモリが足りない）。ページ指定の移動も使える。保存はリンクから（全体を取る）
 - **置いた後に`scripts/optimize_textbook.py`を流す**（`docker compose exec -T backend python - < scripts/optimize_textbook.py`）。ReportLabなどで作ったPDFは、ページの情報が1MBほどの画像の間に散らばっていて、PDF.jsが最後のページまで数える時にファイルのほぼ全体（約180MB・189回）を読み、最初のページまで16秒かかった（2026-11-24 実測）。小さなオブジェクトを圧縮オブジェクトストリームにまとめ直すと、0.4秒・4回・約3MBで開く。画像は再圧縮しない。ページ数・目次・描画が元と同じことを確かめてから置き換える
-- 授業資料の画面の一番上に「教科書（運用者だけ）」欄が出る。運用者でなければ、または1冊もなければ欄ごと出ない
+- 授業資料の画面の一番上に「教科書」欄が出る。1冊もなければ欄ごと出ない
 
 - **速さ**（2026-11-24）：(1) 一覧に`backup_id`を付け、バックアップ済みの資料は「開く」「取り出す」をサーバーのコピーから行う（Canvasを通さない。ロックされていても開ける）。**古い版を開かないよう、ロックされていない資料はCanvasの今の版（更新日時とサイズ）と一致するバックアップだけ使い、一致しなければCanvasから取る**。ロック中は今の版を確かめられないので、保存済みの最新版を使う。(2) Canvasの資料一覧は、本人・コースごとに**2分**サーバーにためる。(3) サーバーに保存してあるファイル（バックアップ・解答表示版・教科書）の配信は、一覧とは別の回数制限（1分1200回）にする。閲覧画面（PDF.js）は少しずつ取るので、元の制限（1分30回・120回）では429で読み込みが止まった
 
@@ -384,7 +384,7 @@ Canvasのコースの「ファイル」を一覧にし、取り出してスマ�
 - **運用者のトークンが使えない時の予備：** 運用者のトークンがない・無効（401）の時は、運用者のコースも高速取得と締切なしの確認の対象にし、受講している友人のトークンで1分ごとに取る。友人が1人でも連携していれば、課題の取得が止まらない（運用者への警告と/healthzの503は今までどおり出る）
 - 根本的には、大学のOAuth開発者キーが取れればトークンの貼り直しが不要になる（将来の拡張1）
 
-### 期限の自動延長（2026-11-26 設計。実装はこれから）
+### 期限の自動延長（2026-11-26 設計・実装済み）
 
 30日ごとの貼り直しをなくすため、**期限が近づいたらトークン自身で期限だけを延ばす**。トークンの文字列は変えない。
 
@@ -428,7 +428,7 @@ Canvasのコースの「ファイル」を一覧にし、取り出してスマ�
 
 ## データモデル
 
-テーブルは18個（MVPの11個と、メンバーのCanvas連携で足した4個、採点などの通知の`feedback_events`、解答表示版の`unblocked_materials`、予約提出の`scheduled_submissions`）。テーブルの作成と変更はすべてAlembicのマイグレーションで行い、手動でのテーブル作成はしない。
+テーブルは26個（MVPの11個、メンバーのCanvas連携で足した4個、採点などの通知の`feedback_events`、解答表示版の`unblocked_materials`、授業資料バックアップの`material_backups`、予約提出の`scheduled_submissions`、時間割の2個、シラバスの`syllabus_courses`、小テスト結果の監視・共有通知の3個、パッチノート通知の`patch_notices`。ほかにシラバス全文検索用のFTS5仮想テーブル`syllabus_fts`）。テーブルの作成と変更はすべてAlembicのマイグレーションで行い、手動でのテーブル作成はしない。
 
 メンバーのトークンは、当初`users.canvas_token_enc`に持つ予定だったが、取得の状態（次の取得時刻、失敗回数など）も一緒に持つ必要があるため`canvas_links`に分けた（2026-09-29に変更）。
 
@@ -436,7 +436,7 @@ Canvasのコースの「ファイル」を一覧にし、取り出してスマ�
 
 | テーブル | 主な列 | 役割 |
 | --- | --- | --- |
-| `users` | id, display\_name, is\_admin, notify\_24h, notify\_3h, notify\_1h, notify\_new, quiet\_start, quiet\_end, created\_at, last\_seen\_at | 登録メンバーと個人設定 |
+| `users` | id, display\_name, is\_admin, notify\_24h, notify\_3h, notify\_1h, notify\_new, notify\_feedback, notify\_patch, quiet\_start, quiet\_end, created\_at, last\_seen\_at | 登録メンバーと個人設定 |
 | `sessions` | id, user\_id, token\_hash（一意）, user\_agent, created\_at, last\_seen\_at | 端末ごとのセッション。平文のトークンは保存しない |
 | `invites` | code, expires\_at, max\_uses, used\_count, revoked | 招待コード |
 | `device_codes` | code, user\_id, expires\_at | 別端末を追加するためのワンタイムコード（本人が発行したものは有効10分、運用者が発行したものは24時間） |
@@ -454,6 +454,13 @@ Canvasのコースの「ファイル」を一覧にし、取り出してスマ�
 | `material_backups` | id, canvas\_file\_id, course\_id, name, size, content\_type, signature（更新日時とサイズ）, stored\_name, created\_at | 授業資料のバックアップ。版ごとに1行（canvas\_file\_id + signature が一意）。古い版も残す |
 | `unblocked_materials` | canvas\_file\_id（主キー）, course\_id, name, size, signature（更新日時とサイズ）, status（done / none / skip）, removed\_count, stored\_name, created\_at, updated\_at | 目隠しを外した資料。noneはブロックなし、skipはPDFでない等。同じ版を二度処理しない |
 | `scheduled_submissions` | id, user_id, assignment_id, submit_at（公開時刻の5秒後、UTC）, status（pending / submitting / done / failed / cancelled）, attempts, next_try_at, file_names（JSON）, last_error, notified_at, created_at, finished_at | 予約提出。PDFは`/data/scheduled/<id>/`に暗号化して置き、成功・取り消しですぐ消す |
+| `timetable_rows` | id, year, code, seq, nth, dept, name, teachers, period_text, quarter, half, intensive, slot_text, weekday, period_no, grade, campus, rooms_raw, rooms_kind, rooms_json, restriction, updated_label, row_hash, is_active, first_seen_at, last_seen_at | 学部時間割（Googleスプレッドシート）の各行 |
+| `timetable_changes` | id, year, code, seq, nth, field, old_value, new_value, detected_at, notified_at | 時間割の変更差分。変更通知と運用者の確認に使う |
+| `syllabus_courses` | id, year, code, name, name_en, teachers, dept, grade, credits, term_text, slots_text, slot_keys, quarters, purpose, position, goals, grading, notes, plan_json, textbooks_json, references_json, contact, extra_json, list_text, fetched_at | シラバスの複製（全文検索はFTS5仮想テーブル`syllabus_fts`） |
+| `quiz_result_snapshots` | user_id, assignment_id, status, payload, monitor_reason, responses, score, points_possible, all_correct, submitted_at, checked_at, retry_after, fail_count | 小テストの公開済み正答と「みんなの回答」（トークンは含めない） |
+| `quiz_monitor_states` | user_id, fail_count, retry_after | 小テスト結果監視のユーザーごとのバックオフ状態 |
+| `quiz_answer_notices` | user_id, assignment_id, sent_at | 全問正解検知の通知送信記録 |
+| `patch_notices` | user_id, patch_id, sent_at | パッチノート通知の送信記録（同じ人に同じパッチを2回送らない） |
 | `sync_state` | key, value | 最終取得時刻、失敗回数、現在の取得間隔 |
 
 `notifications`は（user\_id, assignment\_id, kind, due\_at\_snapshot）を一意キーにする。締切が変わると`due_at_snapshot`が変わるので、送信済み記録を消さなくても新しい締切に対して自然に再通知される。
@@ -762,7 +769,7 @@ MVPが安定してから、効果の大きい順に足す。
 - DB はマイグレーション0016で `quiz_result_snapshots` / `quiz_monitor_states` / `quiz_answer_notices` を追加する。共有APIはログイン・コース選択を確認し、取得元ユーザーの情報を返さない。
 
 
-### 小テストの回答共有「みんなの回答」（2026-12-03 合意。実装はこれから）
+### 小テストの回答共有「みんなの回答」（2026-12-03 合意・実装済み）
 
 目的：正解が表示されない小テスト（正答が公開されない設定のもの）でも、提出した人がどう答えたかを共有し、得点の高い人の回答を参考にできるようにする。親しい友人間で使う前提で、利用者本人の希望により、これまでの「他人の回答は保存・共有しない」を変更する。
 
