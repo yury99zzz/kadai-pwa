@@ -135,7 +135,7 @@ from app.api import quiz  # noqa: E402
 from app.api.deps import get_current_user  # noqa: E402
 from app.db import get_db  # noqa: E402
 from app.main import app  # noqa: E402
-from app.quiz_responses import build_detail, build_summary  # noqa: E402
+from app.quiz_responses import build_detail, build_summary, verified_answers  # noqa: E402
 
 
 def r(qid, values, label="", slug="short", pos=0):
@@ -278,3 +278,68 @@ def test_long_choice_text_is_still_aggregated_but_long_free_text_is_not(db, setu
     qs = {q["id"]: q for q in build_summary(db, "quiz:10")["questions"]}
     assert qs["9"]["answers"][0]["count"] == 2 and qs["9"]["answers"][0]["percent"] == 100 and qs["9"]["long_count"] == 0
     assert qs["2"]["answers"] == [] and qs["2"]["long_count"] == 2
+
+
+def rc(qid, values, correct, label="", slug="essay", pos=0):
+    return {**r(qid, values, label, slug, pos), "correct": correct}
+
+
+def test_verified_answers_use_only_fully_correct_questions_and_hide_names(db, setup, session_factory):
+    put(session_factory, setup[0].id, [
+        rc("1", ["proportional"], True),
+        rc("2", ["x"], False),                       # 不正解は使わない
+        rc("3", ["a"], True, label="空欄 b1"), rc("3", ["z"], True, label="空欄 b2"),
+        rc("4", ["m"], None, label="空欄 b1"), rc("4", ["n"], None, label="空欄 b2"),   # 正誤不明
+    ])
+    put(session_factory, setup[1].id, [rc("1", ["Proportional"], True), rc("2", ["y"], None)])
+    v = verified_answers(db, "quiz:10")
+    by_id = {q["id"]: q for q in v["questions"]}
+    assert set(by_id) == {"1", "3"}                  # 2（不正解・不明）と4（不明）は出さない
+    assert by_id["3"]["rows"] == [{"label": "空欄 b1", "values": ["a"]}, {"label": "空欄 b2", "values": ["z"]}]
+    assert by_id["3"]["supporters"] == 1
+    # 正解が2種類（大文字小文字の違い）なら、同数のとき表記の小さい方を毎回同じに選ぶ
+    assert by_id["1"]["rows"] == [{"label": "", "values": ["Proportional"]}] and by_id["1"]["supporters"] == 1
+    dumped = json.dumps(v, ensure_ascii=False, default=str)
+    assert "u0" not in dumped and "u1" not in dumped
+
+
+def test_verified_answers_prefer_the_answer_confirmed_by_more_people_and_skip_partly_wrong_questions(db, setup, session_factory):
+    extra = User(display_name="u2", quiet_start=0, quiet_end=0)
+    db.add(extra)
+    db.flush()
+    db.add(UserCourse(user_id=extra.id, course_id=1))
+    db.add(CanvasLink(user_id=extra.id, canvas_user_id=999, token_enc=encrypt_token("t9", KEY), status="ok"))
+    db.commit()
+    put(session_factory, setup[0].id, [rc("1", ["insulators"], True)])
+    put(session_factory, setup[1].id, [rc("1", ["insulators"], True)])
+    put(session_factory, extra.id, [rc("1", ["Insulators"], True),
+                                    rc("5", ["a"], True, label="空欄 b1"), rc("5", ["q"], False, label="空欄 b2")])
+    v = verified_answers(db, "quiz:10")
+    assert [q["id"] for q in v["questions"]] == ["1"]   # 一部の空欄が不正解の設問は使わない
+    assert v["questions"][0]["rows"] == [{"label": "", "values": ["insulators"]}]
+    assert v["questions"][0]["supporters"] == 2
+
+
+def test_verified_api_needs_flags_classic_and_selected_course(db, setup, session_factory, monkeypatch):
+    put(session_factory, setup[0].id, [rc("1", ["A"], True)])
+    app.dependency_overrides[get_db] = lambda: db
+    app.dependency_overrides[get_current_user] = lambda: setup[1]
+    try:
+        c = TestClient(app)
+        for on, expected in ((False, 404), (True, 200)):
+            monkeypatch.setattr(quiz, "get_settings", lambda on=on: Settings(
+                quiz_sharing_enabled=True, quiz_answer_sharing_enabled=on, canvas_token_key=KEY, canvas_token=""))
+            res = c.get("/api/assignments/quiz:10/quiz-responses/verified")
+            assert res.status_code == expected
+        assert res.headers["cache-control"] == "no-store" and "u0" not in res.text
+        assert res.json()["questions"][0]["rows"] == [{"label": "", "values": ["A"]}]
+        # New Quizzes の課題には使えない
+        db.get(Assignment, "quiz:10").quiz_kind = "new"
+        db.commit()
+        assert c.get("/api/assignments/quiz:10/quiz-responses/verified").status_code == 404
+        db.get(Assignment, "quiz:10").quiz_kind = "classic"
+        db.delete(db.get(UserCourse, (setup[1].id, 1)))
+        db.commit()
+        assert c.get("/api/assignments/quiz:10/quiz-responses/verified").status_code == 404
+    finally:
+        app.dependency_overrides.clear()

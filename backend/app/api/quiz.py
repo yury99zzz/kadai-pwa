@@ -29,7 +29,7 @@ from ..security import RateLimiter
 from .deps import get_current_user
 from .submit import _client_factory, _own_token
 from ..quiz_answers import shared_catalog
-from ..quiz_responses import build_detail, build_summary
+from ..quiz_responses import build_detail, build_summary, verified_answers
 from ..jobs.quiz_results import run_quiz_results_job
 
 logger = logging.getLogger(__name__)
@@ -65,15 +65,27 @@ def quiz_answers(assignment_id: str, response: Response, db: Session = Depends(g
     return shared_catalog(db, assignment_id, datetime.now(timezone.utc))
 
 
-def _responses_ctx(db: Session, user: User, assignment_id: str, response: Response):
+def _responses_gate(db: Session, user: User, assignment_id: str, response: Response, kinds=("new", "classic")) -> None:
     settings = get_settings()
     if not (settings.quiz_sharing_enabled and settings.quiz_answer_sharing_enabled):
         raise HTTPException(status_code=404, detail="みんなの回答は無効です")
     assignment = _own_assignment(db, user, assignment_id)
-    if assignment.quiz_kind not in ("new", "classic"):
+    if assignment.quiz_kind not in kinds:
         raise HTTPException(status_code=404, detail="小テストではありません")
     response.headers["Cache-Control"] = "no-store"
+
+
+def _responses_ctx(db: Session, user: User, assignment_id: str, response: Response):
+    _responses_gate(db, user, assignment_id, response)
     return shared_catalog(db, assignment_id, datetime.now(timezone.utc))["answers"]
+
+
+@router.get("/{assignment_id}/quiz-responses/verified")
+def quiz_verified_answers(assignment_id: str, response: Response, db: Session = Depends(get_db),
+                          user: User = Depends(get_current_user)):
+    """設問全体が正解と採点された回答（氏名なし）。クラシックの一括入力用。DBのみ参照。"""
+    _responses_gate(db, user, assignment_id, response, kinds=("classic",))
+    return verified_answers(db, assignment_id)
 
 
 @router.get("/{assignment_id}/quiz-responses")

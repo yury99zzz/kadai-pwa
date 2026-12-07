@@ -6,6 +6,7 @@
 """
 from __future__ import annotations
 
+import json
 import re
 import unicodedata
 
@@ -246,6 +247,35 @@ def _group_correct(flags: list, cset, label: str, values: list[str]) -> bool | N
     if flags and all(f is False for f in flags):
         return False
     return _is_correct(cset, label, values)
+
+
+def verified_answers(db, assignment_id: str) -> dict:
+    """設問全体が正解と採点された回答だけを、氏名なしで返す（クラシックの一括入力用。spec「クラシックの一括入力」）。
+
+    - `correct` が True の設問だけ（None・False・複数空欄で一部だけ正解の設問は使わない）。
+    - 正解の回答が複数種類ある時（大文字小文字の違い、先生が複数の正答を認めている等）は、確認した人が多い方を1つ選ぶ。
+      どれも採点で正解とされた回答なので、どれを選んでも正解になる。同数なら表記の小さい方（毎回同じになるように）。
+    - 誰の回答かは返さない。確認した人数だけ返す。
+    """
+    candidates: dict[str, dict[str, int]] = {}
+    members = _members(db, assignment_id)
+    for _, _, responses in members:
+        by_question: dict[str, list[dict]] = {}
+        for r in responses:
+            by_question.setdefault(str(r["id"]), []).append(r)
+        for qid, rows in by_question.items():
+            if any(r.get("correct") is not True for r in rows):
+                continue
+            key = json.dumps(sorted([r.get("label") or "", list(r["values"])] for r in rows), ensure_ascii=False)
+            counts = candidates.setdefault(qid, {})
+            counts[key] = counts.get(key, 0) + 1
+    questions = []
+    for qid, counts in candidates.items():
+        key, supporters = min(counts.items(), key=lambda kv: (-kv[1], kv[0]))
+        questions.append({"id": qid, "supporters": supporters,
+                          "rows": [{"label": label, "values": values} for label, values in json.loads(key)]})
+    questions.sort(key=lambda q: q["id"])
+    return {"questions": questions, "checked_at": max((s.checked_at for s, _, _ in members), default=None)}
 
 
 def build_summary(db, assignment_id: str, catalog_answers: list[dict] | None = None) -> dict:
