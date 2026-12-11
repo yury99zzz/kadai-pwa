@@ -112,7 +112,7 @@ def test_exam_label_more_ways_of_writing() -> None:
     assert exam_label("・実施方法：(100分)１）平常試験（中間）２）試験の解説\n・事前学修：(120分)試験に備え") == "平常試験（中間）"
     assert exam_label("【テーマ】筆記試験A（導関数・勾配）") == "筆記試験A"
     assert exam_label("【試　　験】演習とアクティブラーニング") == "試験"
-    assert exam_label("【授業内容】復習\n【試 験】小テスト(平常試験）および解説") == "平常試験"
+    assert exam_label("【授業内容】復習\n【試 験】小テスト(平常試験）および解説") == "小テスト（平常試験）"
     assert exam_label("【講義内容】（対面 100分）\n＜期末テスト＞\n①平常試験（期末）\n②フィードバック") == "期末テスト"
     # 拾わないもの
     assert exam_label("【事前学修】試験に備えて復習\n【授業内容】まとめ") is None
@@ -130,3 +130,53 @@ def test_quiz_midterm_only_when_grading_treats_quizzes_as_the_exam() -> None:
     plan = json.dumps([{"no": "第7回", "body": body}, {"no": "第14回", "body": "【授業内容】まとめ"}], ensure_ascii=False)
     assert [x.no for x in exam_plan(plan, 2026, "試験（小テスト）70%").lessons] == [7]
     assert exam_plan(plan, 2026, "小テスト 100%").lessons == []
+
+
+def _plan_json(bodies: dict[int, str], total: int = 14) -> str:
+    return json.dumps([{"no": f"第{n}回", "body": bodies.get(n, "【授業内容】講義")} for n in range(1, total + 1)])
+
+
+def test_exam_label_cases_found_in_members_courses() -> None:
+    # 見出しが「講義と演習(200分)：」（水理学及び演習Ⅱ）
+    assert exam_label("【実施方法】対面授業\n事前学修(170分)：復習\n講義と演習(200分)：第1回～第6回のまとめと中間試験、試験後は回答の解説を行う。") == "中間試験"
+    assert exam_label("講義と演習(100分)：平常試験の返却，すべての講義における質疑") is None
+    # 括弧の見出しそのものが試験（土質力学及び演習Ⅱ）
+    assert exam_label("【講義内容】（100分）レビュー\n【平常試験(中間)及び解説】（100分）\n【事前学修】（170分）復習") == "平常試験（中間）"
+    # ガイダンスで「平常試験の実施方法」を話すだけの回は拾わない
+    assert exam_label("【講義内容】（50分）ガイダンス：「授業計画・平常試験の実施方法」") is None
+    # 「到達度確認1」だけで試験・テストの語がない（イングリッシュスキルＤ）
+    assert exam_label("【授業内容】到達度確認1 および解答と解説。Comprehension check 1 and review.") == "到達度確認1"
+    # 授業内容の見出しがなく、事後学修の欄に試験を書いた回（確率統計）
+    assert exam_label("【実施方法】（100分）対面授業\n【事前学修】（360分）復習\n【事後学修】（120分）中間試験（試験範囲は第1回から第6回までの内容）および問題演習") == "中間試験"
+    # ふつうの事後学修の「試験の復習」は拾わない
+    assert exam_label("【授業内容】講義\n【事後学修】（120分）中間試験の内容を復習する") is None
+    # 説明・対策・練習・振返り・自己採点の回は拾わない（測量学・測量実習）
+    assert exam_label("【講義内容】面積計算・体積計算、平常試験の説明と対策") is None
+    assert exam_label("【講義内容】平常試験の振返り、自己点検") is None
+    assert exam_label("【講義内容1】実技試験（AL操作検定）の練習") is None
+    assert exam_label("【講義内容1】実技試験（AL操作検定）\n【講義内容2】小テスト") == "実技試験"
+    # 見出しの形で試験の名前が書かれた行（無機固体化学・都市地域計画）
+    assert exam_label("授業内容：\n平常試験（到達度確認１）：第１～３回の内容で実施（30分）") == "平常試験"
+    assert exam_label("【講義内容】（100分）\n授業内試験（平常試験）：到達度確認") == "授業内試験"
+
+
+def test_quiz_as_regular_exam_only_when_a_few_times() -> None:
+    q = "【講義内容】講義、小テスト（平常試験）"
+    few = exam_plan(_plan_json({4: q, 9: q, 13: q}), 2026)
+    assert [e.no for e in few.lessons] == [4, 9, 13]
+    assert few.lessons[0].label == "小テスト（平常試験）"
+    many = exam_plan(_plan_json({n: q for n in range(1, 15)}), 2026)
+    assert many.lessons == []
+
+
+def test_prep_says_get_ready_for_this_lessons_exam() -> None:
+    # 政治経済論：どの回の授業内容にも試験がなく、第14回の準備学修だけに「期末テストに備える」
+    bodies = {n: "準備学修：前回の授業内容を復習し、確認テストに備える（120分）\n講義内容：講義" for n in range(1, 14)}
+    bodies[14] = "準備学修：これまでの授業内容の復習し、期末テストに備える（30分）\n講義内容：目標達成の確認と解説（50分）"
+    plan = exam_plan(_plan_json(bodies), 2026, "平常試験（期末）100％")
+    assert [(e.no, e.label) for e in plan.lessons] == [(14, "期末テスト")]
+    # 評価に試験がなければ拾わない
+    assert exam_plan(_plan_json(bodies), 2026, "レポート100％").lessons == []
+    # 「次回の期末テストに備える」は次の回のこと
+    bodies[14] = "準備学修：次回の期末テストに備える\n講義内容：まとめ"
+    assert exam_plan(_plan_json(bodies), 2026, "平常試験（期末）100％").lessons == []
