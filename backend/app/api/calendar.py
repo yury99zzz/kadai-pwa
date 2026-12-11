@@ -24,7 +24,7 @@ from ..academic_calendar import (
 from ..db import get_db
 from ..models import AcademicDay, Assignment, CalendarEvent, Course, SyllabusCourse, User, UserAssignmentState, UserCourse
 from ..portal_overlay import WEEKDAY_CHARS, is_certain, load_notices, makeups_on, override_for
-from ..syllabus_exams import exam_lessons
+from ..syllabus_exams import ExamPlan, exam_plan
 from ..terms import JST, course_term, load_periods
 from ..timetable import PERIOD_TIMES, course_code_from_canvas
 from .deps import get_current_user, require_admin
@@ -129,32 +129,39 @@ def _deadlines(db: Session, user: User, start: date, end: date) -> dict[date, li
 EXAM_OVERRIDE_DAYS = 21
 
 
-def _exam_plans(db: Session, courses: list[Course]) -> dict[tuple[int | None, str], dict[int, str]]:
-    """(年度, 講義コード) → {回: 試験の名前}。シラバスの授業計画から。"""
+def _exam_plans(db: Session, courses: list[Course]) -> dict[tuple[int | None, str], ExamPlan]:
+    """(年度, 講義コード) → 試験の回（日付の分かる回と、回の番号だけの回）。シラバスの授業計画から。"""
     codes = {course_code_from_canvas(c.course_code) for c in courses} - {None}
     if not codes:
         return {}
-    out: dict[tuple[int | None, str], dict[int, str]] = {}
+    out: dict[tuple[int | None, str], ExamPlan] = {}
     for year, code, plan in db.execute(
         select(SyllabusCourse.year, SyllabusCourse.code, SyllabusCourse.plan_json).where(SyllabusCourse.code.in_(codes))
     ).all():
-        exams = exam_lessons(plan)
+        exams = exam_plan(plan, year)
         if exams:
             out[(year, code)] = exams
     return out
 
 
 def _exam_hint(
-    plans: dict[tuple[int | None, str], dict[int, str]], year: int | None, code: str | None, lessons: tuple[int, ...]
+    plans: dict[tuple[int | None, str], ExamPlan],
+    year: int | None,
+    code: str | None,
+    lessons: tuple[int, ...],
+    day: date,
 ) -> str | None:
+    """その日のその授業の、シラバスからの試験の目安。実施日が書いてある回はその日だけに出す。"""
     if not code:
         return None
     exams = plans.get((year, code))
     if exams is None:
         return None
+    if day in exams.by_date:
+        return exams.by_date[day]
     for n in lessons:
-        if n in exams:
-            return f"第{n}回 {exams[n]}"
+        if n in exams.by_no:
+            return exams.by_no[n]
     return None
 
 
@@ -237,7 +244,11 @@ def calendar(
                     hint = None
                     if not any(abs((d - info.day).days) <= EXAM_OVERRIDE_DAYS for d in exam_days.get(c.course_id, [])):
                         hint = _exam_hint(
-                            plans, c.year, c.code, tuple(q_lessons or ()) if per_quarter else ((h_lesson,) if h_lesson else ())
+                            plans,
+                            c.year,
+                            c.code,
+                            tuple(q_lessons or ()) if per_quarter else ((h_lesson,) if h_lesson else ()),
+                            info.day,
                         )
                     classes.append(
                         CalendarClassOut(

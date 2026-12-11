@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
 from fastapi.testclient import TestClient
 from sqlalchemy import select
@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from app.jobs.calendar_notify import notify_calendar_invites
 from app.main import app
 from app.models import CalendarEventMember, SyllabusCourse, User, UserCourse
-from app.syllabus_exams import exam_label, exam_lessons
+from app.syllabus_exams import exam_label, exam_lessons, exam_plan, lesson_date
 from tests.test_timetable_week import _reset, client, course, r, setup  # noqa: F401  (fixture の再利用)
 
 
@@ -195,6 +195,40 @@ def test_exam_label_reads_only_the_lesson_content() -> None:
     assert exam_label("【授業内容】実験２：単相変圧器の特性試験") is None
     assert exam_label("【講義内容】総括（1.平常試験（期末）の解説、2.これまでの授業の振り返り）") is None
     assert exam_lessons(json.dumps([{"no": "第７回", "body": "【授業内容】中間試験"}, {"no": "第8回", "body": "【授業内容】まとめ"}])) == {7: "中間試験"}
+
+
+def test_exam_plan_uses_the_written_date() -> None:
+    # 生物環境科学（4Q 月1・木1）：第7回が12月17日、第8回が12月14日と、回の順と日付の順が入れ替わっている
+    plan = [
+        {"no": "第７回", "body": "実施方法：（100分）対面　　12月17日\n授業内容：授業内試験（到達度確認1）［１回-６回の範囲］およびその解説"},
+        {"no": "第８回", "body": "実施方法：（100分）対面　　12月14日\n授業内容：遺伝の法則"},
+        {"no": "第１４回", "body": "実施方法：（100分）対面　　１月２５日\n授業内容：授業内試験（到達度確認２）［８回-１３回の範囲］およびその解説"},
+        {"no": "第15回", "body": "【授業内容】期末試験"},
+    ]
+    p = exam_plan(json.dumps(plan, ensure_ascii=False), 2026)
+    assert p.by_date == {date(2026, 12, 17): "第7回 授業内試験", date(2027, 1, 25): "第14回 授業内試験"}
+    assert p.by_no == {15: "第15回 期末試験"}
+    assert lesson_date("【授業内容】期末試験", 2026) is None
+    assert lesson_date("2月30日", 2026) is None
+
+
+def test_calendar_exam_hint_only_on_the_written_day_for_a_twice_a_week_course(client: TestClient, db: Session) -> None:
+    """週2回（月1・木1）の授業は、その週の2日とも⑦・⑧になるが、目安はシラバスの実施日（木曜）だけに出す。"""
+    setup(
+        client, db,
+        [r("1105031", 1, "生物環境科学", "月１", "37704"), r("1105031", 2, "生物環境科学", "木１", "37704")],
+        [course(21, "生物環境科学(4Q)", "nu085-1-2026-1105031", quarter=4, term_half="後")],
+    )
+    plan = [{"no": f"第{i}回", "body": "授業内容：講義"} for i in range(1, 15)]
+    plan[6]["body"] = "実施方法：（100分）対面　　12月17日\n授業内容：授業内試験（到達度確認1）［１回-６回の範囲］およびその解説"
+    plan[7]["body"] = "実施方法：（100分）対面　　12月14日\n授業内容：遺伝の法則"
+    db.add(SyllabusCourse(year=2026, code="1105031", name="生物環境科学", plan_json=json.dumps(plan, ensure_ascii=False)))
+    db.flush()
+    days = client.get("/api/calendar", params={"start": "2026-12-14", "end": "2026-12-17"}).json()
+    lessons = {d["date"]: c["lesson"] for d in days for c in d["classes"]}
+    assert lessons["2026-12-14"] == lessons["2026-12-17"]  # 月も木も同じ回（⑦・⑧）と数える
+    hints = [(d["date"], c["exam_hint"]) for d in days for c in d["classes"] if c["exam_hint"]]
+    assert hints == [("2026-12-17", "第7回 授業内試験")]
 
 
 def test_calendar_shows_syllabus_exam_hint_until_a_member_enters_the_exam(client: TestClient, db: Session) -> None:
