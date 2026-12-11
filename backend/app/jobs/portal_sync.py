@@ -48,7 +48,6 @@ WARNED_AT = "portal_warned_at"
 
 RETRY_AFTER = timedelta(minutes=30)
 # お知らせの本文を取るのは、受け取ってからこの日数以内のものだけ（初回に古いものまで開かない）
-MESSAGE_DETAIL_DAYS = 45
 # 1 回の取り込みで開くお知らせの詳細の上限
 MAX_MESSAGE_DETAILS = 40
 MESSAGE_KIND = "お知らせ"
@@ -246,10 +245,11 @@ def want_message_detail(db: Session, now: datetime) -> Callable[[parse.MessageRo
     done = {
         mid for (mid,) in db.execute(select(PortalMessage.msg_id).where(PortalMessage.detail_ok.is_(True))).all()
     }
-    cutoff = now - timedelta(days=MESSAGE_DETAIL_DAYS)
 
+    # 古いお知らせも読めるように、一覧（新しい順100件）に出ているお知らせはすべて本文を開く（2026-12-11 利用者の依頼）。
+    # 1 回に開くのは MAX_MESSAGE_DETAILS 件まで。新しい順に開くので、残りは次の取り込みで開く
     def want(r: parse.MessageRow) -> bool:
-        return r.kind == MESSAGE_KIND and r.msg_id not in done and (r.received_at is None or r.received_at >= cutoff)
+        return r.kind == MESSAGE_KIND and r.msg_id not in done
 
     return want
 

@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import logging
+import ssl
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -33,6 +34,18 @@ class PortalError(Exception):
 
 class PortalAuthError(PortalError):
     """ログインできない（ID・パスワードの誤り、ロックなど）。繰り返すとロックの恐れがあるので止める。"""
+
+
+def portal_ssl_context() -> ssl.SSLContext:
+    """ポータル用の TLS 設定。証明書の確認はふつうどおり行う。
+
+    ポータル（2026-12 時点）は TLS1.2 の AES256-SHA しか受け付けず、Python の既定の暗号の一覧には
+    入っていないため「insufficient security」で断られる。OpenSSL の既定の一覧（DEFAULT）に戻すと通る。
+    """
+    ctx = ssl.create_default_context()
+    ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+    ctx.set_ciphers("DEFAULT")
+    return ctx
 
 
 @dataclass
@@ -69,6 +82,7 @@ class PortalClient:
             follow_redirects=True,
             headers={"User-Agent": USER_AGENT, "Accept-Language": "ja"},
             transport=transport,
+            verify=portal_ssl_context(),
         )
 
     # ---- 基本 ----

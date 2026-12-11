@@ -134,6 +134,7 @@ class FakePortal:
             H.message_row(2, 70000, "古いお知らせ", "お知らせ", "教務課", "2026/09/01 10:00"),
         ]
         self.details = {"0": DETAIL_FOR_ROW0, "1": H.DETAIL_CHANGE, "2": H.DETAIL_MAKEUP}
+        self.msg_titles = {"0": "冬季休暇中の諸注意について", "1": "呼び出し", "2": "古いお知らせ"}
 
     def _list(self, ts: str) -> str:
         self.expect_ts = ts
@@ -189,7 +190,8 @@ class FakePortal:
                 return html(H.message_list(self.msg_rows, 3, ts="m0"))
             if form.get("buttonName") == ["selectDetail"]:
                 assert form["timestamp"] in (["m1"], ["m2"])
-                return html(H.message_detail("冬季休暇中の諸注意について", "本文", [("諸注意", "807")], 6983, ts="d1"))
+                title = self.msg_titles[form["value(selectDetailIndex)"][-1]]
+                return html(H.message_detail(title, "本文", [("諸注意", "807")], 6983, ts="d1"))
             if form.get("buttonName") == ["changeStateList"]:
                 assert form["timestamp"] == ["d1"]
                 return html(H.message_list(self.msg_rows, 3, ts="m2"))
@@ -280,11 +282,11 @@ def test_sync_stores_notices_and_messages(db: Session, session_factory, portal_e
     msgs = {m.msg_id: m for m in db.execute(select(PortalMessage)).scalars()}
     assert set(msgs) == {80868, 70000}  # 学生呼出は保存しない
     assert msgs[80868].detail_ok and msgs[80868].recipients_students == 6983
-    assert not msgs[70000].detail_ok  # 古いお知らせは本文を開かない
+    assert msgs[70000].detail_ok  # 古いお知らせも本文を開く
     att = json.loads(msgs[80868].attachments_json)[0]
     assert att["filename"] == "R8 冬季休暇.pdf" and (portal_env / "portal" / att["file"]).read_bytes().startswith(b"%PDF")
     summary = json.loads(state.get_value(db, ps.LAST_SUMMARY) or "{}")
-    assert summary["notices_new"] == 3 and summary["message_details"] == 1
+    assert summary["notices_new"] == 3 and summary["message_details"] == 2
 
 
 def test_second_sync_opens_no_known_details_and_marks_gone(db: Session, session_factory, portal_env: Path) -> None:
@@ -520,3 +522,19 @@ def test_client_raises_on_error_page() -> None:
     c.login()
     with pytest.raises(PortalError):
         c.kkir_all(lambda r: True)
+
+
+def test_portal_tls_allows_the_old_cipher_and_keeps_verification() -> None:
+    from app.portal.client import portal_ssl_context
+
+    ctx = portal_ssl_context()
+    assert "AES256-SHA" in {c["name"] for c in ctx.get_ciphers()}
+    assert ctx.verify_mode.name == "CERT_REQUIRED" and ctx.check_hostname
+
+
+def test_old_messages_also_get_their_body(db: Session) -> None:
+    want = ps.want_message_detail(db, NOW)
+    old = parse.MessageRow(index=0, msg_id=1, kind="お知らせ", title="昔のお知らせ", sender="学生課",
+                           received_at=NOW - timedelta(days=200), read=False)
+    assert want(old)
+    assert not want(parse.MessageRow(index=1, msg_id=2, kind="伝言", title="x", sender="y", received_at=NOW, read=False))
