@@ -6,8 +6,9 @@ import App from './App'
 import './styles.css'
 import { setupAutoUpdate } from './update'
 
-// 席決めページは /seat/ の静的ファイル。末尾の / なしで来た時はアプリではなくそちらへ
-if (location.pathname === '/seat') location.replace('/seat/' + location.hash)
+// 席決めページは /seat/index.html の静的ファイル。Caddy は /seat/ をアプリの index.html で返すので、
+// /seat・/seat/ で来た時はここからすぐ移す（Caddy の設定変更・再起動をしないため）
+if (location.pathname === '/seat' || location.pathname === '/seat/') location.replace('/seat/index.html' + location.hash)
 
 setupAutoUpdate()
 
