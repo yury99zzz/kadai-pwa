@@ -248,3 +248,99 @@ def test_calendar_shows_syllabus_exam_hint_until_a_member_enters_the_exam(client
     hanako.post("/api/calendar/events", json={"kind": "course", "course_id": 12, "tag": "midterm", "day": hint_day})
     days = client.get("/api/calendar", params={"start": "2026-12-01", "end": "2027-01-31"}).json()
     assert not [c for d in days for c in d["classes"] if c["exam_hint"]]
+
+
+# --- 試験の目安の確定・日を直す・消す ---
+
+
+def _biology(client: TestClient, db: Session) -> TestClient:
+    """生物環境科学（4Q 月1・木1）を太郎（client）と花子が選んでいる。第7回・第14回が試験。花子の TestClient を返す。"""
+    setup(
+        client, db,
+        [r("1105031", 1, "生物環境科学", "月１", "37704"), r("1105031", 2, "生物環境科学", "木１", "37704")],
+        [course(21, "生物環境科学(4Q)", "nu085-1-2026-1105031", quarter=4, term_half="後")],
+    )
+    plan = [{"no": f"第{i}回", "body": "授業内容：講義"} for i in range(1, 15)]
+    plan[6]["body"] = "授業内容：授業内試験（到達度確認1）およびその解説"
+    plan[13]["body"] = "授業内容：授業内試験（到達度確認2）およびその解説"
+    db.add(SyllabusCourse(year=2026, code="1105031", name="生物環境科学", plan_json=json.dumps(plan, ensure_ascii=False)))
+    other = TestClient(app)
+    res = other.post("/api/register", json={"invite_code": "ABC123", "display_name": "花子"})
+    assert res.status_code == 201, res.text
+    hid = res.json()["id"]
+    if db.get(UserCourse, (hid, 21)) is None:  # 登録の時に今のQのコースが自動で選ばれることがある
+        db.add(UserCourse(user_id=hid, course_id=21))
+    db.flush()
+    return other
+
+
+def _hints(c: TestClient) -> dict[int, dict]:
+    days = c.get("/api/calendar", params={"start": "2026-11-20", "end": "2027-02-10"}).json()
+    return {x["exam_lesson"]: {**x, "date": d["date"]} for d in days for x in d["classes"] if x["exam_hint"]}
+
+
+def test_exam_hint_has_lesson_and_tag(client: TestClient, db: Session) -> None:
+    _biology(client, db)
+    h = _hints(client)
+    assert set(h) == {7, 14}
+    assert h[7]["exam_tag"] == "midterm" and h[14]["exam_tag"] == "final"
+    assert h[7]["exam_hint"] == "第7回 授業内試験" and h[7]["period_no"] == 1 and not h[7]["exam_dismissed"]
+
+
+def test_confirming_a_hint_hides_only_that_lesson(client: TestClient, db: Session) -> None:
+    hanako = _biology(client, db)
+    day7 = _hints(client)[7]["date"]
+    res = client.post(
+        "/api/calendar/events",
+        json={"kind": "course", "course_id": 21, "tag": "midterm", "day": day7, "start_time": "09:00", "end_time": "10:40", "exam_lesson": 7},
+    )
+    assert res.status_code == 201, res.text
+    assert res.json()["exam_lesson"] == 7
+    # 確定した回の目安は、選んでいる全員から消える。期末（第14回）の目安は残る
+    assert set(_hints(client)) == {14} and set(_hints(hanako)) == {14}
+    # 日を直す：別の日にしても、その回の目安は出ない
+    eid = res.json()["id"]
+    res = client.put(
+        f"/api/calendar/events/{eid}",
+        json={"kind": "course", "course_id": 21, "tag": "midterm", "day": "2026-12-21", "exam_lesson": 7},
+    )
+    assert res.status_code == 200 and res.json()["day"] == "2026-12-21"
+    assert set(_hints(client)) == {14}
+    # 予定を消すと、目安が戻る
+    assert client.delete(f"/api/calendar/events/{eid}").status_code == 204
+    assert set(_hints(client)) == {7, 14}
+
+
+def test_manual_exam_event_hides_only_the_nearest_hint(client: TestClient, db: Session) -> None:
+    _biology(client, db)
+    # 目安からでなく手で入れた中間テスト：21日以内で一番近い第7回だけ消える
+    client.post("/api/calendar/events", json={"kind": "course", "course_id": 21, "tag": "midterm", "day": "2026-12-18"})
+    assert set(_hints(client)) == {14}
+
+
+def test_exam_lesson_is_kept_only_for_midterm_and_final(client: TestClient, db: Session) -> None:
+    _biology(client, db)
+    res = client.post(
+        "/api/calendar/events", json={"kind": "course", "course_id": 21, "tag": "cancel", "day": "2026-12-17", "exam_lesson": 7}
+    )
+    assert res.status_code == 201 and res.json()["exam_lesson"] is None
+    res = client.post("/api/calendar/events", json={"kind": "personal", "title": "勉強", "day": "2026-12-16", "exam_lesson": 7})
+    assert res.json()["exam_lesson"] is None
+
+
+def test_dismissing_a_hint_is_shared_and_can_be_undone(client: TestClient, db: Session) -> None:
+    hanako = _biology(client, db)
+    assert client.post("/api/calendar/exam-hints/dismiss", json={"course_id": 21, "lesson": 7}).status_code == 204
+    # 2回押しても大丈夫
+    assert client.post("/api/calendar/exam-hints/dismiss", json={"course_id": 21, "lesson": 7}).status_code == 204
+    # 消した目安は、元に戻せるように「消した」として返す。選んでいる全員に効く
+    assert _hints(hanako)[7]["exam_dismissed"] is True and _hints(hanako)[14]["exam_dismissed"] is False
+    # 誰でも元に戻せる
+    assert hanako.delete("/api/calendar/exam-hints/dismiss", params={"course_id": 21, "lesson": 7}).status_code == 204
+    assert _hints(client)[7]["exam_dismissed"] is False
+
+
+def test_dismiss_needs_the_course_selected(client: TestClient, db: Session) -> None:
+    _biology(client, db)
+    assert client.post("/api/calendar/exam-hints/dismiss", json={"course_id": 999, "lesson": 7}).status_code == 422
+    assert client.delete("/api/calendar/exam-hints/dismiss", params={"course_id": 999, "lesson": 7}).status_code == 422

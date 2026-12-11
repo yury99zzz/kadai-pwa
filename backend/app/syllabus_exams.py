@@ -132,6 +132,14 @@ class ExamLesson:
     def text(self) -> str:
         return f"第{self.no}回 {self.label}"
 
+    def tag(self, total: int) -> str:
+        """確定する時の予定の種類（midterm / final）。名前に中間・期末があればそれ、なければ授業計画の後半なら期末。"""
+        if re.search(r"期末|最終|学期末|総括|総合", self.label):
+            return "final"
+        if "中間" in self.label:
+            return "midterm"
+        return "final" if total and self.no > total / 2 else "midterm"
+
 
 @dataclass
 class ExamPlan:

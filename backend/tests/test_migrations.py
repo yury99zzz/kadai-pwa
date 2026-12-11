@@ -56,7 +56,8 @@ def test_全テーブルができる(migrated_db: str) -> None:
     # 大学の授業日程（学年暦）で1個追加（0021）。
     # 大学ポータルの教務掲示・お知らせで2個追加（0022）。
     # カレンダーの予定と、選ばれたメンバーで2個追加（0023）。
-    assert len(ALL_TABLES) == 31
+    # シラバスの試験の目安を消した回で1個追加（0024）。
+    assert len(ALL_TABLES) == 32
 
 
 def test_notifications_の一意キー(migrated_db: str) -> None:

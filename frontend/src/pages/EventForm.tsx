@@ -17,24 +17,40 @@ export const TAG_LABELS: Record<EventTag, string> = {
   other: 'その他',
 }
 
+// シラバスの試験の目安から「日を直す」時に、最初から入れておく値
+export type ExamPreset = {
+  course_id: number
+  tag: 'midterm' | 'final'
+  start_time: string
+  end_time: string
+  exam_lesson: number
+  // 教室
+  place: string
+  // 「第7回 授業内試験」
+  hint: string
+}
+
 // カレンダーの予定を作る・変えるフォーム（spec「カレンダー」第2段階）
 export default function EventForm(props: {
   day: string
   event?: CalendarEvent
+  preset?: ExamPreset
   onDone: (changed: boolean) => void
 }) {
   const ev = props.event
-  const [kind, setKind] = useState<EventKind>(ev?.kind ?? 'personal')
+  const pre = props.preset
+  const [kind, setKind] = useState<EventKind>(ev?.kind ?? (pre ? 'course' : 'personal'))
   const [title, setTitle] = useState(ev?.title ?? '')
   const [day, setDay] = useState(ev?.day ?? props.day)
-  const [allDay, setAllDay] = useState(ev ? ev.start_time === null : true)
-  const [start, setStart] = useState(ev?.start_time ?? '10:00')
-  const [end, setEnd] = useState(ev?.end_time ?? '')
-  const [place, setPlace] = useState(ev?.place ?? '')
+  const [allDay, setAllDay] = useState(ev ? ev.start_time === null : !pre)
+  const [start, setStart] = useState(ev?.start_time ?? pre?.start_time ?? '10:00')
+  const [end, setEnd] = useState(ev?.end_time ?? pre?.end_time ?? '')
+  const [place, setPlace] = useState(ev?.place ?? pre?.place ?? '')
   const [memo, setMemo] = useState(ev?.memo ?? '')
   const [memberIds, setMemberIds] = useState<number[]>(ev?.members.map((m) => m.id) ?? [])
-  const [courseId, setCourseId] = useState<number | null>(ev?.course_id ?? null)
-  const [tag, setTag] = useState<EventTag>(ev?.tag ?? 'midterm')
+  const [courseId, setCourseId] = useState<number | null>(ev?.course_id ?? pre?.course_id ?? null)
+  const [tag, setTag] = useState<EventTag>(ev?.tag ?? pre?.tag ?? 'midterm')
+  const examLesson = ev?.exam_lesson ?? pre?.exam_lesson ?? null
   const [period, setPeriod] = useState<number | null>(ev?.period_no ?? null)
   const [people, setPeople] = useState<Person[] | null>(null)
   const [courses, setCourses] = useState<Course[] | null>(null)
@@ -67,6 +83,7 @@ export default function EventForm(props: {
       course_id: kind === 'course' ? courseId : null,
       tag: kind === 'course' ? tag : null,
       period_no: kind === 'course' && tag === 'cancel' ? period : null,
+      exam_lesson: kind === 'course' && (tag === 'midterm' || tag === 'final') ? examLesson : null,
     }
     setBusy(true)
     setError(null)
@@ -105,8 +122,9 @@ export default function EventForm(props: {
         void save()
       }}
     >
-      <CardTitle icon={ev ? 'edit' : 'plus'}>{ev ? '予定を変える' : '予定を追加'}</CardTitle>
-      {!ev && (
+      <CardTitle icon={ev || pre ? 'edit' : 'plus'}>{ev ? '予定を変える' : pre ? '試験の日を直す' : '予定を追加'}</CardTitle>
+      {pre && <p className="muted ev-hint">シラバスの目安：{pre.hint}。正しい日・時刻にして保存すると、目安の代わりにこの予定が出ます。</p>}
+      {!ev && !pre && (
         <div className="seg" role="group" aria-label="予定の種類">
           {KINDS.map(([k, label]) => (
             <button type="button" key={k} className={kind === k ? 'on' : ''} aria-pressed={kind === k} onClick={() => setKind(k)}>

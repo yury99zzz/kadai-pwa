@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 
 import { api, type CalendarClass, type CalendarDay, type CalendarEvent, type ClassNotice } from '../api'
@@ -14,7 +14,7 @@ import {
   timeJst,
   todayJst,
 } from '../calendarDates'
-import EventForm, { TAG_LABELS } from './EventForm'
+import EventForm, { TAG_LABELS, type ExamPreset } from './EventForm'
 import Icon from '../Icon'
 import { CardTitle, Loading, PageHeader } from '../ui'
 
@@ -35,6 +35,11 @@ function shortDay(d: string): { date: string; weekday: string } {
 
 function shortName(name: string): string {
   return name.replace(/\([1-4]Q\)$/, '')
+}
+
+// シラバスの試験の目安が出ている授業か（休講でなく、「試験はない」と消されていない）
+function hasHint(c: CalendarClass): boolean {
+  return !!c.exam_hint && c.status === 'normal' && !c.exam_dismissed
 }
 
 function classCls(c: CalendarClass, base: string): string {
@@ -206,7 +211,7 @@ function MonthGrid(props: {
         const total = day?.deadlines.length ?? 0
         const note = day?.holiday ?? day?.events[0] ?? (day?.status === 'no_class' ? day.label : null)
         const items = day?.items ?? []
-        const exam = day?.classes.some((c) => c.exam_hint) ?? false
+        const exam = day?.classes.some(hasHint) ?? false
         const cls = [
           'cal-day',
           day?.status ?? 'off',
@@ -326,7 +331,12 @@ function EventItems(props: { items: CalendarEvent[]; withDate?: boolean; onEdit?
 }
 
 function DayDetail({ day, onChanged }: { day: CalendarDay; onChanged: () => void }) {
-  const [form, setForm] = useState<'new' | CalendarEvent | null>(null)
+  const [form, setForm] = useState<'new' | CalendarEvent | ExamPreset | null>(null)
+  const formRef = useRef<HTMLDivElement>(null)
+  // 下の「試験の目安」から「日を直す」を押した時は、上に開いたフォームまで動かす
+  useEffect(() => {
+    if (form !== null && form !== 'new' && !('id' in form)) formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }, [form])
   const items = day.items ?? []
   function done(changed: boolean) {
     setForm(null)
@@ -351,7 +361,14 @@ function DayDetail({ day, onChanged }: { day: CalendarDay; onChanged: () => void
           予定を追加
         </button>
       ) : (
-        <EventForm day={day.date} event={form === 'new' ? undefined : form} onDone={done} />
+        <div ref={formRef} className="ev-form-wrap">
+          <EventForm
+            day={day.date}
+            event={form !== 'new' && 'id' in form ? form : undefined}
+            preset={form !== 'new' && !('id' in form) ? form : undefined}
+            onDone={done}
+          />
+        </div>
       )}
 
       {day.classes.length > 0 && (
@@ -377,20 +394,157 @@ function DayDetail({ day, onChanged }: { day: CalendarDay; onChanged: () => void
                   {c.lesson && ` ・ 第${c.lesson}回`}
                 </small>
                 {c.note && c.status !== 'normal' && <small className="cal-class-note">{c.note}</small>}
-                {c.exam_hint && c.status === 'normal' && (
-                  <small className="cal-exam-hint">試験の目安（シラバス）：{c.exam_hint}</small>
-                )}
+                {hasHint(c) && <small className="cal-exam-hint">試験の目安（シラバス）：{c.exam_hint}</small>}
               </span>
             </Link>
           ))}
         </>
       )}
 
+      <ExamHints day={day} onFix={(p) => setForm(p)} onChanged={onChanged} />
+
       <Deadlines day={day} />
       {day.classes.length === 0 && day.deadlines.length === 0 && day.events.length === 0 && items.length === 0 && (
         <p className="muted">予定はありません。</p>
       )}
     </section>
+  )
+}
+
+type HintGroup = {
+  c: CalendarClass
+  periods: number[]
+  start: string
+  end: string
+}
+
+// "9:00" → "09:00"（予定の時刻の形）
+function hhmm(t: string): string {
+  return t.length === 4 ? `0${t}` : t
+}
+
+// その日の、シラバスの試験の目安。2限続きなど同じ回のコマは1つにまとめる
+function hintGroups(day: CalendarDay): HintGroup[] {
+  const out: HintGroup[] = []
+  for (const c of day.classes) {
+    if (!c.exam_hint || c.status !== 'normal' || c.exam_lesson == null) continue
+    const g = out.find((x) => x.c.course_id === c.course_id && x.c.exam_lesson === c.exam_lesson)
+    if (g) {
+      g.periods.push(c.period_no)
+      if (c.end > g.end) g.end = c.end
+    } else out.push({ c, periods: [c.period_no], start: c.start, end: c.end })
+  }
+  return out
+}
+
+// 試験の目安を「この日で確定」「日を直す」「目安を消す（試験はない）」。消したものは「元に戻す」
+function ExamHints({ day, onFix, onChanged }: { day: CalendarDay; onFix: (p: ExamPreset) => void; onChanged: () => void }) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const groups = hintGroups(day)
+  if (groups.length === 0) return null
+
+  async function run(f: () => Promise<unknown>) {
+    setBusy(true)
+    setError(null)
+    try {
+      await f()
+      onChanged()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'できませんでした')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  function preset(g: HintGroup): ExamPreset {
+    return {
+      course_id: g.c.course_id,
+      tag: g.c.exam_tag ?? 'midterm',
+      start_time: hhmm(g.start),
+      end_time: hhmm(g.end),
+      exam_lesson: g.c.exam_lesson!,
+      place: g.c.rooms,
+      hint: g.c.exam_hint!,
+    }
+  }
+
+  function confirmHint(g: HintGroup) {
+    const p = preset(g)
+    const what = `${shortName(g.c.name)}の${TAG_LABELS[p.tag]}（${dayTitle(day.date)} ${g.periods.join('・')}限）`
+    if (!window.confirm(`${what}で確定しますか？\nこの授業を選んでいる人みんなのカレンダーに出ます。`)) return
+    void run(() =>
+      api.createEvent({
+        kind: 'course',
+        title: '',
+        day: day.date,
+        start_time: p.start_time,
+        end_time: p.end_time,
+        place: p.place,
+        memo: `シラバスの${p.hint}から確定`,
+        member_ids: [],
+        course_id: p.course_id,
+        tag: p.tag,
+        period_no: null,
+        exam_lesson: p.exam_lesson,
+      }),
+    )
+  }
+
+  function dismiss(g: HintGroup) {
+    if (
+      !window.confirm(
+        `${shortName(g.c.name)}の「${g.c.exam_hint}」の目安を消しますか？\n「試験はない」として、この授業を選んでいる人みんなのカレンダーから消えます。あとで元に戻せます。`,
+      )
+    )
+      return
+    void run(() => api.dismissExamHint(g.c.course_id, g.c.exam_lesson!))
+  }
+
+  return (
+    <>
+      <p className="section-label">試験の目安（シラバスの授業計画から）</p>
+      {groups.map((g) => (
+        <div key={`${g.c.course_id}-${g.c.exam_lesson}`} className={`exam-hint${g.c.exam_dismissed ? ' dismissed' : ''}`}>
+          <span className="cal-tag hint">目安</span>
+          <span className="exam-hint-text">
+            {shortName(g.c.name)} {g.periods.join('・')}限
+            <small>{g.c.exam_dismissed ? `${g.c.exam_hint}（試験はないとして消しました）` : g.c.exam_hint}</small>
+          </span>
+          <div className="exam-hint-actions">
+            {g.c.exam_dismissed ? (
+              <button
+                className="small"
+                disabled={busy}
+                onClick={() => void run(() => api.restoreExamHint(g.c.course_id, g.c.exam_lesson!))}
+              >
+                <Icon name="refresh" />
+                元に戻す
+              </button>
+            ) : (
+              <>
+                <button className="small primary" disabled={busy} onClick={() => confirmHint(g)}>
+                  <Icon name="check" />
+                  この日で確定
+                </button>
+                <button className="small" disabled={busy} onClick={() => onFix(preset(g))}>
+                  <Icon name="edit" />
+                  日を直す
+                </button>
+                <button className="small" disabled={busy} onClick={() => dismiss(g)}>
+                  <Icon name="trash" />
+                  目安を消す
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+      ))}
+      <p className="muted exam-hint-note">
+        確定すると、この授業を選んでいる人みんなのカレンダーに中間・期末テストとして出ます（作った人の名前は出ません）。
+      </p>
+      {error && <div className="error">{error}</div>}
+    </>
   )
 }
 
@@ -475,7 +629,7 @@ function WeekGrid(props: {
                       {c.rooms}
                     </span>
                     {c.lesson && c.status === 'normal' && <span className="class-room">第{c.lesson}回</span>}
-                    {c.exam_hint && c.status === 'normal' && <span className="class-badge hint">試験?</span>}
+                    {hasHint(c) && <span className="class-badge hint">試験?</span>}
                   </Link>
                 ))}
               </div>
@@ -523,7 +677,7 @@ function WeekList({ start, byDate, onPick }: { start: string; byDate: Map<string
   const withEvents = all.filter((d) => d.events.length > 0 || (d.status === 'class' && d.holiday))
   const items = all.flatMap((d) => d.items ?? [])
   const hints = all.flatMap((d) =>
-    d.classes.filter((c) => c.exam_hint && c.status === 'normal').map((c) => ({ day: d.date, c })),
+    d.classes.filter(hasHint).map((c) => ({ day: d.date, c })),
   )
   return (
     <section className="card cal-detail">

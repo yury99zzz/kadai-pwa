@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from datetime import date
 
 from .academic_calendar import STATUS_CLASS, DayInfo
-from .syllabus_exams import ExamPlan
+from .syllabus_exams import ExamLesson, ExamPlan
 
 
 @dataclass(frozen=True)
@@ -36,15 +36,15 @@ def course_slots(class_days: Iterable[DayInfo], periods_by_weekday: dict[int, se
     return out
 
 
-def exam_slots(plan: ExamPlan, slots: list[Slot]) -> dict[Slot, str]:
-    """試験の回 → コマ。値は表示の文（「第7回 授業内試験」）。"""
+def exam_slots(plan: ExamPlan, slots: list[Slot]) -> dict[Slot, ExamLesson]:
+    """コマ → そのコマにある試験の回。"""
     if not plan or not slots or plan.total <= 0:
         return {}
     per = max(1, round(len(slots) / plan.total))
     by_day: dict[date, list[Slot]] = {}
     for s in slots:
         by_day.setdefault(s.day, []).append(s)
-    out: dict[Slot, str] = {}
+    out: dict[Slot, ExamLesson] = {}
     for ex in plan.lessons:
         chosen = slots[(ex.no - 1) * per : ex.no * per]
         if ex.written is not None and ex.written in by_day and all(s.day != ex.written for s in chosen):
@@ -56,5 +56,5 @@ def exam_slots(plan: ExamPlan, slots: list[Slot]) -> dict[Slot, str]:
                 i = ((ex.no - 1) * per) % len(same)
                 chosen = same[i : i + per]
         for s in chosen:
-            out.setdefault(s, ex.text)
+            out.setdefault(s, ex)
     return out

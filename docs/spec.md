@@ -428,7 +428,7 @@ Canvasのコースの「ファイル」を一覧にし、取り出してスマ�
 
 ## データモデル
 
-テーブルは31個（MVPの11個、メンバーのCanvas連携で足した4個、採点などの通知の`feedback_events`、解答表示版の`unblocked_materials`、授業資料バックアップの`material_backups`、予約提出の`scheduled_submissions`、時間割の2個、シラバスの`syllabus_courses`、小テスト結果の監視・共有通知の3個、パッチノート通知の`patch_notices`、大学の授業日程の`academic_days`、大学ポータルの`portal_class_notices`・`portal_messages`、カレンダーの予定の`calendar_events`・`calendar_event_members`。ほかにシラバス全文検索用のFTS5仮想テーブル`syllabus_fts`）。テーブルの作成と変更はすべてAlembicのマイグレーションで行い、手動でのテーブル作成はしない。
+テーブルは32個（MVPの11個、メンバーのCanvas連携で足した4個、採点などの通知の`feedback_events`、解答表示版の`unblocked_materials`、授業資料バックアップの`material_backups`、予約提出の`scheduled_submissions`、時間割の2個、シラバスの`syllabus_courses`、小テスト結果の監視・共有通知の3個、パッチノート通知の`patch_notices`、大学の授業日程の`academic_days`、大学ポータルの`portal_class_notices`・`portal_messages`、カレンダーの予定の`calendar_events`・`calendar_event_members`、試験の目安を消した回の`exam_hint_dismissals`。ほかにシラバス全文検索用のFTS5仮想テーブル`syllabus_fts`）。テーブルの作成と変更はすべてAlembicのマイグレーションで行い、手動でのテーブル作成はしない。
 
 メンバーのトークンは、当初`users.canvas_token_enc`に持つ予定だったが、取得の状態（次の取得時刻、失敗回数など）も一緒に持つ必要があるため`canvas_links`に分けた（2026-09-29に変更）。
 
@@ -463,8 +463,9 @@ Canvasのコースの「ファイル」を一覧にし、取り出してスマ�
 | `patch_notices` | user_id, patch_id, sent_at | パッチノート通知の送信記録（同じ人に同じパッチを2回送らない） |
 | `academic_days` | id, start_date, end_date, kind（no_class / class / event）, title, as_weekday | 大学の授業日程：授業がない日・祝日だけど授業がある日（振替の曜日つき）・行事。日本時間の日付。0021 で2026年度分を入れた |
 | `portal_class_notices` | id, key（一覧の行の値の印）, kind（cancel / makeup / change）, code（講義コード）, year, course_name, slot_text, weekday, period_no, dates_json, is_range, date_from, date_to, new_period, new_rooms, new_slot_text, reason, remark ほか, detail_ok, first_seen_at, last_seen_at, gone_at, notified_at | 大学ポータルの教務掲示（学部全体）の休講・補講・時間割変更。一覧から消えたら gone_at（消さない） |
-| `calendar_events` | id, kind（personal / members / course）, creator_id, course_id, tag（midterm / final / cancel / other）, period_no, title, day, start_time, end_time（"HH:MM"。start_time が無ければ終日）, place, memo, created_at, updated_at | カレンダーの手入力の予定。日付・時刻は日本時間 |
+| `calendar_events` | id, kind（personal / members / course）, creator_id, course_id, tag（midterm / final / cancel / other）, period_no, exam_lesson（シラバスの試験の目安から確定・直した中間・期末の時、その目安の回）, title, day, start_time, end_time（"HH:MM"。start_time が無ければ終日）, place, memo, created_at, updated_at | カレンダーの手入力の予定。日付・時刻は日本時間 |
 | `calendar_event_members` | event_id, user_id, created_at, notified_at | メンバーの予定に選ばれた人（作った人は入れない）。notified_at はプッシュで知らせた時刻 |
+| `exam_hint_dismissals` | course_id, lesson_no（主キーは2つの組）, created_by, created_at | シラバスの試験の目安を「試験はない」として消した回。そのコースを選んでいる全員に効き、誰でも元に戻せる。消した人の名前は画面に出さない |
 | `portal_messages` | id, msg_id（ポータルの番号）, title, sender, received_at, body, urls_json, attachments_json, posted_from, posted_to, recipients_students, visibility（auto / show / hide）, detail_ok | 大学からのお知らせ（種別「お知らせ」だけ）。添付ファイルは `MATERIALS_DIR/portal/` に保存 |
 | `sync_state` | key, value | 最終取得時刻、失敗回数、現在の取得間隔 |
 
@@ -861,10 +862,15 @@ MVPが安定してから、効果の大きい順に足す。
 - **表示**：月表示の日に予定の名前を2つまで（色：自分だけ＝青、メンバーと＝黄、授業＝濃い青、休講＝赤）。日の詳細に「予定」、週表示の下に「この週の予定」。授業の休講は、その日のその授業に線を引く（ポータルの休講と同じ見せ方。注記は「休講（メンバーが入れた予定）」）
 - **名前**：メンバーの予定に限り、作った人と選ばれた人の表示名を出す。授業の予定は作った人の名前を出さない（「セキュリティ・プライバシー」）。予定を作る時のメンバーの一覧も表示名だけ（`GET /api/calendar/people`）
 - **通知**：メンバーの予定に選ばれた人に、1分ごとの通知判定で1通にまとめて送る（「太郎さん：勉強会（12/17(木) 9:05）」。押すとその日のカレンダー）。設定の「カレンダーの予定に入れられた時」で切れる。深夜の時間帯は明けてから。予定の日が過ぎたもの・選ばれてから3日たったものは送らない。変更・削除の通知はしない
-- **シラバスからの目安**：シラバスの授業計画のうち「授業内容」「講義内容」「実施方法」などの部分に、中間・期末・平常・授業内・筆記・実技・達成度確認などの試験・テストが書かれた回を拾う（準備学修の「確認テストに備える」・小テスト・実験の「特性試験」・解説だけの回は拾わない。評価の欄で小テストを試験として扱う授業（「試験(小テスト)70%」）だけは「小テスト（中間）」「小テスト（期末）」を拾う。`app/syllabus_exams.py`）。その試験のコマの授業に「試験の目安（シラバス）：第7回 中間試験」、月表示の日に「試験?」と出す。その授業に中間・期末の予定がメンバーによって前後21日以内に入っていれば、目安は出さない。2026年度は約2400科目のうち約850科目で見つかる。
+- **シラバスからの目安**：シラバスの授業計画のうち「授業内容」「講義内容」「実施方法」などの部分に、中間・期末・平常・授業内・筆記・実技・達成度確認などの試験・テストが書かれた回を拾う（準備学修の「確認テストに備える」・小テスト・実験の「特性試験」・解説だけの回は拾わない。評価の欄で小テストを試験として扱う授業（「試験(小テスト)70%」）だけは「小テスト（中間）」「小テスト（期末）」を拾う。`app/syllabus_exams.py`）。その試験のコマの授業に「試験の目安（シラバス）：第7回 中間試験」、月表示の日に「試験?」と出す。2026年度は約2400科目のうち約850科目で見つかる。
   - **どのコマか**（2026-12-11 利用者と合意。`app/exam_schedule.py`）：時間割の曜日・時限と大学の授業日程（祝日・振替・授業なし）から、その授業のコマを学期（Q、または前学期・後学期）の中で日付順・時限順に並べ、第 k 回を k 番目のコマとする。1回が何コマかは、コマの数をシラバスの回の数で割って決める（14回で14コマなら1コマ、7回で14コマ・14回で28コマなら2コマ）。週2日の授業（月・木など）は日付順に交互に、2限続きの授業はその日の前の時限から数える。目安はその試験のコマの授業にだけ付ける（2限続きで1回が1コマなら、試験の回の時限だけ）。上の「授業の回」（⑦・⑧の表示）は大学の授業日程の付け方のままで、目安の日はこの数え方で決める。
   - シラバスに実施日（「12月17日」など）が書いてあり、それがその授業のある日なら、その日を使う。シラバスでは回の順と日付の順が入れ替わっていることがある（生物環境科学：第7回が12/17（木）、第8回が12/14（月））。授業のない曜日・期間外の日付は、シラバスの書き間違いか古い年の写しとみて使わない。
   - 検算（2026年度の本番のシラバス）：実施日が書かれた回831件のうち、この数え方と同じ日が669件。違う約160件は、シラバス自体の入れ替え（約76件。書かれた日を使うので合う）と、その授業のない日が書かれたもの。授業の形は、Qで週2日・1コマずつ（840科目）、Qで週1日・2限続き（610）、Qで週2日・2限続き（89）、前学期・後学期で週1回（84）など。
+  - **確定・日を直す・消す**（2026-12-11 利用者と合意）：日の詳細の「試験の目安」に3つのボタンを出す。
+    - 「この日で確定」：その授業の「授業の予定」（中間テスト・期末テスト）を、目安の日・時限の時刻・教室で作る。どちらにするかは、目安の名前に中間・期末があればそれ、なければ授業計画の後半なら期末。予定に目安の回（`exam_lesson`）を持たせる
+    - 「日を直す」：同じ値が入った予定のフォームを開き、日や時刻を直して保存する。予定には目安の回を持たせる
+    - 「目安を消す」：「試験はない」として `exam_hint_dismissals` に残す。そのコースを選んでいる全員に効き、日の詳細には「消しました」として残して誰でも「元に戻す」ができる（`POST`/`DELETE /api/calendar/exam-hints/dismiss`）。月の表の「試験?」・週の一覧には出さない
+    - 目安を出さなくなる決まり：目安の回を持つ中間・期末の予定があれば、その回だけ。手で入れた中間・期末の予定（目安の回なし）は、前後21日の中で一番近い目安の回だけ（Qは7週しかないので、中間を確定すると期末の目安まで消えないように、その回だけにした）。予定を消せば目安は戻る
   - 出さないもの：集中講義・曜日や時限のない授業・土曜の授業（コマを並べられない）、試験期間に行う期末試験（授業の回の外で日が分からない）、小テストだけの授業。
 - API：`GET/POST /api/calendar/events`・`PUT/DELETE /api/calendar/events/{id}`・`POST /api/calendar/events/{id}/leave`・`GET /api/calendar/people`。`GET /api/calendar` の日ごとに `items`（予定）、授業ごとに `exam_hint`
 

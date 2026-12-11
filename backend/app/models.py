@@ -823,6 +823,8 @@ class CalendarEvent(Base):
     tag: Mapped[str | None] = mapped_column(String(8))
     # コースの休講で、どの時限か（無ければその日のそのコースの授業すべて）
     period_no: Mapped[int | None] = mapped_column(Integer)
+    # シラバスの試験の目安から確定した中間・期末で、その目安の回（第何回）。その回の目安を出さなくなる
+    exam_lesson: Mapped[int | None] = mapped_column(Integer)
     title: Mapped[str] = mapped_column(String(60), nullable=False)
     day: Mapped[date] = mapped_column(Date, nullable=False, index=True)
     # "HH:MM"。start_time が無ければ終日
@@ -849,6 +851,19 @@ class CalendarEventMember(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True, index=True)
     created_at: Mapped[datetime] = mapped_column(UtcDateTime, nullable=False, default=utcnow)
     notified_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+
+
+class ExamHintDismissal(Base):
+    """シラバスの試験の目安を「試験はない」として消した回。そのコースを選んでいる全員に効く（誰でも元に戻せる）。
+
+    消した人の名前は画面に出さない。"""
+
+    __tablename__ = "exam_hint_dismissals"
+
+    course_id: Mapped[int] = mapped_column(ForeignKey("courses.id", ondelete="CASCADE"), primary_key=True)
+    lesson_no: Mapped[int] = mapped_column(Integer, primary_key=True)
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, nullable=False, default=utcnow)
 
 
 ALL_TABLES = (
@@ -883,4 +898,5 @@ ALL_TABLES = (
     "portal_messages",
     "calendar_events",
     "calendar_event_members",
+    "exam_hint_dismissals",
 )

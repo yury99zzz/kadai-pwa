@@ -22,10 +22,20 @@ from ..academic_calendar import (
     days_between,
 )
 from ..db import get_db
-from ..models import AcademicDay, Assignment, CalendarEvent, Course, SyllabusCourse, User, UserAssignmentState, UserCourse
+from ..models import (
+    AcademicDay,
+    Assignment,
+    CalendarEvent,
+    Course,
+    ExamHintDismissal,
+    SyllabusCourse,
+    User,
+    UserAssignmentState,
+    UserCourse,
+)
 from ..portal_overlay import WEEKDAY_CHARS, is_certain, load_notices, makeups_on, override_for
 from ..exam_schedule import course_slots, exam_slots
-from ..syllabus_exams import ExamPlan, exam_plan
+from ..syllabus_exams import ExamLesson, ExamPlan, exam_plan
 from ..terms import JST, Period, course_term, load_periods
 from ..timetable import PERIOD_TIMES, WEEKDAYS, course_code_from_canvas
 from ..timetable_lookup import rows_for_courses
@@ -54,8 +64,13 @@ class CalendarClassOut(BaseModel):
     status: Literal["normal", "cancelled", "makeup"] = "normal"
     room_changed: bool = False
     note: str | None = None
-    # シラバスの授業計画で試験らしい回（例：「第7回 中間試験」）。目安
+    # シラバスの授業計画で試験らしい回（例：「第7回 中間試験」）。目安。中間・期末の予定でその回が確定していれば出さない
     exam_hint: str | None = None
+    # 目安の回（第何回）と、確定する時の予定の種類（midterm / final）
+    exam_lesson: int | None = None
+    exam_tag: Literal["midterm", "final"] | None = None
+    # 「試験はない」として消された目安（元に戻せるように、画面の日の詳細にだけ出す）
+    exam_dismissed: bool = False
 
 
 class CalendarDeadlineOut(BaseModel):
@@ -128,6 +143,7 @@ def _deadlines(db: Session, user: User, start: date, end: date) -> dict[date, li
     return out
 
 
+# 目安から確定したのでない中間・期末の予定（手で入れたもの）は、前後この日数の中で一番近い目安の回を確定したとみる
 EXAM_OVERRIDE_DAYS = 21
 
 
@@ -154,11 +170,11 @@ _TERM_QUARTERS: dict[str, tuple[int, ...]] = {"前": (1, 2), "後": (3, 4), "通
 
 def _exam_cells(
     db: Session, courses: list[Course], plans: dict[tuple[int | None, str], ExamPlan], periods: list[Period]
-) -> dict[int, dict[tuple[date, int], str]]:
-    """コース ID → {(日, 時限): 「第7回 授業内試験」}。シラバスの試験の回を、その授業のコマに当てる（app/exam_schedule.py）。
+) -> dict[int, dict[tuple[date, int], tuple[ExamLesson, str]]]:
+    """コース ID → {(日, 時限): (試験の回, 確定する時の予定の種類)}。シラバスの試験の回を、その授業のコマに当てる（app/exam_schedule.py）。
 
     集中講義・曜日や時限のない行・土曜の行がある授業は、コマを並べられないので出さない。"""
-    out: dict[int, dict[tuple[date, int], str]] = {}
+    out: dict[int, dict[tuple[date, int], tuple[ExamLesson, str]]] = {}
     days_cache: dict[tuple[int, tuple[int, ...]], list | None] = {}
     for c, rows in rows_for_courses(db, courses).items():
         groups: dict[tuple[int, str, tuple[int, ...]], dict[int, set[int]]] = {}
@@ -171,7 +187,7 @@ def _exam_cells(
             groups.setdefault((r.year, r.code, qs), {}).setdefault(WEEKDAYS.index(r.weekday), set()).add(r.period_no)
         if not ok:
             continue
-        cells: dict[tuple[date, int], str] = {}
+        cells: dict[tuple[date, int], tuple[ExamLesson, str]] = {}
         for (year, code, qs), by_weekday in groups.items():
             plan = plans.get((year, code))
             if not plan:
@@ -187,11 +203,85 @@ def _exam_cells(
             days = days_cache[key]
             if days is None:
                 continue
-            for s, text in exam_slots(plan, course_slots(days, by_weekday)).items():
-                cells.setdefault((s.day, s.period), text)
+            for s, ex in exam_slots(plan, course_slots(days, by_weekday)).items():
+                cells.setdefault((s.day, s.period), (ex, ex.tag(plan.total)))
         if cells:
             out[c] = cells
     return out
+
+
+def _exam_hint_state(
+    db: Session, exam_cells: dict[int, dict[tuple[date, int], tuple[ExamLesson, str]]]
+) -> tuple[set[tuple[int, int]], set[tuple[int, int]]]:
+    """(確定した目安の回, 「試験はない」と消された目安の回)。どちらも (コース ID, 回)。
+
+    確定：目安から確定・直した中間・期末の予定はその回。手で入れた中間・期末は、前後21日の中で一番近い目安の回。"""
+    if not exam_cells:
+        return set(), set()
+    ids = list(exam_cells)
+    lesson_days: dict[int, dict[int, date]] = {}
+    for cid, cells in exam_cells.items():
+        days = lesson_days.setdefault(cid, {})
+        for (d, _p), (ex, _tag) in cells.items():
+            days[ex.no] = min(d, days.get(ex.no, d))
+    confirmed: set[tuple[int, int]] = set()
+    for cid, lesson, d in db.execute(
+        select(CalendarEvent.course_id, CalendarEvent.exam_lesson, CalendarEvent.day).where(
+            CalendarEvent.kind == "course",
+            CalendarEvent.tag.in_(("midterm", "final")),
+            CalendarEvent.course_id.in_(ids),
+        )
+    ).all():
+        if lesson is not None:
+            confirmed.add((cid, lesson))
+            continue
+        near = min(
+            ((abs((ld - d).days), n) for n, ld in lesson_days.get(cid, {}).items() if abs((ld - d).days) <= EXAM_OVERRIDE_DAYS),
+            default=None,
+        )
+        if near is not None:
+            confirmed.add((cid, near[1]))
+    dismissed = {
+        (cid, n)
+        for cid, n in db.execute(
+            select(ExamHintDismissal.course_id, ExamHintDismissal.lesson_no).where(ExamHintDismissal.course_id.in_(ids))
+        ).all()
+    }
+    return confirmed, dismissed
+
+
+class ExamHintIn(BaseModel):
+    course_id: int
+    lesson: int = Field(ge=1, le=60)
+
+
+@router.post("/calendar/exam-hints/dismiss", status_code=status.HTTP_204_NO_CONTENT, response_class=Response)
+def dismiss_exam_hint(body: ExamHintIn, db: Session = Depends(get_db), user: User = Depends(get_current_user)) -> Response:
+    """シラバスの試験の目安を「試験はない」として消す。そのコースを選んでいる全員に効く。"""
+    if body.course_id not in my_course_ids(db, user):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "選んでいるコースから選んでください")
+    if db.get(ExamHintDismissal, (body.course_id, body.lesson)) is None:
+        db.add(
+            ExamHintDismissal(
+                course_id=body.course_id, lesson_no=body.lesson, created_by=user.id, created_at=datetime.now(timezone.utc)
+            )
+        )
+        db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.delete("/calendar/exam-hints/dismiss", status_code=status.HTTP_204_NO_CONTENT, response_class=Response)
+def restore_exam_hint(
+    course_id: int, lesson: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)
+) -> Response:
+    """消した目安を元に戻す。そのコースを選んでいる人なら誰でも。"""
+    if course_id not in my_course_ids(db, user):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "選んでいるコースから選んでください")
+    row = db.get(ExamHintDismissal, (course_id, lesson))
+    if row is not None:
+        db.delete(row)
+        db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get("/calendar", response_model=list[CalendarDayOut])
@@ -231,20 +321,7 @@ def calendar(
             member_cancels.setdefault((e.course_id, e.day), []).append(e.period_no)
     plans = _exam_plans(db, courses)
     exam_cells = _exam_cells(db, courses, plans, periods) if plans else {}
-    exam_days: dict[int, list[date]] = {}
-    if exam_cells:
-        ids = my_course_ids(db, user)
-        span = timedelta(days=EXAM_OVERRIDE_DAYS)
-        for cid, d in db.execute(
-            select(CalendarEvent.course_id, CalendarEvent.day).where(
-                CalendarEvent.kind == "course",
-                CalendarEvent.tag.in_(("midterm", "final")),
-                CalendarEvent.course_id.in_(ids),
-                CalendarEvent.day >= start - span,
-                CalendarEvent.day <= end + span,
-            )
-        ).all():
-            exam_days.setdefault(cid, []).append(d)
+    confirmed, dismissed = _exam_hint_state(db, exam_cells)
 
     out: list[CalendarDayOut] = []
     for info in days_between(start, end, periods, entries):
@@ -271,9 +348,9 @@ def calendar(
                     if not cancelled and marks and (None in marks or pi + 1 in marks):
                         cancelled = True
                         note = "休講（メンバーが入れた予定）"
-                    hint = None
-                    if not any(abs((d - info.day).days) <= EXAM_OVERRIDE_DAYS for d in exam_days.get(c.course_id, [])):
-                        hint = exam_cells.get(c.course_id, {}).get((info.day, pi + 1))
+                    hint = exam_cells.get(c.course_id, {}).get((info.day, pi + 1))
+                    if hint is not None and (c.course_id, hint[0].no) in confirmed:
+                        hint = None
                     classes.append(
                         CalendarClassOut(
                             course_id=c.course_id,
@@ -289,7 +366,10 @@ def calendar(
                             status="cancelled" if cancelled else "normal",
                             room_changed=ov.rooms is not None,
                             note=note,
-                            exam_hint=hint,
+                            exam_hint=hint[0].text if hint else None,
+                            exam_lesson=hint[0].no if hint else None,
+                            exam_tag=hint[1] if hint else None,
+                            exam_dismissed=hint is not None and (c.course_id, hint[0].no) in dismissed,
                         )
                     )
         # 補講（授業のない日・土曜にもある）

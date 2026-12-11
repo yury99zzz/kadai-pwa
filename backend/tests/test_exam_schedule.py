@@ -9,7 +9,8 @@ import json
 from datetime import date, timedelta
 
 from app.academic_calendar import STATUS_CLASS, STATUS_NO_CLASS, DayInfo
-from app.exam_schedule import Slot, course_slots, exam_slots
+from app.exam_schedule import Slot, course_slots
+from app.exam_schedule import exam_slots as _exam_slots
 from app.syllabus_exams import ExamLesson, ExamPlan, exam_label, exam_plan, quiz_counts_as_exam
 
 
@@ -23,6 +24,10 @@ def _days(start: date, weeks: int, no_class: set[date] = frozenset()) -> list[Da
         cls = d not in no_class
         out.append(DayInfo(d, None, STATUS_CLASS if cls else STATUS_NO_CLASS, d.weekday() if cls else None))
     return out
+
+
+def exam_slots(plan: ExamPlan, slots: list[Slot]) -> dict[Slot, str]:
+    return {s: ex.text for s, ex in _exam_slots(plan, slots).items()}
 
 
 def _plan(*lessons: ExamLesson, total: int = 14) -> ExamPlan:

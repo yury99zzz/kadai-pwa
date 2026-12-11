@@ -83,8 +83,13 @@ export type CalendarClass = {
   status: 'normal' | 'cancelled' | 'makeup'
   room_changed: boolean
   note: string | null
-  // シラバスの授業計画で試験らしい回（例：「第7回 中間試験」）。目安
+  // シラバスの授業計画で試験らしい回（例：「第7回 中間試験」）。目安。確定した回には出ない
   exam_hint?: string | null
+  // 目安の回と、確定する時の予定の種類
+  exam_lesson?: number | null
+  exam_tag?: 'midterm' | 'final' | null
+  // 「試験はない」として消された目安（日の詳細で元に戻せる）
+  exam_dismissed?: boolean
 }
 
 export type EventKind = 'personal' | 'members' | 'course'
@@ -110,6 +115,8 @@ export type CalendarEvent = {
   course_name: string | null
   tag: EventTag | null
   period_no: number | null
+  // シラバスの試験の目安から確定した時、その目安の回
+  exam_lesson?: number | null
 }
 
 export type EventInput = {
@@ -124,6 +131,7 @@ export type EventInput = {
   course_id: number | null
   tag: EventTag | null
   period_no: number | null
+  exam_lesson?: number | null
 }
 
 export type CalendarDeadline = {
@@ -698,6 +706,13 @@ export const api = {
     request<CalendarEvent>(`/api/calendar/events/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
   deleteEvent: (id: number) => request<void>(`/api/calendar/events/${id}`, { method: 'DELETE' }),
   leaveEvent: (id: number) => request<void>(`/api/calendar/events/${id}/leave`, { method: 'POST' }),
+  dismissExamHint: (courseId: number, lesson: number) =>
+    request<void>('/api/calendar/exam-hints/dismiss', {
+      method: 'POST',
+      body: JSON.stringify({ course_id: courseId, lesson }),
+    }),
+  restoreExamHint: (courseId: number, lesson: number) =>
+    request<void>(`/api/calendar/exam-hints/dismiss?course_id=${courseId}&lesson=${lesson}`, { method: 'DELETE' }),
   portalMessages: () => request<PortalMessage[]>('/api/portal/messages'),
   portalMessage: (id: number) => request<PortalMessageDetail>(`/api/portal/messages/${id}`),
   portalFileUrl: (id: number, index: number) => `/api/portal/messages/${id}/files/${index}`,

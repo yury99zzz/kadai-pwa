@@ -1960,6 +1960,52 @@ h2.section {
   color: var(--yellow);
 }
 
+/* 「日を直す」で開いたフォームまで動かす時、上に残る見出しの下に出す */
+.ev-form-wrap {
+  scroll-margin-top: 72px;
+}
+
+/* 日の詳細：シラバスの試験の目安（確定・日を直す・消す）。左にタグの柱、下にボタン */
+.exam-hint {
+  display: grid;
+  grid-template-columns: 62px 1fr;
+  gap: 8px 12px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+.exam-hint .cal-tag {
+  justify-content: center;
+  margin: 1px 0 0;
+}
+.exam-hint-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.exam-hint-text small {
+  color: var(--yellow);
+  font-size: 13px;
+}
+.exam-hint.dismissed .exam-hint-text,
+.exam-hint.dismissed .exam-hint-text small {
+  color: var(--muted);
+}
+.exam-hint.dismissed .cal-tag {
+  opacity: 0.5;
+}
+.exam-hint-actions {
+  grid-column: 2;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.exam-hint-note {
+  margin: 8px 0 0;
+  font-size: 13px;
+}
+
 /* 課題の詳細 */
 .detail-title {
   font-size: 18px;

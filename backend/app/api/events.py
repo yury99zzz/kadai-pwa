@@ -42,6 +42,8 @@ class EventIn(BaseModel):
     course_id: int | None = None
     tag: Literal["midterm", "final", "cancel", "other"] | None = None
     period_no: int | None = Field(default=None, ge=1, le=7)
+    # シラバスの試験の目安から確定・直した中間・期末の時、その目安の回
+    exam_lesson: int | None = Field(default=None, ge=1, le=60)
 
     @model_validator(mode="after")
     def _check(self) -> "EventIn":
@@ -65,10 +67,13 @@ class EventIn(BaseModel):
                 self.title = TAG_TITLES[self.tag]
             if self.tag != "cancel":
                 self.period_no = None
+            if self.tag not in ("midterm", "final"):
+                self.exam_lesson = None
         else:
             self.course_id = None
             self.tag = None
             self.period_no = None
+            self.exam_lesson = None
         if self.kind == "members":
             self.member_ids = sorted(set(self.member_ids))
             if not self.member_ids:
@@ -102,6 +107,7 @@ class EventOut(BaseModel):
     course_name: str | None = None
     tag: str | None = None
     period_no: int | None = None
+    exam_lesson: int | None = None
 
 
 def my_course_ids(db: Session, user: User) -> set[int]:
@@ -169,6 +175,7 @@ def events_out(db: Session, user: User, events: list[CalendarEvent]) -> list[Eve
             o.course_name = course_names.get(e.course_id or 0)
             o.tag = e.tag
             o.period_no = e.period_no
+            o.exam_lesson = e.exam_lesson
         out.append(o)
     return out
 
@@ -209,6 +216,7 @@ def _apply(e: CalendarEvent, body: EventIn) -> None:
     e.course_id = body.course_id
     e.tag = body.tag
     e.period_no = body.period_no
+    e.exam_lesson = body.exam_lesson
 
 
 @router.get("/people", response_model=list[PersonOut])
