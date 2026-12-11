@@ -42,7 +42,8 @@ export default defineConfig({
         // API は絶対にキャッシュしない
         globPatterns: ['**/*.{js,css,html,png,svg,woff2}'],
         // PDF を描くライブラリは大きいので、最初の読み込みで先にキャッシュしない（開いた時に読む）
-        globIgnores: ['**/pdfjs-*.js', '**/pdf.worker*.js'],
+        // 席決めページ（/seat/）はアプリとは別。古い版が残らないよう常にネットから読む
+        globIgnores: ['**/pdfjs-*.js', '**/pdf.worker*.js', 'seat/**'],
       },
       devOptions: { enabled: false },
     }),
