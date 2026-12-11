@@ -24,9 +24,11 @@ from ..academic_calendar import (
 from ..db import get_db
 from ..models import AcademicDay, Assignment, CalendarEvent, Course, SyllabusCourse, User, UserAssignmentState, UserCourse
 from ..portal_overlay import WEEKDAY_CHARS, is_certain, load_notices, makeups_on, override_for
+from ..exam_schedule import course_slots, exam_slots
 from ..syllabus_exams import ExamPlan, exam_plan
-from ..terms import JST, course_term, load_periods
-from ..timetable import PERIOD_TIMES, course_code_from_canvas
+from ..terms import JST, Period, course_term, load_periods
+from ..timetable import PERIOD_TIMES, WEEKDAYS, course_code_from_canvas
+from ..timetable_lookup import rows_for_courses
 from .deps import get_current_user, require_admin
 from .events import EventOut, events_out, my_course_ids, visible_events
 from .timetable import Cells, my_courses, quarter_cells
@@ -130,39 +132,66 @@ EXAM_OVERRIDE_DAYS = 21
 
 
 def _exam_plans(db: Session, courses: list[Course]) -> dict[tuple[int | None, str], ExamPlan]:
-    """(年度, 講義コード) → 試験の回（日付の分かる回と、回の番号だけの回）。シラバスの授業計画から。"""
+    """(年度, 講義コード) → 試験の回。シラバスの授業計画（と、小テストを試験とする評価の欄）から。"""
     codes = {course_code_from_canvas(c.course_code) for c in courses} - {None}
     if not codes:
         return {}
     out: dict[tuple[int | None, str], ExamPlan] = {}
-    for year, code, plan in db.execute(
-        select(SyllabusCourse.year, SyllabusCourse.code, SyllabusCourse.plan_json).where(SyllabusCourse.code.in_(codes))
+    for year, code, plan, grading in db.execute(
+        select(SyllabusCourse.year, SyllabusCourse.code, SyllabusCourse.plan_json, SyllabusCourse.grading).where(
+            SyllabusCourse.code.in_(codes)
+        )
     ).all():
-        exams = exam_plan(plan, year)
+        exams = exam_plan(plan, year, grading)
         if exams:
             out[(year, code)] = exams
     return out
 
 
-def _exam_hint(
-    plans: dict[tuple[int | None, str], ExamPlan],
-    year: int | None,
-    code: str | None,
-    lessons: tuple[int, ...],
-    day: date,
-) -> str | None:
-    """その日のその授業の、シラバスからの試験の目安。実施日が書いてある回はその日だけに出す。"""
-    if not code:
-        return None
-    exams = plans.get((year, code))
-    if exams is None:
-        return None
-    if day in exams.by_date:
-        return exams.by_date[day]
-    for n in lessons:
-        if n in exams.by_no:
-            return exams.by_no[n]
-    return None
+# 学期 → その学期のQ
+_TERM_QUARTERS: dict[str, tuple[int, ...]] = {"前": (1, 2), "後": (3, 4), "通年": (1, 2, 3, 4)}
+
+
+def _exam_cells(
+    db: Session, courses: list[Course], plans: dict[tuple[int | None, str], ExamPlan], periods: list[Period]
+) -> dict[int, dict[tuple[date, int], str]]:
+    """コース ID → {(日, 時限): 「第7回 授業内試験」}。シラバスの試験の回を、その授業のコマに当てる（app/exam_schedule.py）。
+
+    集中講義・曜日や時限のない行・土曜の行がある授業は、コマを並べられないので出さない。"""
+    out: dict[int, dict[tuple[date, int], str]] = {}
+    days_cache: dict[tuple[int, tuple[int, ...]], list | None] = {}
+    for c, rows in rows_for_courses(db, courses).items():
+        groups: dict[tuple[int, str, tuple[int, ...]], dict[int, set[int]]] = {}
+        ok = True
+        for r in rows:
+            qs = (r.quarter,) if r.quarter else _TERM_QUARTERS.get(r.half or "")
+            if r.intensive or qs is None or r.weekday not in WEEKDAYS[:5] or r.period_no not in PERIOD_TIMES:
+                ok = False
+                break
+            groups.setdefault((r.year, r.code, qs), {}).setdefault(WEEKDAYS.index(r.weekday), set()).add(r.period_no)
+        if not ok:
+            continue
+        cells: dict[tuple[date, int], str] = {}
+        for (year, code, qs), by_weekday in groups.items():
+            plan = plans.get((year, code))
+            if not plan:
+                continue
+            key = (year, qs)
+            if key not in days_cache:
+                ps = [p for p in periods if p.year == year and p.quarter in qs]
+                if len(ps) != len(qs):
+                    days_cache[key] = None
+                else:
+                    lo, hi = min(p.start for p in ps), max(p.end for p in ps)
+                    days_cache[key] = days_between(lo, hi, periods, _entries(db, lo, hi))
+            days = days_cache[key]
+            if days is None:
+                continue
+            for s, text in exam_slots(plan, course_slots(days, by_weekday)).items():
+                cells.setdefault((s.day, s.period), text)
+        if cells:
+            out[c] = cells
+    return out
 
 
 @router.get("/calendar", response_model=list[CalendarDayOut])
@@ -201,8 +230,9 @@ def calendar(
         if e.kind == "course" and e.tag == "cancel" and e.course_id is not None:
             member_cancels.setdefault((e.course_id, e.day), []).append(e.period_no)
     plans = _exam_plans(db, courses)
+    exam_cells = _exam_cells(db, courses, plans, periods) if plans else {}
     exam_days: dict[int, list[date]] = {}
-    if plans:
+    if exam_cells:
         ids = my_course_ids(db, user)
         span = timedelta(days=EXAM_OVERRIDE_DAYS)
         for cid, d in db.execute(
@@ -243,13 +273,7 @@ def calendar(
                         note = "休講（メンバーが入れた予定）"
                     hint = None
                     if not any(abs((d - info.day).days) <= EXAM_OVERRIDE_DAYS for d in exam_days.get(c.course_id, [])):
-                        hint = _exam_hint(
-                            plans,
-                            c.year,
-                            c.code,
-                            tuple(q_lessons or ()) if per_quarter else ((h_lesson,) if h_lesson else ()),
-                            info.day,
-                        )
+                        hint = exam_cells.get(c.course_id, {}).get((info.day, pi + 1))
                     classes.append(
                         CalendarClassOut(
                             course_id=c.course_id,

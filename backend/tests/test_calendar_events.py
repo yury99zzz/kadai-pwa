@@ -197,17 +197,20 @@ def test_exam_label_reads_only_the_lesson_content() -> None:
     assert exam_lessons(json.dumps([{"no": "第７回", "body": "【授業内容】中間試験"}, {"no": "第8回", "body": "【授業内容】まとめ"}])) == {7: "中間試験"}
 
 
-def test_exam_plan_uses_the_written_date() -> None:
-    # 生物環境科学（4Q 月1・木1）：第7回が12月17日、第8回が12月14日と、回の順と日付の順が入れ替わっている
+def test_exam_plan_keeps_the_written_date() -> None:
     plan = [
         {"no": "第７回", "body": "実施方法：（100分）対面　　12月17日\n授業内容：授業内試験（到達度確認1）［１回-６回の範囲］およびその解説"},
         {"no": "第８回", "body": "実施方法：（100分）対面　　12月14日\n授業内容：遺伝の法則"},
-        {"no": "第１４回", "body": "実施方法：（100分）対面　　１月２５日\n授業内容：授業内試験（到達度確認２）［８回-１３回の範囲］およびその解説"},
+        {"no": "第１４回", "body": "実施方法：（100分）対面　　１月２５日\n授業内容：授業内試験（到達度確認２）"},
         {"no": "第15回", "body": "【授業内容】期末試験"},
     ]
     p = exam_plan(json.dumps(plan, ensure_ascii=False), 2026)
-    assert p.by_date == {date(2026, 12, 17): "第7回 授業内試験", date(2027, 1, 25): "第14回 授業内試験"}
-    assert p.by_no == {15: "第15回 期末試験"}
+    assert p.total == 15
+    assert [(x.no, x.label, x.written) for x in p.lessons] == [
+        (7, "授業内試験", date(2026, 12, 17)),
+        (14, "授業内試験", date(2027, 1, 25)),
+        (15, "期末試験", None),
+    ]
     assert lesson_date("【授業内容】期末試験", 2026) is None
     assert lesson_date("2月30日", 2026) is None
 
