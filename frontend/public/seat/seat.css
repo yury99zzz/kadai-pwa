@@ -1,0 +1,54 @@
+/*
+VOICE: 宴会の幹事が回す、にぎやかで迷わない進行表
+IDEA: 座敷の席札と店の提灯。番号札がひとつずつ名前で埋まる
+PICTURE: 席の盤面。決まった札は提灯の赤に反転して名前が入る
+COLOUR and TYPE: 白い紙・墨・提灯の赤 / 端末の太い和文ゴシック
+LAYOUT: 上に盤面、下に自分の番号選びとレディボタン。1列で親指が届く
+*/
+:root{color-scheme:light dark;--bg:#fbfaf7;--card:#fff;--ink:#1b1614;--mute:#6f6560;--line:#e6dfd8;--red:#c4161c;--redink:#fff;--soft:#fdeceb;--ok:#1d7a46}
+@media (prefers-color-scheme:dark){:root{--bg:#16110f;--card:#221b18;--ink:#f3ece6;--mute:#b3a69e;--line:#3a302b;--red:#ff5a4e;--redink:#1a0d0b;--soft:#3a1c19;--ok:#5fd08f}}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Hiragino Sans","Hiragino Kaku Gothic ProN","Noto Sans JP","Yu Gothic UI",Meiryo,system-ui,sans-serif;overflow-x:clip}
+.wrap{max-width:760px;margin:0 auto;padding:calc(18px + env(safe-area-inset-top)) max(4vw,14px) calc(40px + env(safe-area-inset-bottom))}
+.top{display:flex;align-items:end;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:12px}
+h1{font-size:28px;line-height:1.05;font-weight:900;margin:0}
+h2{font-size:19px;line-height:1.3;font-weight:900;margin:0 0 6px}
+.round{font-weight:900;color:var(--red)}
+.mute{color:var(--mute);font-size:14px}
+.err{background:var(--soft);color:var(--red);font-weight:700;padding:10px 12px;border-radius:10px}
+button{font:inherit;color:inherit;cursor:pointer;border:0;background:none}
+button:focus-visible,input:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+button:disabled{opacity:.4;cursor:default}
+.panel{background:var(--card);border:1.5px solid var(--line);border-radius:16px;padding:16px;margin-bottom:14px}
+label{display:block;font-weight:700;margin:12px 0 4px}
+input{font:inherit;font-size:16px;color:var(--ink);background:var(--bg);border:1.5px solid var(--line);border-radius:10px;padding:10px 12px;height:46px;width:100%}
+input[type=number]{width:120px}
+.big{display:block;width:100%;height:54px;margin-top:16px;border-radius:14px;background:var(--red);color:var(--redink);font-weight:900;font-size:18px}
+.big.off{background:var(--ink);color:var(--bg)}
+.small{height:44px;padding:0 14px;border-radius:10px;border:1.5px solid var(--line);background:var(--bg);font-weight:700;white-space:nowrap}
+.share{display:flex;gap:8px;margin-top:8px}
+.people{list-style:none;margin:12px 0 0;padding:0;display:grid;gap:6px}
+.people li{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;font-weight:700}
+.people li small{font-weight:700;color:var(--mute)}
+.people li .ok{color:var(--ok)}
+.tag{font-size:12px;font-weight:700;color:var(--red);margin-left:6px}
+.board{display:grid;grid-template-columns:repeat(auto-fill,minmax(74px,1fr));gap:8px;margin:4px 0 16px}
+.seat{aspect-ratio:1/1.05;background:var(--card);border:1.5px solid var(--line);border-radius:12px;display:grid;place-items:center;align-content:center;gap:2px;padding:6px;text-align:center}
+.seat b{font-size:26px;line-height:1;font-weight:900;font-style:italic}
+.seat span{font-size:12px;font-weight:700;line-height:1.2;overflow-wrap:anywhere}
+.seat.on{background:var(--red);border-color:var(--red);color:var(--redink)}
+.seat.mine{outline:3px solid var(--ink);outline-offset:2px}
+.seat.clash{border-color:var(--red);border-style:dashed;background:var(--soft)}
+.seat.new{animation:pop .5s ease}
+@keyframes pop{0%{transform:scale(.8)}60%{transform:scale(1.08)}100%{transform:scale(1)}}
+@media (prefers-reduced-motion:reduce){.seat.new{animation:none}}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.chip{min-width:48px;height:48px;padding:0 8px;border-radius:10px;border:1.5px solid var(--line);background:var(--bg);font-weight:900;font-size:18px}
+.chip.sel{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.result p{margin:4px 0}.hit{color:var(--ok);font-weight:700}.miss{color:var(--red);font-weight:700}
+.picks{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:14px;margin-top:6px}
+.final{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;font-size:17px;margin-top:8px}
+.final b{color:var(--red);text-align:right;font-weight:900}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:12px}
+.foot{margin-top:24px;text-align:center}

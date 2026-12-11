@@ -6,6 +6,9 @@ import App from './App'
 import './styles.css'
 import { setupAutoUpdate } from './update'
 
+// 席決めページは /seat/ の静的ファイル。末尾の / なしで来た時はアプリではなくそちらへ
+if (location.pathname === '/seat') location.replace('/seat/' + location.hash)
+
 setupAutoUpdate()
 
 createRoot(document.getElementById('root')!).render(
