@@ -1,175 +1,158 @@
 """席決めゲーム（spec「席決めページ」）。"""
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
-
 import pytest
 from fastapi.testclient import TestClient
 
 from app import seat_game
-from app.seat_game import SeatError, SeatStore, judge
-
-NOW = datetime(2026, 12, 11, 10, tzinfo=timezone.utc)
+from app.seat_game import ROSTER, SeatError, SeatGame, judge
 
 
 def test_judge_confirms_unique_picks_and_collects_clashes():
-    confirmed, clashes = judge({"a": 1, "b": 2, "c": 2, "d": 5, "e": 2})
-    assert confirmed == {"a": 1, "d": 5}
-    assert clashes == {2: ["b", "c", "e"]}
+    confirmed, clashes = judge({0: 1, 1: 2, 2: 2, 3: 5, 4: 2})
+    assert confirmed == {0: 1, 3: 5}
+    assert clashes == {2: [1, 2, 4]}
     assert judge({}) == ({}, {})
 
 
-def make(n=3, seats=None):
-    s = SeatStore()
-    room, host = s.create(seats or n, "幹事", now=NOW)
-    others = [s.join(room.code, f"人{i}", now=NOW)[1] for i in range(n - 1)]
-    return s, room, [host, *others]
+def test_roster_is_the_13_fixed_members():
+    g = SeatGame()
+    assert len(ROSTER) == 13 and g.seats == 13
+    v = g.view()
+    assert [p["name"] for p in v["players"]][:3] == ["そういち", "はるき", "きいち"]
+    assert v["me"] is None and v["free"] == list(range(1, 14))
 
 
-def test_round_waits_for_everyone_then_judges_and_hides_picks_until_then():
-    s, room, (a, b, c) = make(3)
-    s.start(room.code, a.token, now=NOW)
-    s.pick(room.code, a.token, 1, True, now=NOW)
-    s.pick(room.code, b.token, 1, True, now=NOW)
-    v = s.view(room.code, c.token, now=NOW)
-    assert v["round"] == 1 and v["last_result"] is None
-    assert [p["ready"] for p in v["players"]] == [True, True, False]
-    assert "pick" not in v["players"][0]  # 他人の選んだ番号はレディ前に見えない
-    s.pick(room.code, c.token, 3, True, now=NOW)
-    v = s.view(room.code, c.token, now=NOW)
-    assert v["round"] == 2 and v["me"]["seat"] == 3
-    clash = v["last_result"]["clashes"]
-    assert len(clash) == 1 and clash[0]["seat"] == 1 and set(clash[0]["names"]) == {"幹事", "人0"}
-    assert {p["name"] for p in v["last_result"]["picks"]} == {"幹事", "人0", "人1"}
-    assert v["free"] == [1, 2]
-    # 残りの2人だけで次のターン。かぶらなければ全員決定
-    s.pick(room.code, a.token, 2, True, now=NOW)
-    s.pick(room.code, b.token, 1, True, now=NOW)
-    v = s.view(room.code, a.token, now=NOW)
+def make(names=("あ", "い", "う")):
+    g = SeatGame(list(names))
+    return g, [g.claim(i) for i in range(len(names))]
+
+
+def test_waits_for_everyone_including_people_who_have_not_opened_it_yet():
+    g = SeatGame(["あ", "い", "う"])
+    a, b = g.claim(0), g.claim(1)
+    g.pick(a, 1, True)
+    g.pick(b, 2, True)
+    v = g.view(a)
+    assert v["round"] == 1 and v["last_result"] is None  # 「う」がまだ来ていない
+    assert [p["joined"] for p in v["players"]] == [True, True, False]
+    assert "pick" not in v["players"][1]  # 他人の番号は判定まで見えない
+    c = g.claim(2)
+    g.pick(c, 3, True)
+    assert g.view(c)["phase"] == "done"
+
+
+def test_clash_then_the_clashed_seat_cannot_be_picked_again():
+    g, (a, b, c) = make()
+    g.pick(a, 1, True)
+    g.pick(b, 1, True)
+    g.pick(c, 3, True)
+    v = g.view(a)
+    assert v["round"] == 2 and v["free"] == [1, 2]
+    assert v["last_result"]["clashes"] == [{"seat": 1, "names": ["あ", "い"]}]
+    assert v["me"]["allowed"] == [2] and v["me"]["tried"] == [1]
+    with pytest.raises(SeatError, match="もう選べません"):
+        g.pick(a, 1, False)
+    # 2人とも 2 しか選べない → かぶる → 選べる席がなくなったので記録を消して選び直し
+    g.pick(a, 2, True)
+    g.pick(b, 2, True)
+    v = g.view(a)
+    assert v["round"] == 3 and v["me"]["tried"] == [] and v["me"]["allowed"] == [1, 2]
+    g.pick(a, 1, True)
+    g.pick(b, 2, True)
+    v = g.view(a)
     assert v["phase"] == "done"
-    assert sorted((p["name"], p["seat"]) for p in v["players"]) == [("人0", 1), ("人1", 3), ("幹事", 2)]
+    assert sorted((p["name"], p["seat"]) for p in v["players"]) == [("あ", 1), ("い", 2), ("う", 3)]
 
 
-def test_last_person_gets_the_last_seat_automatically():
-    s, room, (a, b, c) = make(3)
-    s.start(room.code, a.token, now=NOW)
-    for p, seat in ((a, 1), (b, 2), (c, 2)):
-        s.pick(room.code, p.token, seat, True, now=NOW)
-    s.pick(room.code, b.token, 2, True, now=NOW)
-    s.pick(room.code, c.token, 3, True, now=NOW)
-    assert s.view(room.code, a.token, now=NOW)["phase"] == "done"
-    # 3人とも 1 を選んで全員かぶり → 2人以上残れば次のターン
-    s2, room2, ps = make(3)
-    s2.start(room2.code, ps[0].token, now=NOW)
-    for p in ps:
-        s2.pick(room2.code, p.token, 1, True, now=NOW)
-    v = s2.view(room2.code, ps[0].token, now=NOW)
-    assert v["round"] == 2 and v["free"] == [1, 2, 3] and v["phase"] == "playing"
-
-
-def test_extra_seats_and_one_remaining_player_with_several_free_seats_keeps_playing():
-    s, room, (a, b) = make(2, seats=4)
-    s.start(room.code, a.token, now=NOW)
-    s.pick(room.code, a.token, 1, True, now=NOW)
-    s.pick(room.code, b.token, 1, True, now=NOW)
-    s.pick(room.code, a.token, 2, True, now=NOW)
-    s.pick(room.code, b.token, 3, True, now=NOW)
-    v = s.view(room.code, a.token, now=NOW)
-    assert v["phase"] == "done" and v["free"] == [1, 4]
+def test_tried_seats_are_per_person():
+    g, (a, b, c, d) = make(("あ", "い", "う", "え"))
+    for t in (a, b, c, d):
+        g.pick(t, 1, True)  # 全員 1 でかぶり
+    g.pick(a, 2, True)
+    g.pick(b, 2, True)
+    g.pick(c, 3, True)
+    g.pick(d, 4, True)
+    v = g.view(a)
+    assert v["free"] == [1, 2] and v["me"]["tried"] == []
+    assert v["me"]["allowed"] == [1, 2]  # 1 も 2 も試した → 記録を消す
+    assert g.view(c)["me"]["seat"] == 3
 
 
 def test_cancel_ready_and_invalid_picks():
-    s, room, (a, b) = make(2)
-    s.start(room.code, a.token, now=NOW)
-    s.pick(room.code, a.token, 1, True, now=NOW)
-    s.pick(room.code, a.token, 1, False, now=NOW)  # レディの取り消し
-    s.pick(room.code, b.token, 2, True, now=NOW)
-    assert s.view(room.code, a.token, now=NOW)["round"] == 1
+    g, (a, b) = make(("あ", "い"))
+    g.pick(a, 1, True)
+    g.pick(a, 1, False)  # レディの取り消し
+    g.pick(b, 2, True)
+    assert g.view(a)["round"] == 1
     with pytest.raises(SeatError):
-        s.pick(room.code, a.token, 9, True, now=NOW)
+        g.pick(a, 9, True)
     with pytest.raises(SeatError):
-        s.pick(room.code, a.token, "1", True, now=NOW)
-    s.pick(room.code, a.token, None, True, now=NOW)  # 番号なしではレディにならない
-    assert s.view(room.code, a.token, now=NOW)["me"]["ready"] is False
-
-
-def test_permissions_capacity_and_joining_rules():
-    s, room, (a, b) = make(2)
-    with pytest.raises(SeatError):
-        s.join(room.code, "3人目", now=NOW)  # 席の数まで
-    with pytest.raises(SeatError):
-        s.start(room.code, b.token, now=NOW)  # 開始は作った人だけ
-    with pytest.raises(SeatError):
-        s.view(room.code, "wrong", now=NOW)
-    with pytest.raises(SeatError):
-        s.create(1, "x", now=NOW)
-    with pytest.raises(SeatError):
-        s.create(13, "   ", now=NOW)
-    s.start(room.code, a.token, now=NOW)
-    with pytest.raises(SeatError):
-        s.join(room.code, "遅刻", now=NOW)
-
-
-def test_host_can_remove_a_stalled_player_and_the_round_then_judges():
-    s, room, (a, b, c) = make(3)
-    s.start(room.code, a.token, now=NOW)
-    s.pick(room.code, a.token, 1, True, now=NOW)
-    s.pick(room.code, b.token, 2, True, now=NOW)
-    with pytest.raises(SeatError):
-        s.kick(room.code, b.token, c.id, now=NOW)
-    s.kick(room.code, a.token, c.id, now=NOW)
-    v = s.view(room.code, a.token, now=NOW)
-    assert v["phase"] == "done" and len(v["players"]) == 2
-
-
-def test_reset_and_expiry():
-    s, room, (a, b) = make(2)
-    s.start(room.code, a.token, now=NOW)
-    s.reset(room.code, a.token, now=NOW)
-    assert s.view(room.code, b.token, now=NOW)["phase"] == "lobby"
+        g.pick(a, "1", True)
+    g.pick(a, None, True)  # 番号なしではレディにならない
+    assert g.view(a)["me"]["ready"] is False
     with pytest.raises(SeatError) as e:
-        s.view(room.code, a.token, now=NOW + seat_game.ROOM_TTL + timedelta(minutes=1))
-    assert e.value.status == 404
+        g.pick("wrong", 1, True)
+    assert e.value.status == 403
 
 
-def test_room_limit(monkeypatch):
-    monkeypatch.setattr(seat_game, "MAX_ROOMS", 2)
-    s = SeatStore()
-    s.create(3, "a", now=NOW)
-    s.create(3, "b", now=NOW)
+def test_names_are_claimed_once_and_can_be_taken_over_or_released():
+    g = SeatGame(["あ", "い"])
+    t = g.claim(0)
+    with pytest.raises(SeatError) as e:
+        g.claim(0)
+    assert e.value.status == 409
     with pytest.raises(SeatError):
-        s.create(3, "c", now=NOW)
+        g.claim(5)
+    g.pick(t, 1, False)
+    t2 = g.claim(0, takeover=True)  # 端末を変えた本人
+    with pytest.raises(SeatError):
+        g.pick(t, 1, True)  # 前の端末はもう使えない
+    assert g.view(t2)["me"]["pick"] == 1
+    g.release(t2)
+    assert g.view()["players"][0]["joined"] is False
+    g.claim(0)
+
+
+def test_reset_only_after_done_and_keeps_names():
+    g, (a, b) = make(("あ", "い"))
+    with pytest.raises(SeatError):
+        g.reset(a)
+    g.pick(a, 1, True)
+    g.pick(b, 2, True)
+    assert g.view(a)["phase"] == "done"
+    with pytest.raises(SeatError):
+        g.release(a)  # 席が決まったあとは外せない
+    g.reset(b)
+    v = g.view(a)
+    assert v["phase"] == "playing" and v["round"] == 1 and v["me"]["seat"] is None
+    assert all(p["joined"] for p in v["players"])
 
 
 def test_api_flow_without_login(monkeypatch):
-    from app.main import app
     from app.api import seat as seat_api
-    monkeypatch.setattr(seat_api, "store", SeatStore())
+    from app.main import app
+    monkeypatch.setattr(seat_game, "game", SeatGame(["あ", "い"]))
     seat_api.seat_limiter.reset()
     client = TestClient(app)
-    if True:
-        r = client.post("/api/seat/rooms", json={"seats": 2, "name": "幹事"})
-        assert r.status_code == 200
-        code, host = r.json()["code"], r.json()["token"]
-        guest = client.post(f"/api/seat/rooms/{code.lower()}/join", json={"name": "<b>友</b>"}).json()["token"]
-        h = {"X-Seat-Token": host}
-        assert client.post(f"/api/seat/rooms/{code}/start", headers={"X-Seat-Token": guest}).status_code == 403
-        assert client.post(f"/api/seat/rooms/{code}/start", headers=h).json()["phase"] == "playing"
-        client.post(f"/api/seat/rooms/{code}/pick", headers=h, json={"seat": 1, "ready": True})
-        v = client.post(f"/api/seat/rooms/{code}/pick", headers={"X-Seat-Token": guest}, json={"seat": 2, "ready": True}).json()
-        assert v["phase"] == "done"
-        got = client.get(f"/api/seat/rooms/{code}", headers=h)
-        assert got.headers["cache-control"] == "no-store"
-        assert client.get(f"/api/seat/rooms/{code}").status_code == 403
-        assert client.get("/api/seat/rooms/NOPE99", headers=h).status_code == 404
+    got = client.get("/api/seat/game")
+    assert got.status_code == 200 and got.headers["cache-control"] == "no-store"
+    assert got.json()["me"] is None
+    ta = client.post("/api/seat/claim", json={"player_id": 0}).json()["token"]
+    assert client.post("/api/seat/claim", json={"player_id": 0}).status_code == 409
+    tb = client.post("/api/seat/claim", json={"player_id": 1}).json()["token"]
+    client.post("/api/seat/pick", headers={"X-Seat-Token": ta}, json={"seat": 1, "ready": True})
+    v = client.post("/api/seat/pick", headers={"X-Seat-Token": tb}, json={"seat": 2, "ready": True}).json()
+    assert v["phase"] == "done" and v["me"]["seat"] == 2
+    assert client.post("/api/seat/pick", json={"seat": 1, "ready": True}).status_code == 403
 
 
-def test_api_rate_limits_room_creation(monkeypatch):
-    from app.main import app
+def test_api_rate_limits_claims(monkeypatch):
     from app.api import seat as seat_api
+    from app.main import app
     from app.security import RateLimiter
-    monkeypatch.setattr(seat_api, "store", SeatStore())
+    monkeypatch.setattr(seat_game, "game", SeatGame(["あ", "い", "う"]))
     monkeypatch.setattr(seat_api, "seat_limiter", RateLimiter(max_calls=2, window_sec=60))
     client = TestClient(app)
-    codes = [client.post("/api/seat/rooms", json={"seats": 3, "name": "a"}).status_code for _ in range(3)]
+    codes = [client.post("/api/seat/claim", json={"player_id": i}).status_code for i in range(3)]
     assert codes == [200, 200, 429]

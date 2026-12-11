@@ -1,9 +1,10 @@
 """席決めゲーム（spec「席決めページ」）。ログイン不要・課題アプリのデータとは無関係。
 
-- 部屋の状態はメモリにだけ置く（DB・Canvas・メンバー情報は使わない）。uvicorn はワーカー1つなので1か所で足りる。
-  再起動・デプロイで部屋は消える。
-- 各自が空き席の番号を選んで「レディ」を押し、残っている全員がレディになった瞬間に判定する。
+- メンバー13人で固定の1ゲーム。幹事はいない。各自がページを開いて自分の名前を選ぶ（その端末に紐づく）。
+- 席が未定の人は空き席の番号を選んで「レディ」。残っている全員がレディになった瞬間に判定する。
   1人だけが選んだ席はその人に確定、2人以上が選んだ席は全員やり直し（次のターン）。
+- **一度選んでかぶった席は、その人はもう選べない。** 選べる席がなくなった人だけ、選んだ記録を消して全部の空き席から選び直す。
+- 状態はメモリにだけ置く（DB・Canvas・メンバー情報は使わない）。uvicorn はワーカー1つ。再起動・デプロイで消える。
 - 時刻は引数で渡せる（テスト用）。
 """
 from __future__ import annotations
@@ -12,15 +13,10 @@ import hmac
 import secrets
 import threading
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 
-MAX_ROOMS = 200
-MAX_PLAYERS = 40
-MIN_SEATS, MAX_SEATS = 2, 40
-NAME_MAX = 12
-ROOM_TTL = timedelta(hours=12)
-CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # 見間違えやすい 0/O・1/I を除く
-CODE_LEN = 6
+ROSTER = ["そういち", "はるき", "きいち", "そうじゅ", "たいき", "たけおき", "ゆうと",
+          "りゅうや", "はるた", "こうたろう", "かいと", "れお", "りょうま"]
 
 
 class SeatError(Exception):
@@ -33,32 +29,18 @@ class SeatError(Exception):
 
 @dataclass
 class Player:
-    id: str
+    id: int
     name: str
-    token: str
+    token: str | None = None
     seat: int | None = None
     pick: int | None = None
     ready: bool = False
+    tried: set[int] = field(default_factory=set)
 
 
-@dataclass
-class Room:
-    code: str
-    seats: int
-    host_id: str
-    created_at: datetime
-    updated_at: datetime
-    phase: str = "lobby"  # lobby / playing / done
-    round: int = 0
-    players: dict[str, Player] = field(default_factory=dict)
-    last_result: dict | None = None
-    history: list[dict] = field(default_factory=list)
-    version: int = 0
-
-
-def judge(picks: dict[str, int]) -> tuple[dict[str, int], dict[int, list[str]]]:
+def judge(picks: dict) -> tuple[dict, dict[int, list]]:
     """1ターンの判定。{人: 選んだ席} → (確定 {人: 席}, かぶり {席: [人...]})。"""
-    by_seat: dict[int, list[str]] = {}
+    by_seat: dict[int, list] = {}
     for pid, seat in picks.items():
         by_seat.setdefault(seat, []).append(pid)
     confirmed = {ps[0]: seat for seat, ps in by_seat.items() if len(ps) == 1}
@@ -66,200 +48,156 @@ def judge(picks: dict[str, int]) -> tuple[dict[str, int], dict[int, list[str]]]:
     return confirmed, clashes
 
 
-def clean_name(value) -> str:
-    name = " ".join(str(value or "").split())[:NAME_MAX]
-    if not name:
-        raise SeatError("名前を入れてください")
-    return name
-
-
-class SeatStore:
-    def __init__(self):
-        self.rooms: dict[str, Room] = {}
+class SeatGame:
+    def __init__(self, roster: list[str] | None = None):
+        self.roster = list(roster or ROSTER)
         self.lock = threading.Lock()
+        self._fresh_players()
+        self.updated_at = datetime.now(timezone.utc)
+
+    def _fresh_players(self):
+        self.players = [Player(id=i, name=n) for i, n in enumerate(self.roster)]
+        self.seats = len(self.roster)
+        self.round = 1
+        self.phase = "playing"  # playing / done
+        self.last_result: dict | None = None
+        self.history: list[dict] = []
+        self.version = 0
 
     # ---- 内部 ----
-    def _now(self, now):
-        return now or datetime.now(timezone.utc)
-
-    def _sweep(self, now):
-        for code in [c for c, r in self.rooms.items() if now - r.updated_at > ROOM_TTL]:
-            del self.rooms[code]
-
-    def _room(self, code, now) -> Room:
-        self._sweep(now)
-        room = self.rooms.get(str(code or "").upper())
-        if room is None:
-            raise SeatError("部屋が見つかりません。期限切れか、URLが違う可能性があります", 404)
-        return room
-
-    @staticmethod
-    def _me(room: Room, token) -> Player:
-        for p in room.players.values():
-            if token and hmac.compare_digest(p.token, str(token)):
+    def _me(self, token, *, required=True) -> Player | None:
+        for p in self.players:
+            if token and p.token and hmac.compare_digest(p.token, str(token)):
                 return p
-        raise SeatError("この部屋の参加者として確認できません。もう一度参加してください", 403)
+        if required:
+            raise SeatError("この端末はまだ名前を選んでいません。自分の名前を選んでください", 403)
+        return None
 
-    @staticmethod
-    def _touch(room: Room, now):
-        room.updated_at = now
-        room.version += 1
+    def _touch(self, now):
+        self.updated_at = now
+        self.version += 1
 
-    @staticmethod
-    def _free(room: Room) -> list[int]:
-        taken = {p.seat for p in room.players.values() if p.seat is not None}
-        return [s for s in range(1, room.seats + 1) if s not in taken]
+    def free(self) -> list[int]:
+        taken = {p.seat for p in self.players if p.seat is not None}
+        return [s for s in range(1, self.seats + 1) if s not in taken]
 
-    @staticmethod
-    def _remaining(room: Room) -> list[Player]:
-        return [p for p in room.players.values() if p.seat is None]
+    def allowed(self, p: Player) -> list[int]:
+        """その人が今選べる席。前に選んでかぶった席は除く。1つも残らなければ全部の空き席。"""
+        free = self.free()
+        left = [s for s in free if s not in p.tried]
+        return left or free
 
-    def _new_player(self, room: Room, name) -> Player:
-        if len(room.players) >= min(MAX_PLAYERS, room.seats):
-            raise SeatError("満席です（席の数まで参加できます）", 409)
-        pid = secrets.token_hex(4)
-        while pid in room.players:
-            pid = secrets.token_hex(4)
-        player = Player(id=pid, name=clean_name(name), token=secrets.token_urlsafe(18))
-        room.players[pid] = player
-        return player
+    def _remaining(self) -> list[Player]:
+        return [p for p in self.players if p.seat is None]
 
-    def _maybe_judge(self, room: Room, now):
-        rest = self._remaining(room)
-        if room.phase != "playing" or not rest or not all(p.ready and p.pick is not None for p in rest):
+    def _maybe_judge(self):
+        rest = self._remaining()
+        if self.phase != "playing" or not rest or not all(p.ready and p.pick is not None for p in rest):
             return
         picks = {p.id: p.pick for p in rest}
         confirmed, clashes = judge(picks)
         for pid, seat in confirmed.items():
-            room.players[pid].seat = seat
-        room.last_result = {"round": room.round, "picks": picks, "confirmed": confirmed,
-                            "clashes": {str(k): v for k, v in clashes.items()}}
-        room.history.append({"round": room.round, "confirmed": len(confirmed), "clashes": len(clashes)})
-        for p in room.players.values():
+            self.players[pid].seat = seat
+        for seat, pids in clashes.items():
+            for pid in pids:
+                self.players[pid].tried.add(seat)
+        self.last_result = {"round": self.round, "picks": picks, "confirmed": dict(confirmed),
+                            "clashes": {int(k): v for k, v in clashes.items()}}
+        self.history.append({"round": self.round, "confirmed": len(confirmed), "clashes": len(clashes)})
+        for p in self.players:
             p.pick, p.ready = None, False
-        rest = self._remaining(room)
-        free = self._free(room)
+        rest = self._remaining()
+        free = self.free()
         if not rest:
-            room.phase = "done"
+            self.phase = "done"
         elif len(rest) == 1 and len(free) == 1:
-            # 最後の1人は残りの1席に決まる
             rest[0].seat = free[0]
-            room.last_result["confirmed"][rest[0].id] = free[0]
-            room.phase = "done"
+            self.last_result["confirmed"][rest[0].id] = free[0]
+            self.phase = "done"
         else:
-            room.round += 1
+            # 選べる席がなくなった人は、選んだ記録を消す（行き止まりにしない）
+            for p in rest:
+                if not [s for s in free if s not in p.tried]:
+                    p.tried.clear()
+            self.round += 1
 
     # ---- 操作 ----
-    def create(self, seats, name, *, now=None) -> tuple[Room, Player]:
-        now = self._now(now)
-        if type(seats) is not int or not MIN_SEATS <= seats <= MAX_SEATS:
-            raise SeatError(f"席の数は{MIN_SEATS}〜{MAX_SEATS}にしてください")
+    def claim(self, player_id, takeover=False, *, now=None) -> str:
+        """名前を選んでこの端末に紐づける。takeover=True なら別の端末から取り直す
+        （端末やブラウザを変えた本人のため。前の端末は名前選びに戻る。席・選択はそのまま）。"""
+        now = now or datetime.now(timezone.utc)
         with self.lock:
-            self._sweep(now)
-            if len(self.rooms) >= MAX_ROOMS:
-                raise SeatError("いま部屋が多すぎます。しばらくしてから作ってください", 503)
-            code = "".join(secrets.choice(CODE_ALPHABET) for _ in range(CODE_LEN))
-            while code in self.rooms:
-                code = "".join(secrets.choice(CODE_ALPHABET) for _ in range(CODE_LEN))
-            room = Room(code=code, seats=seats, host_id="", created_at=now, updated_at=now)
-            host = self._new_player(room, name)
-            room.host_id = host.id
-            self.rooms[code] = room
-            return room, host
+            if type(player_id) is not int or not 0 <= player_id < len(self.players):
+                raise SeatError("その名前はありません")
+            p = self.players[player_id]
+            if p.token and not takeover:
+                raise SeatError(f"{p.name}さんは、もう別の端末で参加しています", 409)
+            p.token = secrets.token_urlsafe(18)
+            self._touch(now)
+            return p.token
 
-    def join(self, code, name, *, now=None) -> tuple[Room, Player]:
-        now = self._now(now)
+    def release(self, token, *, now=None):
+        now = now or datetime.now(timezone.utc)
         with self.lock:
-            room = self._room(code, now)
-            if room.phase != "lobby":
-                raise SeatError("もう始まっているので参加できません", 409)
-            player = self._new_player(room, name)
-            self._touch(room, now)
-            return room, player
+            p = self._me(token)
+            if p.seat is not None:
+                raise SeatError("席が決まったあとは、名前を外せません", 409)
+            p.token, p.pick, p.ready = None, None, False
+            self._touch(now)
 
-    def start(self, code, token, *, now=None) -> Room:
-        now = self._now(now)
+    def pick(self, token, seat, ready, *, now=None):
+        now = now or datetime.now(timezone.utc)
         with self.lock:
-            room = self._room(code, now)
-            me = self._me(room, token)
-            if me.id != room.host_id:
-                raise SeatError("開始できるのは部屋を作った人だけです", 403)
-            if room.phase != "lobby":
-                raise SeatError("もう始まっています", 409)
-            if len(room.players) < 2:
-                raise SeatError("2人以上そろってから開始してください")
-            room.phase, room.round = "playing", 1
-            self._touch(room, now)
-            return room
-
-    def pick(self, code, token, seat, ready, *, now=None) -> Room:
-        now = self._now(now)
-        with self.lock:
-            room = self._room(code, now)
-            me = self._me(room, token)
-            if room.phase != "playing":
-                raise SeatError("いまは選べません", 409)
-            if me.seat is not None:
+            p = self._me(token)
+            if self.phase != "playing":
+                raise SeatError("もう全員の席が決まっています", 409)
+            if p.seat is not None:
                 raise SeatError("あなたの席はもう決まっています", 409)
-            if seat is not None and (type(seat) is not int or seat not in self._free(room)):
-                raise SeatError("その席は選べません（もう決まった席か、範囲外です）")
-            me.pick = seat
-            me.ready = bool(ready) and seat is not None
-            self._maybe_judge(room, now)
-            self._touch(room, now)
-            return room
+            if seat is not None:
+                if type(seat) is not int or seat not in self.free():
+                    raise SeatError("その席は選べません（もう決まった席か、範囲外です）")
+                if seat not in self.allowed(p):
+                    raise SeatError("その席は前のターンで選んだので、もう選べません")
+            p.pick = seat
+            p.ready = bool(ready) and seat is not None
+            self._maybe_judge()
+            self._touch(now)
 
-    def kick(self, code, token, player_id, *, now=None) -> Room:
-        now = self._now(now)
+    def reset(self, token, *, now=None):
+        """全員の席が決まったあとだけ、同じメンバーでやり直す（名前の紐づけは残す）。"""
+        now = now or datetime.now(timezone.utc)
         with self.lock:
-            room = self._room(code, now)
-            me = self._me(room, token)
-            if me.id != room.host_id:
-                raise SeatError("外せるのは部屋を作った人だけです", 403)
-            target = room.players.get(str(player_id))
-            if target is None or target.id == room.host_id:
-                raise SeatError("その人は外せません")
-            if target.seat is not None:
-                raise SeatError("席が決まった人は外せません")
-            del room.players[target.id]
-            self._maybe_judge(room, now)
-            self._touch(room, now)
-            return room
+            self._me(token)
+            if self.phase != "done":
+                raise SeatError("やり直せるのは、全員の席が決まったあとだけです", 409)
+            tokens = [p.token for p in self.players]
+            version = self.version
+            self._fresh_players()
+            for p, t in zip(self.players, tokens):
+                p.token = t
+            self.version = version
+            self._touch(now)
 
-    def reset(self, code, token, *, now=None) -> Room:
-        now = self._now(now)
+    def view(self, token=None) -> dict:
         with self.lock:
-            room = self._room(code, now)
-            me = self._me(room, token)
-            if me.id != room.host_id:
-                raise SeatError("やり直せるのは部屋を作った人だけです", 403)
-            for p in room.players.values():
-                p.seat, p.pick, p.ready = None, None, False
-            room.phase, room.round, room.last_result, room.history = "lobby", 0, None, []
-            self._touch(room, now)
-            return room
-
-    def view(self, code, token, *, now=None) -> dict:
-        now = self._now(now)
-        with self.lock:
-            room = self._room(code, now)
-            me = self._me(room, token)
-            names = {p.id: p.name for p in room.players.values()}
+            me = self._me(token, required=False)
+            names = {p.id: p.name for p in self.players}
             last = None
-            if room.last_result:
-                r = room.last_result
+            if self.last_result:
+                r = self.last_result
                 last = {"round": r["round"],
-                        "picks": [{"name": names.get(pid, "（外れた人）"), "seat": s} for pid, s in sorted(r["picks"].items(), key=lambda x: (x[1], names.get(x[0], "")))],
-                        "confirmed": [{"name": names.get(pid, "（外れた人）"), "seat": s} for pid, s in sorted(r["confirmed"].items(), key=lambda x: x[1])],
-                        "clashes": [{"seat": int(s), "names": [names.get(pid, "（外れた人）") for pid in ps]} for s, ps in sorted(r["clashes"].items(), key=lambda x: int(x[0]))]}
+                        "picks": [{"name": names[pid], "seat": s} for pid, s in sorted(r["picks"].items(), key=lambda x: (x[1], x[0]))],
+                        "confirmed": [{"name": names[pid], "seat": s} for pid, s in sorted(r["confirmed"].items(), key=lambda x: x[1])],
+                        "clashes": [{"seat": s, "names": [names[pid] for pid in ps]} for s, ps in sorted(r["clashes"].items())]}
             return {
-                "code": room.code, "seats": room.seats, "phase": room.phase, "round": room.round, "version": room.version,
-                "free": self._free(room),
-                "players": [{"id": p.id, "name": p.name, "seat": p.seat, "ready": p.ready,
-                             "host": p.id == room.host_id, "me": p.id == me.id} for p in room.players.values()],
-                "me": {"id": me.id, "host": me.id == room.host_id, "seat": me.seat, "pick": me.pick, "ready": me.ready},
-                "last_result": last, "history": room.history,
+                "seats": self.seats, "phase": self.phase, "round": self.round, "version": self.version,
+                "free": self.free(),
+                "players": [{"id": p.id, "name": p.name, "joined": p.token is not None, "seat": p.seat,
+                             "ready": p.ready, "me": me is not None and p.id == me.id} for p in self.players],
+                "me": None if me is None else {"id": me.id, "name": me.name, "seat": me.seat, "pick": me.pick,
+                                               "ready": me.ready, "allowed": self.allowed(me), "tried": sorted(me.tried)},
+                "last_result": last, "history": self.history,
             }
 
 
-store = SeatStore()
+game = SeatGame()

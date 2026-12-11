@@ -16,48 +16,28 @@
   </header>
   <p class="err" id="err" role="alert" hidden></p>
 
-  <!-- 部屋を作る -->
-  <section id="v-create" class="panel" hidden>
-    <h2>部屋を作る</h2>
-    <p class="mute">作ったあとに出るURLを、LINEなどでみんなに送ってください。みんなが参加したら開始します。</p>
-    <form id="f-create">
-      <label for="c-seats">席の数</label>
-      <input id="c-seats" type="number" min="2" max="40" value="13" inputmode="numeric" required>
-      <label for="c-name">あなたの名前</label>
-      <input id="c-name" maxlength="12" autocomplete="nickname" required>
-      <button class="big" type="submit">部屋を作る</button>
-    </form>
+  <div class="table" id="board" aria-label="席の盤面" hidden>
+    <div class="side" id="side-top"></div>
+    <div class="tabletop">テーブル</div>
+    <div class="side" id="side-bottom"></div>
+  </div>
+
+  <!-- 名前を選ぶ -->
+  <section id="v-who" class="panel" hidden>
+    <h2>あなたはだれ？</h2>
+    <p class="mute">自分の名前を押してください。この端末があなたの名前になります。</p>
+    <div class="names" id="names"></div>
   </section>
 
-  <!-- 参加する -->
-  <section id="v-join" class="panel" hidden>
-    <h2>部屋に参加する</h2>
-    <p class="mute" id="j-info"></p>
-    <form id="f-join">
-      <label for="j-name">あなたの名前（みんなに表示されます）</label>
-      <input id="j-name" maxlength="12" autocomplete="nickname" required>
-      <button class="big" type="submit">参加する</button>
-    </form>
-  </section>
-
-  <!-- 待合室 -->
-  <section id="v-lobby" class="panel" hidden>
-    <h2>参加者を待っています</h2>
-    <p class="mute">このURLをみんなに送ってください。</p>
-    <div class="share"><input id="share" readonly aria-label="部屋のURL"><button class="small" id="copy" type="button">コピー</button></div>
-    <p class="mute" id="copied" aria-live="polite"></p>
-    <ul class="people" id="lobby-people"></ul>
-    <div id="lobby-host"></div>
-  </section>
-
-  <!-- 盤面 -->
-  <div class="board" id="board" aria-label="席の盤面" hidden></div>
   <section id="v-result" class="panel result" aria-live="polite" hidden></section>
   <section id="v-turn" class="panel" hidden></section>
   <section id="v-done" class="panel" hidden></section>
-  <section id="v-host" class="panel" hidden></section>
+  <section id="v-people" class="panel" hidden></section>
 
-  <p class="foot mute">誰が何番を選んだかは、全員がレディになるまで見えません。部屋は12時間で消えます。</p>
+  <div class="foot mute">
+    <p>ルール：空いている席から番号を選んで「レディ」。13人全員がレディになったら一斉に判定。1人だけが選んだ席はその人に決定、かぶった人は次のターンへ。<b>一度かぶった席は、その人はもう選べません。</b>誰が何番を選んだかは判定まで見えません。</p>
+    <p><button class="link" id="copy-url" type="button">このページのURLをコピー</button> <span id="copied" aria-live="polite"></span></p>
+  </div>
 </main>
 <script src="./seat.js"></script>
 </body>
