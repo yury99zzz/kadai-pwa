@@ -28,6 +28,22 @@ describe('shared answer matching', () => {
       expect(findSharedAnswer({ ...target, item: { ...target.item, item_body: body } }, shared)).toBeUndefined()
     }
   })
+  it('ignores the per-user inst-fs token for the same file only', () => {
+    const img = (file: string, token: string) =>
+      `<img src="https://inst-fs-sin-prod.inscloudgate.net/files/${file}/image-3.png?token=${token}" data-old-link="/courses/1/files/2/preview">`
+    const file = '8c1c22a5-7ca4-4ae9-9435-27e7283fe7be'
+    const source = question()
+    source.item.item_body = img(file, 'aaa')
+    const shared = catalog()
+    shared.answers[0].identity = answerIdentity(source)
+    const target = question()
+    target.item.item_body = img(file, 'bbb')
+    expect(findSharedAnswer(target, shared)?.response).toBe('b')
+    target.item.item_body = img('9d1c22a5-7ca4-4ae9-9435-27e7283fe7be', 'bbb')
+    expect(findSharedAnswer(target, shared)).toBeUndefined()
+    target.item.item_body = img(file, 'bbb').replace('inscloudgate.net', 'example.net')
+    expect(findSharedAnswer(target, shared)).toBeUndefined()
+  })
   it('collapses only display duplicates with the same original image, without changing submission matching', () => {
     const first = catalog().answers[0]
     first.identity.body = '<p>Question</p><img src="https://example.org/a?token=1" data-old-link="/courses/1/files/2/preview">'

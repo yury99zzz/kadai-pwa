@@ -77,6 +77,8 @@ export function matchingIdentity(identity: AnswerIdentity): string {
         let keys: string[] = []
         if (url.hostname.endsWith('.cloudfront.net')) keys = ['Signature', 'Policy', 'Key-Pair-Id', 'Expires']
         if (url.hostname.endsWith('.instructure.com') && /\/files\/\d+(?:\/|$)/.test(url.pathname)) keys = ['verifier', 'download_frd']
+        // Canvas のファイル配信（inst-fs）：URL の token は受験者ごとに違う（2026-12-11 実測）。同じ配信先・同じファイルの時だけ外す
+        if (url.hostname.endsWith('.inscloudgate.net') && /^\/files\/[0-9a-f-]{36}\//.test(url.pathname)) keys = ['token']
         if (!keys.some(k => url.searchParams.has(k))) return attr
         keys.forEach(k => url.searchParams.delete(k))
         url.searchParams.sort()
