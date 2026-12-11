@@ -62,6 +62,8 @@ class Settings(BaseSettings):
     scheduled_dir: str = "./scheduled"
     # 保存先。Docker では /data/materials（ボリューム）
     materials_dir: str = "./materials"
+    # 席決めページ（/seat/）の状態を置くファイル。空ならメモリだけ。Docker では /data/seat_state.json（ボリューム）
+    seat_state_file: str = "./seat_state.json"
 
     # 学部時間割（Google スプレッドシート）。大学の Google アカウントで 1 回だけ許可して取った更新トークンで、
     # 毎日 1 回読む（読み取りのみ）。クライアント ID が空なら取り込みは無効。scripts/google_auth.py で更新トークンを取る

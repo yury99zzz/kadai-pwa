@@ -6,7 +6,7 @@
 <meta name="robots" content="noindex,nofollow">
 <meta name="theme-color" content="#c4161c">
 <title>せーので席決め</title>
-<link rel="stylesheet" href="./seat.css">
+<link rel="stylesheet" href="./seat.css?v=3">
 </head>
 <body>
 <main class="wrap">
@@ -15,30 +15,63 @@
     <div class="round" id="round"></div>
   </header>
   <p class="err" id="err" role="alert" hidden></p>
+  <p class="timer" id="timer" aria-live="polite" hidden></p>
 
+  <!-- 部屋を作る -->
+  <section id="v-create" class="panel" hidden>
+    <h2>部屋を作る</h2>
+    <p class="mute">作ったあとに出る招待URLを、LINEなどでみんなに送ってください。人数がそろったら自動で始まります。</p>
+    <form id="f-create">
+      <label for="c-size">人数（＝席の数）</label>
+      <input id="c-size" type="number" min="2" max="40" value="13" inputmode="numeric" required>
+      <label for="c-name">あなたの名前</label>
+      <input id="c-name" maxlength="12" autocomplete="nickname" required>
+      <button class="big" type="submit">部屋を作る</button>
+    </form>
+  </section>
+
+  <!-- 参加する -->
+  <section id="v-join" class="panel" hidden>
+    <h2>参加する</h2>
+    <p class="mute" id="j-info"></p>
+    <form id="f-join">
+      <label for="j-name">あなたの名前（みんなに表示されます）</label>
+      <input id="j-name" maxlength="12" autocomplete="nickname" required>
+      <button class="big" type="submit">参加する</button>
+    </form>
+    <p class="mute">LINEで開いた人は、そのままLINEの中で遊んでください（別のブラウザで開き直すと、もう一度名前を入れることになります）。</p>
+  </section>
+
+  <!-- 待合室 -->
+  <section id="v-lobby" class="panel" hidden></section>
+
+  <!-- 盤面（上下の同じ位置が向かいの席） -->
   <div class="table" id="board" aria-label="席の盤面" hidden>
     <div class="side" id="side-top"></div>
     <div class="tabletop">テーブル</div>
     <div class="side" id="side-bottom"></div>
   </div>
+  <section id="v-info" class="panel info" aria-live="polite" hidden></section>
 
-  <!-- 名前を選ぶ -->
-  <section id="v-who" class="panel" hidden>
-    <h2>あなたはだれ？</h2>
-    <p class="mute">自分の名前を押してください。この端末があなたの名前になります。</p>
-    <div class="names" id="names"></div>
-  </section>
-
-  <section id="v-result" class="panel result" aria-live="polite" hidden></section>
   <section id="v-turn" class="panel" hidden></section>
+  <section id="v-result" class="panel result" aria-live="polite" hidden></section>
   <section id="v-done" class="panel" hidden></section>
-  <section id="v-people" class="panel" hidden></section>
+  <section id="v-intel" class="panel" hidden></section>
+  <section id="v-prev" class="panel" hidden></section>
 
-  <div class="foot mute">
-    <p>ルール：空いている席から番号を選んで「レディ」。13人全員がレディになったら一斉に判定。1人だけが選んだ席はその人に決定、かぶった人は次のターンへ。<b>一度かぶった席は、その人はもう選べません。</b>誰が何番を選んだかは判定まで見えません。</p>
-    <p><button class="link" id="copy-url" type="button">このページのURLをコピー</button> <span id="copied" aria-live="polite"></span></p>
-  </div>
+  <details class="foot mute">
+    <summary>ルール</summary>
+    <ul>
+      <li>空いている席から番号を選んで「レディ」。全員がレディになったら一斉に判定します。</li>
+      <li>1人だけが選んだ席はその人に決定。かぶった人は次のターンへ。</li>
+      <li><b>一度かぶった席は、その人はもう選べません</b>（選べる席が2つ未満になる時だけ解除）。</li>
+      <li><b>強気チップ</b>（1人1枚）：かぶった時、強気を使ったのが1人だけならその人が席を取ります。2人以上なら全員やり直し。使ったチップは戻りません。</li>
+      <li>誰が何番を選んだか・強気を使ったかは判定まで見えません。判定後は全部「作戦ボード」に出ます。</li>
+      <li>半分以上がレディになってから60秒たっても押さない人は、選べる席から自動で選ばれます。</li>
+    </ul>
+    <p><button class="link" id="new-room" type="button">新しい部屋を作る</button></p>
+  </details>
 </main>
-<script src="./seat.js"></script>
+<script src="./seat.js?v=3"></script>
 </body>
 </html>

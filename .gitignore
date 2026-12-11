@@ -10,6 +10,10 @@
 *.sqlite
 *.sqlite3
 
+# 席決めページの状態
+seat_state.json
+seat_state.json.tmp
+
 # Node
 node_modules/
 dist/
