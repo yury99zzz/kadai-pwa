@@ -98,6 +98,19 @@
 | `login/login.js` | ログイン画面（Enter で `loginButton` を押すだけ） |
 | `design02/common.js`・`theme.js` | 見た目。`ajax.do` を使う |
 
+## 自動で取る時の手順（2026-12-11 に確かめた）
+
+- ログイン：`GET top.do`（ログイン画面）→ `POST login.do`（`buttonName=login, lang=1, userId, password`）→ 応答に `logout.do` があれば成功
+- 教務掲示（学部全体）：`GET prtlkkir.do?clearAccessData=true&contenam=prtlkkir&kjnmnNo=142` → その画面のフォームの値に `buttonName=searchMessgList`、`values(msgsyucds)=11,12,13` を入れ、`value(keijijyoken)` を送らずに `POST` → 1ページ10件
+  - 次のページ：その画面のフォームの値に `sortMessgList=dummy, value(pageCount)=N, value(maxCount)=10` を足して `POST`（`maxCount=200` は効かない）
+  - 詳細：`GET prtlkkir.do?buttonName=selectMessg&messgIndex=i`（i は今のページの中の番号 0〜9）。詳細のあとは `GET prtlkkir.do?buttonName=backJikanList&init=` で同じページの一覧に戻り、そのフォームでページを送る
+  - 補講の詳細：補講日・補講を行う時限（「５時限」）・補講を行う教室・補講を行う教員・備考（もとの休講日時・授業形態）
+- お知らせ：`GET wbasmgjr.do?clearAccessData=true&contenam=wbasmgjr&kjnmnNo=90` → `changeStateList=dummy, value(pageCount)=1, value(maxCount)=100` で100件 → 行ごとに `buttonName=selectDetail, value(selectDetailIndex)=i` で詳細（**既読になる**）→ 詳細のフォームで `buttonName=changeStateList`（一覧へ戻る。同じ100件のまま）
+  - 行のチェックボックス `values(messgIds)` の値がメッセージの番号（削除などに使う欄なので、送らない）
+  - 詳細の中の隠れた欄（`mgsrsendlistdialog`）に宛先の一覧があり、「1-5件表示/6983件中」で学生・教職員の人数が分かる（名前は読まない）
+  - 添付：`GET filedownload.do?sessionFileId=N`（`application/octet-stream`、ファイル名は UTF-8 のまま `Content-Disposition` に入る）。番号はそのログインの間だけ有効
+- 2026-12-11 時点、未読のお知らせが多い（新しい100件のうち既読は数件）。アプリで本文を取ると既読になる
+
 ## このアプリでの使い道（案）
 
 1. **教室変更・休講・補講（本命）**：教務掲示一覧を学部全体で検索 → 講義コードでアプリの授業と結び付け → カレンダーと時間割に反映、変更があればその授業を選んでいる人に通知。運用者のアカウント1つで全員分まかなえる

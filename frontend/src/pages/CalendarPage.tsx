@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 
-import { api, type CalendarDay } from '../api'
+import { api, type CalendarClass, type CalendarDay, type ClassNotice } from '../api'
 import {
   WEEKDAY_LABELS,
   addDays,
@@ -27,6 +27,10 @@ function statusText(day: CalendarDay): string {
 
 function shortName(name: string): string {
   return name.replace(/\([1-4]Q\)$/, '')
+}
+
+function classCls(c: CalendarClass, base: string): string {
+  return [base, c.status !== 'normal' ? c.status : '', c.room_changed ? 'changed' : ''].filter(Boolean).join(' ')
 }
 
 export default function CalendarPage() {
@@ -59,6 +63,12 @@ export default function CalendarPage() {
   }, [range.start, range.end])
 
   const byDate = useMemo(() => new Map((days ?? []).map((d) => [d.date, d])), [days])
+
+  // 自分の授業のこれからの休講・補講・教室変更（大学のポータルから）
+  const [notices, setNotices] = useState<ClassNotice[] | null>(null)
+  useEffect(() => {
+    api.classNotices().then(setNotices).catch(() => setNotices([]))
+  }, [])
 
   function go(next: { view?: View; d?: string }) {
     const p = new URLSearchParams(params)
@@ -113,6 +123,7 @@ export default function CalendarPage() {
       </div>
 
       {error && <div className="error">{error}</div>}
+      {notices && notices.length > 0 && <NoticeList notices={notices} onPick={(d) => go({ d })} />}
       {days === null && !error && <p className="muted">読み込み中…</p>}
 
       {days !== null &&
@@ -222,20 +233,24 @@ function DayDetail({ day }: { day: CalendarDay }) {
           <p className="section-label">授業</p>
           {day.classes.map((c) => (
             <Link
-              className="cal-item"
-              key={`${c.period_no}-${c.course_id}`}
+              className={classCls(c, 'cal-item')}
+              key={`${c.period_no}-${c.course_id}-${c.status}`}
               to={c.code && c.year ? `/syllabus/${c.year}/${c.code}` : '/syllabus'}
             >
               <span className="cal-when">
-                <b>{c.period_no}限</b>
+                <b>{c.period_no ? `${c.period_no}限` : '補講'}</b>
                 <small>{c.start}</small>
               </span>
               <span className="cal-what">
-                {shortName(c.name)}
+                <span className="cal-class-name">{shortName(c.name)}</span>
+                {c.status === 'cancelled' && <span className="cal-tag cancel">休講</span>}
+                {c.status === 'makeup' && <span className="cal-tag makeup">補講</span>}
+                {c.room_changed && <span className="cal-tag change">教室変更</span>}
                 <small>
                   {c.rooms}
                   {c.lesson && ` ・ 第${c.lesson}回`}
                 </small>
+                {c.note && c.status !== 'normal' && <small className="cal-class-note">{c.note}</small>}
               </span>
             </Link>
           ))}
@@ -304,7 +319,8 @@ function WeekGrid(props: {
           </span>
           {weekdays.map((d) => {
             const day = props.byDate.get(d)
-            if (day && day.status !== 'class') {
+            const makeups = day?.classes.filter((c) => c.period_no === p && c.status === 'makeup') ?? []
+            if (day && day.status !== 'class' && makeups.length === 0) {
               return p === 1 ? (
                 <div className={`week-cell cal-closed ${day.status}`} role="cell" key={d}>
                   <span>{day.status === 'no_class' ? day.label ?? '授業なし' : '授業期間外'}</span>
@@ -318,13 +334,18 @@ function WeekGrid(props: {
               <div className="week-cell" role="cell" key={d}>
                 {classes.map((c) => (
                   <Link
-                    className={c.certain ? 'class' : 'class maybe'}
-                    key={c.course_id}
+                    className={classCls(c, c.certain ? 'class' : 'class maybe')}
+                    key={`${c.course_id}-${c.status}`}
                     to={c.code && c.year ? `/syllabus/${c.year}/${c.code}` : '/syllabus'}
                   >
                     <span className="class-name">{shortName(c.name)}</span>
-                    <span className="class-room">{c.rooms}</span>
-                    {c.lesson && <span className="class-room">第{c.lesson}回</span>}
+                    {c.status === 'cancelled' && <span className="class-badge cancel">休講</span>}
+                    {c.status === 'makeup' && <span className="class-badge makeup">補講</span>}
+                    <span className="class-room">
+                      {c.room_changed && <span className="class-badge">変更</span>}
+                      {c.rooms}
+                    </span>
+                    {c.lesson && c.status === 'normal' && <span className="class-room">第{c.lesson}回</span>}
                   </Link>
                 ))}
               </div>
@@ -333,6 +354,38 @@ function WeekGrid(props: {
         </div>
       ))}
     </div>
+  )
+}
+
+function NoticeList({ notices, onPick }: { notices: ClassNotice[]; onPick: (d: string) => void }) {
+  const [all, setAll] = useState(false)
+  const shown = all ? notices : notices.slice(0, 3)
+  return (
+    <section className="card cal-notices" aria-label="休講・補講・教室変更">
+      <p className="section-label" style={{ marginTop: 0 }}>
+        休講・補講・教室変更（大学のポータルから）
+      </p>
+      {shown.map((n) => (
+        <button key={`${n.id}-${n.course_id}`} className={`cal-notice ${n.kind}`} onClick={() => n.date_from && onPick(n.date_from)}>
+          <span className={`cal-tag ${n.kind === 'cancel' ? 'cancel' : n.kind === 'makeup' ? 'makeup' : 'change'}`}>{n.kind_label}</span>
+          <span className="cal-notice-text">
+            {shortName(n.course_name)} {n.when}
+            <small>
+              {n.kind === 'cancel'
+                ? n.reason && `理由：${n.reason}`
+                : n.new_rooms
+                  ? `${n.kind === 'makeup' ? '教室' : '変更後の教室'}：${n.new_rooms}`
+                  : n.remark}
+            </small>
+          </span>
+        </button>
+      ))}
+      {notices.length > 3 && (
+        <button className="link-btn" onClick={() => setAll(!all)}>
+          {all ? '閉じる' : `ほか${notices.length - 3}件を見る`}
+        </button>
+      )}
+    </section>
   )
 }
 

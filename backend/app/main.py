@@ -16,7 +16,7 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from fastapi import Depends, FastAPI, Response
 from sqlalchemy.orm import Session
 
-from .api import classic_quiz, admin, patch_notes as patch_notes_api, seat as seat_api, assignments, auth, canvas_link, materials, me, push, quiz, scheduled_submit, submit, syllabus as syllabus_api, textbooks, timetable as timetable_api, calendar as calendar_api
+from .api import portal as portal_api, classic_quiz, admin, patch_notes as patch_notes_api, seat as seat_api, assignments, auth, canvas_link, materials, me, push, quiz, scheduled_submit, submit, syllabus as syllabus_api, textbooks, timetable as timetable_api, calendar as calendar_api
 from .config import get_settings
 from .db import SessionLocal, get_db
 from .jobs import state
@@ -28,6 +28,8 @@ from .patch_notes import notify_patch
 from .jobs.scheduled_submit import run_scheduled_submit_job
 from .jobs.sync import run_sync_job
 from .jobs.timetable_sync import run_timetable_job
+from .jobs.portal_sync import run_portal_job
+from .jobs.portal_notify import notify_portal_notices
 from .jobs.unblock import run_unblock_job
 from .locks import sync_job_lock
 from .models import Invite, User
@@ -139,12 +141,28 @@ async def _timetable_job(session_factory: Callable[[], Session]) -> None:
         logger.exception("時間割の取り込みジョブで想定外の例外")
 
 
+async def _portal_job(session_factory: Callable[[], Session]) -> None:
+    """大学ポータルの取り込み。10 分ごとに「取る時刻か」を見るだけで、ポータルへは決まった時刻にしか行かない。"""
+    try:
+        await asyncio.to_thread(run_portal_job, session_factory)
+    except Exception:  # noqa: BLE001 - ジョブが死ぬとスケジューラが止まるので握る
+        logger.exception("ポータルの取り込みジョブで想定外の例外")
+
+
+def _portal_notify(session_factory: Callable[[], Session]) -> None:
+    """深夜で待たせたポータルの通知を、明けてから送る。"""
+    with session_factory() as db:
+        notify_portal_notices(db, datetime.now(timezone.utc))
+        db.commit()
+
+
 def _notify_job(session_factory: Callable[[], Session]) -> None:
     """1分ごとの通知判定。DB だけを見る（Canvas には問い合わせない）。"""
     try:
         run_notify_job(session_factory)
         notify_quiz_answers(session_factory)
         notify_patch(session_factory)
+        _portal_notify(session_factory)
     except Exception:  # noqa: BLE001 - ジョブが死ぬとスケジューラが止まるので握る
         logger.exception("通知ジョブで想定外の例外")
 
@@ -248,6 +266,18 @@ async def lifespan(app_: FastAPI) -> AsyncIterator[None]:
             # 起動直後にも 1 回見る（まだ一度も取れていなければ、そこで取る）
             next_run_time=datetime.now(timezone.utc) + timedelta(seconds=45),
         )
+    if settings.portal_enabled:
+        scheduler.add_job(
+            _portal_job,
+            "interval",
+            args=[session_factory],
+            minutes=10,
+            id="portal",
+            max_instances=1,
+            coalesce=True,
+            misfire_grace_time=120,
+            next_run_time=datetime.now(timezone.utc) + timedelta(seconds=60),
+        )
     scheduler.start()
     try:
         yield
@@ -270,6 +300,8 @@ app.include_router(textbooks.router)
 app.include_router(timetable_api.router)
 app.include_router(calendar_api.router)
 app.include_router(calendar_api.admin_router)
+app.include_router(portal_api.router)
+app.include_router(portal_api.admin_router)
 app.include_router(syllabus_api.router)
 app.include_router(push.router)
 app.include_router(admin.router)

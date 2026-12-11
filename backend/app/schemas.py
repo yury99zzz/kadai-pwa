@@ -95,6 +95,10 @@ class WeekCellOut(BaseModel):
     teachers: str = ""
     year: int | None = None
     code: str | None = None
+    # 大学ポータルの教室変更で、次の授業の教室が変わっている
+    room_changed: bool = False
+    # これからの休講・補講・教室変更の注記（例：「12/14(月) 休講」）
+    notes: list[str] = []
 
 
 class WeekPeriodOut(BaseModel):

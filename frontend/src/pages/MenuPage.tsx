@@ -13,6 +13,10 @@ export default function MenuPage({ me }: { me: Me }) {
       </header>
 
       <div className="card menu">
+        <Link to="/notices" className="menu-row">
+          <span>大学からのお知らせ</span>
+          <small className="muted">ポータルに届いたお知らせ（添付ファイルも見られます）</small>
+        </Link>
         <Link to="/settings" className="menu-row">
           <span>設定</span>
           <small className="muted">表示名・通知・Canvas 連携</small>

@@ -11,6 +11,7 @@ import {
   type TimetableStatus,
 } from './../api'
 import AcademicDaysCard from './AcademicDaysCard'
+import PortalCard from './PortalCard'
 import { daysLeftText, formatFull } from './../time'
 import { adminExtendSummary, userExtendSummary } from './../tokenExtend'
 
@@ -440,6 +441,7 @@ export default function AdminPage() {
                 </div>
               </>
             )}
+            <PortalCard onError={setError} />
             {quarters && !quarters.next_year_entered && new Date().getMonth() + 1 >= 2 &&
               new Date().getMonth() + 1 <= 4 && (
                 <div className="error">

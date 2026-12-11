@@ -1281,3 +1281,178 @@ h2.section {
 .cal-foot a {
   color: var(--accent);
 }
+
+/* 大学ポータルの休講・補講・教室変更 */
+.class-badge {
+  display: inline-block;
+  margin-right: 3px;
+  padding: 0 4px;
+  border-radius: 4px;
+  font-size: 0.6rem;
+  font-weight: 700;
+  line-height: 1.5;
+  color: var(--yellow);
+  background: var(--yellow-bg);
+}
+.class-badge.cancel {
+  color: var(--red);
+  background: var(--red-bg);
+}
+.class-badge.makeup {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+.week-cell .class.changed {
+  border-color: var(--yellow);
+}
+.week-cell .class.cancelled {
+  opacity: 0.6;
+  background: var(--surface-2);
+  border-color: var(--divider);
+}
+.week-cell .class.cancelled .class-name {
+  text-decoration: line-through;
+}
+.class-note {
+  color: var(--yellow);
+  font-size: 0.6rem;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+.cal-tag {
+  align-self: flex-start;
+  margin: 1px 0;
+  padding: 0 6px;
+  border-radius: 4px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--yellow);
+  background: var(--yellow-bg);
+}
+.cal-tag.cancel {
+  color: var(--red);
+  background: var(--red-bg);
+}
+.cal-tag.makeup {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+.cal-item.cancelled .cal-class-name {
+  text-decoration: line-through;
+  color: var(--muted);
+}
+.cal-what .cal-class-note {
+  color: var(--text);
+}
+.cal-notices {
+  padding-bottom: 8px;
+}
+.cal-notice {
+  display: flex;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 0;
+  border: none;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+.cal-notice:last-of-type {
+  border-bottom: none;
+}
+.cal-notice .cal-tag {
+  flex: none;
+  margin-top: 2px;
+}
+.cal-notice-text {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.cal-notice-text small {
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+.link-btn {
+  padding: 4px 0;
+  border: none;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+/* 大学からのお知らせ */
+.pn-list {
+  padding: 0;
+  overflow: hidden;
+}
+.pn-item {
+  border-bottom: 1px solid var(--line);
+}
+.pn-item:last-child {
+  border-bottom: none;
+}
+.pn-item.pn-hidden .pn-title {
+  color: var(--muted);
+}
+.pn-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  padding: 12px 14px;
+  border: none;
+  border-radius: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.pn-item.open .pn-head {
+  background: var(--surface-2);
+}
+.pn-title {
+  font-weight: 700;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.pn-head small {
+  font-size: 0.75rem;
+}
+.pn-admin {
+  color: var(--yellow);
+}
+.pn-body {
+  padding: 4px 14px 14px;
+}
+.pn-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+}
+.pn-url {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.pn-files {
+  margin: 8px 0;
+  padding-left: 1.2em;
+}
+.pn-files li {
+  margin: 4px 0;
+  overflow-wrap: anywhere;
+}
+.pn-vis {
+  margin-top: 10px;
+}
+.pn-body a {
+  color: var(--accent);
+}

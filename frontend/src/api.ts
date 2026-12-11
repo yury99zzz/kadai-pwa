@@ -49,6 +49,10 @@ export type WeekCell = {
   teachers: string
   year: number | null
   code: string | null
+  // 大学ポータルの教室変更で、次の授業の教室が変わっている
+  room_changed: boolean
+  // これからの休講・補講・教室変更の注記
+  notes: string[]
 }
 
 export type WeekTimetable = {
@@ -74,6 +78,10 @@ export type CalendarClass = {
   year: number | null
   code: string | null
   lesson: string | null
+  // 大学ポータルの掲示：休講・補講
+  status: 'normal' | 'cancelled' | 'makeup'
+  room_changed: boolean
+  note: string | null
 }
 
 export type CalendarDeadline = {
@@ -96,6 +104,60 @@ export type CalendarDay = {
   events: string[]
   classes: CalendarClass[]
   deadlines: CalendarDeadline[]
+}
+
+export type ClassNotice = {
+  id: number
+  kind: 'cancel' | 'makeup' | 'change'
+  kind_label: string
+  course_id: number
+  course_name: string
+  text: string
+  when: string
+  slot_text: string
+  date_from: string | null
+  date_to: string | null
+  new_rooms: string
+  rooms_before: string
+  reason: string
+  remark: string
+  posted_at: string | null
+}
+
+export type PortalMessage = {
+  id: number
+  title: string
+  sender: string
+  received_at: string | null
+  has_attachments: boolean
+  // 運用者だけに返る
+  visible?: boolean | null
+  visibility?: 'auto' | 'show' | 'hide' | null
+  recipients_students?: number | null
+  detail_ok?: boolean | null
+}
+
+export type PortalMessageDetail = PortalMessage & {
+  body: string
+  urls: string[]
+  attachments: { index: number; name: string; filename: string | null; size: number | null; available: boolean }[]
+  posted_to: string | null
+}
+
+export type PortalStatus = {
+  enabled: boolean
+  running: boolean
+  sync_times: string[]
+  last_ok_at: string | null
+  last_check_at: string | null
+  last_error: string | null
+  last_error_at: string | null
+  auth_invalid: boolean
+  next_retry_at: string | null
+  summary: Record<string, number | string[]> | null
+  notices_active: number
+  messages_total: number
+  messages_visible: number
 }
 
 export type AcademicDay = {
@@ -582,6 +644,10 @@ export const api = {
 
   calendar: (start: string, end: string) =>
     request<CalendarDay[]>(`/api/calendar?start=${start}&end=${end}`),
+  classNotices: () => request<ClassNotice[]>('/api/portal/class-notices'),
+  portalMessages: () => request<PortalMessage[]>('/api/portal/messages'),
+  portalMessage: (id: number) => request<PortalMessageDetail>(`/api/portal/messages/${id}`),
+  portalFileUrl: (id: number, index: number) => `/api/portal/messages/${id}/files/${index}`,
   weekTimetable: (quarter?: number) =>
     request<WeekTimetable>(`/api/timetable/week${quarter ? `?quarter=${quarter}` : ''}`),
   syllabusSearch: (query: SyllabusQuery) => {
@@ -669,6 +735,10 @@ export const api = {
 
   adminStatus: () => request<AdminStatus>('/api/admin/status'),
   adminAcademicDays: () => request<AcademicDay[]>('/api/admin/academic-days'),
+  adminPortal: () => request<PortalStatus>('/api/admin/portal/status'),
+  adminPortalSync: () => request<{ status: string }>('/api/admin/portal/sync', { method: 'POST' }),
+  setPortalMessageVisibility: (id: number, visibility: 'auto' | 'show' | 'hide') =>
+    request<void>(`/api/admin/portal/messages/${id}/visibility`, { method: 'PUT', body: JSON.stringify({ visibility }) }),
   addAcademicDay: (day: Omit<AcademicDay, 'id' | 'end_date'> & { end_date: string | null }) =>
     request<AcademicDay>('/api/admin/academic-days', { method: 'POST', body: JSON.stringify(day) }),
   deleteAcademicDay: (id: number) => request<void>(`/api/admin/academic-days/${id}`, { method: 'DELETE' }),

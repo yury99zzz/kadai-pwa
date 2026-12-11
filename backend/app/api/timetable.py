@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy import select
@@ -11,9 +12,10 @@ from sqlalchemy.orm import Session
 from ..db import get_db
 from ..models import Course, TimetableRow, User, UserCourse
 from ..schemas import WeekCellOut, WeekPeriodOut, WeekTimetableOut, WeekUnscheduledOut
-from ..terms import course_term, current_quarter_from_db, half_of_quarter
+from ..terms import course_term, current_quarter_from_db, half_of_quarter, load_periods
 from ..timetable import PERIOD_TIMES, WEEKDAYS, RoomSpec, display_rooms, is_room_certain
 from ..timetable_lookup import rows_for_courses
+from ..portal_overlay import is_certain, load_notices, today_jst, upcoming_for_cell
 from .deps import get_current_user
 
 router = APIRouter(prefix="/api", tags=["timetable"])
@@ -109,6 +111,39 @@ def quarter_cells(db: Session, courses: list[Course], q: int, year: int | None =
     return Cells(cells, unscheduled, missing, year)
 
 
+def annotate_with_portal(db: Session, built: Cells, q: int, now: datetime) -> None:
+    """大学ポータルの休講・補講・教室変更を、Qの表のコマに重ねる（これからのものだけ）。
+
+    次の授業の日に教室が変わっていれば、表の教室もその教室にする。それ以外は注記にする。
+    """
+    today = today_jst(now)
+    q_range = next(
+        ((p.start, p.end) for p in load_periods(db) if p.quarter == q and (built.year is None or p.year == built.year)),
+        None,
+    )
+    start = max(today, q_range[0]) if q_range else today
+    end = q_range[1] if q_range else today + timedelta(days=120)
+    if end < start:
+        return
+    codes = {c.code for day in built.cells for cell in day for c, _ in cell if c.code}
+    notices = load_notices(db, codes, start, end)
+    if not notices:
+        return
+    for di, day in enumerate(built.cells):
+        for pi, cell in enumerate(day):
+            for c, _per_q in cell:
+                ns = notices.get(c.code or "")
+                if not ns:
+                    continue
+                rooms, notes = upcoming_for_cell(ns, today, di, pi + 1, c.year)
+                if rooms:
+                    c.rooms = rooms
+                    c.certain = is_certain(rooms)
+                    c.room_changed = True
+                c.notes = notes
+
+
+
 @router.get("/timetable/week", response_model=WeekTimetableOut)
 def week_timetable(
     quarter: int | None = Query(default=None, ge=1, le=4),
@@ -118,6 +153,7 @@ def week_timetable(
     cur = current_quarter_from_db(db)
     q = quarter or (cur.quarter if cur else 1)
     built = quarter_cells(db, my_courses(db, user), q, cur.year if cur else None)
+    annotate_with_portal(db, built, q, datetime.now(timezone.utc))
 
     return WeekTimetableOut(
         year=built.year,

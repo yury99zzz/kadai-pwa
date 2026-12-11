@@ -89,13 +89,21 @@ export default function TimetablePage() {
                   <div className="week-cell" role="cell" key={d}>
                     {week.cells[di][pi].map((c) => (
                       <Link
-                        className={c.certain ? 'class' : 'class maybe'}
+                        className={`${c.certain ? 'class' : 'class maybe'}${c.room_changed ? ' changed' : ''}`}
                         key={c.course_id}
                         to={c.code && c.year ? `/syllabus/${c.year}/${c.code}` : '/syllabus'}
                         aria-label={`${c.name}のシラバス`}
                       >
                         <span className="class-name">{c.name.replace(/\([1-4]Q\)$/, '')}</span>
-                        <span className="class-room">{c.rooms}</span>
+                        <span className="class-room">
+                          {c.room_changed && <span className="class-badge">変更</span>}
+                          {c.rooms}
+                        </span>
+                        {c.notes.map((n) => (
+                          <span className="class-note" key={n}>
+                            {n}
+                          </span>
+                        ))}
                       </Link>
                     ))}
                   </div>
@@ -131,6 +139,7 @@ export default function TimetablePage() {
           <p className="muted">
             授業時間は 1限 9:00〜10:40 / 2限 10:55〜12:35 / 3限 13:25〜15:05 / 4限 15:20〜17:00 / 5限
             17:15〜18:55 / 6限 19:05〜20:45。点線の枠は、教室が班などで分かれる科目（候補を表示）です。
+            「変更」の印は、大学のポータルの教室変更で次の授業の教室が変わっているものです。
           </p>
         </>
       )}

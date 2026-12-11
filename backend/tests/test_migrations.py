@@ -54,7 +54,8 @@ def test_全テーブルができる(migrated_db: str) -> None:
     # MVP の11個 + メンバーのCanvas連携の4個 + 採点などの通知の1個 + 解答表示版の1個 + 予約提出の1個 + 時間割の2個 + シラバスの1個 + 授業資料のバックアップの1個
     # 小テスト結果の監視・共有通知で3個追加（0016）。
     # 大学の授業日程（学年暦）で1個追加（0021）。
-    assert len(ALL_TABLES) == 27
+    # 大学ポータルの教務掲示・お知らせで2個追加（0022）。
+    assert len(ALL_TABLES) == 29
 
 
 def test_notifications_の一意キー(migrated_db: str) -> None:

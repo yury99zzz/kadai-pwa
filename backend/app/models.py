@@ -717,6 +717,87 @@ class AcademicDay(Base):
     )
 
 
+class PortalClassNotice(Base):
+    """大学ポータルの教務掲示（学部全体）の休講・補講・時間割変更。講義コードで授業と結び付ける。
+
+    key は一覧の行の値から作る印（同じ掲示かどうか）。詳細が取れたら detail_ok=True で code などが入る。
+    一覧から消えたら gone_at を入れる（消さない）。対象の日より前に消えたものは取り消しとみなして使わない。
+    日付は日本時間。is_range なら date_from〜date_to の間（その曜日の授業）、そうでなければ dates_json の日だけ。
+    """
+
+    __tablename__ = "portal_class_notices"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    key: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    kind: Mapped[str] = mapped_column(String(8), nullable=False)
+    code: Mapped[str | None] = mapped_column(String(16), index=True)
+    year: Mapped[int | None] = mapped_column(Integer)
+    course_name: Mapped[str] = mapped_column(Text, nullable=False)
+    slot_text: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    weekday: Mapped[str | None] = mapped_column(String(2))
+    period_no: Mapped[int | None] = mapped_column(Integer)
+    teachers: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    summary: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    rooms_before: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    period_text: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    dates_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+    is_range: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    date_from: Mapped[date | None] = mapped_column(Date)
+    date_to: Mapped[date | None] = mapped_column(Date)
+    new_period: Mapped[int | None] = mapped_column(Integer)
+    new_slot_text: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    new_rooms: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    new_teachers: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    reason: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    makeup_info: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    remark: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    sender: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    posted_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    detail_ok: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    first_seen_at: Mapped[datetime] = mapped_column(UtcDateTime, nullable=False, default=utcnow)
+    last_seen_at: Mapped[datetime] = mapped_column(UtcDateTime, nullable=False, default=utcnow)
+    gone_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    # 通知判定にかけた時刻。NULL のものだけが対象
+    notified_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+
+    __table_args__ = (
+        CheckConstraint("kind IN ('cancel', 'makeup', 'change')", name="kind_known"),
+        CheckConstraint("period_no IS NULL OR period_no BETWEEN 1 AND 7", name="period_range"),
+    )
+
+
+class PortalMessage(Base):
+    """大学ポータルに届いた「お知らせ」（運用者のアカウント）。学生呼出・伝言は保存しない。
+
+    宛先の人数（学生）が少ないものは本人向けの可能性があるので、メンバーには出さない（visibility=auto の時）。
+    visibility: auto（人数で決める）/ show（運用者が出すと決めた）/ hide（運用者が隠した）
+    添付ファイルは取得の時に保存する（ポータルのファイルの番号はその時のログインでしか使えない）。
+    """
+
+    __tablename__ = "portal_messages"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    msg_id: Mapped[int] = mapped_column(Integer, nullable=False, unique=True)
+    title: Mapped[str] = mapped_column(Text, nullable=False)
+    sender: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    received_at: Mapped[datetime | None] = mapped_column(UtcDateTime, index=True)
+    body: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    urls_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+    # [{name, file, filename, size}]。file は保存したファイル名（取れなかったら null）
+    attachments_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+    posted_from: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    posted_to: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    recipients_students: Mapped[int | None] = mapped_column(Integer)
+    visibility: Mapped[str] = mapped_column(String(8), nullable=False, default="auto")
+    detail_ok: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    first_seen_at: Mapped[datetime] = mapped_column(UtcDateTime, nullable=False, default=utcnow)
+    fetched_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+
+    __table_args__ = (
+        CheckConstraint("visibility IN ('auto', 'show', 'hide')", name="visibility_known"),
+    )
+
+
 # spec「データモデル」のテーブル。テストで数と名前を確認する
 ALL_TABLES = (
     "users",
@@ -746,4 +827,6 @@ ALL_TABLES = (
     "quiz_answer_notices",
     "patch_notices",
     "academic_days",
+    "portal_class_notices",
+    "portal_messages",
 )

@@ -23,8 +23,9 @@ from ..academic_calendar import (
 )
 from ..db import get_db
 from ..models import AcademicDay, Assignment, Course, User, UserAssignmentState, UserCourse
-from ..terms import JST, load_periods
-from ..timetable import PERIOD_TIMES
+from ..portal_overlay import WEEKDAY_CHARS, is_certain, load_notices, makeups_on, override_for
+from ..terms import JST, course_term, load_periods
+from ..timetable import PERIOD_TIMES, course_code_from_canvas
 from .deps import get_current_user, require_admin
 from .timetable import Cells, my_courses, quarter_cells
 
@@ -45,6 +46,10 @@ class CalendarClassOut(BaseModel):
     code: str | None = None
     # 授業の回（例：「⑦・⑧」「⑤」）。分からなければ null
     lesson: str | None = None
+    # 大学ポータルの掲示：normal / cancelled（休講）/ makeup（補講）
+    status: Literal["normal", "cancelled", "makeup"] = "normal"
+    room_changed: bool = False
+    note: str | None = None
 
 
 class CalendarDeadlineOut(BaseModel):
@@ -134,6 +139,12 @@ def calendar(
     deadlines = _deadlines(db, user, start, end)
     courses = my_courses(db, user)
     cells_by_q: dict[tuple[int, int], Cells] = {}
+    course_by_code: dict[str, Course] = {}
+    for c in courses:
+        code = course_code_from_canvas(c.course_code)
+        if code and code not in course_by_code:
+            course_by_code[code] = c
+    notices = load_notices(db, set(course_by_code), start, end)
 
     out: list[CalendarDayOut] = []
     for info in days_between(start, end, periods, entries):
@@ -152,6 +163,8 @@ def calendar(
                     else:
                         lesson = circled(h_lesson) if h_lesson else None
                     s, e = PERIOD_TIMES[pi + 1]
+                    ov = override_for(notices.get(c.code or "", []), info.day, WEEKDAY_CHARS[w], pi + 1, c.year)
+                    rooms = ov.rooms or c.rooms
                     classes.append(
                         CalendarClassOut(
                             course_id=c.course_id,
@@ -159,13 +172,40 @@ def calendar(
                             period_no=pi + 1,
                             start=s,
                             end=e,
-                            rooms=c.rooms,
-                            certain=c.certain,
+                            rooms=rooms,
+                            certain=is_certain(rooms) if ov.rooms else c.certain,
                             year=c.year,
                             code=c.code,
                             lesson=lesson,
+                            status="cancelled" if ov.cancelled else "normal",
+                            room_changed=ov.rooms is not None,
+                            note=ov.note,
                         )
                     )
+        # 補講（授業のない日・土曜にもある）
+        for code, ns in notices.items():
+            course = course_by_code.get(code)
+            if course is None:
+                continue
+            for n in makeups_on(ns, info.day, course_term(course).year):
+                p = n.new_period or n.period_no
+                s, e = PERIOD_TIMES.get(p, ("", "")) if p else ("", "")
+                classes.append(
+                    CalendarClassOut(
+                        course_id=course.id,
+                        name=course.display_name or course.name,
+                        period_no=p or 0,
+                        start=s,
+                        end=e,
+                        rooms=n.new_rooms,
+                        certain=is_certain(n.new_rooms),
+                        year=n.year,
+                        code=code,
+                        status="makeup",
+                        note="補講" + (f"（{n.remark[:60]}）" if n.remark else ""),
+                    )
+                )
+        classes.sort(key=lambda x: (x.period_no, x.status == "makeup"))
         out.append(
             CalendarDayOut(
                 date=info.day,

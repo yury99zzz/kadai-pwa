@@ -77,6 +77,16 @@ class Settings(BaseSettings):
     timetable_sync_hour: int = 12
     timetable_sync_minute: int = 0
 
+    # 大学ポータル（Campusmate）。運用者本人の ID・パスワードでログインして、休講・補講・教室変更と
+    # 大学からのお知らせを読む（読むだけ）。どちらかが空なら取り込みは無効。ログ・画面・DB には出さない
+    portal_base_url: str = "https://portal.cit.nihon-u.ac.jp/Campusweb/"
+    portal_user_id: str = ""
+    portal_password: str = ""
+    # 取りに行く時刻（日本時間、カンマ区切り）
+    portal_sync_times: str = "07:00,17:00"
+    # ポータルへのリクエストの間隔（秒）
+    portal_request_interval_sec: float = 1.5
+
     # Web Push（VAPID）
     vapid_public_key: str = ""
     vapid_private_key: str = ""
@@ -111,6 +121,21 @@ class Settings(BaseSettings):
             and self.google_refresh_token
             and self.timetable_sheet_id
         )
+
+    @property
+    def portal_enabled(self) -> bool:
+        return bool(self.portal_user_id and self.portal_password)
+
+    @property
+    def portal_sync_time_list(self) -> list[tuple[int, int]]:
+        out: list[tuple[int, int]] = []
+        for part in self.portal_sync_times.split(","):
+            hh, _, mm = part.strip().partition(":")
+            if hh.isdigit() and (mm or "0").isdigit():
+                h, m = int(hh), int(mm or "0")
+                if 0 <= h < 24 and 0 <= m < 60:
+                    out.append((h, m))
+        return sorted(set(out)) or [(7, 0), (17, 0)]
 
     @property
     def canvas_base_url_clean(self) -> str:
