@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 
 import { api, type AcademicDay } from '../api'
+import { CardTitle, Loading } from '../ui'
 
 const KIND_LABELS: Record<AcademicDay['kind'], string> = {
   no_class: '授業なし',
@@ -53,10 +54,8 @@ export default function AcademicDaysCard({ onError }: { onError: (m: string) => 
 
   return (
     <div className="card">
-      <p className="section-label" style={{ marginTop: 0 }}>
-        授業がない日・祝日の授業・行事（カレンダーに出ます）
-      </p>
-      <p className="muted" style={{ marginTop: 0 }}>
+      <CardTitle icon="calendar">授業がない日・祝日の授業・行事（カレンダーに出ます）</CardTitle>
+      <p className="muted">
         祝日は自動で「授業なし」になります。祝日でも授業がある日は「授業あり」で入れてください。別の曜日の授業をする日（振替）は、授業ありで曜日を選びます。
       </p>
       <label className="field">
@@ -101,7 +100,7 @@ export default function AcademicDaysCard({ onError }: { onError: (m: string) => 
       </button>
 
       {days === null ? (
-        <p className="muted">読み込み中…</p>
+        <Loading />
       ) : (
         days.map((d) => (
           <div className="row" key={d.id}>
@@ -114,7 +113,7 @@ export default function AcademicDaysCard({ onError }: { onError: (m: string) => 
                 {d.as_weekday !== null && `・${WEEKDAYS[d.as_weekday]}曜日の授業`}）
               </span>
             </span>
-            <button className="danger" style={{ flex: "none", padding: "4px 10px" }} onClick={() => void remove(d)}>
+            <button className="danger small" onClick={() => void remove(d)}>
               消す
             </button>
           </div>

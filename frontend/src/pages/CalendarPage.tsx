@@ -15,6 +15,8 @@ import {
   todayJst,
 } from '../calendarDates'
 import EventForm, { TAG_LABELS } from './EventForm'
+import Icon from '../Icon'
+import { CardTitle, Loading, PageHeader } from '../ui'
 
 type View = 'month' | 'week'
 
@@ -24,6 +26,11 @@ function statusText(day: CalendarDay): string {
   if (day.status === 'class') return day.label ?? `授業あり${day.quarter ? `（${day.quarter}Q）` : ''}`
   if (day.status === 'no_class') return `授業なし（${day.label ?? '休み'}）`
   return day.weekday >= 5 ? '土日' : '授業期間外'
+}
+
+/** 時刻の柱に入れる短い日付（「12/14」と曜日） */
+function shortDay(d: string): { date: string; weekday: string } {
+  return { date: `${Number(d.slice(5, 7))}/${Number(d.slice(8))}`, weekday: WEEKDAY_LABELS[(new Date(`${d}T00:00:00Z`).getUTCDay() + 6) % 7] }
 }
 
 function shortName(name: string): string {
@@ -91,9 +98,7 @@ export default function CalendarPage() {
 
   return (
     <>
-      <header className="top">
-        <h1>カレンダー</h1>
-      </header>
+      <PageHeader title="カレンダー" />
 
       <div className="seg" role="tablist" aria-label="表示">
         <button role="tab" aria-selected={view === 'month'} className={view === 'month' ? 'on' : ''} onClick={() => go({ view: 'month' })}>
@@ -109,14 +114,14 @@ export default function CalendarPage() {
           aria-label={view === 'month' ? '前の月' : '前の週'}
           onClick={() => go({ d: view === 'month' ? addMonths(selected, -1) : addDays(selected, -7) })}
         >
-          ‹
+          <Icon name="chevronLeft" size={20} />
         </button>
         <b>{title}</b>
         <button
           aria-label={view === 'month' ? '次の月' : '次の週'}
           onClick={() => go({ d: view === 'month' ? addMonths(selected, 1) : addDays(selected, 7) })}
         >
-          ›
+          <Icon name="chevronRight" size={20} />
         </button>
         {selected !== today && (
           <button className="cal-today" onClick={() => go({ d: today })}>
@@ -127,7 +132,7 @@ export default function CalendarPage() {
 
       {error && <div className="error">{error}</div>}
       {notices && notices.length > 0 && <NoticeList notices={notices} onPick={(d) => go({ d })} />}
-      {days === null && !error && <p className="muted">読み込み中…</p>}
+      {days === null && !error && <Loading />}
 
       {days !== null &&
         (view === 'month' ? (
@@ -168,7 +173,10 @@ export default function CalendarPage() {
 
       <p className="muted cal-foot">
         授業の有無は大学の授業日程の通りです（祝日でも授業がある日があります）。
-        <Link to="/timetable">クォーターごとの時間割</Link>
+        <Link to="/timetable" className="foot-link">
+          クォーターごとの時間割
+          <Icon name="chevronRight" size={16} />
+        </Link>
       </p>
     </>
   )
@@ -268,26 +276,41 @@ function EventItems(props: { items: CalendarEvent[]; withDate?: boolean; onEdit?
       {props.items.map((e) => {
         const who = whoText(e)
         const isOpen = open === e.id
+        const sd = shortDay(e.day)
         return (
           <div key={e.id} className={`ev-item ${e.kind}${e.tag === 'cancel' ? ' cancel' : ''}`}>
             <button className="ev-head" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : e.id)}>
               <span className="cal-when">
-                <b>{props.withDate ? dayTitle(e.day).replace(/^\d+年/, '') : timeText(e)}</b>
-                {props.withDate && <small>{timeText(e)}</small>}
+                <b>{props.withDate ? sd.date : timeText(e)}</b>
+                {props.withDate && (
+                  <small>
+                    {sd.weekday} {timeText(e)}
+                  </small>
+                )}
               </span>
               <span className="cal-what">
                 <span>{e.title}</span>
                 {who && <small>{who}</small>}
-                {e.place && <small>📍 {e.place}</small>}
+                {e.place && (
+                  <small>
+                    <Icon name="pin" size={16} className="inline-icon" />
+                    {e.place}
+                  </small>
+                )}
               </span>
             </button>
             {isOpen && (
               <div className="ev-body">
                 {e.memo && <p className="ev-memo">{e.memo}</p>}
                 <div className="ev-actions">
-                  {e.mine && props.onEdit && <button onClick={() => props.onEdit!(e)}>変える・消す</button>}
+                  {e.mine && props.onEdit && (
+                    <button className="small" onClick={() => props.onEdit!(e)}>
+                      <Icon name="edit" />
+                      変える・消す
+                    </button>
+                  )}
                   {!e.mine && e.kind === 'members' && (
-                    <button disabled={busy} onClick={() => void leave(e)}>
+                    <button className="small" disabled={busy} onClick={() => void leave(e)}>
                       抜ける
                     </button>
                   )}
@@ -324,7 +347,8 @@ function DayDetail({ day, onChanged }: { day: CalendarDay; onChanged: () => void
       )}
       {form === null ? (
         <button className="ev-add" onClick={() => setForm('new')}>
-          ＋ 予定を追加
+          <Icon name="plus" />
+          予定を追加
         </button>
       ) : (
         <EventForm day={day.date} event={form === 'new' ? undefined : form} onDone={done} />
@@ -468,9 +492,7 @@ function NoticeList({ notices, onPick }: { notices: ClassNotice[]; onPick: (d: s
   const shown = all ? notices : notices.slice(0, 3)
   return (
     <section className="card cal-notices" aria-label="休講・補講・教室変更">
-      <p className="section-label" style={{ marginTop: 0 }}>
-        休講・補講・教室変更（大学のポータルから）
-      </p>
+      <CardTitle icon="portal">休講・補講・教室変更</CardTitle>
       {shown.map((n) => (
         <button key={`${n.id}-${n.course_id}`} className={`cal-notice ${n.kind}`} onClick={() => n.date_from && onPick(n.date_from)}>
           <span className={`cal-tag ${n.kind === 'cancel' ? 'cancel' : n.kind === 'makeup' ? 'makeup' : 'change'}`}>{n.kind_label}</span>
@@ -516,9 +538,9 @@ function WeekList({ start, byDate, onPick }: { start: string; byDate: Map<string
           <p className="section-label">試験の目安（シラバスの授業計画から）</p>
           {hints.map(({ day, c }) => (
             <button key={`${day}-${c.course_id}-${c.period_no}`} className="cal-notice" onClick={() => onPick(day)}>
-              <span className="cal-tag makeup">目安</span>
+              <span className="cal-tag hint">目安</span>
               <span className="cal-notice-text">
-                {shortName(c.name)} {dayTitle(day).replace(/^\d+年/, '')} {c.period_no}限
+                {shortName(c.name)} {dayTitle(day)} {c.period_no}限
                 <small>{c.exam_hint}</small>
               </span>
             </button>

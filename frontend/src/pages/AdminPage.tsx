@@ -14,6 +14,8 @@ import AcademicDaysCard from './AcademicDaysCard'
 import PortalCard from './PortalCard'
 import { daysLeftText, formatFull } from './../time'
 import { adminExtendSummary, userExtendSummary } from './../tokenExtend'
+import Icon from '../Icon'
+import { CardTitle, Loading, PageHeader } from '../ui'
 
 // 状況の「トークンの自動延長」（全体の止め弁と、運用者のトークンの延長の状態）
 function AdminExtendRow({ status }: { status: AdminStatus }) {
@@ -290,10 +292,15 @@ export default function AdminPage() {
 
   return (
     <>
-      <header className="top">
-        <h1>管理</h1>
-        <button onClick={() => void load(tab)}>更新</button>
-      </header>
+      <PageHeader
+        title="管理"
+        back={{ to: '/menu', label: 'メニュー' }}
+        action={
+          <button className="icon-btn" aria-label="更新" title="更新" onClick={() => void load(tab)}>
+            <Icon name="refresh" size={20} />
+          </button>
+        }
+      />
 
       <div className="tabs" role="tablist">
         {(
@@ -315,7 +322,7 @@ export default function AdminPage() {
 
       {tab === 'status' &&
         (status === null ? (
-          <p className="muted">読み込み中…</p>
+          <Loading />
         ) : (
           <>
             {status.token_invalid && (
@@ -388,8 +395,8 @@ export default function AdminPage() {
                     時間割を読む Google の許可が無効です。scripts/google_auth.py でやり直し、「今すぐ取得」を押してください。
                   </div>
                 )}
-                <p className="section-label">学部時間割（教室）</p>
                 <div className="card">
+                  <CardTitle icon="calendar">学部時間割（教室）</CardTitle>
                   {!timetable.enabled ? (
                     <div className="row">
                       <span className="muted">取り込みは設定されていません（.env の GOOGLE_*）。</span>
@@ -450,10 +457,8 @@ export default function AdminPage() {
               )}
             {status.last_error && (
               <div className="card">
-                <p className="muted" style={{ marginTop: 0 }}>
-                  直近のエラー（{formatFull(status.last_error_at)}）
-                </p>
-                <p style={{ marginBottom: 0, overflowWrap: 'anywhere' }}>{status.last_error}</p>
+                <CardTitle icon="alert">直近のエラー（{formatFull(status.last_error_at)}）</CardTitle>
+                <p className="wrap-any">{status.last_error}</p>
               </div>
             )}
           </>
@@ -463,7 +468,7 @@ export default function AdminPage() {
 
       {tab === 'courses' &&
         (courses === null ? (
-          <p className="muted">読み込み中…</p>
+          <Loading />
         ) : (
           <>
             {courses.filter((c) => !c.is_past).map(renderCourse)}
@@ -508,7 +513,7 @@ export default function AdminPage() {
 
       {tab === 'users' &&
         (users === null ? (
-          <p className="muted">読み込み中…</p>
+          <Loading />
         ) : (
           users.map((u) => (
             <div className="card" key={u.id}>
@@ -639,7 +644,7 @@ export default function AdminPage() {
             </button>
           </div>
           {invites === null ? (
-            <p className="muted">読み込み中…</p>
+            <Loading />
           ) : invites.length === 0 ? (
             <div className="card">まだ招待コードがありません。</div>
           ) : (
@@ -688,7 +693,7 @@ function QuartersTab({
     )
   }, [year, quarters])
 
-  if (quarters === null) return <p className="muted">読み込み中…</p>
+  if (quarters === null) return <Loading />
 
   const years = Array.from(new Set(quarters.periods.map((p) => p.year))).sort()
 
@@ -709,7 +714,7 @@ function QuartersTab({
   return (
     <>
       <div className="card">
-        <p className="muted" style={{ marginTop: 0 }}>
+        <p className="muted">
           今のQ：
           {quarters.current
             ? `${quarters.current.year}年度 ${quarters.current.quarter}Q（${quarters.current.start_date}〜${quarters.current.end_date}）${quarters.current.estimated ? '・前年の日付から推定' : ''}`

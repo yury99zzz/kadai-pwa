@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
 
 import { api, type Me, type PortalMessage, type PortalMessageDetail } from '../api'
+import Icon from '../Icon'
+import { Empty, Loading, PageHeader } from '../ui'
 
 const VIS_LABEL = { auto: '自動', show: '出す', hide: '隠す' } as const
 
@@ -16,6 +17,15 @@ function dateText(iso: string | null): string {
     hour: '2-digit',
     minute: '2-digit',
   })
+}
+
+// 時刻の柱に出す受け取った日（「12/9」と曜日）
+function dayParts(iso: string | null): { date: string; weekday: string } | null {
+  if (!iso) return null
+  const p: Record<string, string> = {}
+  for (const x of new Intl.DateTimeFormat('ja-JP', { timeZone: 'Asia/Tokyo', month: 'numeric', day: 'numeric', weekday: 'short' }).formatToParts(new Date(iso)))
+    p[x.type] = x.value
+  return { date: `${p.month}/${p.day}`, weekday: p.weekday }
 }
 
 function sizeText(n: number | null): string {
@@ -83,43 +93,57 @@ export default function NoticesPage({ me }: { me: Me }) {
 
   return (
     <>
-      <header className="top">
-        <h1>大学からのお知らせ</h1>
-      </header>
+      <PageHeader title="大学からのお知らせ" back={{ to: '/menu', label: 'メニュー' }} />
       <p className="muted">
         大学のポータルに届いたお知らせです（朝7時と夕方17時に取り込みます）。学生全体などに送られたものだけを表示しています。
       </p>
       {error && <div className="error">{error}</div>}
-      {items === null && !error && <p className="muted">読み込み中…</p>}
-      {items !== null && items.length === 0 && <div className="card">まだお知らせはありません。</div>}
+      {items === null && !error && <Loading />}
+      {items !== null && items.length === 0 && <Empty icon="notices">まだお知らせはありません。</Empty>}
 
       {items !== null && items.length > 0 && (
         <div className="card pn-list">
           {items.map((m) => {
             const d = details[m.id]
             const isOpen = open === m.id
+            const day = dayParts(m.received_at)
             return (
               <div key={m.id} className={`pn-item${isOpen ? ' open' : ''}${me.is_admin && m.visible === false ? ' pn-hidden' : ''}`}>
                 <button className="pn-head" aria-expanded={isOpen} onClick={() => toggle(m.id)}>
-                  <span className="pn-title">
-                    {m.title}
-                    {m.has_attachments && <span className="pn-clip" aria-label="添付ファイルあり"> 📎</span>}
+                  <span className="when">
+                    {day ? (
+                      <>
+                        <b>{day.date}</b>
+                        <small>{day.weekday}</small>
+                      </>
+                    ) : null}
                   </span>
-                  <small className="muted">
-                    {m.sender} ・ {dateText(m.received_at)}
-                  </small>
-                  {me.is_admin && (
-                    <small className="pn-admin">
-                      {m.visible ? 'メンバーに表示' : 'メンバーには非表示'}
-                      {m.recipients_students != null && `（宛先の学生 ${m.recipients_students}人）`}
-                      {!m.detail_ok && '・本文は未取得'}
+                  <span className="pn-main">
+                    <span className="pn-title">
+                      {m.title}
+                      {m.has_attachments && (
+                        <span role="img" aria-label="添付ファイルあり">
+                          <Icon name="clip" size={16} />
+                        </span>
+                      )}
+                    </span>
+                    <small>
+                      {m.sender} ・ {dateText(m.received_at)}
                     </small>
-                  )}
+                    {me.is_admin && (
+                      <small>
+                        {m.visible ? 'メンバーに表示' : 'メンバーには非表示'}
+                        {m.recipients_students != null && `（宛先の学生 ${m.recipients_students}人）`}
+                        {!m.detail_ok && '・本文は未取得'}
+                      </small>
+                    )}
+                  </span>
+                  <Icon name="chevronRight" className="chev" />
                 </button>
                 {isOpen && (
                   <div className="pn-body">
                     {!d ? (
-                      <p className="muted">読み込み中…</p>
+                      <Loading />
                     ) : (
                       <>
                         {d.body ? (
@@ -142,6 +166,7 @@ export default function NoticesPage({ me }: { me: Me }) {
                           <ul className="pn-files">
                             {d.attachments.map((a) => (
                               <li key={a.index}>
+                                <Icon name="clip" size={16} />
                                 {a.available ? (
                                   <a href={api.portalFileUrl(d.id, a.index)} target="_blank" rel="noreferrer">
                                     {a.name}
@@ -149,7 +174,7 @@ export default function NoticesPage({ me }: { me: Me }) {
                                 ) : (
                                   <span className="muted">{a.name}（取り込めませんでした）</span>
                                 )}
-                                {a.size ? <small className="muted"> {sizeText(a.size)}</small> : null}
+                                {a.size ? <small className="file-meta">{sizeText(a.size)}</small> : null}
                               </li>
                             ))}
                           </ul>
@@ -177,9 +202,7 @@ export default function NoticesPage({ me }: { me: Me }) {
           })}
         </div>
       )}
-      <p className="muted cal-foot">
-        元のお知らせは大学のポータルで見られます。<Link to="/menu">メニューに戻る</Link>
-      </p>
+      <p className="muted cal-foot">元のお知らせは大学のポータルで見られます。</p>
     </>
   )
 }

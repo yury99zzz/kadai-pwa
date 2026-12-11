@@ -4,6 +4,8 @@ import { Link } from 'react-router-dom'
 import { api, type Me } from './../api'
 import { currentPushState, disablePush, enablePush, type PushState } from './../push'
 import CanvasLinkCard from './CanvasLinkCard'
+import Icon from '../Icon'
+import { CardTitle, PageHeader } from '../ui'
 
 const HOURS = Array.from({ length: 24 }, (_, i) => i)
 
@@ -89,9 +91,7 @@ export default function SettingsPage({ me, onChange }: { me: Me; onChange: (me: 
 
   return (
     <>
-      <header className="top">
-        <h1>設定</h1>
-      </header>
+      <PageHeader title="設定" back={{ to: '/menu', label: 'メニュー' }} />
 
       {/* 結果は画面の下に浮かせて出す。上に出すと、下のほうの項目を変えた時に見えず、画面もずれる */}
       {(error || notice) && (
@@ -109,9 +109,9 @@ export default function SettingsPage({ me, onChange }: { me: Me; onChange: (me: 
       )}
 
       <div className="card">
+        <CardTitle icon="user">表示名</CardTitle>
         <label className="field">
-          <span>表示名</span>
-          <input type="text" value={name} maxLength={32} onChange={(e) => setName(e.target.value)} />
+          <input type="text" aria-label="表示名" value={name} maxLength={32} onChange={(e) => setName(e.target.value)} />
         </label>
         <button
           disabled={busy || name.trim() === '' || name === me.display_name}
@@ -121,16 +121,21 @@ export default function SettingsPage({ me, onChange }: { me: Me; onChange: (me: 
         </button>
       </div>
 
-      <div className="card">
-        <Link to="/patch-notes" data-testid="patch-notes-link">パッチノート（アプリの更新内容）を見る →</Link>
+      <div className="card menu">
+        <Link to="/patch-notes" className="menu-row" data-testid="patch-notes-link">
+          <Icon name="history" size={20} />
+          <span className="menu-text">
+            <b>パッチノート</b>
+            <small>アプリの更新内容</small>
+          </span>
+          <Icon name="chevronRight" className="chev" />
+        </Link>
       </div>
 
       <CanvasLinkCard />
 
       <div className="card">
-        <p className="muted" style={{ marginTop: 0 }}>
-          通知のタイミング
-        </p>
+        <CardTitle icon="bell">通知のタイミング</CardTitle>
         {(
           [
             ['notify_24h', '締切の24時間前'],
@@ -156,12 +161,12 @@ export default function SettingsPage({ me, onChange }: { me: Me; onChange: (me: 
       </div>
 
       <div className="card">
-        <p className="muted" style={{ marginTop: 0 }}>
-          深夜は通知を止める（日本時間）。止めた分は終了時刻にまとめて届きます。
-          締切が間に合わない通知だけはそのまま送ります。
+        <CardTitle icon="clock">深夜は通知を止める</CardTitle>
+        <p className="muted">
+          日本時間です。止めた分は終了時刻にまとめて届きます。締切が間に合わない通知だけはそのまま送ります。
         </p>
-        <div style={{ display: 'flex', gap: 10, alignItems: 'flex-end' }}>
-          <label className="field" style={{ flex: 1, marginBottom: 0 }}>
+        <div className="field-pair">
+          <label className="field">
             <span>開始</span>
             <select
               value={me.quiet_start}
@@ -175,7 +180,7 @@ export default function SettingsPage({ me, onChange }: { me: Me; onChange: (me: 
               ))}
             </select>
           </label>
-          <label className="field" style={{ flex: 1, marginBottom: 0 }}>
+          <label className="field">
             <span>終了</span>
             <select
               value={me.quiet_end}
@@ -193,9 +198,8 @@ export default function SettingsPage({ me, onChange }: { me: Me; onChange: (me: 
       </div>
 
       <div className="card">
-        <p className="muted" style={{ marginTop: 0 }}>
-          通知（登録済みの端末：{me.push_count}台）
-        </p>
+        <CardTitle icon="device">この端末の通知</CardTitle>
+        <p className="muted">登録済みの端末：{me.push_count}台</p>
 
         {pushState === 'needs-home-screen' && (
           <p>
@@ -210,7 +214,7 @@ export default function SettingsPage({ me, onChange }: { me: Me; onChange: (me: 
           </p>
         )}
 
-        <div className="btn-row" style={{ marginBottom: 0 }}>
+        <div className="btn-row">
           {pushState === 'granted' ? (
             <>
               <button onClick={() => void testPush()} disabled={busy}>
@@ -226,6 +230,7 @@ export default function SettingsPage({ me, onChange }: { me: Me; onChange: (me: 
               disabled={busy || pushState === 'unsupported' || pushState === 'needs-home-screen'}
               onClick={() => void togglePush(true)}
             >
+              <Icon name="bell" />
               通知を許可する
             </button>
           )}
@@ -233,10 +238,8 @@ export default function SettingsPage({ me, onChange }: { me: Me; onChange: (me: 
       </div>
 
       <div className="card">
-        <p className="muted" style={{ marginTop: 0 }}>
-          別の端末でも使う
-        </p>
-        <div className="btn-row" style={{ marginTop: 0 }}>
+        <CardTitle icon="device">別の端末でも使う</CardTitle>
+        <div className="btn-row">
           <button onClick={() => void issueDeviceCode()}>この端末を追加するコードを発行</button>
         </div>
         {deviceCode && (
@@ -250,18 +253,17 @@ export default function SettingsPage({ me, onChange }: { me: Me; onChange: (me: 
       </div>
 
       <div className="card">
-        <p className="muted" style={{ marginTop: 0 }}>
-          登録の削除
-        </p>
+        <CardTitle icon="trash">登録の削除</CardTitle>
         <p className="muted">
           自分のデータ（表示名、選んだコース、提出済み・ミュート、通知の送り先、Canvas連携のトークン）をすべて消します。
         </p>
         <button className="danger" onClick={() => void removeMe()}>
+          <Icon name="trash" />
           登録を削除する
         </button>
       </div>
 
-      <p className="muted center" style={{ fontSize: 12 }} id="app-version">
+      <p className="muted center app-version" id="app-version">
         アプリの版：{__BUILD_TIME__}
       </p>
     </>

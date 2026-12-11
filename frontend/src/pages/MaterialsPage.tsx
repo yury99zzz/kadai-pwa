@@ -3,6 +3,8 @@ import { Link } from 'react-router-dom'
 
 import { api, type Course, type Material, type Materials, type Textbook, type UnblockedMaterial } from './../api'
 import { formatFull } from './../time'
+import Icon from '../Icon'
+import { CardTitle, Empty, Loading, PageHeader } from '../ui'
 
 const biologyTitle = 'やさしい基礎生物学'
 const biologyLessonName = /^やさしい基礎生物学 第\d+回（\d+月\d+日）$/
@@ -24,22 +26,22 @@ export default function MaterialsPage() {
 
   return (
     <>
-      <header className="top">
-        <h1>授業資料</h1>
-      </header>
+      <PageHeader title="授業資料" back={{ to: '/courses', label: '授業' }} />
       <p className="muted">
         Canvasの資料を取り出して、共有メニューからファイルに保存したり、ほかのアプリに渡せます。
       </p>
-      <p className="muted" style={{ fontSize: 13 }}>
+      <p className="muted">
         学校のプリンターで印刷する時は、学校のパソコンを使ってください（スマホからの印刷は、学校の
         印刷サーバーの設定で、今は通りません）。
       </p>
       <Textbooks />
       {error && <div className="error">{error}</div>}
       {courses === null ? (
-        <p className="muted">読み込み中…</p>
+        <Loading />
       ) : courses.length === 0 ? (
-        <div className="card">「コース」で受講しているコースを選ぶと、ここに資料が出ます。</div>
+        <Empty icon="materials" action={<Link to="/courses">「授業」でコースを選ぶ</Link>}>
+          受講しているコースを選ぶと、ここに資料が出ます。
+        </Empty>
       ) : (
         courses.map((c) => <CourseMaterials key={c.id} course={c} />)
       )}
@@ -57,7 +59,7 @@ function Textbooks() {
   const firstBiologyLesson = biologyLessons[0]
   return (
     <div className="card">
-      <p className="section-label">教科書</p>
+      <CardTitle icon="book">教科書</CardTitle>
       {books.map((book) => {
         if (book === firstBiologyLesson) return <BiologyLessons key={biologyTitle} lessons={biologyLessons} />
         if (biologyLessonName.test(book.name)) return null
@@ -101,12 +103,12 @@ function BiologyLessons({ lessons }: { lessons: Textbook[] }) {
 
 function TextbookRow({ book, label = book.name }: { book: Textbook; label?: string }) {
   return (
-    <div className="row" style={{ flexWrap: 'wrap', alignItems: 'center' }}>
-      <span style={{ flex: 1, minWidth: 160, overflowWrap: 'anywhere' }}>
+    <div className="row file-row">
+      <span className="file-name">
         {label}
-        <span className="muted" style={{ fontSize: 12 }}> {sizeText(book.size)}</span>
+        <small className="file-meta"> {sizeText(book.size)}</small>
       </span>
-      <Link className="btn primary" to={`/materials/view/0?k=textbook&n=${encodeURIComponent(book.name)}`}>
+      <Link className="btn small" to={`/materials/view/0?k=textbook&n=${encodeURIComponent(book.name)}`}>
         開く
       </Link>
     </div>
@@ -156,12 +158,12 @@ function CourseMaterials({ course }: { course: Course }) {
         }
       }}
     >
-      <summary style={{ cursor: 'pointer', fontWeight: 600 }}>
+      <summary className="fold-title">
         {course.name}
-        {course.is_current && <span className="badge ok" style={{ marginLeft: 6 }}>今のQ</span>}
+        {course.is_current && <span className="badge ok">今のQ</span>}
       </summary>
       {error && <div className="error">{error}</div>}
-      {open && data === null && !error && <p className="muted">読み込み中…</p>}
+      {open && data === null && !error && <Loading />}
       {data && data.unblocked.length > 0 && (
         <div>
           <p className="section-label">解答表示版（空欄の目隠しを外した資料）</p>
@@ -172,7 +174,7 @@ function CourseMaterials({ course }: { course: Course }) {
       )}
       {data && data.backups.length > 0 && (
         <details>
-          <summary className="section-label" style={{ cursor: 'pointer' }}>
+          <summary className="section-label fold-sub">
             バックアップ（先生がロックしても見られます・{data.backups.length}件）
           </summary>
           {data.backups.map((b) => (
@@ -207,16 +209,16 @@ function CourseMaterials({ course }: { course: Course }) {
 // ホーム画面のアプリ（iPhone）では戻るボタンがなくて戻れなくなる。保存・共有は閲覧画面の右上
 function UnblockedRow({ file }: { file: UnblockedMaterial }) {
   return (
-    <div className="row" style={{ flexWrap: 'wrap', alignItems: 'center' }}>
-      <span style={{ flex: 1, minWidth: 160, overflowWrap: 'anywhere' }}>
+    <div className="row file-row">
+      <span className="file-name">
         {file.name}
-        <span className="muted" style={{ fontSize: 12 }}>
+        <small className="file-meta">
           {' '}
           {sizeText(file.size)}
           {`・${formatFull(file.updated_at)}`}
-        </span>
+        </small>
       </span>
-      <Link className="btn primary" to={`/materials/view/${file.id}?n=${encodeURIComponent(file.name)}`}>
+      <Link className="btn small" to={`/materials/view/${file.id}?n=${encodeURIComponent(file.name)}`}>
         開く
       </Link>
     </div>
@@ -274,28 +276,27 @@ function MaterialRow({
     (typeof navigator.canShare !== 'function' || navigator.canShare({ files: [fetched] }))
 
   return (
-    <div className="row" style={{ flexWrap: 'wrap', alignItems: 'center' }}>
-      <span style={{ flex: 1, minWidth: 160, overflowWrap: 'anywhere' }}>
+    <div className="row file-row">
+      <span className="file-name">
         {file.name}
-        <span className="muted" style={{ fontSize: 12 }}>
+        <small className="file-meta">
           {' '}
           {sizeText(file.size)}
           {file.updated_at ? `・${formatFull(file.updated_at)}` : ''}
-        </span>
+        </small>
       </span>
       {file.locked && !file.backup_id ? (
-        <span className="muted" style={{ fontSize: 13 }}>
-          公開前
-        </span>
+        <span className="badge">公開前</span>
       ) : fetched ? (
         <>
           {canShare && (
-            <button className="primary" onClick={() => void share()}>
+            <button className="primary small" onClick={() => void share()}>
               共有・保存
             </button>
           )}
           {objectUrl && (
-            <a href={objectUrl} download={fetched.name}>
+            <a className="btn small" href={objectUrl} download={fetched.name}>
+              <Icon name="download" />
               保存
             </a>
           )}
@@ -304,18 +305,19 @@ function MaterialRow({
         <>
           {isPdf && (
             <Link
-              className="btn primary"
+              className="btn small"
               to={`/materials/view/${file.backup_id ?? file.id}?k=${file.backup_id ? 'backup' : kind}&n=${encodeURIComponent(file.name)}`}
             >
               開く
             </Link>
           )}
-          <button disabled={busy} onClick={() => void fetchFile()}>
+          <button className="small" disabled={busy} onClick={() => void fetchFile()}>
+            <Icon name="download" />
             {busy ? '取り出し中…' : '取り出す'}
           </button>
         </>
       )}
-      {error && <div className="error" style={{ width: '100%' }}>{error}</div>}
+      {error && <div className="error file-error">{error}</div>}
     </div>
   )
 }

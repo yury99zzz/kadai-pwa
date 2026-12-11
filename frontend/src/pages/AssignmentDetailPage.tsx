@@ -8,11 +8,14 @@ import QuizCard from './QuizCard'
 import CanvasOpenButton from '../CanvasOpenButton'
 import SubmissionPdfCard from './SubmissionPdfCard'
 import { formatFull, remainingText, urgency } from './../time'
+import Icon from '../Icon'
+import { CardTitle, Loading, PageHeader, useBack } from '../ui'
 
 export default function AssignmentDetailPage() {
   const { id = '' } = useParams()
   const navigate = useNavigate()
   const location = useLocation()
+  const back = useBack('/')
   const [item, setItem] = useState<AssignmentDetail | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -47,47 +50,53 @@ export default function AssignmentDetailPage() {
 
   return (
     <>
-      <header className="top">
-        <button onClick={() => location.state?.quizDirectReturn ? navigate('/', { replace: true }) : navigate(-1)}>← 戻る</button>
-        <h1>課題の詳細</h1>
-      </header>
+      <PageHeader
+        title="課題の詳細"
+        back={{ label: '戻る', onClick: () => (location.state?.quizDirectReturn ? navigate('/', { replace: true }) : back()) }}
+      />
 
       {error && <div className="error">{error}</div>}
       {!item ? (
-        <p className="muted">読み込み中…</p>
+        <Loading />
       ) : (
         <>
           <div className={`card ${urgency(item.due_at)}`}>
-            <p className="title" style={{ fontSize: 18 }}>
-              {item.title}
-            </p>
+            <p className="title detail-title">{item.title}</p>
             <div className="meta">
               <span>{item.course_name}</span>
-              <span>{item.type === 'quiz' ? 'クイズ' : '課題'}</span>
+              <span className="badge">{item.type === 'quiz' ? '小テスト' : '課題'}</span>
               {item.done_by_canvas && <span className="badge ok">Canvasで提出済み</span>}
               {item.canvas_unsubmitted && <span className="badge warn">Canvasでは未提出</span>}
             </div>
             {item.canvas_unsubmitted && (
-              <p className="muted" style={{ marginBottom: 0 }}>
+              <p className="muted">
                 提出済みにしていますが、Canvasでは未提出のままです。提出できているか確認してください。
               </p>
             )}
-            <p style={{ marginBottom: 0 }}>
+            <p className="detail-due">
+              <Icon name="clock" size={16} className="inline-icon" />
               締切：{formatFull(item.due_at)}
               {item.due_at && <> （{remainingText(item.due_at)}）</>}
             </p>
             {item.unlock_at && (
-              <p className="muted" style={{ margin: 0 }}>
+              <p className="muted">
                 公開：{formatFull(item.unlock_at)}
               </p>
             )}
           </div>
 
           <div className="btn-row">
-            <button className={item.done ? '' : 'primary'} disabled={busy} onClick={() => void toggle('done')}>
+            {/* 主のボタンは1画面に1つ。小テストは「受ける」（小テストの欄）を主にする */}
+            <button
+              className={item.done || item.type === 'quiz' ? '' : 'primary'}
+              disabled={busy}
+              onClick={() => void toggle('done')}
+            >
+              <Icon name="check" />
               {item.done ? '提出済みを外す' : '提出済みにする'}
             </button>
             <button disabled={busy} onClick={() => void toggle('muted')}>
+              <Icon name={item.muted ? 'bell' : 'mute'} />
               {item.muted ? 'ミュートを外す' : 'ミュートする'}
             </button>
           </div>
@@ -100,18 +109,17 @@ export default function AssignmentDetailPage() {
 
           {item.form_urls.length > 0 && (
             <div className="card">
-              <p className="muted" style={{ marginTop: 0 }}>
-                説明文にあったフォーム
-              </p>
-              <div className="btn-row" style={{ margin: 0 }}>
+              <CardTitle icon="link">説明文にあったフォーム</CardTitle>
+              <div className="btn-row">
                 {item.form_urls.map((url, i) => (
                   <a
                     key={url}
-                    className="btn primary"
+                    className="btn"
                     href={url}
                     target="_blank"
                     rel="noreferrer noopener"
                   >
+                    <Icon name="external" />
                     フォームを開く{item.form_urls.length > 1 ? ` (${i + 1})` : ''}
                   </a>
                 ))}
@@ -126,9 +134,7 @@ export default function AssignmentDetailPage() {
           )}
 
           <div className="card">
-            <p className="muted" style={{ marginTop: 0 }}>
-              説明
-            </p>
+            <CardTitle icon="materials">説明</CardTitle>
             {item.description ? (
               // Canvas の HTML は sanitizeHtml で script や on* を落としてから出す
               <div
@@ -136,7 +142,7 @@ export default function AssignmentDetailPage() {
                 dangerouslySetInnerHTML={{ __html: sanitizeHtml(item.description) }}
               />
             ) : (
-              <p className="muted" style={{ marginBottom: 0 }}>
+              <p className="muted">
                 説明はありません。
               </p>
             )}

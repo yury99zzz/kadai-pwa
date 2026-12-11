@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 
 import { api, type CalendarEvent, type Course, type EventInput, type EventKind, type EventTag, type Person } from '../api'
+import Icon from '../Icon'
+import { CardTitle, Loading } from '../ui'
 
 const KINDS: [EventKind, string][] = [
   ['personal', '自分だけ'],
@@ -103,7 +105,7 @@ export default function EventForm(props: {
         void save()
       }}
     >
-      <p className="section-label">{ev ? '予定を変える' : '予定を追加'}</p>
+      <CardTitle icon={ev ? 'edit' : 'plus'}>{ev ? '予定を変える' : '予定を追加'}</CardTitle>
       {!ev && (
         <div className="seg" role="group" aria-label="予定の種類">
           {KINDS.map(([k, label]) => (
@@ -121,7 +123,7 @@ export default function EventForm(props: {
             {courses === null ? (
               <span className="muted">読み込み中…</span>
             ) : courses.length === 0 ? (
-              <span className="muted">コースを選んでいません。「授業」から選んでください。</span>
+              <span className="muted">コースを選んでいません。「授業」でコースを選んでください。</span>
             ) : (
               <select value={courseId ?? ''} onChange={(e) => setCourseId(Number(e.target.value))}>
                 {courses.map((c) => (
@@ -193,7 +195,7 @@ export default function EventForm(props: {
         <fieldset className="ev-members">
           <legend>メンバー（選んだ人のカレンダーにも入ります）</legend>
           {people === null ? (
-            <p className="muted">読み込み中…</p>
+            <Loading />
           ) : people.length === 0 ? (
             <p className="muted">ほかのメンバーがいません。</p>
           ) : (
@@ -210,13 +212,15 @@ export default function EventForm(props: {
       {error && <div className="error">{error}</div>}
       <div className="ev-actions">
         <button type="submit" className="primary" disabled={busy}>
-          {ev ? '保存' : '追加'}
+          <Icon name="check" />
+          {ev ? '保存する' : '追加する'}
         </button>
         <button type="button" disabled={busy} onClick={() => props.onDone(false)}>
           やめる
         </button>
         {ev && (
           <button type="button" className="danger" disabled={busy} onClick={() => void remove()}>
+            <Icon name="trash" />
             消す
           </button>
         )}

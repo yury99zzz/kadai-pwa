@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 
 import { api, type SyllabusDetail, type SyllabusFilters, type SyllabusItem } from './../api'
+import Icon from '../Icon'
+import { Empty, Loading, PageHeader, useBack } from '../ui'
 
 const PAGE = 20
 const WEEKDAYS = ['月', '火', '水', '木', '金']
@@ -109,9 +111,7 @@ export default function SyllabusPage() {
 
   return (
     <>
-      <header className="top">
-        <h1>シラバス検索</h1>
-      </header>
+      <PageHeader title="シラバス検索" back={{ to: '/courses', label: '授業' }} />
       <form onSubmit={submit} className="search-box">
         <input
           type="search"
@@ -121,6 +121,7 @@ export default function SyllabusPage() {
           aria-label="検索語"
         />
         <button className="primary" type="submit">
+          <Icon name="syllabus" />
           検索
         </button>
       </form>
@@ -181,28 +182,30 @@ export default function SyllabusPage() {
       </div>
 
       {error && <div className="error">{error}</div>}
-      {filters && filters.count === 0 && (
-        <div className="card">シラバスはまだ取り込まれていません。</div>
-      )}
+      {filters && filters.count === 0 && <Empty icon="syllabus">シラバスはまだ取り込まれていません。</Empty>}
       {total !== null && filters && filters.count > 0 && (
         <p className="muted">
           {total}件{total > items.length && `（${items.length}件を表示）`}
         </p>
       )}
 
-      <div className="card syllabus-list">
-        {items.map((it) => (
-          <Link key={`${it.year}-${it.code}`} className="syllabus-item" to={`/syllabus/${it.year}/${it.code}`}>
-            <span className="syllabus-name">{it.name}</span>
-            <span className="muted">{it.teachers || '担当者未定'}</span>
-            <span className="muted">
-              {[shortDept(it.dept), it.grade].filter(Boolean).join(' ／ ')}
-            </span>
-            <span className="muted">{compactSlots(it.slots_text, it.term_text)}</span>
-          </Link>
-        ))}
-        {total === 0 && !loading && <div className="row">条件に合うシラバスがありません。</div>}
-      </div>
+      {total === 0 && !loading && filters?.count !== 0 && (
+        <Empty icon="syllabus">条件に合うシラバスがありません。言葉や絞り込みを変えてください。</Empty>
+      )}
+      {items.length > 0 && (
+        <div className="card syllabus-list">
+          {items.map((it) => (
+            <Link key={`${it.year}-${it.code}`} className="syllabus-item" to={`/syllabus/${it.year}/${it.code}`}>
+              <span className="syllabus-name">{it.name}</span>
+              <span className="muted">{it.teachers || '担当者未定'}</span>
+              <span className="muted">
+                {[shortDept(it.dept), it.grade].filter(Boolean).join(' ／ ')}
+              </span>
+              <span className="muted">{compactSlots(it.slots_text, it.term_text)}</span>
+            </Link>
+          ))}
+        </div>
+      )}
 
       {total !== null && total > items.length && (
         <div className="btn-row">
@@ -211,7 +214,7 @@ export default function SyllabusPage() {
           </button>
         </div>
       )}
-      {loading && items.length === 0 && <p className="muted">検索中…</p>}
+      {loading && items.length === 0 && <Loading />}
     </>
   )
 }
@@ -220,6 +223,7 @@ export function SyllabusDetailPage() {
   const { year, code } = useParams()
   const [d, setD] = useState<SyllabusDetail | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const back = useBack('/syllabus')
 
   useEffect(() => {
     if (!year || !code) return
@@ -230,23 +234,34 @@ export function SyllabusDetailPage() {
       .catch((e) => setError(e instanceof Error ? e.message : '読み込めませんでした'))
   }, [year, code])
 
-  if (error) return <div className="error">{error}</div>
-  if (!d) return <p className="muted">読み込み中…</p>
+  const header = (title: string) => <PageHeader title={title} back={{ label: '戻る', onClick: back }} />
+  if (error)
+    return (
+      <>
+        {header('シラバス')}
+        <div className="error">{error}</div>
+      </>
+    )
+  if (!d)
+    return (
+      <>
+        {header('シラバス')}
+        <Loading />
+      </>
+    )
 
   const Section = ({ title, body }: { title: string; body: string }) =>
     body ? (
       <>
-        <p className="section-label">{title}</p>
+        <h2 className="section">{title}</h2>
         <div className="card prose">{body}</div>
       </>
     ) : null
 
   return (
     <>
-      <header className="top">
-        <h1>{d.name}</h1>
-      </header>
-      <p className="muted">{d.name_en}</p>
+      {header(d.name)}
+      {d.name_en && <p className="muted name-en">{d.name_en}</p>}
       <div className="card">
         <Row label="開講年度" value={`${d.year}年度`} />
         <Row label="授業コード" value={d.code} />
@@ -273,7 +288,7 @@ export function SyllabusDetailPage() {
       <Section title="履修上の注意・学修上の助言" body={d.notes} />
       {d.plan.length > 0 && (
         <>
-          <p className="section-label">授業計画</p>
+          <h2 className="section">授業計画</h2>
           <div className="card">
             {d.plan.map((p, i) => (
               <div className="row plan-row" key={i}>
@@ -310,7 +325,7 @@ function Books({ title, books }: { title: string; books: Record<string, string>[
   if (books.length === 0) return null
   return (
     <>
-      <p className="section-label">{title}</p>
+      <h2 className="section">{title}</h2>
       <div className="card">
         {books.map((b, i) => (
           <div className="row" key={i}>

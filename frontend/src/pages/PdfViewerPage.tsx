@@ -5,6 +5,8 @@ import type { PDFDocumentProxy, RenderTask } from 'pdfjs-dist'
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.js?url'
 
 import { api, type TextbookAnswers } from './../api'
+import Icon from '../Icon'
+import { Loading } from '../ui'
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl
 
@@ -97,9 +99,12 @@ function PdfViewer({ id, name, kind }: { id: string | undefined; name: string; k
 
   return (
     <>
-      <header className="top" style={{ flexWrap: 'wrap' }}>
-        <button onClick={back}>← 戻る</button>
-        <h1 style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{name}</h1>
+      <header className="top">
+        <button type="button" className="back" onClick={back}>
+          <Icon name="chevronLeft" size={20} />
+          戻る
+        </button>
+        <h1 className="one-line">{name}</h1>
         {file && <SaveButton file={file} />}
         {kind === 'textbook' && <TextbookSaveButton key={name} name={name} />}
         {answerData && (
@@ -110,7 +115,7 @@ function PdfViewer({ id, name, kind }: { id: string | undefined; name: string; k
         {pdf && pdf.numPages > 1 && <PageJump total={pdf.numPages} current={current} setCurrent={setCurrent} />}
       </header>
       {error && <div className="error">{error}</div>}
-      {!pdf && !error && <p className="muted">読み込み中…</p>}
+      {!pdf && !error && <Loading />}
       {pdf && <Pages pdf={pdf} width={width} />}
       {showAnswers && answerData && (
         <AnswerPanel page={answerData.labels[current - 1]} answers={answerData.answers} />

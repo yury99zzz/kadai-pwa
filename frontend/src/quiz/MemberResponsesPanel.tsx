@@ -75,7 +75,7 @@ export default function MemberResponsesPanel({ assignmentId, state }: { assignme
       {longNote(q) && <p className="muted" style={{ margin: '4px 0 0', fontSize: 13 }}>{longNote(q)}</p>}
     </div>)}
     {summary.respondents > 0 && <button onClick={() => void toggleDetail()} aria-expanded={showDetail}>{showDetail ? '詳細を閉じる' : '詳細を見る（誰が何を回答したか）'}</button>}
-    {showDetail && !detail && <p className="muted" role="status">読み込んでいます…</p>}
+    {showDetail && !detail && <p className="muted" role="status">読み込み中…</p>}
     {showDetail && detail && <div data-testid="member-responses-detail" style={{ marginTop: 12 }}>
       {detail.members.map((m) => <details key={m.name + String(m.submitted_at)} style={{ margin: '8px 0' }} open={m.is_me}>
         <summary><strong>{m.name}{m.is_me ? '（あなた）' : ''}</strong>　{scoreText(m.score, m.points_possible)}</summary>

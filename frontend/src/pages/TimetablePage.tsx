@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 
 import { api, type WeekTimetable } from './../api'
+import { Empty, Loading, PageHeader } from '../ui'
 
 const QUARTERS = [1, 2, 3, 4]
 
@@ -32,12 +33,7 @@ export default function TimetablePage() {
 
   return (
     <>
-      <header className="top">
-        <h1>時間割</h1>
-      </header>
-      <p className="cal-foot">
-        <Link to="/calendar">← カレンダーに戻る</Link>
-      </p>
+      <PageHeader title="時間割" back={{ to: '/calendar', label: 'カレンダー' }} />
 
       <div className="seg" role="tablist" aria-label="クォーター">
         {QUARTERS.map((q) => (
@@ -56,7 +52,7 @@ export default function TimetablePage() {
       {error && <div className="error">{error}</div>}
 
       {week === null ? (
-        !error && <p className="muted">読み込み中…</p>
+        !error && <Loading />
       ) : (
         <>
           {week.year && (
@@ -65,9 +61,9 @@ export default function TimetablePage() {
             </p>
           )}
           {empty && week.unscheduled.length === 0 && (
-            <div className="card">
-              このクォーターに表示できる授業がありません。「コース」で受講するコースを選ぶと、ここに並びます。
-            </div>
+            <Empty icon="calendar" action={<Link to="/courses">「授業」でコースを選ぶ</Link>}>
+              このクォーターに表示できる授業がありません。受講するコースを選ぶと、ここに並びます。
+            </Empty>
           )}
           <div className="week" role="table" aria-label="週の時間割">
             <div className="week-head" role="row">
@@ -114,7 +110,7 @@ export default function TimetablePage() {
 
           {week.unscheduled.length > 0 && (
             <>
-              <p className="section-label">曜日・時限が決まっていない授業（集中講義など）</p>
+              <h2 className="section">曜日・時限が決まっていない授業（集中講義など）</h2>
               <div className="card">
                 {week.unscheduled.map((u) => (
                   <div className="row" key={u.course_id}>

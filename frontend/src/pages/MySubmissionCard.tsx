@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 
 import { api, type AssignmentDetail, type MySubmission } from './../api'
 import { formatFull } from './../time'
+import { CardTitle } from '../ui'
 
 // 課題の詳細の「Canvasでの提出」。出したファイルの名前・提出時刻・採点結果・先生のコメントを
 // Canvas から本人の分だけ読んで出す（Canvas と連携している人と運用者だけ）。
@@ -22,9 +23,7 @@ export default function MySubmissionCard({ item }: { item: AssignmentDetail }) {
   if (error) {
     return (
       <div className="card">
-        <p className="muted" style={{ margin: 0 }}>
-          Canvasでの提出：{error}
-        </p>
+        <p className="muted">Canvasでの提出：{error}</p>
       </div>
     )
   }
@@ -32,9 +31,7 @@ export default function MySubmissionCard({ item }: { item: AssignmentDetail }) {
 
   return (
     <div className="card" id="my-submission">
-      <p className="muted" style={{ marginTop: 0 }}>
-        Canvasでの提出
-      </p>
+      <CardTitle icon="check">Canvasでの提出</CardTitle>
       {sub.submitted_at ? (
         <>
           <p style={{ margin: '0 0 6px' }}>

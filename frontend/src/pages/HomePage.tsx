@@ -2,7 +2,9 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { Link } from 'react-router-dom'
 
 import { api, type Assignment } from './../api'
-import { formatDue, remainingText, urgency } from './../time'
+import Icon from './../Icon'
+import { dueParts, remainingText, urgency } from './../time'
+import { Empty, Loading, PageHeader } from './../ui'
 
 type Tab = 'pending' | 'done' | 'muted'
 
@@ -201,18 +203,23 @@ export default function HomePage() {
 
   return (
     <>
-      <header className="top">
-        <h1>課題</h1>
-        <button
-          onClick={() => {
-            void load(tab)
-            void refreshFromCanvas(tab)
-          }}
-          disabled={refreshing}
-        >
-          {refreshing ? '更新中…' : '更新'}
-        </button>
-      </header>
+      <PageHeader
+        title="課題"
+        action={
+          <button
+            className={`icon-btn${refreshing ? ' spinning' : ''}`}
+            aria-label={refreshing ? '更新中' : '更新'}
+            title="更新"
+            onClick={() => {
+              void load(tab)
+              void refreshFromCanvas(tab)
+            }}
+            disabled={refreshing}
+          >
+            <Icon name="refresh" size={20} />
+          </button>
+        }
+      />
 
       <div className="tabs" role="tablist">
         {(['pending', 'done', 'muted'] as Tab[]).map((t) => (
@@ -225,37 +232,37 @@ export default function HomePage() {
       {error && <div className="error">{error}</div>}
 
       {items === null ? (
-        <p className="muted">読み込み中…</p>
+        <Loading />
       ) : items.length === 0 ? (
-        <div className="card">
-          <p style={{ margin: 0 }}>
-            {tab === 'pending'
-              ? '未提出の課題はありません。'
-              : tab === 'done'
-                ? '提出済みにした課題はありません。'
-                : 'ミュートした課題はありません。'}
-          </p>
-          {tab === 'pending' && (
-            <p className="muted" style={{ marginBottom: 0 }}>
-              コースを選んでいないと課題は出てきません。「コース」から選んでください。
-            </p>
-          )}
-        </div>
+        <Empty
+          icon={tab === 'muted' ? 'mute' : 'tasks'}
+          action={
+            tab === 'pending' && (
+              <p className="muted">
+                コースを選んでいないと課題は出てきません。<Link to="/courses">「授業」でコースを選ぶ</Link>
+              </p>
+            )
+          }
+        >
+          {tab === 'pending'
+            ? '未提出の課題はありません。'
+            : tab === 'done'
+              ? '提出済みにした課題はありません。'
+              : 'ミュートした課題はありません。'}
+        </Empty>
       ) : (
         <>
           {upcoming.map((a) => (
             <AssignmentCard key={a.id} a={a} />
           ))}
           {upcoming.length === 0 && (overdue.length > 0 || past.length > 0) && (
-            <div className="card">
-              <p style={{ margin: 0 }}>
-                {tab === 'pending'
-                  ? 'これから締切の課題はありません。'
-                  : tab === 'done'
-                    ? '今のQの提出済みはありません。'
-                    : '今のQのミュートはありません。'}
-              </p>
-            </div>
+            <Empty icon={tab === 'muted' ? 'mute' : 'tasks'}>
+              {tab === 'pending'
+                ? 'これから締切の課題はありません。'
+                : tab === 'done'
+                  ? '今のQの提出済みはありません。'
+                  : '今のQのミュートはありません。'}
+            </Empty>
           )}
           {overdue.length > 0 && (
             <details
@@ -291,20 +298,35 @@ export default function HomePage() {
   )
 }
 
+// 課題のカード。左に締切の「時刻の柱」（日付・曜日と時刻）、右に題名・残り・コース・タグ
 function AssignmentCard({ a }: { a: Assignment }) {
   const u = urgency(a.due_at)
+  const d = a.due_at ? dueParts(a.due_at) : null
   return (
-    <Link to={`/a/${encodeURIComponent(a.id)}`} className={`card ${u}`}>
-      <p className="title">{a.title}</p>
-      <div className="meta">
-        <span className={`due ${u}`}>{formatDue(a.due_at)}</span>
-        {a.due_at && <span>{remainingText(a.due_at)}</span>}
-        <span>{a.course_name}</span>
-        {a.form_urls.length > 0 && <span>フォームあり</span>}
-        {a.quiz_kind && <span className="badge">小テスト</span>}
-        {a.done_by_canvas && <span className="badge ok">Canvasで提出済み</span>}
-        {a.canvas_unsubmitted && <span className="badge warn">Canvasでは未提出</span>}
-      </div>
+    <Link to={`/a/${encodeURIComponent(a.id)}`} className={`card task ${u}`}>
+      <span className="when">
+        {d ? (
+          <>
+            <b>{d.date}</b>
+            <small>
+              {d.weekday} {d.time}
+            </small>
+          </>
+        ) : (
+          <small>締切なし</small>
+        )}
+      </span>
+      <span className="task-body">
+        <span className="title">{a.title}</span>
+        <span className="meta">
+          {a.due_at && <span className={`due ${u}`}>{remainingText(a.due_at)}</span>}
+          <span>{a.course_name}</span>
+          {a.quiz_kind && <span className="badge">小テスト</span>}
+          {a.form_urls.length > 0 && <span className="badge">フォームあり</span>}
+          {a.done_by_canvas && <span className="badge ok">Canvasで提出済み</span>}
+          {a.canvas_unsubmitted && <span className="badge warn">Canvasでは未提出</span>}
+        </span>
+      </span>
     </Link>
   )
 }

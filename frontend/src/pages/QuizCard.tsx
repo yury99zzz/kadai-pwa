@@ -4,6 +4,7 @@ import { useLocation, useNavigate } from 'react-router-dom'
 
 import { api, type AssignmentDetail, type QuizInfo } from './../api'
 import { infoRows, unavailableText, warnings } from './../quizInfo'
+import { CardTitle } from '../ui'
 
 // 課題の詳細の「小テスト」欄：受験前の条件（回数・制限時間など）と、Canvasをログイン済みで開くボタン。
 // 条件は読み取りだけで、受験は始めない。1回しか受けられない小テストで、知らずに始めて失敗するのを防ぐ。
@@ -32,9 +33,7 @@ export default function QuizCard({ item }: { item: AssignmentDetail }) {
 
   return (
     <div className="card" id="quiz-card">
-      <p className="muted" style={{ marginTop: 0 }}>
-        小テスト（{kindLabel}）
-      </p>
+      <CardTitle icon="tasks">小テスト（{kindLabel}）</CardTitle>
 
       {info === null && !loadFailed && <p className="muted">条件を確認中…</p>}
       {loadFailed && <p className="muted">条件を読み込めませんでした。受ける前に、Canvasの画面で回数と制限時間を確認してください。</p>}
@@ -69,7 +68,7 @@ export default function QuizCard({ item }: { item: AssignmentDetail }) {
         )}
         <CanvasOpenButton id={item.id} url={item.html_url} className={info?.in_app ? '' : 'primary'} label="小テストをCanvasで開く（ログイン不要）" />
       </div>
-      <p className="muted" style={{ marginBottom: 0, fontSize: 13 }}>
+      <p className="muted" style={{ fontSize: 13 }}>
         ログイン画面を通らずに開けます。開き直す時は、もう一度ボタンを押してください。
       </p>
     </div>

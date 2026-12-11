@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 
 import { api, type PortalStatus } from '../api'
+import Icon from '../Icon'
+import { CardTitle } from '../ui'
 
 function full(iso: string | null): string {
   if (!iso) return 'まだありません'
@@ -35,10 +37,10 @@ export default function PortalCard({ onError }: { onError: (m: string) => void }
   const s = st.summary as Record<string, number> | null
   return (
     <>
-      <p className="section-label">大学ポータル（休講・補講・教室変更、お知らせ）</p>
       <div className="card">
+        <CardTitle icon="portal">大学ポータル（休講・補講・教室変更、お知らせ）</CardTitle>
         {!st.enabled ? (
-          <p className="muted" style={{ margin: 0 }}>
+          <p className="muted">
             無効です。サーバーの .env に PORTAL_USER_ID と PORTAL_PASSWORD を書くと、毎日 {st.sync_times.join('・')} に取り込みます。
           </p>
         ) : (
@@ -74,16 +76,20 @@ export default function PortalCard({ onError }: { onError: (m: string) => void }
             )}
             {st.last_error && (
               <div className="row">
-                <span className="muted" style={{ overflowWrap: 'anywhere' }}>
+                <span className="muted wrap-any">
                   {full(st.last_error_at)}：{st.last_error}
                 </span>
               </div>
             )}
             <div className="btn-row">
-              <button onClick={() => void sync()} disabled={st.running}>
+              <button className={st.running ? 'spinning' : ''} onClick={() => void sync()} disabled={st.running}>
+                <Icon name="refresh" />
                 {st.running ? '取得中…' : '今すぐ取得'}
               </button>
-              <Link to="/notices">お知らせを見る</Link>
+              <Link className="btn" to="/notices">
+                <Icon name="notices" />
+                お知らせを見る
+              </Link>
             </div>
             {message && <div className="notice">{message}</div>}
           </>

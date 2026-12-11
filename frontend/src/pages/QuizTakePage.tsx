@@ -14,6 +14,7 @@ import { attemptsText, infoRows } from './../quizInfo'
 import SharedAnswersPanel, { SharedAnswerLines } from './../quiz/SharedAnswerPanel'
 import MemberResponsesPanel, { QuestionHint, useResponseSummary } from '../quiz/MemberResponsesPanel'
 import { completeItems, findSharedAnswer, retainMatchingEntries, sharedEntries, submissionFingerprint, type SharedAnswers } from './../quiz/sharedAnswers'
+import { PageHeader } from '../ui'
 
 // 小テスト（New Quizzes）をアプリで受ける画面。spec「将来の拡張7」。
 // - 受験の開始（PATCH）は取り消せない。開始前に確認を取り、本人が押した時だけ始める
@@ -364,10 +365,7 @@ export default function QuizTakePage() {
 
   // --- 画面 ---
   const header = (
-    <header className="top">
-      <button onClick={goBack}>← 戻る</button>
-      <h1>{item ? item.title : '小テスト'}</h1>
-    </header>
+    <PageHeader title={item ? item.title : '小テスト'} back={{ label: '戻る', onClick: goBack }} />
   )
 
   if (phase.t === 'classic' && item) return <ClassicQuizTakePage key={item.id} item={item} info={phase.info} responses={responses} />

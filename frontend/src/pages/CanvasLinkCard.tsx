@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, type CanvasLink } from './../api'
 import { formatFull } from './../time'
 import { expiryNote, lastExtendedText } from './../tokenExtend'
+import { CardTitle } from '../ui'
 
 // 設定画面の「Canvasと連携」。預かるのはアクセストークンだけで、画面にもAPIにも二度と出さない。
 export default function CanvasLinkCard() {
@@ -106,9 +107,7 @@ export default function CanvasLinkCard() {
 
   return (
     <div className="card" id="canvas-link">
-      <p className="muted" style={{ marginTop: 0 }}>
-        Canvasと連携（任意）
-      </p>
+      <CardTitle icon="link">Canvasと連携（任意）</CardTitle>
 
       {error && <div className="error">{error}</div>}
       {notice && <div className="notice">{notice}</div>}

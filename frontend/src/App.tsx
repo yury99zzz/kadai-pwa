@@ -2,8 +2,10 @@ import { Suspense, lazy, useCallback, useEffect, useState } from 'react'
 import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 
 import { ApiError, UNAUTHORIZED_EVENT, api, type Me } from './api'
+import Icon, { type IconName } from './Icon'
 import NotifyBanner from './NotifyBanner'
 import { refreshPushSubscription } from './push'
+import { Loading } from './ui'
 import AdminPage from './pages/AdminPage'
 import AssignmentDetailPage from './pages/AssignmentDetailPage'
 import QuizTakePage from './pages/QuizTakePage'
@@ -24,67 +26,13 @@ const PdfViewerPage = lazy(() => import('./pages/PdfViewerPage'))
 // 小テストの表示確認（開発用）。import.meta.env.DEV が false の本番ビルドでは、この行ごと取り除かれて含まれない
 const QuizDemoPage = import.meta.env.DEV ? lazy(() => import('./pages/QuizDemoPage')) : null
 
-const NAV_ICONS: Record<string, JSX.Element> = {
-  tasks: (
-    <>
-      <rect x="5" y="4" width="14" height="17" rx="2" /><path d="M9 4V3h6v1" /><path d="M9 13l2 2 4-4" />
-    </>
-  ),
-  timetable: (
-    <>
-      <rect x="3" y="5" width="18" height="16" rx="2" /><path d="M3 10h18M8 3v4M16 3v4" />
-    </>
-  ),
-  courses: (
-    <>
-      <path d="M2 9l10-5 10 5-10 5z" /><path d="M6 11v5c0 1.5 2.7 3 6 3s6-1.5 6-3v-5M22 9v6" />
-    </>
-  ),
-  syllabus: (
-    <>
-      <circle cx="11" cy="11" r="7" /><path d="M20 20l-4-4" />
-    </>
-  ),
-  materials: (
-    <>
-      <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" /><path d="M14 3v5h5M9 13h6M9 17h6" />
-    </>
-  ),
-  settings: (
-    <>
-      <path d="M4 7h10M18 7h2M4 17h2M10 17h10" /><circle cx="16" cy="7" r="2" /><circle cx="8" cy="17" r="2" />
-    </>
-  ),
-  menu: (
-    <>
-      <path d="M4 7h16M4 12h16M4 17h16" />
-    </>
-  ),
-  admin: (
-    <>
-      <path d="M12 3l8 3v6c0 4.5-3.2 7.8-8 9-4.8-1.2-8-4.5-8-9V6z" /><path d="M9 12l2 2 4-4" />
-    </>
-  ),
-}
-
-// 下の移動バーのアイコン（線の太さ・角・色（currentColor）をそろえた自前のSVG）
-function NavIcon({ name }: { name: keyof typeof NAV_ICONS }) {
-  return (
-    <span className="icon" aria-hidden="true">
-      <svg viewBox="0 0 24 24" focusable="false">
-        {NAV_ICONS[name]}
-      </svg>
-    </span>
-  )
-}
-
 // 下のタブ。match のどれかと同じか、その下の画面（例 /syllabus/2026/x）を開いている間は光らせる
-function Tab({ to, match, icon, label }: { to: string; match: string[]; icon: keyof typeof NAV_ICONS; label: string }) {
+function Tab({ to, match, icon, label }: { to: string; match: string[]; icon: IconName; label: string }) {
   const { pathname } = useLocation()
   const on = match.some((m) => pathname === m || (m !== '/' && pathname.startsWith(m + '/')))
   return (
     <Link to={to} aria-current={on ? 'page' : undefined}>
-      <NavIcon name={icon} />
+      <Icon name={icon} size={24} />
       {label}
     </Link>
   )
@@ -155,9 +103,7 @@ export default function App() {
   if (loading) {
     return (
       <div className="app">
-        <p className="muted" style={{ marginTop: 40 }}>
-          読み込み中…
-        </p>
+        <Loading />
       </div>
     )
   }
@@ -169,12 +115,13 @@ export default function App() {
           <h1>課題リマインダー</h1>
         </header>
         <div className="card" id="load-failed">
-          <p style={{ marginTop: 0 }}>読み込めませんでした。</p>
+          <p>読み込めませんでした。</p>
           <p className="muted">
             通信の状態が悪いか、サーバーが一時的に混んでいます。登録は消えていません。
             少し待ってから、もう一度お試しください。
           </p>
           <button className="primary" onClick={() => void reload()}>
+            <Icon name="refresh" />
             もう一度読み込む
           </button>
         </div>
@@ -207,7 +154,7 @@ export default function App() {
             <Route
               path="/dev/quiz"
               element={
-                <Suspense fallback={<p className="muted">読み込み中…</p>}>
+                <Suspense fallback={<Loading />}>
                   <QuizDemoPage />
                 </Suspense>
               }
@@ -216,7 +163,7 @@ export default function App() {
           <Route
             path="/materials/view/:id"
             element={
-              <Suspense fallback={<p className="muted">読み込み中…</p>}>
+              <Suspense fallback={<Loading />}>
                 <PdfViewerPage />
               </Suspense>
             }
@@ -236,7 +183,7 @@ export default function App() {
 
       <nav className="bottom">
         <Tab to="/" match={['/', '/a']} icon="tasks" label="課題" />
-        <Tab to="/calendar" match={['/calendar', '/timetable']} icon="timetable" label="カレンダー" />
+        <Tab to="/calendar" match={['/calendar', '/timetable']} icon="calendar" label="カレンダー" />
         <Tab to="/courses" match={['/courses', '/syllabus', '/materials']} icon="courses" label="授業" />
         <Tab to="/menu" match={['/menu', '/settings', '/patch-notes', '/admin', '/notices']} icon="menu" label="メニュー" />
       </nav>

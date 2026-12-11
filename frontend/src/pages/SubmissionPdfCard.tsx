@@ -10,6 +10,8 @@ import {
   parseSubmission,
   saveStudentNumber,
 } from './../submission'
+import Icon from '../Icon'
+import { CardTitle } from '../ui'
 import { formatFull } from './../time'
 
 // 課題の詳細画面の「提出用PDFを作る」。写真1枚を PDF 1つにし、ルールどおりの名前を付けて共有する。
@@ -227,7 +229,7 @@ export default function SubmissionPdfCard({
       {schedule.status === 'pending' && (
         <>
           予約中：{formatFull(schedule.submit_at)} ごろに自動で提出します（{schedule.file_names.join('、')}）。
-          <button style={{ marginLeft: 8 }} disabled={scheduling} onClick={() => void cancelSchedule()}>
+          <button className="small inline-btn" disabled={scheduling} onClick={() => void cancelSchedule()}>
             取り消す
           </button>
           {schedule.attempts > 0 && <div className="muted">公開直後で混んでいるため、もう一度試しています。</div>}
@@ -237,7 +239,7 @@ export default function SubmissionPdfCard({
       {schedule.status === 'done' && (
         <>
           自動で提出しました（{formatFull(schedule.finished_at)}）。Canvasでも確認してください。
-          <button style={{ marginLeft: 8 }} onClick={() => void clearSchedule()}>
+          <button className="small inline-btn" onClick={() => void clearSchedule()}>
             この表示を消す
           </button>
         </>
@@ -245,7 +247,7 @@ export default function SubmissionPdfCard({
       {schedule.status === 'failed' && (
         <>
           自動で提出できませんでした。Canvasで提出してください。
-          <button style={{ marginLeft: 8 }} onClick={() => void clearSchedule()}>
+          <button className="small inline-btn" onClick={() => void clearSchedule()}>
             この表示を消す
           </button>
         </>
@@ -261,12 +263,14 @@ export default function SubmissionPdfCard({
   if (!open) {
     return (
       <div className="card">
-        <p className="muted" style={{ marginTop: 0 }}>
+        <CardTitle icon="materials">提出用PDF</CardTitle>
+        <p className="muted">
           写真から、提出用のPDF（{sub.kind === 'exercise' ? '1枚ごとに1ファイル' : '1ファイル'}）を
           ルールどおりの名前で作れます。
         </p>
         {scheduleBox}
-        <button className="primary" onClick={() => setOpen(true)}>
+        <button onClick={() => setOpen(true)}>
+          <Icon name="plus" />
           提出用PDFを作る
         </button>
       </div>
@@ -275,9 +279,8 @@ export default function SubmissionPdfCard({
 
   return (
     <div className="card" id="submission-pdf">
-      <p className="muted" style={{ marginTop: 0 }}>
-        提出用PDF（写真1枚＝PDF1つ。写真とPDFはこの端末の中だけで作ります）
-      </p>
+      <CardTitle icon="materials">提出用PDF</CardTitle>
+      <p className="muted">写真1枚＝PDF1つ。写真とPDFはこの端末の中だけで作ります。</p>
 
       {error && <div className="error">{error}</div>}
       {notice && <div className="notice">{notice}</div>}
@@ -418,7 +421,7 @@ export default function SubmissionPdfCard({
       {pdfs && mode === 'error' && (
         <div className="error">
           Canvasとの連携の状態を確かめられませんでした。
-          <button style={{ marginLeft: 8 }} onClick={checkMode}>
+          <button className="small inline-btn" onClick={checkMode}>
             もう一度確かめる
           </button>
         </div>

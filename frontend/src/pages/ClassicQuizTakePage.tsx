@@ -12,6 +12,7 @@ import { classicAnswer, type ClassicSession } from '../quiz/classic'
 import { clearDraft, draftConflicts, initialEntries, loadDraft, saveDraft, unsupportedItems } from '../quiz/takeSupport'
 import { makeEntry, unansweredNumbers } from '../quiz/response'
 import type { ResponseEntry, ResponseValue } from '../quiz/types'
+import { PageHeader } from '../ui'
 
 export default function ClassicQuizTakePage({ item, info, responses }: { item: AssignmentDetail; info: QuizInfo; responses: { summary: ResponseSummary | null; error: string } }) {
   const navigate = useNavigate(), location = useLocation()
@@ -99,7 +100,7 @@ export default function ClassicQuizTakePage({ item, info, responses }: { item: A
   }
   const autoActive = !!auto && fingerprintOf(Object.values(entries)) === auto.fingerprint
   const back = () => location.state?.quizReturnTo === `/a/${encodeURIComponent(item.id)}` ? navigate(-1) : navigate(`/a/${encodeURIComponent(item.id)}`, { replace:true, state:{quizDirectReturn:true} })
-  return <><header className="top"><button onClick={back}>← 戻る</button><h1>{item.title}</h1></header>
+  return <><PageHeader title={item.title} back={{ label: '戻る', onClick: back }} />
     <SharedAnswersPanel shared={shared} />
     <MemberResponsesPanel assignmentId={item.id} state={responses} />
     {error && <p className="error" role="alert">{error}</p>}

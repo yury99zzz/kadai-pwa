@@ -26,6 +26,23 @@ export function formatDue(iso: string | null): string {
   return dateTimeFormat.format(new Date(iso))
 }
 
+const partsFormat = new Intl.DateTimeFormat('ja-JP', {
+  timeZone: JST,
+  month: 'numeric',
+  day: 'numeric',
+  weekday: 'short',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+})
+
+/** 一覧の左の「時刻の柱」用に、締切を「12/14」「月」「23:59」に分ける（日本時間）。 */
+export function dueParts(iso: string): { date: string; weekday: string; time: string } {
+  const p: Record<string, string> = {}
+  for (const x of partsFormat.formatToParts(new Date(iso))) p[x.type] = x.value
+  return { date: `${p.month}/${p.day}`, weekday: p.weekday, time: `${p.hour}:${p.minute}` }
+}
+
 export function formatFull(iso: string | null): string {
   if (!iso) return '—'
   return fullFormat.format(new Date(iso))

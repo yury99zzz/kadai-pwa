@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 
 import { api, type Course, type CourseSlot } from './../api'
+import Icon from '../Icon'
+import { Empty, Loading, PageHeader } from '../ui'
 
 export default function CoursesPage() {
   const [courses, setCourses] = useState<Course[] | null>(null)
@@ -39,15 +41,15 @@ export default function CoursesPage() {
 
   return (
     <>
-      <header className="top">
-        <h1>授業</h1>
-      </header>
+      <PageHeader title="授業" />
       <nav className="hub" aria-label="授業の情報">
         <Link to="/syllabus">
+          <Icon name="syllabus" size={20} />
           シラバス
           <small>授業を検索して内容・評価方法を見る</small>
         </Link>
         <Link to="/materials">
+          <Icon name="materials" size={20} />
           授業資料
           <small>ロック前にコピーした資料・解答表示版</small>
         </Link>
@@ -61,9 +63,9 @@ export default function CoursesPage() {
       {saved && <div className="notice">保存しました。</div>}
 
       {courses === null ? (
-        <p className="muted">読み込み中…</p>
+        <Loading />
       ) : courses.length === 0 ? (
-        <div className="card">まだコースを取得できていません。少し待ってから開き直してください。</div>
+        <Empty icon="courses">まだコースを取得できていません。少し待ってから開き直してください。</Empty>
       ) : (
         <>
           <CourseGroup
@@ -87,6 +89,7 @@ export default function CoursesPage() {
 
       <div className="btn-row">
         <button className="primary" onClick={() => void save()} disabled={busy || !courses}>
+          <Icon name="check" />
           {busy ? '保存中…' : '保存する'}
         </button>
       </div>
@@ -106,8 +109,8 @@ function CourseGroup({
   if (courses.length === 0) return null
   return (
     <>
-      {label && <p className="section-label">{label}</p>}
       <div className="card">
+        {label && <p className="section-label">{label}</p>}
         {courses.map((c) => (
           <div className="row" key={c.id}>
             <input
