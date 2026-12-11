@@ -22,11 +22,13 @@ from ..academic_calendar import (
     days_between,
 )
 from ..db import get_db
-from ..models import AcademicDay, Assignment, Course, User, UserAssignmentState, UserCourse
+from ..models import AcademicDay, Assignment, CalendarEvent, Course, SyllabusCourse, User, UserAssignmentState, UserCourse
 from ..portal_overlay import WEEKDAY_CHARS, is_certain, load_notices, makeups_on, override_for
+from ..syllabus_exams import exam_lessons
 from ..terms import JST, course_term, load_periods
 from ..timetable import PERIOD_TIMES, course_code_from_canvas
 from .deps import get_current_user, require_admin
+from .events import EventOut, events_out, my_course_ids, visible_events
 from .timetable import Cells, my_courses, quarter_cells
 
 router = APIRouter(prefix="/api", tags=["calendar"])
@@ -50,6 +52,8 @@ class CalendarClassOut(BaseModel):
     status: Literal["normal", "cancelled", "makeup"] = "normal"
     room_changed: bool = False
     note: str | None = None
+    # シラバスの授業計画で試験らしい回（例：「第7回 中間試験」）。目安
+    exam_hint: str | None = None
 
 
 class CalendarDeadlineOut(BaseModel):
@@ -71,6 +75,8 @@ class CalendarDayOut(BaseModel):
     events: list[str]
     classes: list[CalendarClassOut]
     deadlines: list[CalendarDeadlineOut]
+    # 手入力の予定（自分だけ・メンバーと・コースの予定）
+    items: list[EventOut] = []
 
 
 def _entries(db: Session, start: date, end: date) -> list[Entry]:
@@ -120,6 +126,38 @@ def _deadlines(db: Session, user: User, start: date, end: date) -> dict[date, li
     return out
 
 
+EXAM_OVERRIDE_DAYS = 21
+
+
+def _exam_plans(db: Session, courses: list[Course]) -> dict[tuple[int | None, str], dict[int, str]]:
+    """(年度, 講義コード) → {回: 試験の名前}。シラバスの授業計画から。"""
+    codes = {course_code_from_canvas(c.course_code) for c in courses} - {None}
+    if not codes:
+        return {}
+    out: dict[tuple[int | None, str], dict[int, str]] = {}
+    for year, code, plan in db.execute(
+        select(SyllabusCourse.year, SyllabusCourse.code, SyllabusCourse.plan_json).where(SyllabusCourse.code.in_(codes))
+    ).all():
+        exams = exam_lessons(plan)
+        if exams:
+            out[(year, code)] = exams
+    return out
+
+
+def _exam_hint(
+    plans: dict[tuple[int | None, str], dict[int, str]], year: int | None, code: str | None, lessons: tuple[int, ...]
+) -> str | None:
+    if not code:
+        return None
+    exams = plans.get((year, code))
+    if exams is None:
+        return None
+    for n in lessons:
+        if n in exams:
+            return f"第{n}回 {exams[n]}"
+    return None
+
+
 @router.get("/calendar", response_model=list[CalendarDayOut])
 def calendar(
     start: date = Query(...),
@@ -146,6 +184,31 @@ def calendar(
             course_by_code[code] = c
     notices = load_notices(db, set(course_by_code), start, end)
 
+    # 手入力の予定。コースの休講はその授業に線を引く。中間・期末が入っていれば、近くのシラバスの目安は出さない
+    events = visible_events(db, user, start, end)
+    items_by_day: dict[date, list[EventOut]] = {}
+    for e, o in zip(events, events_out(db, user, events)):
+        items_by_day.setdefault(e.day, []).append(o)
+    member_cancels: dict[tuple[int, date], list[int | None]] = {}
+    for e in events:
+        if e.kind == "course" and e.tag == "cancel" and e.course_id is not None:
+            member_cancels.setdefault((e.course_id, e.day), []).append(e.period_no)
+    plans = _exam_plans(db, courses)
+    exam_days: dict[int, list[date]] = {}
+    if plans:
+        ids = my_course_ids(db, user)
+        span = timedelta(days=EXAM_OVERRIDE_DAYS)
+        for cid, d in db.execute(
+            select(CalendarEvent.course_id, CalendarEvent.day).where(
+                CalendarEvent.kind == "course",
+                CalendarEvent.tag.in_(("midterm", "final")),
+                CalendarEvent.course_id.in_(ids),
+                CalendarEvent.day >= start - span,
+                CalendarEvent.day <= end + span,
+            )
+        ).all():
+            exam_days.setdefault(cid, []).append(d)
+
     out: list[CalendarDayOut] = []
     for info in days_between(start, end, periods, entries):
         classes: list[CalendarClassOut] = []
@@ -165,6 +228,17 @@ def calendar(
                     s, e = PERIOD_TIMES[pi + 1]
                     ov = override_for(notices.get(c.code or "", []), info.day, WEEKDAY_CHARS[w], pi + 1, c.year)
                     rooms = ov.rooms or c.rooms
+                    cancelled = ov.cancelled
+                    note = ov.note
+                    marks = member_cancels.get((c.course_id, info.day))
+                    if not cancelled and marks and (None in marks or pi + 1 in marks):
+                        cancelled = True
+                        note = "休講（メンバーが入れた予定）"
+                    hint = None
+                    if not any(abs((d - info.day).days) <= EXAM_OVERRIDE_DAYS for d in exam_days.get(c.course_id, [])):
+                        hint = _exam_hint(
+                            plans, c.year, c.code, tuple(q_lessons or ()) if per_quarter else ((h_lesson,) if h_lesson else ())
+                        )
                     classes.append(
                         CalendarClassOut(
                             course_id=c.course_id,
@@ -177,9 +251,10 @@ def calendar(
                             year=c.year,
                             code=c.code,
                             lesson=lesson,
-                            status="cancelled" if ov.cancelled else "normal",
+                            status="cancelled" if cancelled else "normal",
                             room_changed=ov.rooms is not None,
-                            note=ov.note,
+                            note=note,
+                            exam_hint=hint,
                         )
                     )
         # 補講（授業のない日・土曜にもある）
@@ -217,6 +292,7 @@ def calendar(
                 events=info.events,
                 classes=classes,
                 deadlines=deadlines.get(info.day, []),
+                items=items_by_day.get(info.day, []),
             )
         )
     return out

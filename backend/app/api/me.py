@@ -41,6 +41,7 @@ def build_me(db: Session, user: User) -> MeOut:
         notify_new=user.notify_new,
         notify_feedback=user.notify_feedback,
         notify_patch=user.notify_patch,
+        notify_calendar=user.notify_calendar,
         quiet_start=user.quiet_start,
         quiet_end=user.quiet_end,
         course_count=course_count,

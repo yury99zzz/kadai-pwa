@@ -16,7 +16,7 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from fastapi import Depends, FastAPI, Response
 from sqlalchemy.orm import Session
 
-from .api import portal as portal_api, classic_quiz, admin, patch_notes as patch_notes_api, seat as seat_api, assignments, auth, canvas_link, materials, me, push, quiz, scheduled_submit, submit, syllabus as syllabus_api, textbooks, timetable as timetable_api, calendar as calendar_api
+from .api import portal as portal_api, classic_quiz, admin, patch_notes as patch_notes_api, seat as seat_api, assignments, auth, canvas_link, materials, me, push, quiz, scheduled_submit, submit, syllabus as syllabus_api, textbooks, timetable as timetable_api, calendar as calendar_api, events as events_api
 from .config import get_settings
 from .db import SessionLocal, get_db
 from .jobs import state
@@ -30,6 +30,7 @@ from .jobs.sync import run_sync_job
 from .jobs.timetable_sync import run_timetable_job
 from .jobs.portal_sync import run_portal_job
 from .jobs.portal_notify import notify_portal_notices
+from .jobs.calendar_notify import notify_calendar_invites
 from .jobs.unblock import run_unblock_job
 from .locks import sync_job_lock
 from .models import Invite, User
@@ -156,6 +157,13 @@ def _portal_notify(session_factory: Callable[[], Session]) -> None:
         db.commit()
 
 
+def _calendar_notify(session_factory: Callable[[], Session]) -> None:
+    """カレンダーの予定に選ばれた人へのお知らせ。"""
+    with session_factory() as db:
+        notify_calendar_invites(db, datetime.now(timezone.utc))
+        db.commit()
+
+
 def _notify_job(session_factory: Callable[[], Session]) -> None:
     """1分ごとの通知判定。DB だけを見る（Canvas には問い合わせない）。"""
     try:
@@ -163,6 +171,7 @@ def _notify_job(session_factory: Callable[[], Session]) -> None:
         notify_quiz_answers(session_factory)
         notify_patch(session_factory)
         _portal_notify(session_factory)
+        _calendar_notify(session_factory)
     except Exception:  # noqa: BLE001 - ジョブが死ぬとスケジューラが止まるので握る
         logger.exception("通知ジョブで想定外の例外")
 
@@ -300,6 +309,7 @@ app.include_router(textbooks.router)
 app.include_router(timetable_api.router)
 app.include_router(calendar_api.router)
 app.include_router(calendar_api.admin_router)
+app.include_router(events_api.router)
 app.include_router(portal_api.router)
 app.include_router(portal_api.admin_router)
 app.include_router(syllabus_api.router)

@@ -139,6 +139,7 @@ export default function SettingsPage({ me, onChange }: { me: Me; onChange: (me: 
             ['notify_new', '新しい課題が出た時'],
             ['notify_feedback', '採点・コメント・再提出の依頼（Canvasと連携している時）'],
             ['notify_patch', 'アプリの更新のお知らせ（パッチノート）'],
+            ['notify_calendar', 'カレンダーの予定に入れられた時'],
           ] as const
         ).map(([key, label]) => (
           <div className="row" key={key}>

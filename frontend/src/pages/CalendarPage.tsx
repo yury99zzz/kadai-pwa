@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 
-import { api, type CalendarClass, type CalendarDay, type ClassNotice } from '../api'
+import { api, type CalendarClass, type CalendarDay, type CalendarEvent, type ClassNotice } from '../api'
 import {
   WEEKDAY_LABELS,
   addDays,
@@ -14,6 +14,7 @@ import {
   timeJst,
   todayJst,
 } from '../calendarDates'
+import EventForm, { TAG_LABELS } from './EventForm'
 
 type View = 'month' | 'week'
 
@@ -45,6 +46,8 @@ export default function CalendarPage() {
   )
   const [days, setDays] = useState<CalendarDay[] | null>(null)
   const [error, setError] = useState<string | null>(null)
+  // 予定を足した・変えた時に読み直す
+  const [version, setVersion] = useState(0)
 
   useEffect(() => {
     let alive = true
@@ -60,7 +63,7 @@ export default function CalendarPage() {
     return () => {
       alive = false
     }
-  }, [range.start, range.end])
+  }, [range.start, range.end, version])
 
   const byDate = useMemo(() => new Map((days ?? []).map((d) => [d.date, d])), [days])
 
@@ -156,9 +159,11 @@ export default function CalendarPage() {
 
       {days !== null &&
         (view === 'month' ? (
-          byDate.get(selected) && <DayDetail day={byDate.get(selected)!} />
+          byDate.get(selected) && (
+            <DayDetail key={selected} day={byDate.get(selected)!} onChanged={() => setVersion((v) => v + 1)} />
+          )
         ) : (
-          <WeekList start={range.start} byDate={byDate} />
+          <WeekList start={range.start} byDate={byDate} onPick={(d) => go({ view: 'month', d })} />
         ))}
 
       <p className="muted cal-foot">
@@ -192,6 +197,8 @@ function MonthGrid(props: {
         const pending = day?.deadlines.filter((x) => !x.done).length ?? 0
         const total = day?.deadlines.length ?? 0
         const note = day?.holiday ?? day?.events[0] ?? (day?.status === 'no_class' ? day.label : null)
+        const items = day?.items ?? []
+        const exam = day?.classes.some((c) => c.exam_hint) ?? false
         const cls = [
           'cal-day',
           day?.status ?? 'off',
@@ -207,11 +214,18 @@ function MonthGrid(props: {
             className={cls}
             role="gridcell"
             aria-selected={d === props.selected}
-            aria-label={`${dayTitle(d)} ${day ? statusText(day) : ''}${total ? ` 締切${total}件` : ''}`}
+            aria-label={`${dayTitle(d)} ${day ? statusText(day) : ''}${items.length ? ` 予定${items.length}件` : ''}${total ? ` 締切${total}件` : ''}`}
             onClick={() => props.onPick(d)}
           >
             <span className="cal-num">{Number(d.slice(8))}</span>
             {note && <span className="cal-note">{note}</span>}
+            {items.slice(0, 2).map((it) => (
+              <span key={it.id} className={`cal-chip ${it.kind}${it.tag === 'cancel' ? ' cancel' : ''}`}>
+                {it.title}
+              </span>
+            ))}
+            {items.length > 2 && <span className="cal-note">ほか{items.length - 2}件</span>}
+            {exam && items.length === 0 && <span className="cal-chip hint">試験?</span>}
             {total > 0 && <span className={pending ? 'cal-count' : 'cal-count done'}>{total}</span>}
           </button>
         )
@@ -220,13 +234,101 @@ function MonthGrid(props: {
   )
 }
 
-function DayDetail({ day }: { day: CalendarDay }) {
+function timeText(e: CalendarEvent): string {
+  if (!e.start_time) return '終日'
+  return e.end_time ? `${e.start_time}〜${e.end_time}` : e.start_time
+}
+
+function whoText(e: CalendarEvent): string | null {
+  if (e.kind === 'course') return `${e.course_name ?? '授業'}・${TAG_LABELS[e.tag ?? 'other']}${e.period_no ? `（${e.period_no}限）` : ''}`
+  if (e.kind === 'members') {
+    const names = e.members.map((m) => m.display_name)
+    return e.mine ? `${names.join('・')}と` : `${e.creator_name}さんから（${['自分', ...names.slice(1)].join('・')}）`
+  }
+  return null
+}
+
+function EventItems(props: { items: CalendarEvent[]; withDate?: boolean; onEdit?: (e: CalendarEvent) => void; onChanged?: () => void }) {
+  const [open, setOpen] = useState<number | null>(null)
+  const [busy, setBusy] = useState(false)
+  async function leave(e: CalendarEvent) {
+    if (!window.confirm(`「${e.title}」から抜けますか？（自分のカレンダーから消えます）`)) return
+    setBusy(true)
+    try {
+      await api.leaveEvent(e.id)
+      props.onChanged?.()
+    } catch (err) {
+      window.alert(err instanceof Error ? err.message : '抜けられませんでした')
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <>
+      {props.items.map((e) => {
+        const who = whoText(e)
+        const isOpen = open === e.id
+        return (
+          <div key={e.id} className={`ev-item ${e.kind}${e.tag === 'cancel' ? ' cancel' : ''}`}>
+            <button className="ev-head" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : e.id)}>
+              <span className="cal-when">
+                <b>{props.withDate ? dayTitle(e.day).replace(/^\d+年/, '') : timeText(e)}</b>
+                {props.withDate && <small>{timeText(e)}</small>}
+              </span>
+              <span className="cal-what">
+                <span>{e.title}</span>
+                {who && <small>{who}</small>}
+                {e.place && <small>📍 {e.place}</small>}
+              </span>
+            </button>
+            {isOpen && (
+              <div className="ev-body">
+                {e.memo && <p className="ev-memo">{e.memo}</p>}
+                <div className="ev-actions">
+                  {e.mine && props.onEdit && <button onClick={() => props.onEdit!(e)}>変える・消す</button>}
+                  {!e.mine && e.kind === 'members' && (
+                    <button disabled={busy} onClick={() => void leave(e)}>
+                      抜ける
+                    </button>
+                  )}
+                  {!e.mine && e.kind !== 'members' && <small className="muted">変えたり消したりできるのは作った人だけです。</small>}
+                </div>
+              </div>
+            )}
+          </div>
+        )
+      })}
+    </>
+  )
+}
+
+function DayDetail({ day, onChanged }: { day: CalendarDay; onChanged: () => void }) {
+  const [form, setForm] = useState<'new' | CalendarEvent | null>(null)
+  const items = day.items ?? []
+  function done(changed: boolean) {
+    setForm(null)
+    if (changed) onChanged()
+  }
   return (
     <section className="card cal-detail" aria-live="polite">
       <h2>{dayTitle(day.date)}</h2>
       <p className={`cal-status ${day.status}`}>{statusText(day)}</p>
       {day.holiday && day.status !== 'class' && day.label !== day.holiday && <p className="muted">祝日：{day.holiday}</p>}
       {day.events.length > 0 && <p className="cal-events">{day.events.join('・')}</p>}
+
+      {items.length > 0 && (
+        <>
+          <p className="section-label">予定</p>
+          <EventItems items={items} onEdit={(e) => setForm(e)} onChanged={onChanged} />
+        </>
+      )}
+      {form === null ? (
+        <button className="ev-add" onClick={() => setForm('new')}>
+          ＋ 予定を追加
+        </button>
+      ) : (
+        <EventForm day={day.date} event={form === 'new' ? undefined : form} onDone={done} />
+      )}
 
       {day.classes.length > 0 && (
         <>
@@ -251,6 +353,9 @@ function DayDetail({ day }: { day: CalendarDay }) {
                   {c.lesson && ` ・ 第${c.lesson}回`}
                 </small>
                 {c.note && c.status !== 'normal' && <small className="cal-class-note">{c.note}</small>}
+                {c.exam_hint && c.status === 'normal' && (
+                  <small className="cal-exam-hint">試験の目安（シラバス）：{c.exam_hint}</small>
+                )}
               </span>
             </Link>
           ))}
@@ -258,7 +363,7 @@ function DayDetail({ day }: { day: CalendarDay }) {
       )}
 
       <Deadlines day={day} />
-      {day.classes.length === 0 && day.deadlines.length === 0 && day.events.length === 0 && (
+      {day.classes.length === 0 && day.deadlines.length === 0 && day.events.length === 0 && items.length === 0 && (
         <p className="muted">予定はありません。</p>
       )}
     </section>
@@ -346,6 +451,7 @@ function WeekGrid(props: {
                       {c.rooms}
                     </span>
                     {c.lesson && c.status === 'normal' && <span className="class-room">第{c.lesson}回</span>}
+                    {c.exam_hint && c.status === 'normal' && <span className="class-badge hint">試験?</span>}
                   </Link>
                 ))}
               </div>
@@ -389,13 +495,37 @@ function NoticeList({ notices, onPick }: { notices: ClassNotice[]; onPick: (d: s
   )
 }
 
-function WeekList({ start, byDate }: { start: string; byDate: Map<string, CalendarDay> }) {
+function WeekList({ start, byDate, onPick }: { start: string; byDate: Map<string, CalendarDay>; onPick: (d: string) => void }) {
   const all = [0, 1, 2, 3, 4, 5, 6].map((i) => byDate.get(addDays(start, i))).filter((d): d is CalendarDay => !!d)
   const withDeadlines = all.filter((d) => d.deadlines.length > 0)
   const withEvents = all.filter((d) => d.events.length > 0 || (d.status === 'class' && d.holiday))
+  const items = all.flatMap((d) => d.items ?? [])
+  const hints = all.flatMap((d) =>
+    d.classes.filter((c) => c.exam_hint && c.status === 'normal').map((c) => ({ day: d.date, c })),
+  )
   return (
     <section className="card cal-detail">
-      <h2>この週の締切</h2>
+      <h2>この週の予定</h2>
+      {items.length === 0 ? (
+        <p className="muted">予定はありません。予定を足すには、月の表示で日を選んでください。</p>
+      ) : (
+        <EventItems items={items} withDate />
+      )}
+      {hints.length > 0 && (
+        <>
+          <p className="section-label">試験の目安（シラバスの授業計画から）</p>
+          {hints.map(({ day, c }) => (
+            <button key={`${day}-${c.course_id}-${c.period_no}`} className="cal-notice" onClick={() => onPick(day)}>
+              <span className="cal-tag makeup">目安</span>
+              <span className="cal-notice-text">
+                {shortName(c.name)} {dayTitle(day).replace(/^\d+年/, '')} {c.period_no}限
+                <small>{c.exam_hint}</small>
+              </span>
+            </button>
+          ))}
+        </>
+      )}
+      <h2 className="cal-sub">この週の締切</h2>
       {withDeadlines.length === 0 ? (
         <p className="muted">締切はありません。</p>
       ) : (

@@ -13,6 +13,7 @@ export type Me = {
   notify_new: boolean
   notify_feedback: boolean
   notify_patch: boolean
+  notify_calendar: boolean
   quiet_start: number
   quiet_end: number
   course_count: number
@@ -82,6 +83,47 @@ export type CalendarClass = {
   status: 'normal' | 'cancelled' | 'makeup'
   room_changed: boolean
   note: string | null
+  // シラバスの授業計画で試験らしい回（例：「第7回 中間試験」）。目安
+  exam_hint?: string | null
+}
+
+export type EventKind = 'personal' | 'members' | 'course'
+export type EventTag = 'midterm' | 'final' | 'cancel' | 'other'
+
+export type Person = { id: number; display_name: string }
+
+// カレンダーの手入力の予定
+export type CalendarEvent = {
+  id: number
+  kind: EventKind
+  title: string
+  day: string
+  start_time: string | null
+  end_time: string | null
+  place: string
+  memo: string
+  mine: boolean
+  // メンバーの予定だけ：作った人と、選ばれた人
+  creator_name: string | null
+  members: Person[]
+  course_id: number | null
+  course_name: string | null
+  tag: EventTag | null
+  period_no: number | null
+}
+
+export type EventInput = {
+  kind: EventKind
+  title: string
+  day: string
+  start_time: string | null
+  end_time: string | null
+  place: string
+  memo: string
+  member_ids: number[]
+  course_id: number | null
+  tag: EventTag | null
+  period_no: number | null
 }
 
 export type CalendarDeadline = {
@@ -104,6 +146,7 @@ export type CalendarDay = {
   events: string[]
   classes: CalendarClass[]
   deadlines: CalendarDeadline[]
+  items?: CalendarEvent[]
 }
 
 export type ClassNotice = {
@@ -540,6 +583,9 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     try {
       const body = await res.json()
       if (typeof body?.detail === 'string') detail = body.detail
+      // 入力の検証（422）：最初のメッセージだけ出す
+      else if (Array.isArray(body?.detail) && typeof body.detail[0]?.msg === 'string')
+        detail = body.detail[0].msg.replace(/^Value error, /, '')
     } catch {
       // JSON でないときはそのまま
     }
@@ -645,6 +691,13 @@ export const api = {
   calendar: (start: string, end: string) =>
     request<CalendarDay[]>(`/api/calendar?start=${start}&end=${end}`),
   classNotices: () => request<ClassNotice[]>('/api/portal/class-notices'),
+  calendarPeople: () => request<Person[]>('/api/calendar/people'),
+  createEvent: (body: EventInput) =>
+    request<CalendarEvent>('/api/calendar/events', { method: 'POST', body: JSON.stringify(body) }),
+  updateEvent: (id: number, body: EventInput) =>
+    request<CalendarEvent>(`/api/calendar/events/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
+  deleteEvent: (id: number) => request<void>(`/api/calendar/events/${id}`, { method: 'DELETE' }),
+  leaveEvent: (id: number) => request<void>(`/api/calendar/events/${id}/leave`, { method: 'POST' }),
   portalMessages: () => request<PortalMessage[]>('/api/portal/messages'),
   portalMessage: (id: number) => request<PortalMessageDetail>(`/api/portal/messages/${id}`),
   portalFileUrl: (id: number, index: number) => `/api/portal/messages/${id}/files/${index}`,

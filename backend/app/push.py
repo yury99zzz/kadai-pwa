@@ -31,6 +31,7 @@ TAG_SCHEDULED = "kadai-scheduled"  # 予約提出の結果
 TAG_LINK = "kadai-link"  # Canvas連携が切れた・期限が近い
 TAG_TIMETABLE = "kadai-timetable"  # 教室・曜日時限の変更
 TAG_ADMIN = "kadai-admin"  # 運用者への警告
+TAG_CALENDAR = "kadai-calendar"  # カレンダーの予定に入れられた
 TAG_TEST = "kadai-test"  # テスト通知
 
 

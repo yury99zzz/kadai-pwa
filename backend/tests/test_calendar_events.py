@@ -1,0 +1,213 @@
+"""カレンダーの予定（第2段階）：見える範囲・変えられる人・抜ける・通知・コースの休講・シラバスからの目安。"""
+
+from __future__ import annotations
+
+import json
+from datetime import datetime, timezone
+
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.jobs.calendar_notify import notify_calendar_invites
+from app.main import app
+from app.models import CalendarEventMember, SyllabusCourse, User, UserCourse
+from app.syllabus_exams import exam_label, exam_lessons
+from tests.test_timetable_week import _reset, client, course, r, setup  # noqa: F401  (fixture の再利用)
+
+
+def _two_users(client: TestClient, db: Session) -> tuple[int, int, TestClient]:
+    """太郎（client）と花子（別の TestClient）。2人とも 制御工学Ⅰ(4Q) を選んでいる。"""
+    uid = setup(
+        client, db,
+        [r("1212023", 1, "制御工学Ⅰ", "火３", "37505"), r("1213027", 1, "デザイン工学", "月４", "39301")],
+        [
+            course(12, "制御工学Ⅰ(4Q)", "nu085-1-2026-1212023", quarter=4, term_half="後"),
+            course(11, "デザイン工学(4Q)", "nu085-1-2026-1213027", quarter=4, term_half="後"),
+        ],
+    )
+    other = TestClient(app)
+    res = other.post("/api/register", json={"invite_code": "ABC123", "display_name": "花子"})
+    assert res.status_code == 201, res.text
+    hid = res.json()["id"]
+    for uc in db.query(UserCourse).filter(UserCourse.user_id == hid).all():
+        db.delete(uc)
+    db.add(UserCourse(user_id=hid, course_id=12))
+    db.flush()
+    return uid, hid, other
+
+
+def _day(c: TestClient, d: str) -> dict:
+    res = c.get("/api/calendar", params={"start": d, "end": d})
+    assert res.status_code == 200, res.text
+    return res.json()[0]
+
+
+def test_personal_event_is_only_mine(client: TestClient, db: Session) -> None:
+    _uid, _hid, hanako = _two_users(client, db)
+    res = client.post(
+        "/api/calendar/events",
+        json={"kind": "personal", "title": " 歯医者 ", "day": "2026-12-16", "start_time": "18:30", "place": "駅前"},
+    )
+    assert res.status_code == 201, res.text
+    ev = res.json()
+    assert (ev["title"], ev["mine"], ev["start_time"], ev["members"], ev["creator_name"]) == ("歯医者", True, "18:30", [], None)
+    assert [i["title"] for i in _day(client, "2026-12-16")["items"]] == ["歯医者"]
+    assert _day(hanako, "2026-12-16")["items"] == []
+    # 他人は変えられない・消せない（見えないので 404）
+    assert hanako.delete(f"/api/calendar/events/{ev['id']}").status_code == 404
+
+
+def test_member_event_reaches_the_chosen_and_they_can_leave(client: TestClient, db: Session) -> None:
+    uid, hid, hanako = _two_users(client, db)
+    people = client.get("/api/calendar/people").json()
+    assert people == [{"id": hid, "display_name": "花子"}]
+    ev = client.post(
+        "/api/calendar/events",
+        json={"kind": "members", "title": "勉強会", "day": "2026-12-17", "member_ids": [hid, uid]},
+    ).json()
+    item = _day(hanako, "2026-12-17")["items"][0]
+    assert (item["title"], item["mine"], item["creator_name"]) == ("勉強会", False, "太郎")
+    assert [m["display_name"] for m in item["members"]] == ["花子"]
+    # 選ばれた人は変えられない
+    body = {"kind": "members", "title": "変更", "day": "2026-12-17", "member_ids": [uid]}
+    assert hanako.put(f"/api/calendar/events/{ev['id']}", json=body).status_code == 403
+    assert hanako.delete(f"/api/calendar/events/{ev['id']}").status_code == 403
+    # 抜ける
+    assert hanako.post(f"/api/calendar/events/{ev['id']}/leave").status_code == 204
+    assert _day(hanako, "2026-12-17")["items"] == []
+    assert _day(client, "2026-12-17")["items"][0]["members"] == []
+    # 作った人は抜けられない
+    assert client.post(f"/api/calendar/events/{ev['id']}/leave").status_code == 422
+
+
+def test_member_event_needs_someone_else(client: TestClient, db: Session) -> None:
+    uid, _hid, _h = _two_users(client, db)
+    res = client.post("/api/calendar/events", json={"kind": "members", "title": "x", "day": "2026-12-17", "member_ids": [uid]})
+    assert res.status_code == 422
+    res = client.post("/api/calendar/events", json={"kind": "members", "title": "x", "day": "2026-12-17", "member_ids": [9999]})
+    assert res.status_code == 422
+
+
+def test_editing_members_adds_and_removes(client: TestClient, db: Session) -> None:
+    _uid, hid, hanako = _two_users(client, db)
+    ev = client.post("/api/calendar/events", json={"kind": "personal", "title": "x", "day": "2026-12-17"}).json()
+    # 種類は変えられない
+    res = client.put(f"/api/calendar/events/{ev['id']}", json={"kind": "members", "title": "x", "day": "2026-12-17", "member_ids": [hid]})
+    assert res.status_code == 422
+    ev = client.post("/api/calendar/events", json={"kind": "members", "title": "会", "day": "2026-12-17", "member_ids": [hid]}).json()
+    res = client.put(
+        f"/api/calendar/events/{ev['id']}",
+        json={"kind": "members", "title": "会（場所決定）", "day": "2026-12-18", "start_time": "10:00", "end_time": "12:00",
+              "place": "図書館", "member_ids": [hid]},
+    )
+    assert res.status_code == 200, res.text
+    assert _day(hanako, "2026-12-18")["items"][0]["place"] == "図書館"
+
+
+def test_time_validation(client: TestClient, db: Session) -> None:
+    _two_users(client, db)
+    bad = [
+        {"kind": "personal", "title": "x", "day": "2026-12-17", "start_time": "25:00"},
+        {"kind": "personal", "title": "x", "day": "2026-12-17", "end_time": "10:00"},
+        {"kind": "personal", "title": "x", "day": "2026-12-17", "start_time": "11:00", "end_time": "10:00"},
+        {"kind": "personal", "title": "  ", "day": "2026-12-17"},
+    ]
+    for b in bad:
+        assert client.post("/api/calendar/events", json=b).status_code == 422, b
+
+
+def test_course_event_shows_to_course_members_and_cancel_strikes_the_class(client: TestClient, db: Session) -> None:
+    _uid, _hid, hanako = _two_users(client, db)
+    # 選んでいないコースには入れられない
+    assert hanako.post("/api/calendar/events", json={"kind": "course", "course_id": 11, "tag": "midterm", "day": "2026-12-15"}).status_code == 422
+    ev = hanako.post("/api/calendar/events", json={"kind": "course", "course_id": 12, "tag": "cancel", "day": "2026-12-15"}).json()
+    assert (ev["title"], ev["course_name"], ev["tag"]) == ("休講", "制御工学Ⅰ(4Q)", "cancel")
+    tue = _day(client, "2026-12-15")
+    assert tue["items"][0]["mine"] is False and tue["items"][0]["creator_name"] is None
+    cls = tue["classes"][0]
+    assert (cls["status"], cls["note"]) == ("cancelled", "休講（メンバーが入れた予定）")
+    # 次の週はふつう
+    assert _day(client, "2026-12-22")["classes"][0]["status"] == "normal"
+    # 作った人でない人は消せない（最初に登録した太郎は運用者なので、太郎の予定を花子が消そうとする）
+    mine = client.post("/api/calendar/events", json={"kind": "course", "course_id": 12, "tag": "final", "day": "2027-01-19"}).json()
+    assert hanako.delete(f"/api/calendar/events/{mine['id']}").status_code == 403
+    body = {"kind": "course", "course_id": 12, "tag": "final", "day": "2027-01-20"}
+    assert hanako.put(f"/api/calendar/events/{mine['id']}", json=body).status_code == 403
+
+
+def test_course_event_can_be_removed_by_admin(client: TestClient, db: Session) -> None:
+    uid, _hid, hanako = _two_users(client, db)
+    ev = hanako.post("/api/calendar/events", json={"kind": "course", "course_id": 12, "tag": "other", "title": "レポート相談会", "day": "2026-12-15"}).json()
+    assert db.get(User, uid).is_admin  # 最初に登録した人は運用者
+    assert client.delete(f"/api/calendar/events/{ev['id']}").status_code == 204
+
+
+def test_invite_notification_once_and_respects_setting(client: TestClient, db: Session) -> None:
+    uid, hid, hanako = _two_users(client, db)
+    client.post("/api/calendar/events", json={"kind": "members", "title": "勉強会", "day": "2026-12-17", "start_time": "09:05", "member_ids": [hid]})
+    client.post("/api/calendar/events", json={"kind": "members", "title": "打ち上げ", "day": "2026-12-19", "member_ids": [hid]})
+    sent: list[tuple[int, str, str, str]] = []
+
+    def sender(_db, user_id, **kw):
+        sent.append((user_id, kw["title"], kw["body"], kw["url"]))
+        return 1, 0
+
+    now = datetime(2026, 12, 12, 3, 0, tzinfo=timezone.utc)  # 12時（日本時間）
+    res = notify_calendar_invites(db, now, sender)
+    assert res.sent_users == 1
+    assert sent == [(hid, "予定に入れられました", "太郎さん：勉強会（12/17(木) 9:05）\n太郎さん：打ち上げ（12/19(土)）", "/calendar?d=2026-12-17")]
+    assert notify_calendar_invites(db, now, sender).sent_users == 0
+    # 設定で切っていれば送らずに閉じる
+    db.get(User, hid).notify_calendar = False
+    client.post("/api/calendar/events", json={"kind": "members", "title": "また", "day": "2026-12-20", "member_ids": [hid]})
+    db.flush()
+    assert notify_calendar_invites(db, now, sender).sent_users == 0
+    assert all(m.notified_at is not None for m in db.execute(select(CalendarEventMember)).scalars())
+
+
+def test_invite_waits_for_quiet_hours(client: TestClient, db: Session) -> None:
+    _uid, hid, _h = _two_users(client, db)
+    client.post("/api/calendar/events", json={"kind": "members", "title": "会", "day": "2026-12-17", "member_ids": [hid]})
+    night = datetime(2026, 12, 12, 17, 0, tzinfo=timezone.utc)  # 2時（日本時間）
+    res = notify_calendar_invites(db, night, lambda *_a, **_k: (1, 0))
+    assert (res.sent_users, res.deferred_users) == (0, 1)
+    assert db.execute(select(CalendarEventMember)).scalar_one().notified_at is None
+
+
+def test_settings_toggle(client: TestClient, db: Session) -> None:
+    _two_users(client, db)
+    assert client.get("/api/me").json()["notify_calendar"] is True
+    assert client.patch("/api/me", json={"notify_calendar": False}).json()["notify_calendar"] is False
+
+
+# --- シラバスからの目安 ---
+
+
+def test_exam_label_reads_only_the_lesson_content() -> None:
+    assert exam_label("【授業内容】中間試験：UNIT７についてのまとめ。") == "中間試験"
+    assert exam_label("講義内容：平常試験（中間）（範囲は第１～６回の内容）および演習問題") == "平常試験（中間）"
+    assert exam_label("到達度確認試験①(60分)と解説(40分)") == "到達度確認試験①"
+    assert exam_label("【講義内容】全体のまとめと最終試験") == "最終試験"
+    # 準備学修の「確認テストに備える」・小テスト・実験の特性試験・解説だけの回は拾わない
+    assert exam_label("準備学修：確認テストに備える（120分）\n講義内容：中国の台頭（100分）\n事後学修：確認テストを見直す") is None
+    assert exam_label("【授業内容】刑法③ / 小テスト") is None
+    assert exam_label("【授業内容】実験２：単相変圧器の特性試験") is None
+    assert exam_label("【講義内容】総括（1.平常試験（期末）の解説、2.これまでの授業の振り返り）") is None
+    assert exam_lessons(json.dumps([{"no": "第７回", "body": "【授業内容】中間試験"}, {"no": "第8回", "body": "【授業内容】まとめ"}])) == {7: "中間試験"}
+
+
+def test_calendar_shows_syllabus_exam_hint_until_a_member_enters_the_exam(client: TestClient, db: Session) -> None:
+    _uid, _hid, hanako = _two_users(client, db)
+    plan = [{"no": f"第{i}回", "teacher": "", "body": "【授業内容】演習"} for i in range(1, 15)]
+    plan[6]["body"] = "【授業内容】中間試験と解説"
+    db.add(SyllabusCourse(year=2026, code="1212023", name="制御工学Ⅰ", plan_json=json.dumps(plan, ensure_ascii=False)))
+    db.flush()
+    days = client.get("/api/calendar", params={"start": "2026-12-01", "end": "2027-01-31"}).json()
+    hints = [(d["date"], c["exam_hint"]) for d in days for c in d["classes"] if c["exam_hint"]]
+    assert len(hints) == 1 and hints[0][1] == "第7回 中間試験"
+    hint_day = hints[0][0]
+    # メンバーが中間テストを入れたら、目安は出さない
+    hanako.post("/api/calendar/events", json={"kind": "course", "course_id": 12, "tag": "midterm", "day": hint_day})
+    days = client.get("/api/calendar", params={"start": "2026-12-01", "end": "2027-01-31"}).json()
+    assert not [c for d in days for c in d["classes"] if c["exam_hint"]]

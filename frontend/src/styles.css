@@ -1456,3 +1456,179 @@ h2.section {
 .pn-body a {
   color: var(--accent);
 }
+
+/* カレンダーの予定（第2段階） */
+.cal-chip {
+  display: block;
+  width: 100%;
+  padding: 0 3px;
+  border-radius: 3px;
+  font-size: 0.56rem;
+  line-height: 1.45;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+.cal-chip.members {
+  color: var(--text);
+  background: var(--yellow-bg);
+}
+.cal-chip.course {
+  color: var(--on-accent);
+  background: var(--accent);
+}
+.cal-chip.cancel {
+  color: var(--red);
+  background: var(--red-bg);
+}
+.cal-chip.hint {
+  color: var(--yellow);
+  background: none;
+  border: 1px dashed var(--yellow);
+}
+.cal-sub {
+  margin-top: 16px !important;
+}
+.ev-add {
+  width: 100%;
+  margin: 8px 0 4px;
+  padding: 9px 12px;
+  border: 1px dashed var(--line);
+  background: none;
+  color: var(--accent);
+  font-size: 0.9rem;
+}
+.ev-item {
+  border-bottom: 1px solid var(--line);
+  border-left: 3px solid var(--accent);
+  padding-left: 8px;
+}
+.ev-item.members {
+  border-left-color: var(--yellow);
+}
+.ev-item.course {
+  border-left-color: var(--accent);
+  border-left-style: double;
+}
+.ev-item.cancel {
+  border-left-color: var(--red);
+}
+.ev-item:last-of-type {
+  border-bottom: none;
+}
+.ev-head {
+  display: flex;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 0;
+  border: none;
+  border-radius: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.ev-body {
+  padding: 0 0 10px;
+}
+.ev-memo {
+  margin: 0 0 8px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 0.9rem;
+}
+.ev-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.ev-actions button {
+  padding: 7px 14px;
+  font-size: 0.9rem;
+}
+.ev-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 8px 0 12px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-2);
+}
+.ev-form .section-label {
+  margin: 0;
+}
+.ev-form .seg {
+  margin: 0;
+}
+.ev-form .seg button {
+  padding: 8px 4px;
+  font-size: 0.85rem;
+}
+.ev-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.85rem;
+}
+.ev-field > span:first-child {
+  color: var(--muted);
+}
+.ev-field input,
+.ev-field textarea,
+.ev-times input {
+  font-family: inherit;
+  font-size: 16px;
+  padding: 9px 11px;
+  width: 100%;
+  border: 1px solid var(--field-border);
+  border-radius: 10px;
+  background: var(--card);
+  color: var(--text);
+  color-scheme: light dark;
+}
+.ev-field select,
+.ev-field input[type='date'] {
+  background: var(--card);
+}
+.ev-field textarea {
+  resize: vertical;
+}
+.ev-check,
+.ev-members .row {
+  padding: 4px 0;
+  border-bottom: none;
+}
+.ev-times {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ev-members {
+  margin: 0;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.ev-members legend {
+  padding: 0 4px;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+.ev-hint {
+  margin: 0;
+  font-size: 0.78rem;
+}
+.cal-what .cal-exam-hint {
+  color: var(--yellow);
+}
+.class-badge.hint {
+  color: var(--yellow);
+  background: none;
+  border: 1px dashed var(--yellow);
+}

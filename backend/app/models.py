@@ -83,6 +83,8 @@ class User(Base):
     notify_feedback: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     # アプリの更新（パッチノート）のお知らせ
     notify_patch: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default=true())
+    # カレンダーの予定に入れられた時のお知らせ
+    notify_calendar: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default=true())
 
     # 深夜の通知を止める時間帯。日本時間の「時」で持つ（初期値 0時〜7時）
     quiet_start: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
@@ -799,6 +801,56 @@ class PortalMessage(Base):
 
 
 # spec「データモデル」のテーブル。テストで数と名前を確認する
+EVENT_KINDS = ("personal", "members", "course")
+EVENT_TAGS = ("midterm", "final", "cancel", "other")
+
+
+class CalendarEvent(Base):
+    """カレンダーの予定（spec「カレンダー」第2段階）。
+
+    - personal：作った人だけに見える
+    - members：作った人と、選ばれたメンバー（calendar_event_members）に見える
+    - course：そのコースを選んでいる全員に見える。tag は中間・期末・休講・その他
+    変えたり消したりできるのは作った人だけ（コースの予定は運用者も消せる）。日付・時刻は日本時間。
+    """
+
+    __tablename__ = "calendar_events"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    kind: Mapped[str] = mapped_column(String(8), nullable=False)
+    creator_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    course_id: Mapped[int | None] = mapped_column(ForeignKey("courses.id", ondelete="CASCADE"), index=True)
+    tag: Mapped[str | None] = mapped_column(String(8))
+    # コースの休講で、どの時限か（無ければその日のそのコースの授業すべて）
+    period_no: Mapped[int | None] = mapped_column(Integer)
+    title: Mapped[str] = mapped_column(String(60), nullable=False)
+    day: Mapped[date] = mapped_column(Date, nullable=False, index=True)
+    # "HH:MM"。start_time が無ければ終日
+    start_time: Mapped[str | None] = mapped_column(String(5))
+    end_time: Mapped[str | None] = mapped_column(String(5))
+    place: Mapped[str] = mapped_column(String(60), nullable=False, default="")
+    memo: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, nullable=False, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(UtcDateTime, nullable=False, default=utcnow)
+
+    __table_args__ = (
+        CheckConstraint("kind IN ('personal', 'members', 'course')", name="kind"),
+        CheckConstraint("tag IS NULL OR tag IN ('midterm', 'final', 'cancel', 'other')", name="tag"),
+        CheckConstraint("period_no IS NULL OR period_no BETWEEN 1 AND 7", name="period_no"),
+    )
+
+
+class CalendarEventMember(Base):
+    """予定に選ばれたメンバー（作った人は入れない）。notified_at はプッシュで知らせた時刻（送らずに閉じた時も入る）。"""
+
+    __tablename__ = "calendar_event_members"
+
+    event_id: Mapped[int] = mapped_column(ForeignKey("calendar_events.id", ondelete="CASCADE"), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True, index=True)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, nullable=False, default=utcnow)
+    notified_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+
+
 ALL_TABLES = (
     "users",
     "sessions",
@@ -829,4 +881,6 @@ ALL_TABLES = (
     "academic_days",
     "portal_class_notices",
     "portal_messages",
+    "calendar_events",
+    "calendar_event_members",
 )
