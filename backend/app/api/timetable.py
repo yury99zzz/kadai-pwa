@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -29,16 +31,18 @@ def row_in_quarter(row: TimetableRow, quarter: int) -> bool:
     return row.half is not None and row.half == half_of_quarter(quarter)
 
 
-@router.get("/timetable/week", response_model=WeekTimetableOut)
-def week_timetable(
-    quarter: int | None = Query(default=None, ge=1, le=4),
-    db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
-) -> WeekTimetableOut:
-    cur = current_quarter_from_db(db)
-    q = quarter or (cur.quarter if cur else 1)
+@dataclass
+class Cells:
+    """選んだQの、曜日×時限のコマ。per_quarter は、Qの授業（前・後学期や通年の授業でない）か。"""
 
-    courses = list(
+    cells: list[list[list[tuple[WeekCellOut, bool]]]]
+    unscheduled: list[WeekUnscheduledOut]
+    missing: int
+    year: int | None
+
+
+def my_courses(db: Session, user: User) -> list[Course]:
+    return list(
         db.execute(
             select(Course)
             .join(UserCourse, UserCourse.course_id == Course.id)
@@ -46,14 +50,15 @@ def week_timetable(
             .order_by(Course.name)
         ).scalars()
     )
-    rows_by_course = rows_for_courses(db, courses)
 
-    cells: list[list[list[WeekCellOut]]] = [
+
+def quarter_cells(db: Session, courses: list[Course], q: int, year: int | None = None) -> Cells:
+    rows_by_course = rows_for_courses(db, courses)
+    cells: list[list[list[tuple[WeekCellOut, bool]]]] = [
         [[] for _ in PERIOD_TIMES] for _ in SHOWN_WEEKDAYS
     ]
     unscheduled: list[WeekUnscheduledOut] = []
     unscheduled_seen: set[int] = set()
-    year: int | None = cur.year if cur else None
     missing = 0
 
     for c in courses:
@@ -77,14 +82,17 @@ def week_timetable(
             rooms = display_rooms(spec, q)
             if r.weekday in SHOWN_WEEKDAYS and r.period_no in PERIOD_TIMES:
                 cells[SHOWN_WEEKDAYS.index(r.weekday)][r.period_no - 1].append(
-                    WeekCellOut(
-                        course_id=c.id,
-                        name=name,
-                        rooms=rooms,
-                        certain=is_room_certain(spec, q),
-                        teachers=r.teachers,
-                        year=r.year,
-                        code=r.code,
+                    (
+                        WeekCellOut(
+                            course_id=c.id,
+                            name=name,
+                            rooms=rooms,
+                            certain=is_room_certain(spec, q),
+                            teachers=r.teachers,
+                            year=r.year,
+                            code=r.code,
+                        ),
+                        r.quarter is not None,
                     )
                 )
             elif c.id not in unscheduled_seen:
@@ -97,15 +105,27 @@ def week_timetable(
     for day in cells:
         for i, cell in enumerate(day):
             seen: set[int] = set()
-            day[i] = [x for x in cell if not (x.course_id in seen or seen.add(x.course_id))]
+            day[i] = [x for x in cell if not (x[0].course_id in seen or seen.add(x[0].course_id))]
+    return Cells(cells, unscheduled, missing, year)
+
+
+@router.get("/timetable/week", response_model=WeekTimetableOut)
+def week_timetable(
+    quarter: int | None = Query(default=None, ge=1, le=4),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> WeekTimetableOut:
+    cur = current_quarter_from_db(db)
+    q = quarter or (cur.quarter if cur else 1)
+    built = quarter_cells(db, my_courses(db, user), q, cur.year if cur else None)
 
     return WeekTimetableOut(
-        year=year,
+        year=built.year,
         quarter=q,
         current_quarter=cur.quarter if cur else None,
         weekdays=list(SHOWN_WEEKDAYS),
         periods=[WeekPeriodOut(no=n, start=s, end=e) for n, (s, e) in PERIOD_TIMES.items()],
-        cells=cells,
-        unscheduled=unscheduled,
-        missing_count=missing,
+        cells=[[[x[0] for x in cell] for cell in day] for day in built.cells],
+        unscheduled=built.unscheduled,
+        missing_count=built.missing,
     )

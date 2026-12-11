@@ -10,6 +10,7 @@ import {
   type Quarters,
   type TimetableStatus,
 } from './../api'
+import AcademicDaysCard from './AcademicDaysCard'
 import { daysLeftText, formatFull } from './../time'
 import { adminExtendSummary, userExtendSummary } from './../tokenExtend'
 
@@ -300,7 +301,7 @@ export default function AdminPage() {
             ['courses', 'コース'],
             ['users', 'メンバー'],
             ['invites', '招待'],
-            ['quarters', 'Q日程'],
+            ['quarters', '授業日程'],
           ] as const
         ).map(([key, label]) => (
           <button key={key} role="tab" aria-selected={tab === key} onClick={() => setTab(key)}>
@@ -766,6 +767,7 @@ function QuartersTab({
           日程は生産工学部の「授業日程」PDF（毎年3月ごろ公開）で確認できます。
         </p>
       </div>
+      <AcademicDaysCard onError={onError} />
     </>
   )
 }

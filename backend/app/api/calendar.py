@@ -1,0 +1,254 @@
+"""カレンダー（spec「カレンダー」）：日ごとの授業の有無・祝日・行事・自分の授業・自分の締切。
+
+授業の有無は大学の授業日程（academic_days と quarter_periods）と祝日から決める（app.academic_calendar）。
+締切は自分が選んだコースの課題だけ。他のメンバーの状況は一切返さない。
+"""
+
+from __future__ import annotations
+
+from datetime import date, datetime, time, timedelta, timezone
+from typing import Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from pydantic import BaseModel, Field, model_validator
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from ..academic_calendar import (
+    STATUS_CLASS,
+    Entry,
+    LessonCounter,
+    circled,
+    days_between,
+)
+from ..db import get_db
+from ..models import AcademicDay, Assignment, Course, User, UserAssignmentState, UserCourse
+from ..terms import JST, load_periods
+from ..timetable import PERIOD_TIMES
+from .deps import get_current_user, require_admin
+from .timetable import Cells, my_courses, quarter_cells
+
+router = APIRouter(prefix="/api", tags=["calendar"])
+
+MAX_DAYS = 92
+
+
+class CalendarClassOut(BaseModel):
+    course_id: int
+    name: str
+    period_no: int
+    start: str
+    end: str
+    rooms: str
+    certain: bool
+    year: int | None = None
+    code: str | None = None
+    # 授業の回（例：「⑦・⑧」「⑤」）。分からなければ null
+    lesson: str | None = None
+
+
+class CalendarDeadlineOut(BaseModel):
+    id: str
+    title: str
+    course_name: str
+    type: str
+    due_at: datetime
+    done: bool
+
+
+class CalendarDayOut(BaseModel):
+    date: date
+    weekday: int  # 0=月〜6=日
+    holiday: str | None
+    status: Literal["class", "no_class", "off"]
+    label: str | None
+    quarter: int | None
+    events: list[str]
+    classes: list[CalendarClassOut]
+    deadlines: list[CalendarDeadlineOut]
+
+
+def _entries(db: Session, start: date, end: date) -> list[Entry]:
+    rows = db.execute(
+        select(AcademicDay).where(AcademicDay.start_date <= end, AcademicDay.end_date >= start)
+    ).scalars()
+    return [Entry(r.start_date, r.end_date, r.kind, r.title, r.as_weekday) for r in rows]
+
+
+def _deadlines(db: Session, user: User, start: date, end: date) -> dict[date, list[CalendarDeadlineOut]]:
+    lo = datetime.combine(start, time.min, JST).astimezone(timezone.utc)
+    hi = datetime.combine(end + timedelta(days=1), time.min, JST).astimezone(timezone.utc)
+    rows = db.execute(
+        select(Assignment, Course, UserAssignmentState)
+        .join(Course, Course.id == Assignment.course_id)
+        .join(UserCourse, UserCourse.course_id == Assignment.course_id)
+        .outerjoin(
+            UserAssignmentState,
+            (UserAssignmentState.assignment_id == Assignment.id) & (UserAssignmentState.user_id == user.id),
+        )
+        .where(
+            UserCourse.user_id == user.id,
+            Assignment.deleted_at.is_(None),
+            Course.is_hidden.is_(False),
+            Assignment.due_at.is_not(None),
+            Assignment.due_at >= lo,
+            Assignment.due_at < hi,
+        )
+    ).all()
+    out: dict[date, list[CalendarDeadlineOut]] = {}
+    for a, c, st in rows:
+        if st is not None and st.muted_at is not None:
+            continue
+        due = a.due_at if a.due_at.tzinfo else a.due_at.replace(tzinfo=timezone.utc)
+        out.setdefault(due.astimezone(JST).date(), []).append(
+            CalendarDeadlineOut(
+                id=a.id,
+                title=a.title,
+                course_name=c.display_name or c.name,
+                type=a.type,
+                due_at=due,
+                done=st is not None and st.done_at is not None,
+            )
+        )
+    for items in out.values():
+        items.sort(key=lambda x: x.due_at)
+    return out
+
+
+@router.get("/calendar", response_model=list[CalendarDayOut])
+def calendar(
+    start: date = Query(...),
+    end: date = Query(...),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> list[CalendarDayOut]:
+    if end < start or (end - start).days >= MAX_DAYS:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, f"期間は{MAX_DAYS}日までです")
+
+    periods = load_periods(db)
+    # 授業の回を数えるため、その期間を含む学期の頭から読む
+    lo = min([p.start for p in periods if p.end >= start] + [start])
+    hi = max([p.end for p in periods if p.start <= end] + [end])
+    entries = _entries(db, lo, hi)
+    counter = LessonCounter(periods, entries)
+    deadlines = _deadlines(db, user, start, end)
+    courses = my_courses(db, user)
+    cells_by_q: dict[tuple[int, int], Cells] = {}
+
+    out: list[CalendarDayOut] = []
+    for info in days_between(start, end, periods, entries):
+        classes: list[CalendarClassOut] = []
+        w = info.class_weekday
+        if info.status == STATUS_CLASS and w is not None and w < 5 and info.quarter is not None:
+            key = (info.year or 0, info.quarter)
+            if key not in cells_by_q:
+                cells_by_q[key] = quarter_cells(db, courses, info.quarter, info.year)
+            q_lessons = counter.quarter_lessons(info)
+            h_lesson = counter.half_lesson(info)
+            for pi, cell in enumerate(cells_by_q[key].cells[w]):
+                for c, per_quarter in cell:
+                    if per_quarter:
+                        lesson = f"{circled(q_lessons[0])}・{circled(q_lessons[1])}" if q_lessons else None
+                    else:
+                        lesson = circled(h_lesson) if h_lesson else None
+                    s, e = PERIOD_TIMES[pi + 1]
+                    classes.append(
+                        CalendarClassOut(
+                            course_id=c.course_id,
+                            name=c.name,
+                            period_no=pi + 1,
+                            start=s,
+                            end=e,
+                            rooms=c.rooms,
+                            certain=c.certain,
+                            year=c.year,
+                            code=c.code,
+                            lesson=lesson,
+                        )
+                    )
+        out.append(
+            CalendarDayOut(
+                date=info.day,
+                weekday=info.day.weekday(),
+                holiday=info.holiday,
+                status=info.status,  # type: ignore[arg-type]
+                label=info.label,
+                quarter=info.quarter,
+                events=info.events,
+                classes=classes,
+                deadlines=deadlines.get(info.day, []),
+            )
+        )
+    return out
+
+
+# --- 運用者：大学の授業日程の登録 ---
+
+admin_router = APIRouter(prefix="/api/admin", tags=["admin"], dependencies=[Depends(require_admin)])
+
+
+class AcademicDayIn(BaseModel):
+    start_date: date
+    end_date: date | None = None
+    kind: Literal["no_class", "class", "event"]
+    title: str = Field(min_length=1, max_length=60)
+    as_weekday: int | None = Field(default=None, ge=0, le=4)
+
+    @model_validator(mode="after")
+    def _check(self) -> "AcademicDayIn":
+        self.title = self.title.strip()
+        if not self.title:
+            raise ValueError("名前を入れてください")
+        end = self.end_date or self.start_date
+        if end < self.start_date:
+            raise ValueError("終わりの日が始まりの日より前です")
+        if (end - self.start_date).days > 366:
+            raise ValueError("期間が長すぎます")
+        if self.as_weekday is not None and self.kind != "class":
+            raise ValueError("振替の曜日は「授業あり」の時だけ指定できます")
+        return self
+
+
+class AcademicDayOut(BaseModel):
+    id: int
+    start_date: date
+    end_date: date
+    kind: str
+    title: str
+    as_weekday: int | None
+
+
+def _day_out(r: AcademicDay) -> AcademicDayOut:
+    return AcademicDayOut(
+        id=r.id, start_date=r.start_date, end_date=r.end_date, kind=r.kind, title=r.title, as_weekday=r.as_weekday
+    )
+
+
+@admin_router.get("/academic-days", response_model=list[AcademicDayOut])
+def list_academic_days(db: Session = Depends(get_db)) -> list[AcademicDayOut]:
+    rows = db.execute(select(AcademicDay).order_by(AcademicDay.start_date, AcademicDay.id)).scalars()
+    return [_day_out(r) for r in rows]
+
+
+@admin_router.post("/academic-days", response_model=AcademicDayOut, status_code=status.HTTP_201_CREATED)
+def add_academic_day(body: AcademicDayIn, db: Session = Depends(get_db)) -> AcademicDayOut:
+    row = AcademicDay(
+        start_date=body.start_date,
+        end_date=body.end_date or body.start_date,
+        kind=body.kind,
+        title=body.title,
+        as_weekday=body.as_weekday,
+    )
+    db.add(row)
+    db.commit()
+    return _day_out(row)
+
+
+@admin_router.delete("/academic-days/{day_id}", status_code=status.HTTP_204_NO_CONTENT, response_class=Response)
+def delete_academic_day(day_id: int, db: Session = Depends(get_db)) -> Response:
+    row = db.get(AcademicDay, day_id)
+    if row is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "見つかりません")
+    db.delete(row)
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

@@ -692,6 +692,31 @@ class SyllabusCourse(Base):
     __table_args__ = (UniqueConstraint("year", "code", name="year_code"),)
 
 
+class AcademicDay(Base):
+    """大学の授業日程（学年暦）の日。授業がない日・祝日だけど授業がある日・行事。
+
+    祝日は holidays パッケージで出すので、ここには入れない（祝日に授業がある日だけ kind=class で入れる）。
+    日付は日本時間。end_date までの期間（両端を含む）。
+    """
+
+    __tablename__ = "academic_days"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    start_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
+    end_date: Mapped[date] = mapped_column(Date, nullable=False)
+    # no_class: 授業なし / class: 授業あり（祝日でも） / event: 行事（授業の有無は変えない）
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    title: Mapped[str] = mapped_column(String(60), nullable=False)
+    # 別の曜日の授業を行う日（振替）。0=月〜4=金。kind=class の時だけ
+    as_weekday: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+    __table_args__ = (
+        CheckConstraint("kind IN ('no_class', 'class', 'event')", name="kind_known"),
+        CheckConstraint("start_date <= end_date", name="start_before_end"),
+        CheckConstraint("as_weekday IS NULL OR as_weekday BETWEEN 0 AND 4", name="as_weekday_range"),
+    )
+
+
 # spec「データモデル」のテーブル。テストで数と名前を確認する
 ALL_TABLES = (
     "users",
@@ -720,4 +745,5 @@ ALL_TABLES = (
     "quiz_monitor_states",
     "quiz_answer_notices",
     "patch_notices",
+    "academic_days",
 )

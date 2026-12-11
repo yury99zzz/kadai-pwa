@@ -35,6 +35,9 @@ export default function TimetablePage() {
       <header className="top">
         <h1>時間割</h1>
       </header>
+      <p className="cal-foot">
+        <Link to="/calendar">← カレンダーに戻る</Link>
+      </p>
 
       <div className="seg" role="tablist" aria-label="クォーター">
         {QUARTERS.map((q) => (

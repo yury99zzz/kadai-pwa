@@ -63,6 +63,50 @@ export type WeekTimetable = {
   missing_count: number
 }
 
+export type CalendarClass = {
+  course_id: number
+  name: string
+  period_no: number
+  start: string
+  end: string
+  rooms: string
+  certain: boolean
+  year: number | null
+  code: string | null
+  lesson: string | null
+}
+
+export type CalendarDeadline = {
+  id: string
+  title: string
+  course_name: string
+  type: string
+  due_at: string
+  done: boolean
+}
+
+export type CalendarDay = {
+  date: string
+  weekday: number
+  holiday: string | null
+  // class: 授業あり / no_class: 授業期間中だけど授業なし / off: 授業期間外・土日
+  status: 'class' | 'no_class' | 'off'
+  label: string | null
+  quarter: number | null
+  events: string[]
+  classes: CalendarClass[]
+  deadlines: CalendarDeadline[]
+}
+
+export type AcademicDay = {
+  id: number
+  start_date: string
+  end_date: string
+  kind: 'no_class' | 'class' | 'event'
+  title: string
+  as_weekday: number | null
+}
+
 export type SyllabusItem = {
   year: number
   code: string
@@ -536,6 +580,8 @@ export const api = {
 
   deleteMe: () => request<void>('/api/me', { method: 'DELETE' }),
 
+  calendar: (start: string, end: string) =>
+    request<CalendarDay[]>(`/api/calendar?start=${start}&end=${end}`),
   weekTimetable: (quarter?: number) =>
     request<WeekTimetable>(`/api/timetable/week${quarter ? `?quarter=${quarter}` : ''}`),
   syllabusSearch: (query: SyllabusQuery) => {
@@ -622,6 +668,10 @@ export const api = {
     request<{ refreshed: boolean }>('/api/me/canvas/refresh', { method: 'POST' }),
 
   adminStatus: () => request<AdminStatus>('/api/admin/status'),
+  adminAcademicDays: () => request<AcademicDay[]>('/api/admin/academic-days'),
+  addAcademicDay: (day: Omit<AcademicDay, 'id' | 'end_date'> & { end_date: string | null }) =>
+    request<AcademicDay>('/api/admin/academic-days', { method: 'POST', body: JSON.stringify(day) }),
+  deleteAcademicDay: (id: number) => request<void>(`/api/admin/academic-days/${id}`, { method: 'DELETE' }),
   adminTimetable: () => request<TimetableStatus>('/api/admin/timetable'),
   adminTimetableSync: () => request<TimetableSync>('/api/admin/timetable/sync', { method: 'POST' }),
   adminCourses: () => request<AdminCourse[]>('/api/admin/courses'),

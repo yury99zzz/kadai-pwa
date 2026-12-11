@@ -11,6 +11,7 @@ import CoursesPage from './pages/CoursesPage'
 import MaterialsPage from './pages/MaterialsPage'
 import HomePage from './pages/HomePage'
 import PatchNotesPage from './pages/PatchNotesPage'
+import CalendarPage from './pages/CalendarPage'
 import MenuPage from './pages/MenuPage'
 import RegisterPage from './pages/RegisterPage'
 import SettingsPage from './pages/SettingsPage'
@@ -221,6 +222,7 @@ export default function App() {
           />
           <Route path="/patch-notes" element={<PatchNotesPage />} />
           <Route path="/menu" element={<MenuPage me={me} />} />
+          <Route path="/calendar" element={<CalendarPage />} />
           <Route path="/settings" element={<SettingsPage me={me} onChange={setMe} />} />
           <Route
             path="/admin"
@@ -232,7 +234,7 @@ export default function App() {
 
       <nav className="bottom">
         <Tab to="/" match={['/', '/a']} icon="tasks" label="課題" />
-        <Tab to="/timetable" match={['/timetable']} icon="timetable" label="時間割" />
+        <Tab to="/calendar" match={['/calendar', '/timetable']} icon="timetable" label="カレンダー" />
         <Tab to="/courses" match={['/courses', '/syllabus', '/materials']} icon="courses" label="授業" />
         <Tab to="/menu" match={['/menu', '/settings', '/patch-notes', '/admin']} icon="menu" label="メニュー" />
       </nav>

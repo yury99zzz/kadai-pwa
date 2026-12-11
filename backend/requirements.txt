@@ -10,4 +10,5 @@ python-multipart==0.0.20
 pywebpush==2.0.0
 cryptography==50.0.1
 PyMuPDF==1.28.2
+holidays==0.110
 beautifulsoup4==4.15.0
