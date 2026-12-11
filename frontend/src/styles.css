@@ -435,6 +435,27 @@ input[type='date'] {
   color-scheme: light dark;
 }
 
+/* iPhone の Safari は日付・時刻の欄に独自の幅と中央寄せを付けるので、枠の幅に収めて左寄せにする */
+input[type='date'],
+input[type='time'] {
+  -webkit-appearance: none;
+  appearance: none;
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 44px;
+  text-align: left;
+}
+input[type='date']::-webkit-date-and-time-value,
+input[type='time']::-webkit-date-and-time-value {
+  text-align: left;
+  margin: 0;
+}
+label.field,
+.ev-field {
+  min-width: 0;
+}
+
 input[type='checkbox'] {
   width: 22px;
   height: 22px;
@@ -1940,6 +1961,9 @@ h2.section {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+.ev-times input {
+  flex: 1 1 0;
 }
 .ev-members {
   margin: 0;

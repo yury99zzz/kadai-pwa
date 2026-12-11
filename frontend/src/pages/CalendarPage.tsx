@@ -49,7 +49,13 @@ function classCls(c: CalendarClass, base: string): string {
 export default function CalendarPage() {
   const [params, setParams] = useSearchParams()
   const today = todayJst()
-  const view: View = params.get('view') === 'week' ? 'week' : 'month'
+  // 開いた時は週表示。日を指した古いリンク（?d= だけ。プッシュ通知など）は、その日の詳細が出る月表示で開く
+  const view: View =
+    params.get('view') === 'month' || params.get('view') === 'week'
+      ? (params.get('view') as View)
+      : params.has('d')
+        ? 'month'
+        : 'week'
   const selected = isDate(params.get('d')) ? (params.get('d') as string) : today
 
   const range = useMemo(
@@ -88,8 +94,7 @@ export default function CalendarPage() {
   function go(next: { view?: View; d?: string }) {
     const p = new URLSearchParams(params)
     const v = next.view ?? view
-    if (v === 'week') p.set('view', 'week')
-    else p.delete('view')
+    p.set('view', v)
     p.set('d', next.d ?? selected)
     setParams(p, { replace: true })
   }

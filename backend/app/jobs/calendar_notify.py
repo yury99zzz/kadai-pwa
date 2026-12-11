@@ -84,7 +84,7 @@ def notify_calendar_invites(
         if len(lines) > MAX_LINES:
             shown.append(f"ほか{len(lines) - MAX_LINES}件")
         first = items[0][1].day.isoformat()
-        sent, _removed = send(db, user_id, title="予定に入れられました", body="\n".join(shown), url=f"/calendar?d={first}")
+        sent, _removed = send(db, user_id, title="予定に入れられました", body="\n".join(shown), url=f"/calendar?view=month&d={first}")
         result.sent_users += 1 if sent else 0
         for m, _e in items:
             m.notified_at = now

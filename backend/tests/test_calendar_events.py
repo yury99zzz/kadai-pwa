@@ -156,7 +156,7 @@ def test_invite_notification_once_and_respects_setting(client: TestClient, db: S
     now = datetime(2026, 12, 12, 3, 0, tzinfo=timezone.utc)  # 12時（日本時間）
     res = notify_calendar_invites(db, now, sender)
     assert res.sent_users == 1
-    assert sent == [(hid, "予定に入れられました", "太郎さん：勉強会（12/17(木) 9:05）\n太郎さん：打ち上げ（12/19(土)）", "/calendar?d=2026-12-17")]
+    assert sent == [(hid, "予定に入れられました", "太郎さん：勉強会（12/17(木) 9:05）\n太郎さん：打ち上げ（12/19(土)）", "/calendar?view=month&d=2026-12-17")]
     assert notify_calendar_invites(db, now, sender).sent_users == 0
     # 設定で切っていれば送らずに閉じる
     db.get(User, hid).notify_calendar = False
