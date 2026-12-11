@@ -239,7 +239,7 @@ export default function HomePage() {
           action={
             tab === 'pending' && (
               <p className="muted">
-                コースを選んでいないと課題は出てきません。<Link to="/courses">「授業」でコースを選ぶ</Link>
+                コースを選んでいないと課題は出てきません。<Link to="/courses">受講するコースを選ぶ</Link>
               </p>
             )
           }

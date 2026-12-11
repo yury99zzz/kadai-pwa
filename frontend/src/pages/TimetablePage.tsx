@@ -61,7 +61,7 @@ export default function TimetablePage() {
             </p>
           )}
           {empty && week.unscheduled.length === 0 && (
-            <Empty icon="calendar" action={<Link to="/courses">「授業」でコースを選ぶ</Link>}>
+            <Empty icon="calendar" action={<Link to="/courses">受講するコースを選ぶ</Link>}>
               このクォーターに表示できる授業がありません。受講するコースを選ぶと、ここに並びます。
             </Empty>
           )}

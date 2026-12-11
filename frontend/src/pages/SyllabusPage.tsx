@@ -111,7 +111,7 @@ export default function SyllabusPage() {
 
   return (
     <>
-      <PageHeader title="シラバス検索" back={{ to: '/courses', label: '授業' }} />
+      <PageHeader title="シラバス検索" back={{ to: '/materials', label: '授業' }} />
       <form onSubmit={submit} className="search-box">
         <input
           type="search"

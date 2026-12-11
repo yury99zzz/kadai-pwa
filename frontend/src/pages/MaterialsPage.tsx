@@ -26,25 +26,39 @@ export default function MaterialsPage() {
 
   return (
     <>
-      <PageHeader title="授業資料" back={{ to: '/courses', label: '授業' }} />
+      {/* 下のタブ「授業」の最初の画面。一番使う授業資料を先に出し、シラバスと受講するコースは上の入口から */}
+      <PageHeader title="授業" />
+      <nav className="hub" aria-label="授業の情報">
+        <Link to="/syllabus">
+          <Icon name="syllabus" size={20} />
+          シラバス
+          <small>授業を検索して内容・評価方法を見る</small>
+        </Link>
+        <Link to="/courses">
+          <Icon name="courses" size={20} />
+          受講するコース
+          <small>課題の一覧と通知に出すコースを選ぶ</small>
+        </Link>
+      </nav>
+      <h2 className="section">授業資料</h2>
       <p className="muted">
         Canvasの資料を取り出して、共有メニューからファイルに保存したり、ほかのアプリに渡せます。
-      </p>
-      <p className="muted">
-        学校のプリンターで印刷する時は、学校のパソコンを使ってください（スマホからの印刷は、学校の
-        印刷サーバーの設定で、今は通りません）。
       </p>
       <Textbooks />
       {error && <div className="error">{error}</div>}
       {courses === null ? (
         <Loading />
       ) : courses.length === 0 ? (
-        <Empty icon="materials" action={<Link to="/courses">「授業」でコースを選ぶ</Link>}>
+        <Empty icon="materials" action={<Link to="/courses">受講するコースを選ぶ</Link>}>
           受講しているコースを選ぶと、ここに資料が出ます。
         </Empty>
       ) : (
         courses.map((c) => <CourseMaterials key={c.id} course={c} />)
       )}
+      <p className="muted cal-foot">
+        学校のプリンターで印刷する時は、学校のパソコンを使ってください（スマホからの印刷は、学校の
+        印刷サーバーの設定で、今は通りません）。
+      </p>
     </>
   )
 }

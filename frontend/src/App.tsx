@@ -184,7 +184,7 @@ export default function App() {
       <nav className="bottom">
         <Tab to="/" match={['/', '/a']} icon="tasks" label="課題" />
         <Tab to="/calendar" match={['/calendar', '/timetable']} icon="calendar" label="カレンダー" />
-        <Tab to="/courses" match={['/courses', '/syllabus', '/materials']} icon="courses" label="授業" />
+        <Tab to="/materials" match={['/materials', '/courses', '/syllabus']} icon="courses" label="授業" />
         <Tab to="/menu" match={['/menu', '/settings', '/patch-notes', '/admin', '/notices']} icon="menu" label="メニュー" />
       </nav>
     </>
