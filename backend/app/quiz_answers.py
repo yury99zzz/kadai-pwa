@@ -56,11 +56,34 @@ def extract_answers(items: list[dict], results: list[dict]) -> tuple[list[dict],
         # 欠けた結果・記述・部分点・満点だけでは全問正解とは判定しない。
         all_correct &= scored.get("correct") is True
         value = scored.get("value")
-        if not isinstance(value, dict):
-            continue
         key = identity(item, si)
         data = item.get("interaction_data") or {}
         lines, response = [], None
+        if key["slug"] == "matching":
+            # 組み合わせ（整合）：value は [{id: 左の問いのID, user_responded: 選んだ右の語句, result_score}]（2026-12-11 実測）
+            questions = [q for q in data.get("questions") or [] if isinstance(q, dict)]
+            options = {a for a in data.get("answers") or [] if isinstance(a, str)}
+            picked = {str(v["id"]): v for v in value if isinstance(v, dict) and v.get("id") is not None} if isinstance(value, list) else {}
+            pairs = {}
+            for n, q in enumerate(questions):
+                v = picked.get(str(q.get("id")))
+                text = v.get("user_responded") if v else None
+                if isinstance(text, str) and text in options:
+                    # 本人が正解した組だけ表示する（部分点の組は正しいと言えるが、0点の組は推測しない）
+                    if type(v.get("result_score")) in (int, float) and v["result_score"] > 0:
+                        lines.append({"label": _match_label(q, n), "answers": [text]})
+                    pairs[str(q["id"])] = text
+            # 自動入力には、設問全体が完全正解で、全部の問いがそろった本人の回答だけを使う
+            if scored.get("correct") is True and questions and len(pairs) == len(questions):
+                response = pairs
+            else:
+                all_correct = False
+            if lines:
+                out.append({"identity": key, "response": response, "lines": lines})
+            continue
+        if not isinstance(value, dict):
+            all_correct = False
+            continue
 
         def pick(cs, scores):
             if not isinstance(scores, dict):
@@ -93,6 +116,19 @@ def extract_answers(items: list[dict], results: list[dict]) -> tuple[list[dict],
             filled = []
             for n, blank in enumerate(blanks):
                 score = value.get(str(blank["id"])) or {}
+                if blank.get("answer_type") == "openEntry":
+                    # 文字を入力する空欄：{correct, correct_answer, user_response}（2026-12-11 実測）。
+                    # 正解した本人の入力をそのまま使う。不正解なら Canvas が返した correct_answer を表示だけに使う。
+                    if not isinstance(score, dict):
+                        continue
+                    mine, shown = score.get("user_response"), score.get("correct_answer")
+                    verified = scored.get("correct") is True and score.get("correct") is True
+                    text = mine if score.get("correct") is True else shown
+                    if isinstance(text, (str, int, float)) and not isinstance(text, bool) and str(text).strip():
+                        lines.append({"label": f"空欄{n + 1}", "answers": [str(text)]})
+                    if verified and isinstance(mine, str) and mine.strip():
+                        filled.append({"id": str(blank["id"]), "value": mine, "type": "Text"})
+                    continue
                 selected = pick(choices(blank), score.get("value")) if isinstance(score, dict) else []
                 verified = scored.get("correct") is True and isinstance(score, dict) and score.get("correct") is True
                 if verified:
@@ -112,9 +148,18 @@ def extract_answers(items: list[dict], results: list[dict]) -> tuple[list[dict],
                 # 範囲・許容誤差などの文字列を数値の回答として送らない。
                 if scored.get("correct") is True and re.fullmatch(r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?", str(correct).strip()):
                     response = str(correct)
+        # 正解を自動入力できる形で取り出せなかった設問があれば、全問正解とは扱わない
+        # （正誤だけ true でも、未対応の形式の正解が抜けたまま「全問正解」の通知・取得停止にならないように）
+        if response is None:
+            all_correct = False
         if lines:
             out.append({"identity": key, "response": response, "lines": lines})
     return out, bool(all_correct)
+
+
+def _match_label(question: dict, n: int) -> str:
+    text = re.sub(r"\s+", " ", plain(str(question.get("item_body") or ""))).strip()
+    return (text[:24] + "…") if len(text) > 24 else (text or f"組{n + 1}")
 
 
 def shared_catalog(db: Session, assignment_id: str, now: datetime, *, checked_after: datetime | None = None) -> dict:

@@ -343,3 +343,21 @@ def test_verified_api_needs_flags_classic_and_selected_course(db, setup, session
         assert c.get("/api/assignments/quiz:10/quiz-responses/verified").status_code == 404
     finally:
         app.dependency_overrides.clear()
+
+
+def test_new_quizzes_matching_and_open_entry_responses():
+    items = [
+        {"position": 1, "item": {"id": "m", "item_body": "Q", "interaction_type": {"slug": "matching"},
+            "interaction_data": {"answers": ["減少", "増加"], "questions": [{"id": "q1", "item_body": "① ア"}, {"id": "q2", "item_body": "② イ"}]}}},
+        {"position": 2, "item": {"id": "o", "item_body": "Q", "interaction_type": {"slug": "rich-fill-blank"},
+            "interaction_data": {"blanks": [{"id": "b1", "answer_type": "openEntry"}, {"id": "b2", "answer_type": "openEntry"}]}}},
+    ]
+    results = [
+        {"position": 1, "scored_data": {"correct": False, "value": [{"id": "q2", "user_responded": "減少", "result_score": 0},
+                                                                    {"id": "q1", "user_responded": "増加", "result_score": 1}]}},
+        {"position": 2, "scored_data": {"correct": True, "value": {"b2": {"correct": True, "user_response": "⑥"},
+                                                                   "b1": {"correct": True, "user_response": "①"}}}},
+    ]
+    out = [(r["id"], r["label"], r["slug"], r["values"], r["correct"]) for r in new_quiz_responses(items, results)]
+    assert out == [("m", "① ア", "matching", ["増加"], None), ("m", "② イ", "matching", ["減少"], None),
+                   ("o", "空欄1", "fill-blank", ["①"], True), ("o", "空欄2", "fill-blank", ["⑥"], True)]

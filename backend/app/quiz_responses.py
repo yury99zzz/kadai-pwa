@@ -10,14 +10,14 @@ import json
 import re
 import unicodedata
 
-from .quiz_answers import choices, plain
+from .quiz_answers import _match_label, choices, plain
 
 # これ以上長い回答は集計に使わない（長い記述が完全一致することはないので、詳細にだけ出す）
 AGGREGATE_MAX_CHARS = 15
 MAX_VALUE_CHARS = 2000
 MAX_ROWS = 200
 # 選択肢から選ぶ設問（回答が選択肢の文字なので、長さに関係なく集計する）
-CHOICE_SLUGS = {"choice", "true-false", "multi-answer"}
+CHOICE_SLUGS = {"choice", "true-false", "multi-answer", "matching"}
 
 
 def _text(value) -> str:
@@ -171,6 +171,17 @@ def new_quiz_responses(items: list[dict], results: list[dict]) -> list[dict]:
                     found.append((f"空欄{n + 1}", "fill-blank", picked(choices(blank), inner)))
                 elif isinstance(inner, (str, int, float)) and not isinstance(inner, bool):
                     found.append((f"空欄{n + 1}", "fill-blank", [str(inner)]))
+                elif isinstance(score, dict) and isinstance(score.get("user_response"), (str, int, float)) \
+                        and not isinstance(score.get("user_response"), bool):
+                    # 文字を入力する空欄（openEntry）は user_response に入る（2026-12-11 実測）
+                    found.append((f"空欄{n + 1}", "fill-blank", [str(score["user_response"])]))
+        elif slug == "matching" and isinstance(value, list):
+            # 組み合わせ（整合）：[{id: 問いのID, user_responded: 選んだ語句}]（2026-12-11 実測）
+            picked_by_id = {str(v.get("id")): v.get("user_responded") for v in value if isinstance(v, dict)}
+            for n, q in enumerate(q for q in data.get("questions") or [] if isinstance(q, dict)):
+                text = picked_by_id.get(str(q.get("id")))
+                if isinstance(text, str):
+                    found.append((_match_label(q, n), "matching", [text]))
         elif slug == "numeric" and isinstance(value, dict):
             v = value.get("user_response")
             if isinstance(v, (str, int, float)) and not isinstance(v, bool):

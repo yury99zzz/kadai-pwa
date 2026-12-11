@@ -495,3 +495,58 @@ def test_recheck_interval_is_spread_and_stable():
     assert len(values) >= 10
     assert all(timedelta(minutes=20) <= v <= timedelta(minutes=40) for v in values)
     assert recheck_interval(3, "quiz:1") == recheck_interval(3, "quiz:1")
+
+
+# 2026-12-11 実測（土質力学 第７回）の形：組み合わせ（整合）と、文字を入力する空欄（openEntry）
+def matching_item(position=2):
+    return {"position": position, "item": {"id": "m1", "item_body": "空欄に当てはまる語句", "interaction_type": {"slug": "matching"},
+        "user_response_type": "HashOfTexts",
+        "interaction_data": {"answers": ["減少", "増加"], "questions": [
+            {"id": "41336", "item_body": "① 密度は（ア）する。"}, {"id": "61860", "item_body": "② 有効応力は（イ）する。"}]}}}
+
+
+def matching_result(correct=True, second="減少", position=2):
+    return {"position": position, "item_id": "m1", "scored_data": {"correct": correct, "value": [
+        {"id": "41336", "result_score": 1, "user_responded": "増加", "value": "増加"},
+        {"id": "61860", "result_score": 1 if correct else 0, "user_responded": second, "value": second}]}}
+
+
+def open_item(position=3):
+    return {"position": position, "item": {"id": "o1", "item_body": "語句を選べ", "interaction_type": {"slug": "rich-fill-blank"},
+        "interaction_data": {"blanks": [{"id": "b1", "answer_type": "openEntry"}, {"id": "b2", "answer_type": "openEntry"}]}}}
+
+
+def open_result(correct=True, position=3):
+    return {"position": position, "item_id": "o1", "scored_data": {"correct": correct, "value": {
+        "b2": {"correct": correct, "correct_answer": "⑥", "result_score": 1 if correct else 0, "user_response": "⑥" if correct else "⑦"},
+        "b1": {"correct": True, "correct_answer": "①", "result_score": 1, "user_response": "①"}}}}
+
+
+def test_matching_and_open_entry_answers_are_extracted_for_autofill():
+    answers, full = extract_answers([matching_item(), open_item()], [matching_result(), open_result()])
+    assert full is True
+    m, o = answers
+    assert m["response"] == {"41336": "増加", "61860": "減少"}
+    assert [line["answers"] for line in m["lines"]] == [["増加"], ["減少"]]
+    assert m["lines"][0]["label"].startswith("① 密度は")
+    # 空欄の並びは問題の順（結果の辞書の順ではない）
+    assert o["response"] == [{"id": "b1", "value": "①", "type": "Text"}, {"id": "b2", "value": "⑥", "type": "Text"}]
+    assert o["lines"] == [{"label": "空欄1", "answers": ["①"]}, {"label": "空欄2", "answers": ["⑥"]}]
+    assert "user_responded" not in json.dumps(answers, ensure_ascii=False)
+
+
+def test_wrong_matching_and_open_entry_are_never_autofilled():
+    answers, full = extract_answers([matching_item(), open_item()], [matching_result(False, "増加"), open_result(False)])
+    assert full is False
+    m, o = answers
+    assert m["response"] is None and [line["answers"] for line in m["lines"]] == [["増加"]]  # 0点の組は出さない
+    assert o["response"] is None
+    assert o["lines"] == [{"label": "空欄1", "answers": ["①"]}, {"label": "空欄2", "answers": ["⑥"]}]  # Canvas の correct_answer
+
+
+def test_all_correct_requires_every_question_to_yield_an_answer():
+    # 正誤が true でも、正解を取り出せない形式が混ざっていれば全問正解として扱わない
+    ordering = {"position": 2, "item": {"id": "z", "item_body": "並べ替え", "interaction_type": {"slug": "ordering"},
+        "interaction_data": {"choices": {"a": {"id": "a", "item_body": "A"}}}}}
+    assert extract_answers([item(), ordering], [result(True), {"position": 2, "scored_data": {"correct": True, "value": {"a": {}}}}])[1] is False
+    assert extract_answers([item(), matching_item()], [result(True), matching_result()])[1] is True
