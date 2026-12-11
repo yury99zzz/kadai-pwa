@@ -345,5 +345,7 @@
 
   document.addEventListener('visibilitychange', () => { if (document.hidden) stop(); else if (code) { refresh(); poll() } })
   window.addEventListener('hashchange', boot)
+  // 課題アプリのメニューから開いた時だけ「戻る」を出す（招待URLから来た人には出さない）
+  try { $('back').hidden = sessionStorage.getItem('seat:from-app') !== '1' } catch { /* なし */ }
   boot()
 })()

@@ -40,8 +40,19 @@ export default function CoursesPage() {
   return (
     <>
       <header className="top">
-        <h1>受講しているコース</h1>
+        <h1>授業</h1>
       </header>
+      <nav className="hub" aria-label="授業の情報">
+        <Link to="/syllabus">
+          シラバス
+          <small>授業を検索して内容・評価方法を見る</small>
+        </Link>
+        <Link to="/materials">
+          授業資料
+          <small>ロック前にコピーした資料・解答表示版</small>
+        </Link>
+      </nav>
+      <h2 className="section">受講しているコース</h2>
       <p className="muted">
         チェックしたコースの課題だけが一覧と通知に出ます。Qが変わると、新しいQのコースに自動でチェックが入ります（外したものはそのまま）。
       </p>

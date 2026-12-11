@@ -1,5 +1,5 @@
 import { Suspense, lazy, useCallback, useEffect, useState } from 'react'
-import { NavLink, Navigate, Route, Routes } from 'react-router-dom'
+import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 
 import { ApiError, UNAUTHORIZED_EVENT, api, type Me } from './api'
 import NotifyBanner from './NotifyBanner'
@@ -11,6 +11,7 @@ import CoursesPage from './pages/CoursesPage'
 import MaterialsPage from './pages/MaterialsPage'
 import HomePage from './pages/HomePage'
 import PatchNotesPage from './pages/PatchNotesPage'
+import MenuPage from './pages/MenuPage'
 import RegisterPage from './pages/RegisterPage'
 import SettingsPage from './pages/SettingsPage'
 import SyllabusPage, { SyllabusDetailPage } from './pages/SyllabusPage'
@@ -52,6 +53,11 @@ const NAV_ICONS: Record<string, JSX.Element> = {
       <path d="M4 7h10M18 7h2M4 17h2M10 17h10" /><circle cx="16" cy="7" r="2" /><circle cx="8" cy="17" r="2" />
     </>
   ),
+  menu: (
+    <>
+      <path d="M4 7h16M4 12h16M4 17h16" />
+    </>
+  ),
   admin: (
     <>
       <path d="M12 3l8 3v6c0 4.5-3.2 7.8-8 9-4.8-1.2-8-4.5-8-9V6z" /><path d="M9 12l2 2 4-4" />
@@ -67,6 +73,18 @@ function NavIcon({ name }: { name: keyof typeof NAV_ICONS }) {
         {NAV_ICONS[name]}
       </svg>
     </span>
+  )
+}
+
+// 下のタブ。match のどれかと同じか、その下の画面（例 /syllabus/2026/x）を開いている間は光らせる
+function Tab({ to, match, icon, label }: { to: string; match: string[]; icon: keyof typeof NAV_ICONS; label: string }) {
+  const { pathname } = useLocation()
+  const on = match.some((m) => pathname === m || (m !== '/' && pathname.startsWith(m + '/')))
+  return (
+    <Link to={to} aria-current={on ? 'page' : undefined}>
+      <NavIcon name={icon} />
+      {label}
+    </Link>
   )
 }
 
@@ -202,6 +220,7 @@ export default function App() {
             }
           />
           <Route path="/patch-notes" element={<PatchNotesPage />} />
+          <Route path="/menu" element={<MenuPage me={me} />} />
           <Route path="/settings" element={<SettingsPage me={me} onChange={setMe} />} />
           <Route
             path="/admin"
@@ -212,36 +231,10 @@ export default function App() {
       </div>
 
       <nav className="bottom">
-        <NavLink to="/" end>
-          <NavIcon name="tasks" />
-          課題
-        </NavLink>
-        <NavLink to="/timetable">
-          <NavIcon name="timetable" />
-          時間割
-        </NavLink>
-        <NavLink to="/courses">
-          <NavIcon name="courses" />
-          コース
-        </NavLink>
-        <NavLink to="/syllabus">
-          <NavIcon name="syllabus" />
-          シラバス
-        </NavLink>
-        <NavLink to="/materials">
-          <NavIcon name="materials" />
-          資料
-        </NavLink>
-        <NavLink to="/settings">
-          <NavIcon name="settings" />
-          設定
-        </NavLink>
-        {me.is_admin && (
-          <NavLink to="/admin">
-            <NavIcon name="admin" />
-            管理
-          </NavLink>
-        )}
+        <Tab to="/" match={['/', '/a']} icon="tasks" label="課題" />
+        <Tab to="/timetable" match={['/timetable']} icon="timetable" label="時間割" />
+        <Tab to="/courses" match={['/courses', '/syllabus', '/materials']} icon="courses" label="授業" />
+        <Tab to="/menu" match={['/menu', '/settings', '/patch-notes', '/admin']} icon="menu" label="メニュー" />
       </nav>
     </>
   )

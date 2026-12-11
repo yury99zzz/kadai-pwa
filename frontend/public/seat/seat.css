@@ -83,3 +83,4 @@ table.intel{border-collapse:collapse;font-size:14px;white-space:nowrap}
 .intel sup{font-size:9px;margin-left:1px}
 details.foot{text-align:left}details summary{cursor:pointer;font-weight:700}
 details.foot ul{padding-left:18px}
+.back{display:inline-block;margin-bottom:8px;color:var(--mute);font-weight:700;font-size:14px;text-decoration:none}

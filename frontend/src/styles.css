@@ -983,3 +983,68 @@ select.quiz-blank,
   background: rgba(255, 255, 255, 0.55);
   pointer-events: none;
 }
+
+/* メニュー */
+.card.menu {
+  padding: 0;
+  overflow: hidden;
+}
+
+.menu-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 14px 16px;
+  color: inherit;
+  text-decoration: none;
+  border-bottom: 1px solid var(--line);
+}
+
+.menu-row:last-child {
+  border-bottom: 0;
+}
+
+.menu-row > span {
+  font-weight: 600;
+}
+
+.menu-row > span::after {
+  content: ' →';
+  color: var(--muted);
+}
+
+.menu-label {
+  margin: 18px 4px 6px;
+  font-size: 13px;
+}
+
+/* 授業：シラバス・資料への入口 */
+.hub {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.hub a {
+  display: block;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--card);
+  color: inherit;
+  text-decoration: none;
+  font-weight: 600;
+}
+
+.hub a small {
+  display: block;
+  font-weight: 400;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+h2.section {
+  font-size: 16px;
+  margin: 16px 0 4px;
+}
