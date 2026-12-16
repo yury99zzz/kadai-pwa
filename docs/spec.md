@@ -909,6 +909,47 @@ MVPが安定してから、効果の大きい順に足す。
 - **制限：** 部屋は最大200・最後の操作から24時間で消える。名前12文字まで。部屋を作る・参加するは IP ごとに1分20回まで。画面は1.5秒おきに状態を取り直し（画面が裏にある間は止める）、中身が変わった所だけ描き直す（押そうとしたボタンが入れ替わらないように）。
 - **テスト：** `backend/tests/test_seat_game.py`（判定とチップ・2列の並び・合言葉・自動開始・今いる人数で開始・抜ける・取り直し・判定までの秘匿と判定後の公開・強気どうし・禁止と救済・2人で必ずかぶらない・制限時間・やり直し・保存と読み戻し・入力の確認と期限・ランダム200試合が必ず終わる・API・回数制限）。
 
+### iOSアプリ（2026-12-16 提案・合意待ち。実装前）
+
+目的：運用者の iPhone で、ネイティブの通知（APNs）・ホーム画面ウィジェット・ロック画面の Live Activity を使えるようにする。**今の機能は 1 つも削らない**。PWA（Web 版）はそのまま残す。当面は App Store 審査を考えず、運用者本人の端末へ Ad Hoc の IPA で入れる（友人への配布は後で決める）。
+
+**開発環境の制約：** 開発機は Windows で Mac はない。iOS のビルドと署名は macOS 上でしかできないので、**クラウドの EAS Build（Expo）** で IPA を作る。署名は有償の Apple Developer アカウントを使う。
+
+**方式（2 つの別セッションの評価を踏まえて決定）：** **Expo（React Native + TypeScript）**。リポジトリ内に `ios-app/` を作る。
+- 全機能を最初から動かすため、まず今の React 画面を Expo の DOM components（アプリ内の WebView）で包み、よく使う画面から順にネイティブ画面へ置き換える。小テスト受験と PDF ビューアは最後まで WebView でもよい。
+- ウィジェットと Live Activity は `expo-widgets`（`@expo/ui` の SwiftUI 部品）で作る。**手書きの Swift は、確認用のステップ 0 の結果が出るまで使わない**（Mac がないと、直すたびにクラウドビルドが要る）。
+- Expo の SDK のバージョンは固定し、上げるのは独立したステップで行う。
+- EAS の無料枠は iOS ビルドが月 15 回まで。設定の試行錯誤で使い切らないよう、ビルドの回数を計画に入れる。JS だけの変更は EAS Update で配る。
+
+**バックエンドに足すもの（現在のルールは変えない）：**
+- **認証：** 今の Cookie のセッションに加え、同じセッションのテーブルで `Authorization: Bearer` も受け付ける。アプリはこのトークンだけを Keychain（`expo-secure-store`）に入れる。Face ID（`expo-local-authentication`）はアプリを開く時と運用者の画面に入る時の鍵に使う。**Canvas トークンは端末に置かない**（取得・予約提出はサーバーが行う）。
+- **テーブル（Alembic で作る）：** `apns_devices`（user・端末トークン・環境（sandbox／production）・端末名・最後に使った日時）、`live_activity_tokens`（種類（push_to_start／update）・activity_id・トークン・環境）。
+- **APNs への送信：** Expo のプッシュサービスを経由せず、FastAPI から APNs へ直接送る（HTTP/2・`.p8` の鍵による JWT。鍵は `.env` のみ。JWT は 20〜60 分ごとに作り直す）。非同期で送り、uvicorn のワーカー 1 つのイベントループを止めない。410・`BadDeviceToken` が返ったトークンは消す。開発ビルドは sandbox、Ad Hoc は production の環境なので、環境ごとに送り先を分ける。
+- **通知の振り分け：** 「1 回の判定で同じ人への通知は 1 つにまとめる」は変えず、最後に端末ごとに Web Push と APNs へ振り分ける。**同じ iPhone に両方届いて重複しないよう、アプリを登録した端末では Web Push を止めるかを選べるようにする**（方法はステップ 2 で決めて、ここに書く）。
+- **`GET /api/widget-summary`：** 未提出の直近数件だけを返す軽い API。SQLite の中身だけを読み、**Canvas には問い合わせない**。ウィジェットはアプリを開いた時と Background Task の時だけ更新する。
+- **サーバーの負荷：** 数人分の APNs 送信は 1 日に数十件程度。接続を使い回して非同期で送る。Canvas への問い合わせはアプリを増やしても増えない。
+
+**Live Activity の制限：** 起動してから最大 8 時間までしか出ない（終了後も最大 4 時間ロック画面に残る）。常時のカウントダウンには使えず、「締切の数時間前だけ出す」用途にする。残り時間の減りを更新の通信なしで端末側だけで見せられるか（`Text(timerInterval:)` 相当）は未確認で、ステップ 0 の最重要の確認項目。できない場合は更新の頻度とサーバーの負荷を見直して、ここに書き直す。
+
+**PWA と iOS の二重の保守を防ぐ：**
+- API の型は FastAPI の OpenAPI から `openapi-typescript` で生成し、手書きの型をなくす。バックエンドを変えると PWA と `ios-app/` の両方の型検査がその場で失敗する形にする。
+- 純粋なロジック（`time.ts`・`submission.ts`・`calendarDates.ts`・`quiz/*.ts` など、テスト済みで DOM に依存しないもの）は `packages/shared` へ移し、両方から使う（npm workspaces）。
+- `scripts/check_clean_build.sh` に `ios-app` の型検査とテストを足す。
+- 下の「機能 × PWA／iOS ネイティブ／iOS DOM」の対応表を置く。機能を足すステップの完了条件は「PWA と API と型」＋「iOS は DOM で動く」とし、ネイティブ化は別のステップに分ける。
+
+| # | やること | 完了条件 |
+| --- | --- | --- |
+| I-0 | **確認用の Ad Hoc の IPA：** 仮のウィジェット・仮の Live Activity・プッシュ通知の権限・Keychain を入れたものを、Windows から EAS で作って実機に入れる。App Store Connect の API キーの作成と端末の UDID 登録は最初に済ませる（反映に最大 72 時間）。`.easignore` で `backend/`・`data/` などを送らない | 実機に入り、ウィジェットがホーム画面に出て、Keychain に保存できる。Live Activity の開始と、更新なしで残り時間が減るか（上の未確認事項）の結果をここに書く |
+| I-1 | **開発の流れ：** 開発ビルドを実機に入れ、Windows の Metro から保存すると反映される（LAN とトンネルの両方。Windows のファイアウォールも確認） | 反映を確認 |
+| I-2 | **バックエンド：** Bearer 認証、`apns_devices`・`live_activity_tokens`（マイグレーション）、APNs の非同期送信、`GET /api/widget-summary`、端末ごとの通知の振り分けと重複の防ぎ方（現在時刻を引数で渡せる形で単体テスト） | 単体テストが通り、production の APNs で実機に通知が届く。Live Activity が push-to-start で始まる |
+| I-3 | **共有の土台：** OpenAPI からの型生成、`packages/shared`、`check_clean_build.sh` への追加 | 両方の型検査とテストが通る |
+| I-4 | **全機能を DOM components で包む：** 今の画面を絶対 URL と Bearer の認証で動かし、CSS が崩れないことを確認 | PWA の全機能がアプリで使える（対応表の「iOS DOM」が全部埋まる） |
+| I-5 | **ネイティブ画面への置き換え：** 課題一覧・詳細、カレンダー、お知らせ、時間割の順。1 画面 = 1 ステップ以上 | 画面ごとに、PWA と同じ機能が動く |
+| I-6 | **ウィジェットと Live Activity：** 未提出の直近の課題、締切の数時間前の Live Activity | 実機で更新される。サーバーへの問い合わせが増えすぎない |
+| I-7 | **Expo の SDK の更新**（独立したステップ） | 全画面の動作を再確認 |
+
+**未決：** Web Push と APNs の重複の防ぎ方、友人への配布方法（Ad Hoc の端末は 1 年に 100 台まで。TestFlight の内部テスターなら審査なしで配れるが、友人を App Store Connect のチームのメンバーにする必要がある）、Live Activity の更新の頻度。
+
 ## 旧botからの教訓
 
 旧botで起きた問題は、すべてこの仕様のどこかで対策済みにしている。
