@@ -25,11 +25,19 @@ public struct DeviceUpdate: Encodable, Sendable, Equatable {
     public var barkCipherKey: String?
     public var barkEnabled: Bool?
     public var appVersion: String?
+    /// 端末が予約したローカル通知が、サーバーの未提出状態（pending_state_hash）のどの時点までを覆っているか。
+    /// hybrid の時、サーバーはこの 2 つが現在の状態と合っていれば、締切前の通知（24h/3h/1h）の送信を止めて二重通知を避ける。
+    public var localStateHash: String?
+    /// ISO 8601（UTC）。この時刻までに締切が来る課題の通知は端末が受け持つ。
+    public var localHorizonAt: String?
 
     public init(
         deviceName: String? = nil, notifMode: NotifMode? = nil, muteWebPush: Bool? = nil,
-        barkDeviceKey: String? = nil, barkCipherKey: String? = nil, barkEnabled: Bool? = nil, appVersion: String? = nil
+        barkDeviceKey: String? = nil, barkCipherKey: String? = nil, barkEnabled: Bool? = nil, appVersion: String? = nil,
+        localStateHash: String? = nil, localHorizonAt: String? = nil
     ) {
+        self.localStateHash = localStateHash
+        self.localHorizonAt = localHorizonAt
         self.deviceName = deviceName
         self.notifMode = notifMode
         self.muteWebPush = muteWebPush
@@ -47,6 +55,8 @@ public struct DeviceUpdate: Encodable, Sendable, Equatable {
         case barkCipherKey = "bark_cipher_key"
         case barkEnabled = "bark_enabled"
         case appVersion = "app_version"
+        case localStateHash = "local_state_hash"
+        case localHorizonAt = "local_horizon_at"
     }
 }
 

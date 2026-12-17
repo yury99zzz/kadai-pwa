@@ -23,6 +23,8 @@ final class AppModel: ObservableObject {
     /// 課題一覧が受け取って詳細を開く
     @Published var openAssignmentId: String?
     @Published var feedbackTick = 0
+    /// kadai://settings?paired=1（Bark のテスト通知のタップ）で戻ってきた回数
+    @Published var barkPairedTick = 0
 
     private init() {
         loggedIn = AppServices.shared.session.isLoggedIn
@@ -75,7 +77,9 @@ final class AppModel: ObservableObject {
         do {
             let outcome = try await engine.sync()
             switch outcome {
-            case .synced: banner = nil
+            case .synced:
+                banner = nil
+                await reportLocalState()
             case .pendingRemains(let n): banner = "オフラインのため、\(n)件の操作はまだ送れていません"
             }
         } catch let e as KadaiAPIError {
@@ -88,6 +92,23 @@ final class AppModel: ObservableObject {
             banner = "同期に失敗しました。あとでもう一度お試しください"
         }
         reload()
+    }
+
+    /// 端末のローカル通知がどの時点の状態を覆っているかをサーバーへ伝える（hybrid の二重通知防止）。
+    /// 溜めた操作が残っている間は、サーバーの状態と食い違うので報告しない。通知モードもここで揃える。
+    private func reportLocalState() async {
+        guard let api = services.api() else { return }
+        var hash: String?
+        if (try? services.db.pendingMutations().isEmpty) == true {
+            hash = try? services.db.meta("pending_state_hash")
+        }
+        let horizon = DeviceSettings.localHorizonAt.map { KadaiDate.format($0) }
+        _ = try? await api.updateDevice(DeviceUpdate(
+            notifMode: DeviceSettings.notifMode,
+            appVersion: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
+            localStateHash: hash ?? "",
+            localHorizonAt: hash == nil ? nil : horizon
+        ))
     }
 
     /// 提出済み・ミュートなどの操作。まず端末内を更新して表示に反映し、可能ならサーバーへ送る。

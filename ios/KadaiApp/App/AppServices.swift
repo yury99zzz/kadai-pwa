@@ -65,6 +65,15 @@ enum DeviceSettings {
         set { UserDefaults.standard.set(newValue.rawValue, forKey: "notif_mode") }
     }
 
+    /// 直近の再計画で端末が通知を受け持つ範囲の終わり（サーバーへ報告する）。
+    static var localHorizonAt: Date? {
+        get {
+            let t = UserDefaults.standard.double(forKey: "local_horizon_at")
+            return t > 0 ? Date(timeIntervalSince1970: t) : nil
+        }
+        set { UserDefaults.standard.set(newValue?.timeIntervalSince1970 ?? 0, forKey: "local_horizon_at") }
+    }
+
     /// Bark に設定する暗号鍵。サーバーは鍵を返さないので、後から何度でも見せられるよう端末に残す。
     static var barkCipherKey: String {
         if let k = SharedStorage.shared.getString(forKey: "bark_cipher_key"), BarkPairing.isValidCipherKey(k) { return k }
@@ -79,20 +88,33 @@ enum NotificationScheduler {
     static func reschedule(assignments: [LocalAssignment], db: LocalDatabase) async {
         guard let me = try? db.me() else { return }
         let now = Date()
+        let center = UNUserNotificationCenter.current()
+        let pending = await center.pendingNotificationRequests()
+        // iOS の上限は 64 件。手動スヌーズ（snooze-…）が使っている分だけ、計算の枠を減らす
+        let snoozeCount = pending.filter { $0.identifier.hasPrefix("snooze-") }.count
+        let limit = max(0, min(LocalNotificationAllocator.limit, 64 - snoozeCount))
         let plan = LocalNotificationAllocator.plan(
             now: now,
             assignments: assignments,
             settings: NotificationSettings(me: me),
-            mode: DeviceSettings.notifMode
+            mode: DeviceSettings.notifMode,
+            limit: limit
         )
-        let center = UNUserNotificationCenter.current()
-        let pending = await center.pendingNotificationRequests()
+        DeviceSettings.localHorizonAt = horizon(plan: plan, assignments: assignments, limit: limit, now: now)
         let keep = Set(plan.map(\.id))
         let stale = pending.map(\.identifier).filter { LocalNotificationAllocator.isManagedID($0) && !keep.contains($0) }
         if !stale.isEmpty { center.removePendingNotificationRequests(withIdentifiers: stale) }
         for n in plan {
             try? await center.add(request(for: n, now: now))
         }
+    }
+
+    /// 端末が通知を受け持つ範囲の終わり。枠が足りて全部予約できたなら最後の締切まで（無ければ 1 週間先）、
+    /// 枠が足りず打ち切ったなら最後に予約した通知の時刻まで（それより前に締切が来る課題の通知は全段階そろっている）。
+    static func horizon(plan: [PlannedNotification], assignments: [LocalAssignment], limit: Int, now: Date) -> Date {
+        if plan.count >= limit, let last = plan.last { return last.fireAt }
+        let dues = assignments.filter { $0.status == .pending }.compactMap(\.dueAt).filter { $0 > now }
+        return dues.max() ?? now.addingTimeInterval(7 * 86_400)
     }
 
     static func request(for n: PlannedNotification, now: Date) -> UNNotificationRequest {

@@ -95,8 +95,8 @@ struct BarkPairingView: View {
         .navigationTitle("Bark の連携")
         .navigationBarTitleDisplayMode(.inline)
         .task { await load() }
-        .onChange(of: model.deepLink) { _, link in
-            if case .settings(let ok)? = link, ok { message = "テスト通知から戻りました。連携は成功です 🎉" }
+        .onChange(of: model.barkPairedTick) { _, _ in
+            message = "テスト通知から戻りました。連携は成功です"
         }
     }
 

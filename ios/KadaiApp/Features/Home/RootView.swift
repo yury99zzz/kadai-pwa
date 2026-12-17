@@ -52,7 +52,10 @@ struct RootView: View {
             tab = 1
         case .materials, .courses, .syllabus:
             tab = 2
-        case .settings, .notices, .admin, .menu, .patchNotes:
+        case .settings(let paired):
+            tab = 3
+            if paired { model.barkPairedTick += 1 }
+        case .notices, .admin, .menu, .patchNotes:
             tab = 3
         }
     }
