@@ -62,7 +62,7 @@ if [ "$TARGET" = all ] || [ "$TARGET" = backend ]; then
     echo "[失敗] backend/.venv が見つかりません。PYTHON=<python のパス> で指定してください" >&2
     exit 2
   fi
-  git archive HEAD backend | tar -x -C "$BACK"
+  git archive HEAD backend scripts | tar -x -C "$BACK"
   echo "== backend: pytest =="
   (cd "$BACK/backend" && "$PY" -m pytest -q -p no:cacheprovider) || { echo "[失敗] backend のテスト"; fail=1; }
 fi
