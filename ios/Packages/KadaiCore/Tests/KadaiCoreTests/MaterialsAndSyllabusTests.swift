@@ -345,8 +345,10 @@ final class MaterialsAndSyllabusTests: XCTestCase {
         XCTAssertEqual(planHit.items.map(\.code), ["c101"])
 
         // 3文字以上の語 + 3文字未満の語（混合検索）
-        let mixed = try db.searchSyllabus(query: "構造力学 木3")
-        XCTAssertEqual(mixed.items.map(\.code), ["c101"])
+        let mixedSlot = try db.searchSyllabus(query: "構造力学 木3")
+        XCTAssertEqual(mixedSlot.items.map(\.code), ["c101"])
+        let mixedTeacher = try db.searchSyllabus(query: "構造力学 山田")
+        XCTAssertEqual(mixedTeacher.items.map(\.code), ["c101"])
 
         // ページネーション + 大文字小文字無視の単体取得
         let page1 = try db.searchSyllabus(query: "", filter: SyllabusSearchFilter(dept: "土木工学科"), limit: 1, offset: 0)

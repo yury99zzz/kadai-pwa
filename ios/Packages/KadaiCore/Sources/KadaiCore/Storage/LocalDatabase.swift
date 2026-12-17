@@ -537,7 +537,7 @@ public final class LocalDatabase: @unchecked Sendable {
             filterArgs += ["%" + Self.likeEscape(dept) + "%"]
         }
         for t in shortTokens {
-            whereClauses.append("(c.name || ' ' || c.teachers || ' ' || c.code || ' ' || c.dept || ' ' || c.slots_text) LIKE ? ESCAPE '\\'")
+            whereClauses.append("(c.name || ' ' || c.teachers || ' ' || c.code || ' ' || c.dept || ' ' || c.slots_text || ' ' || c.slot_keys) LIKE ? ESCAPE '\\'")
             filterArgs += ["%" + Self.likeEscape(t) + "%"]
         }
 
