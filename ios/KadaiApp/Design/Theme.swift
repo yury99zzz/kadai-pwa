@@ -1,4 +1,5 @@
 import SwiftUI
+import KadaiCore
 import UIKit
 
 /// 現行 PWA（frontend/src/styles.css）の配色・余白・角丸を SwiftUI へ移したもの。Light / Dark は自動で切り替わる。
