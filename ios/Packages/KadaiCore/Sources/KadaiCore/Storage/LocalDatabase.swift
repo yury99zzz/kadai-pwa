@@ -152,6 +152,24 @@ public final class LocalDatabase: @unchecked Sendable {
             );
             """)
         }
+        m.registerMigration("v2_syllabus_slots") { db in
+            try db.execute(sql: "ALTER TABLE syllabus_courses ADD COLUMN quarters TEXT NOT NULL DEFAULT ''")
+            try db.execute(sql: "ALTER TABLE syllabus_courses ADD COLUMN slot_keys TEXT NOT NULL DEFAULT ''")
+            let rows = try Row.fetchAll(db, sql: "SELECT rowid, slots_text, payload_json FROM syllabus_courses")
+            let decoder = KadaiJSON.decoder
+            for row in rows {
+                let rowid: Int64 = row["rowid"]
+                let slotsText: String = row["slots_text"]
+                let payload: String = row["payload_json"]
+                let item = try? decoder.decode(SyllabusItem.self, from: Data(payload.utf8))
+                let quarters = item?.quarters ?? ""
+                let slotKeys = SyllabusHelper.computeSlotKeys(slotsText: slotsText)
+                try db.execute(
+                    sql: "UPDATE syllabus_courses SET quarters = ?, slot_keys = ? WHERE rowid = ?",
+                    arguments: [quarters, slotKeys, rowid]
+                )
+            }
+        }
         return m
     }
 
@@ -347,6 +365,25 @@ public final class LocalDatabase: @unchecked Sendable {
         }
     }
 
+    public func updateCourses(_ courses: [CourseInfo]) throws {
+        try writer.write { db in
+            try db.execute(sql: "DELETE FROM courses")
+            for c in courses {
+                let tt = String(decoding: try JSONEncoder().encode(c.timetable), as: UTF8.self)
+                try db.execute(
+                    sql: """
+                    INSERT INTO courses (id, name, selected, term_label, is_current, is_past, timetable_json,
+                        syllabus_year, syllabus_code) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    arguments: [
+                        c.id, c.name, c.selected ? 1 : 0, c.termLabel, c.isCurrent ? 1 : 0, c.isPast ? 1 : 0,
+                        tt, c.syllabusYear, c.syllabusCode,
+                    ]
+                )
+            }
+        }
+    }
+
     // MARK: - オフライン操作キュー
 
     /// 画面の表示を即座に変え（Optimistic UI）、サーバーへ送る操作を溜める。
@@ -407,16 +444,27 @@ public final class LocalDatabase: @unchecked Sendable {
             try db.execute(sql: "DELETE FROM syllabus_courses")
             try db.execute(sql: "DELETE FROM syllabus_fts")
             let encoder = KadaiJSON.encoder
+            let planDecoder = JSONDecoder()
             for it in bundle.items {
                 let payload = String(decoding: try encoder.encode(it), as: UTF8.self)
+                let slotKeys = SyllabusHelper.computeSlotKeys(slotsText: it.slotsText)
                 try db.execute(
                     sql: """
                     INSERT OR REPLACE INTO syllabus_courses (year, code, name, teachers, dept, grade, term_text,
-                        slots_text, grading, payload_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        slots_text, grading, quarters, slot_keys, payload_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
-                    arguments: [it.year, it.code, it.name, it.teachers, it.dept, it.grade, it.termText, it.slotsText, it.grading, payload]
+                    arguments: [
+                        it.year, it.code, it.name, it.teachers, it.dept, it.grade, it.termText,
+                        it.slotsText, it.grading, it.quarters, slotKeys, payload,
+                    ]
                 )
-                let body = [it.name, it.nameEn, it.teachers, it.dept, it.termText, it.slotsText, it.purpose, it.goals, it.grading, it.notes]
+                let planBodies: String
+                if let plans = try? planDecoder.decode([SyllabusPlanItem].self, from: Data(it.planJson.utf8)) {
+                    planBodies = plans.map { "\($0.no) \($0.body)" }.joined(separator: " ")
+                } else {
+                    planBodies = ""
+                }
+                let body = [it.name, it.nameEn, it.teachers, it.dept, it.termText, it.slotsText, it.purpose, it.goals, it.grading, it.notes, planBodies]
                     .joined(separator: " ")
                 try db.execute(
                     sql: """
@@ -433,50 +481,129 @@ public final class LocalDatabase: @unchecked Sendable {
         }
     }
 
+    private static func likeEscape(_ s: String) -> String {
+        s.replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "%", with: "\\%")
+            .replacingOccurrences(of: "_", with: "\\_")
+    }
+
     /// 空白区切りの AND 検索。trigram は 3 文字未満の語ではヒットしないので、
     /// どれか 1 語でも 3 文字未満なら LIKE で探す（2,400 件なら十分速い）。
     public func searchSyllabus(_ query: String, limit: Int = 200) throws -> [SyllabusItem] {
         let tokens = query
             .precomposedStringWithCompatibilityMapping
             .split(whereSeparator: { $0.isWhitespace })
-            .map(String.init)
         if tokens.isEmpty { return [] }
-        let useFTS = tokens.allSatisfy { $0.unicodeScalars.count >= 3 }
+        return try searchSyllabus(query: query, filter: .init(), limit: limit, offset: 0).items
+    }
+
+    public func searchSyllabus(
+        query: String,
+        filter: SyllabusSearchFilter = .init(),
+        limit: Int = 50,
+        offset: Int = 0
+    ) throws -> SyllabusSearchResult {
+        let tokens = query
+            .precomposedStringWithCompatibilityMapping
+            .split(whereSeparator: { $0.isWhitespace })
+            .map(String.init)
+        let longTokens = tokens.filter { $0.unicodeScalars.count >= 3 }
+        let shortTokens = tokens.filter { $0.unicodeScalars.count < 3 }
+
+        var whereClauses: [String] = []
+        var filterArgs = StatementArguments()
+
+        if let q = filter.quarter {
+            whereClauses.append("c.quarters LIKE ?")
+            filterArgs += ["%\(q)%"]
+        }
+        let cleanWeekday = filter.weekday.flatMap { w -> String? in
+            let trimmed = w.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.count == 1 && "月火水木金土日".contains(trimmed) ? trimmed : nil
+        }
+        if cleanWeekday != nil || filter.period != nil {
+            let wd = cleanWeekday ?? "_"
+            let pr = filter.period.map { String($0) } ?? "_"
+            let q = filter.quarter.map { String($0) } ?? "_"
+            whereClauses.append("c.slot_keys LIKE ?")
+            filterArgs += ["%|\(q)\(wd)\(pr)|%"]
+        }
+        if let grade = filter.grade, !grade.isEmpty {
+            whereClauses.append("c.grade LIKE ? ESCAPE '\\'")
+            filterArgs += ["%" + Self.likeEscape(grade.precomposedStringWithCompatibilityMapping) + "%"]
+        }
+        if let dept = filter.dept, !dept.isEmpty {
+            whereClauses.append("c.dept LIKE ? ESCAPE '\\'")
+            filterArgs += ["%" + Self.likeEscape(dept) + "%"]
+        }
+        for t in shortTokens {
+            whereClauses.append("(c.name || ' ' || c.teachers || ' ' || c.code || ' ' || c.dept || ' ' || c.slots_text) LIKE ? ESCAPE '\\'")
+            filterArgs += ["%" + Self.likeEscape(t) + "%"]
+        }
+
+        let safeLimit = max(1, min(limit, 200))
+        let safeOffset = max(0, offset)
+
         return try writer.read { db in
-            let rows: [Row]
-            if useFTS {
-                let match = tokens.map { "\"" + $0.replacingOccurrences(of: "\"", with: "\"\"") + "\"" }.joined(separator: " ")
-                rows = try Row.fetchAll(
-                    db,
-                    sql: """
-                    SELECT c.payload_json FROM syllabus_fts f
-                    JOIN syllabus_courses c ON c.rowid = f.rowid
-                    WHERE syllabus_fts MATCH ?
-                    ORDER BY c.year DESC, c.code LIMIT ?
-                    """,
-                    arguments: [match, limit]
-                )
+            let decoder = KadaiJSON.decoder
+            let baseSQL: String
+            let orderSQL: String
+            var baseArgs = StatementArguments()
+
+            if !longTokens.isEmpty {
+                let match = longTokens
+                    .map { "\"" + $0.replacingOccurrences(of: "\"", with: "\"\"") + "\"" }
+                    .joined(separator: " ")
+                let extraCond = whereClauses.isEmpty ? "" : " AND " + whereClauses.joined(separator: " AND ")
+                baseSQL = """
+                FROM syllabus_fts f
+                JOIN syllabus_courses c ON c.rowid = f.rowid
+                WHERE syllabus_fts MATCH ?\(extraCond)
+                """
+                baseArgs += [match]
+                baseArgs += filterArgs
+                orderSQL = "ORDER BY bm25(syllabus_fts, 2.0, 8.0, 4.0, 1.0, 1.0), c.year DESC, c.code"
             } else {
-                var clauses: [String] = []
-                var args: [String] = []
-                for t in tokens {
-                    let escaped = t
-                        .replacingOccurrences(of: "\\", with: "\\\\")
-                        .replacingOccurrences(of: "%", with: "\\%")
-                        .replacingOccurrences(of: "_", with: "\\_")
-                    clauses.append("(name || ' ' || teachers || ' ' || code || ' ' || dept || ' ' || slots_text) LIKE ? ESCAPE '\\'")
-                    args.append("%" + escaped + "%")
-                }
-                rows = try Row.fetchAll(
-                    db,
-                    sql: "SELECT payload_json FROM syllabus_courses WHERE \(clauses.joined(separator: " AND ")) ORDER BY year DESC, code LIMIT ?",
-                    arguments: StatementArguments(args) + StatementArguments([limit])
-                )
+                let cond = whereClauses.isEmpty ? "" : " WHERE " + whereClauses.joined(separator: " AND ")
+                baseSQL = "FROM syllabus_courses c\(cond)"
+                baseArgs = filterArgs
+                orderSQL = "ORDER BY c.year DESC, c.code"
             }
-            return rows.compactMap { row in
+
+            let total = try Int.fetchOne(db, sql: "SELECT COUNT(*) \(baseSQL)", arguments: baseArgs) ?? 0
+            let pageArgs = baseArgs + StatementArguments([safeLimit, safeOffset])
+            let rows = try Row.fetchAll(
+                db,
+                sql: "SELECT c.payload_json \(baseSQL) \(orderSQL) LIMIT ? OFFSET ?",
+                arguments: pageArgs
+            )
+            let items = rows.compactMap { row -> SyllabusItem? in
                 let json: String = row["payload_json"]
-                return try? KadaiJSON.decoder.decode(SyllabusItem.self, from: Data(json.utf8))
+                return try? decoder.decode(SyllabusItem.self, from: Data(json.utf8))
             }
+            return SyllabusSearchResult(total: total, items: items)
+        }
+    }
+
+    public func syllabusFilterOptions() throws -> SyllabusFilterOptions {
+        try writer.read { db in
+            let depts = try String.fetchAll(db, sql: "SELECT DISTINCT dept FROM syllabus_courses WHERE dept != '' ORDER BY dept")
+            let grades = try String.fetchAll(db, sql: "SELECT DISTINCT grade FROM syllabus_courses WHERE grade != '' ORDER BY grade")
+            let count = try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM syllabus_courses") ?? 0
+            return SyllabusFilterOptions(depts: depts, grades: grades, count: count)
+        }
+    }
+
+    public func syllabusItem(year: Int, code: String) throws -> SyllabusItem? {
+        try writer.read { db in
+            guard let json = try String.fetchOne(
+                db,
+                sql: "SELECT payload_json FROM syllabus_courses WHERE year = ? AND LOWER(code) = LOWER(?) LIMIT 1",
+                arguments: [year, code]
+            ) else {
+                return nil
+            }
+            return try KadaiJSON.decoder.decode(SyllabusItem.self, from: Data(json.utf8))
         }
     }
 }

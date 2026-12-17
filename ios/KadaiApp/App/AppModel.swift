@@ -5,12 +5,21 @@ import SwiftUI
 
 /// 画面が見る状態。データの正本は端末内 DB（LocalDatabase）で、ここはその写し。
 @MainActor
+enum MaterialsDestination: Hashable {
+    case courses
+    case syllabus
+    case syllabusDetail(year: Int, code: String)
+    case viewer(MaterialDocumentRef)
+}
+
+@MainActor
 final class AppModel: ObservableObject {
     static let shared = AppModel()
 
     let services = AppServices.shared
 
     @Published var assignments: [LocalAssignment] = []
+    @Published var courses: [CourseInfo] = []
     @Published var me: MeInfo?
     @Published var loggedIn: Bool
     @Published var canvasLinked = false
@@ -22,6 +31,8 @@ final class AppModel: ObservableObject {
     @Published var deepLink: DeepLink?
     /// 課題一覧が受け取って詳細を開く
     @Published var openAssignmentId: String?
+    /// 授業タブが受け取ってコース選択やシラバスへ遷移する
+    @Published var openMaterialsDestination: MaterialsDestination?
     @Published var feedbackTick = 0
     /// kadai://settings?paired=1（Bark のテスト通知のタップ）で戻ってきた回数
     @Published var barkPairedTick = 0
@@ -35,6 +46,7 @@ final class AppModel: ObservableObject {
     func reload() {
         let db = services.db
         assignments = (try? db.assignments()) ?? []
+        courses = (try? db.courses()) ?? []
         me = try? db.me()
         canvasLinked = ((try? db.meta("canvas_linked")) ?? "0") == "1"
         pendingCount = (try? db.pendingMutations().count) ?? 0

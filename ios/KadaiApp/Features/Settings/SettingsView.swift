@@ -5,6 +5,10 @@ struct SettingsView: View {
     @EnvironmentObject private var model: AppModel
     @State private var mode: NotifMode = DeviceSettings.notifMode
     @State private var confirmLogout = false
+    @State private var confirmClearPinned = false
+    @State private var cachedCount = 0
+    @State private var cachedBytes: Int64 = 0
+    @State private var cacheNotice: String?
     @State private var lastDeepLink = SharedStorage.shared.getString(forKey: SharedStorage.Keys.lastDeepLink) ?? "未受信"
     @State private var lastNotifAction = SharedStorage.shared.getString(forKey: SharedStorage.Keys.lastNotificationAction) ?? "未実行"
 
@@ -44,10 +48,45 @@ struct SettingsView: View {
             }
 
             Section {
+                LabeledContent("保存済みファイル", value: cachedCount == 0 ? "なし" : "\(cachedCount)件（\(TextbookAnswerHelper.formatByteSize(cachedBytes))）")
+                Button("一時キャッシュを消去") {
+                    try? model.services.materialCache.clearAll(keepPinned: true)
+                    refreshCacheStats()
+                    cacheNotice = "ピン留め以外のキャッシュを消去しました"
+                }
+                .disabled(cachedCount == 0)
+
+                if cachedCount > 0 {
+                    Button("保存済みファイルをすべて消去", role: .destructive) {
+                        confirmClearPinned = true
+                    }
+                }
+                if let cacheNotice {
+                    Text(cacheNotice)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            } header: {
+                Text("オフライン保存")
+            } footer: {
+                Text("教科書や資料でピン留めしたファイルは、一時キャッシュ消去でも残ります。")
+            }
+
+            Section {
                 Button("ログアウト", role: .destructive) { confirmLogout = true }
             }
         }
         .navigationTitle("設定")
+        .onAppear { refreshCacheStats() }
+        .confirmationDialog("保存済みファイルをすべて消去しますか？", isPresented: $confirmClearPinned, titleVisibility: .visible) {
+            Button("すべて消去", role: .destructive) {
+                try? model.services.materialCache.clearAll(keepPinned: false)
+                refreshCacheStats()
+                cacheNotice = "保存済みファイルをすべて消去しました"
+            }
+        } message: {
+            Text("ピン留めした教科書や解答も端末から削除されます（再度開くと再ダウンロードできます）。")
+        }
         .onChange(of: mode) { _, new in
             DeviceSettings.notifMode = new
             Task {
@@ -61,5 +100,11 @@ struct SettingsView: View {
         } message: {
             Text("この端末の通知予約を消します。再ログインするまで通知は届きません。")
         }
+    }
+
+    private func refreshCacheStats() {
+        let entries = model.services.materialCache.allEntries()
+        cachedCount = entries.count
+        cachedBytes = entries.reduce(0) { $0 + $1.byteSize }
     }
 }

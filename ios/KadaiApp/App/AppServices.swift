@@ -10,6 +10,7 @@ final class AppServices: @unchecked Sendable {
 
     let session = SessionStore()
     let db: LocalDatabase
+    let materialCache = MaterialCacheStore()
     private let lock = NSLock()
     private var cachedEngine: SyncEngine?
     private var cachedEngineURL: URL?

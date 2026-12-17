@@ -15,7 +15,7 @@ struct RootView: View {
                     PlaceholderTab(title: "カレンダー", note: "週表示・月表示・時間割は Step I-6 で入ります。")
                         .tabItem { Label("カレンダー", systemImage: "calendar") }
                         .tag(1)
-                    PlaceholderTab(title: "授業", note: "シラバス検索・授業資料は Step I-5 で入ります。")
+                    MaterialsRootView()
                         .tabItem { Label("授業", systemImage: "books.vertical") }
                         .tag(2)
                     NavigationStack { MenuView() }
@@ -50,8 +50,14 @@ struct RootView: View {
             model.openAssignmentId = id
         case .calendar, .timetable:
             tab = 1
-        case .materials, .courses, .syllabus:
+        case .materials:
             tab = 2
+        case .courses:
+            tab = 2
+            model.openMaterialsDestination = .courses
+        case .syllabus:
+            tab = 2
+            model.openMaterialsDestination = .syllabus
         case .settings(let paired):
             tab = 3
             if paired { model.barkPairedTick += 1 }
