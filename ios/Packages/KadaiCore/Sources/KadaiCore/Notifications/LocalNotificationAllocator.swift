@@ -49,6 +49,24 @@ public enum LocalNotificationAllocator {
     /// bark_all の時のセーフティネットは、Bark が即時に鳴らす分と二重にならないよう、少なくともこれだけ先にする。
     public static let barkSafetyDelay: TimeInterval = 2 * 3600
 
+    /// この計算が作った通知の ID か。再計画ではこれだけを消す（ユーザーのスヌーズ通知 "snooze-…" は消さない）。
+    public static func isManagedID(_ id: String) -> Bool {
+        id.hasPrefix("due-") || id.hasPrefix("unlock-") || id.hasPrefix("digest-")
+    }
+
+    /// 「30分後に再通知」。手動スヌーズ用に残した 4 枠を使う。
+    public static func snooze(_ a: LocalAssignment, now: Date, after: TimeInterval = 30 * 60) -> PlannedNotification {
+        PlannedNotification(
+            id: "snooze-\(a.id)",
+            fireAt: now.addingTimeInterval(after),
+            title: "【再通知】\(a.title)",
+            body: a.courseName,
+            kind: .due1h,
+            assignmentId: a.id,
+            assignmentIds: [a.id]
+        )
+    }
+
     public static func plan(
         now: Date,
         assignments: [LocalAssignment],

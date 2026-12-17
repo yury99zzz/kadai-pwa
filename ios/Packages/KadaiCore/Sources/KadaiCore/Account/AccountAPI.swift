@@ -1,0 +1,63 @@
+import Foundation
+
+/// 認証・端末設定・課題詳細まわりの API（SyncEngine が使う KadaiAPI とは別に、画面から直接呼ぶもの）。
+extension URLSessionKadaiAPI {
+    private func sendJSON<B: Encodable>(path: String, method: String, body: B?) async throws -> Data {
+        var req = makeRequest(path: path, method: method)
+        if let body {
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.httpBody = try JSONEncoder().encode(body)
+        }
+        let (data, http) = try await perform(req)
+        try check(http)
+        return data
+    }
+
+    /// 招待コードで新規登録。Bearer トークンが返る（ログに出さない）。
+    public func register(inviteCode: String, displayName: String) async throws -> IosAuth {
+        let body = ["invite_code": inviteCode, "display_name": displayName]
+        let data = try await sendJSON(path: "api/ios/register", method: "POST", body: body)
+        return try decode(IosAuth.self, from: data)
+    }
+
+    /// 別の端末で発行したワンタイムコードでログイン。
+    public func deviceLogin(code: String) async throws -> IosAuth {
+        let data = try await sendJSON(path: "api/ios/device-login", method: "POST", body: ["code": code])
+        return try decode(IosAuth.self, from: data)
+    }
+
+    public func updateDevice(_ update: DeviceUpdate) async throws -> IosDeviceInfo {
+        let data = try await sendJSON(path: "api/ios/devices/me", method: "PUT", body: update)
+        return try decode(IosDeviceInfo.self, from: data)
+    }
+
+    public func fetchDevice() async throws -> IosDeviceInfo {
+        let (data, http) = try await perform(makeRequest(path: "api/ios/devices/me"))
+        try check(http)
+        return try decode(IosDeviceInfo.self, from: data)
+    }
+
+    public func sendTestPush() async throws {
+        _ = try await sendJSON(path: "api/ios/devices/test-push", method: "POST", body: Optional<String>.none)
+    }
+
+    /// Canvas から最新を取り直す（連携済みの時だけ。サーバー側に 2 分の制限がある）。
+    public func refreshCanvas() async throws -> Bool {
+        let data = try await sendJSON(path: "api/me/canvas/refresh", method: "POST", body: Optional<String>.none)
+        return try decode(CanvasRefreshResponse.self, from: data).refreshed
+    }
+
+    public func fetchMySubmission(assignmentId: String) async throws -> MySubmission {
+        let encoded = assignmentId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? assignmentId
+        let (data, http) = try await perform(makeRequest(path: "api/assignments/\(encoded)/my-submission"))
+        try check(http)
+        return try decode(MySubmission.self, from: data)
+    }
+
+    /// ログイン済みの直リンク（1 回限り・短時間で切れる）。保存・ログ出力しない。
+    public func canvasOpenURL(assignmentId: String) async throws -> URL? {
+        let encoded = assignmentId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? assignmentId
+        let data = try await sendJSON(path: "api/assignments/\(encoded)/canvas-open", method: "POST", body: Optional<String>.none)
+        return URL(string: try decode(CanvasOpenResponse.self, from: data).url)
+    }
+}

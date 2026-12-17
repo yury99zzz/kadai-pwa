@@ -306,6 +306,15 @@ public final class LocalDatabase: @unchecked Sendable {
                     arguments: [k, v]
                 )
             }
+            // 取得している間に画面の操作が溜まっていたら、サーバーの古い状態で上書きして巻き戻さないよう、
+            // まだ送っていない操作を作成順にかけ直す（同じトランザクション内）
+            for row in try Row.fetchAll(db, sql: "SELECT assignment_id, action FROM pending_mutations ORDER BY id") {
+                let id: String = row["assignment_id"]
+                let actionStr: String = row["action"]
+                if let action = MutationAction(rawValue: actionStr) {
+                    try Self.applyOptimistic(db, action, id)
+                }
+            }
         }
     }
 
@@ -314,6 +323,11 @@ public final class LocalDatabase: @unchecked Sendable {
             try String.fetchAll(db, sql: "SELECT payload_json FROM calendar_days ORDER BY date")
                 .compactMap { try? JSONValue.parse($0) }
         }
+    }
+
+    public func me() throws -> MeInfo? {
+        guard let json = try meta("me_json") else { return nil }
+        return try? KadaiJSON.decoder.decode(MeInfo.self, from: Data(json.utf8))
     }
 
     public func courses() throws -> [CourseInfo] {
@@ -339,19 +353,23 @@ public final class LocalDatabase: @unchecked Sendable {
     @discardableResult
     public func enqueue(_ action: MutationAction, assignmentId: String, at now: Date) throws -> Int64 {
         try writer.write { db in
-            switch action {
-            case .done:
-                try db.execute(sql: "UPDATE assignments SET status = 'done', done_source = 'manual' WHERE id = ?", arguments: [assignmentId])
-            case .undone, .unmute:
-                try db.execute(sql: "UPDATE assignments SET status = 'pending', done_source = NULL WHERE id = ?", arguments: [assignmentId])
-            case .mute:
-                try db.execute(sql: "UPDATE assignments SET status = 'muted' WHERE id = ?", arguments: [assignmentId])
-            }
+            try Self.applyOptimistic(db, action, assignmentId)
             try db.execute(
                 sql: "INSERT INTO pending_mutations (assignment_id, action, created_at) VALUES (?, ?, ?)",
                 arguments: [assignmentId, action.rawValue, KadaiDate.format(now)]
             )
             return db.lastInsertedRowID
+        }
+    }
+
+    static func applyOptimistic(_ db: Database, _ action: MutationAction, _ assignmentId: String) throws {
+        switch action {
+        case .done:
+            try db.execute(sql: "UPDATE assignments SET status = 'done', done_source = 'manual' WHERE id = ?", arguments: [assignmentId])
+        case .undone, .unmute:
+            try db.execute(sql: "UPDATE assignments SET status = 'pending', done_source = NULL WHERE id = ?", arguments: [assignmentId])
+        case .mute:
+            try db.execute(sql: "UPDATE assignments SET status = 'muted' WHERE id = ?", arguments: [assignmentId])
         }
     }
 

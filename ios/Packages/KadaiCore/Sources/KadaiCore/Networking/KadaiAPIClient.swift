@@ -53,7 +53,7 @@ public struct URLSessionKadaiAPI: KadaiAPI {
         return req
     }
 
-    private func perform(_ req: URLRequest) async throws -> (Data, HTTPURLResponse) {
+    func perform(_ req: URLRequest) async throws -> (Data, HTTPURLResponse) {
         do {
             let (data, resp) = try await session.data(for: req)
             guard let http = resp as? HTTPURLResponse else { throw KadaiAPIError.network }
@@ -63,12 +63,12 @@ public struct URLSessionKadaiAPI: KadaiAPI {
         }
     }
 
-    private func check(_ http: HTTPURLResponse) throws {
+    func check(_ http: HTTPURLResponse) throws {
         if http.statusCode == 401 { throw KadaiAPIError.unauthorized }
         if !(200..<300).contains(http.statusCode) { throw KadaiAPIError.http(http.statusCode) }
     }
 
-    private func decode<T: Decodable>(_ type: T.Type, from data: Data) throws -> T {
+    func decode<T: Decodable>(_ type: T.Type, from data: Data) throws -> T {
         do { return try KadaiJSON.decoder.decode(type, from: data) } catch { throw KadaiAPIError.decoding }
     }
 
