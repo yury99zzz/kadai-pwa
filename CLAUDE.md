@@ -1,11 +1,12 @@
 # 課題リマインダーPWA
 
 Canvas LMS の課題を取得し、各メンバーに「自分が未提出の課題だけ」を締切前に Web Push で通知する PWA。
-旧 LINE bot（DigitalOcean 版）の作り直し。**仕様の正本は `docs/spec.md`**。実装前に必ず該当セクションを読むこと。
+旧 LINE bot（DigitalOcean 版）の作り直し。**仕様の正本は `docs/spec.md`（iOS ネイティブアプリの詳細実装設計の正本は `docs/ios_design.md`）**。実装前に必ず該当セクションを読むこと。
 
-## 構成（詳細は spec の「システム構成・技術スタック」）
+## 構成（詳細は spec の「システム構成・技術スタック」および `docs/ios_design.md`）
 - frontend: React + TypeScript + Vite + vite-plugin-pwa
-- backend: Python 3.12 + FastAPI + APScheduler + pywebpush
+- ios: Swift 6 + SwiftUI + GRDB.swift + XcodeGen（購入署名サイドロード対応・GitHub Actions ビルド）
+- backend: Python 3.12 + FastAPI + APScheduler + pywebpush + bark-server（E2EE APNs ブリッジ）
 - DB: SQLite（WAL モード, busy_timeout 5秒）+ SQLAlchemy + Alembic
 - 実行: Docker Compose（Caddy + backend）、ホスティングは Oracle Cloud Always Free、ドメインは DuckDNS
 

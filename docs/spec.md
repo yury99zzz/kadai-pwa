@@ -31,7 +31,7 @@ Canvas公式アプリとの差別化：
 - **メンバー：** Canvasの情報を何も渡さずに使える。提出済みは手動でマークする
 - **メンバーのトークン連携（任意）：** 連携した人は、提出済みが自動で付き、運用者が受講していないコースも取得される（「メンバーのCanvas連携」）
 - **iPhone：** Webのプッシュ通知はiOS 16.4以降、ホーム画面に追加したアプリでのみ受け取れる
-- **ネイティブアプリは作らない：** 配布にApple Developer Program（年$99）が必要なため
+- **ネイティブアプリは作らない（初期方針 → 2026-12-17 更新）：** 一般配布にはApple Developer Program（年$99）が必要なためPWAから始めた。2026-12-17より、年$99を払わずに購入署名のサイドロードで動かす100% Pure SwiftUIネイティブiOSアプリを追加する（PWAは友人・PC・Web招待用にそのまま残す。詳細は「iOSアプリ」節と `docs/ios_design.md`）
 
 ## 利用開始フロー
 
@@ -909,46 +909,37 @@ MVPが安定してから、効果の大きい順に足す。
 - **制限：** 部屋は最大200・最後の操作から24時間で消える。名前12文字まで。部屋を作る・参加するは IP ごとに1分20回まで。画面は1.5秒おきに状態を取り直し（画面が裏にある間は止める）、中身が変わった所だけ描き直す（押そうとしたボタンが入れ替わらないように）。
 - **テスト：** `backend/tests/test_seat_game.py`（判定とチップ・2列の並び・合言葉・自動開始・今いる人数で開始・抜ける・取り直し・判定までの秘匿と判定後の公開・強気どうし・禁止と救済・2人で必ずかぶらない・制限時間・やり直し・保存と読み戻し・入力の確認と期限・ランダム200試合が必ず終わる・API・回数制限）。
 
-### iOSアプリ（2026-12-16 提案・合意待ち。実装前）
+### iOSアプリ（2026-12-17 合意・全面刷新。実装の詳細正本は `docs/ios_design.md`）
 
-目的：運用者の iPhone で、ネイティブの通知（APNs）・ホーム画面ウィジェット・ロック画面の Live Activity を使えるようにする。**今の機能は 1 つも削らない**。PWA（Web 版）はそのまま残す。当面は App Store 審査を考えず、運用者本人の端末へ Ad Hoc の IPA で入れる（友人への配布は後で決める）。
+目的：年額 $99 の Apple Developer Program を契約せず、手持ちの**購入署名**（GBox から取り出した `.p12` + `.mobileprovision`）によるサイドロードで、100% ネイティブ品質の iOS アプリ・ホーム/ロック画面ウィジェット・Dynamic Island（Live Activity）・書類スキャン提出・オフライン高速動作を実現する。**今の機能は 1 つも削らない**。PWA（Web 版）はそのまま残す。まずは運用者本人の iPhone 用として構築し、後から友人も各自の署名（GBox / Feather / SideStore）で入れられる構造にしておく。
 
-**開発環境の制約：** 開発機は Windows で Mac はない。iOS のビルドと署名は macOS 上でしかできないので、**クラウドの EAS Build（Expo）** で IPA を作る。署名は有償の Apple Developer アカウントを使う。
+**実装の正本（必ず読むこと）：** 各モジュールの型・テーブル定義・暗号仕様・Swift 実装コード骨格・エッジケースはすべて **`docs/ios_design.md`** に綿密に記載している。どのモデル・セッションで実装する場合も、各ステップの着手前に必ず `docs/ios_design.md` の該当章を読むこと。
 
-**方式（2 つの別セッションの評価を踏まえて決定）：** **Expo（React Native + TypeScript）**。リポジトリ内に `ios-app/` を作る。
-- 全機能を最初から動かすため、まず今の React 画面を Expo の DOM components（アプリ内の WebView）で包み、よく使う画面から順にネイティブ画面へ置き換える。小テスト受験と PDF ビューアは最後まで WebView でもよい。
-- ウィジェットと Live Activity は `expo-widgets`（`@expo/ui` の SwiftUI 部品）で作る。**手書きの Swift は、確認用のステップ 0 の結果が出るまで使わない**（Mac がないと、直すたびにクラウドビルドが要る）。
-- Expo の SDK のバージョンは固定し、上げるのは独立したステップで行う。
-- EAS の無料枠は iOS ビルドが月 15 回まで。設定の試行錯誤で使い切らないよう、ビルドの回数を計画に入れる。JS だけの変更は EAS Update で配る。
+**旧案（2026-12-16 の Expo + WebView 案）からの変更理由：**
+- 購入署名では署名ベンダーの `.p8`（APNs 秘密鍵）を取得できないため、旧案の「自前 Bundle ID へ直接 APNs 送信」「Live Activity の `push-to-start`」は動作しない。
+- WebView（DOM components）ラッパーでは PDF 閲覧・小テスト・画面遷移のネイティブ品質に達しないため、**100% Pure Swift 6 + SwiftUI（iOS 17.0+、WebView ラッパー禁止）** でゼロから作る。
 
-**バックエンドに足すもの（現在のルールは変えない）：**
-- **認証：** 今の Cookie のセッションに加え、同じセッションのテーブルで `Authorization: Bearer` も受け付ける。アプリはこのトークンだけを Keychain（`expo-secure-store`）に入れる。Face ID（`expo-local-authentication`）はアプリを開く時と運用者の画面に入る時の鍵に使う。**Canvas トークンは端末に置かない**（取得・予約提出はサーバーが行う）。
-- **テーブル（Alembic で作る）：** `apns_devices`（user・端末トークン・環境（sandbox／production）・端末名・最後に使った日時）、`live_activity_tokens`（種類（push_to_start／update）・activity_id・トークン・環境）。
-- **APNs への送信：** Expo のプッシュサービスを経由せず、FastAPI から APNs へ直接送る（HTTP/2・`.p8` の鍵による JWT。鍵は `.env` のみ。JWT は 20〜60 分ごとに作り直す）。非同期で送り、uvicorn のワーカー 1 つのイベントループを止めない。410・`BadDeviceToken` が返ったトークンは消す。開発ビルドは sandbox、Ad Hoc は production の環境なので、環境ごとに送り先を分ける。
-- **通知の振り分け：** 「1 回の判定で同じ人への通知は 1 つにまとめる」は変えず、最後に端末ごとに Web Push と APNs へ振り分ける。**同じ iPhone に両方届いて重複しないよう、アプリを登録した端末では Web Push を止めるかを選べるようにする**（方法はステップ 2 で決めて、ここに書く）。
-- **`GET /api/widget-summary`：** 未提出の直近数件だけを返す軽い API。SQLite の中身だけを読み、**Canvas には問い合わせない**。ウィジェットはアプリを開いた時と Background Task の時だけ更新する。
-- **サーバーの負荷：** 数人分の APNs 送信は 1 日に数十件程度。接続を使い回して非同期で送る。Canvas への問い合わせはアプリを増やしても増えない。
+**コア設計の要点（詳細は `docs/ios_design.md` 第1〜7章）：**
+1. **Windows 完結のビルド・署名基盤：** `.xcodeproj` は持たず **XcodeGen（`ios/project.yml`）+ SwiftPM（`ios/Packages/KadaiCore`）** で管理する。UI 非依存の `KadaiCore` は `swift test` で単体テストし、IPA ビルドは **GitHub Actions（`macos-15`）** で未署名 IPA（GBox オンデバイス署名・GBox ソース更新用）と購入署名済み IPA（GitHub Secrets 設定時）を自動出力する。
+2. **購入署名（Wildcard / Explicit 両対応）のデータ共有：** Main App・WidgetKit・Share Extension 間の共有は、実行時に署名証明書の 10 桁 Team ID を動的解決する **Shared Keychain（`<TeamID>.kadai.shared`）** を主軸とし、App Group が有効なプロファイルでは自動併用する（`SharedStorage.swift`）。
+3. **3層ハイブリッド通知（$0 で「1分以内」と「ネイティブ操作」を両立）：**
+   - **突発通知（1分以内）：** Oracle Cloud の `docker-compose.yml` に公式 OSS の **`bark-server`**（APNs 証明書内蔵・RAM 約 15MB）を同居させる（Caddy では `/bark/ping` と `/bark/register*` のみ外部公開し、`/push` は `backend` からの内部通信のみ許可）。FastAPI が **AES-256-CBC（PKCS#7）で E2EE 暗号化** した通知＋ディープリンク（`kadai://...`）を送り、無料アプリ Bark 経由で 1 秒で着信・タップで直接ネイティブアプリの該当画面を開く。
+   - **確定スケジュール＆圏外保護：** `UNUserNotificationCenter` の 64 枠スマートアロケータ（深夜保留ルール完全一致）と、通知長押しからの「提出済みにする」「30分後に再通知」「ミュート」アクションボタンを実装する。
+   - **重複抑止：** `ios_devices` テーブル（マイグレーション `0025`）の `mute_web_push` と `notif_mode`（`bark_all` / `hybrid` / `local_only`）により、同一端末での Web Push 二重着信と PC 提出後の誤通知を防ぐ。
+4. **Local-First（`GRDB.swift` + SQLite FTS5）：** 起動 0.0 秒でローカル DB から即時描画し、裏で `GET /api/ios/sync` により一括差分同期する（`pending_mutations` キューを先に消化してから同期）。シラバス約 2,400 科目は端末内 FTS5（`trigram`）で圏外でも 2ms 検索する。**Canvas への定期取得は引き続きサーバーだけが行い、端末が増えても Canvas 通信は増やさない**（小テスト受験中の本人 IP 直接通信のみ例外）。
+5. **ネイティブならではの機能進化：** `VisionKit` 書類スキャナ＋無加工写真モードによる構造力学 PDF 作成と `KadaiShareExtension` からの直接提出、`PDFKit` による 180MB 教科書の高速閲覧＋紙面ページ番号（`/PageLabels`）連動の英単語（`AVSpeechSynthesizer` 発音付き）・解答ハーフモーダル、全設問 SwiftUI ネイティブの小テスト受験（version 2 厳密照合・みんなの回答・一括入力）、Interactive Widgets、通信ゼロの `Text(timerInterval:)` Live Activity、Face ID 保護付き管理コンソール、SSE + `CoreHaptics` 対応「せーので席決め」。
 
-**Live Activity の制限：** 起動してから最大 8 時間までしか出ない（終了後も最大 4 時間ロック画面に残る）。常時のカウントダウンには使えず、「締切の数時間前だけ出す」用途にする。残り時間の減りを更新の通信なしで端末側だけで見せられるか（`Text(timerInterval:)` 相当）は未確認で、ステップ 0 の最重要の確認項目。できない場合は更新の頻度とサーバーの負荷を見直して、ここに書き直す。
-
-**PWA と iOS の二重の保守を防ぐ：**
-- API の型は FastAPI の OpenAPI から `openapi-typescript` で生成し、手書きの型をなくす。バックエンドを変えると PWA と `ios-app/` の両方の型検査がその場で失敗する形にする。
-- 純粋なロジック（`time.ts`・`submission.ts`・`calendarDates.ts`・`quiz/*.ts` など、テスト済みで DOM に依存しないもの）は `packages/shared` へ移し、両方から使う（npm workspaces）。
-- `scripts/check_clean_build.sh` に `ios-app` の型検査とテストを足す。
-- 下の「機能 × PWA／iOS ネイティブ／iOS DOM」の対応表を置く。機能を足すステップの完了条件は「PWA と API と型」＋「iOS は DOM で動く」とし、ネイティブ化は別のステップに分ける。
-
-| # | やること | 完了条件 |
+| # | やること（各ステップの詳細は `docs/ios_design.md` 第8章） | 完了条件 |
 | --- | --- | --- |
-| I-0 | **確認用の Ad Hoc の IPA：** 仮のウィジェット・仮の Live Activity・プッシュ通知の権限・Keychain を入れたものを、Windows から EAS で作って実機に入れる。App Store Connect の API キーの作成と端末の UDID 登録は最初に済ませる（反映に最大 72 時間）。`.easignore` で `backend/`・`data/` などを送らない | 実機に入り、ウィジェットがホーム画面に出て、Keychain に保存できる。Live Activity の開始と、更新なしで残り時間が減るか（上の未確認事項）の結果をここに書く |
-| I-1 | **開発の流れ：** 開発ビルドを実機に入れ、Windows の Metro から保存すると反映される（LAN とトンネルの両方。Windows のファイアウォールも確認） | 反映を確認 |
-| I-2 | **バックエンド：** Bearer 認証、`apns_devices`・`live_activity_tokens`（マイグレーション）、APNs の非同期送信、`GET /api/widget-summary`、端末ごとの通知の振り分けと重複の防ぎ方（現在時刻を引数で渡せる形で単体テスト） | 単体テストが通り、production の APNs で実機に通知が届く。Live Activity が push-to-start で始まる |
-| I-3 | **共有の土台：** OpenAPI からの型生成、`packages/shared`、`check_clean_build.sh` への追加 | 両方の型検査とテストが通る |
-| I-4 | **全機能を DOM components で包む：** 今の画面を絶対 URL と Bearer の認証で動かし、CSS が崩れないことを確認 | PWA の全機能がアプリで使える（対応表の「iOS DOM」が全部埋まる） |
-| I-5 | **ネイティブ画面への置き換え：** 課題一覧・詳細、カレンダー、お知らせ、時間割の順。1 画面 = 1 ステップ以上 | 画面ごとに、PWA と同じ機能が動く |
-| I-6 | **ウィジェットと Live Activity：** 未提出の直近の課題、締切の数時間前の Live Activity | 実機で更新される。サーバーへの問い合わせが増えすぎない |
-| I-7 | **Expo の SDK の更新**（独立したステップ） | 全画面の動作を再確認 |
-
-**未決：** Web Push と APNs の重複の防ぎ方、友人への配布方法（Ad Hoc の端末は 1 年に 100 台まで。TestFlight の内部テスターなら審査なしで配れるが、友人を App Store Connect のチームのメンバーにする必要がある）、Live Activity の更新の頻度。
+| I-0 | **署名検査と実機プロトタイプ検証：** `scripts/inspect_provision.py`、`XcodeGen` 最小構成（Main + Widget + Live Activity + `SharedStorage` + `kadai://`）、GitHub Actions ビルド、GBox 購入署名での実機確認 | 実機に入り、Shared Keychain 経由の Widget 表示、機内モードでも秒単位で減る Live Activity（`Text(timerInterval:)`）、`kadai://` 起動を確認して結果を記録 |
+| I-1 | **バックエンド拡張と `bark-server` 同居：** Bearer 認証、マイグレーション `0025_ios_devices`、`bark_push.py`（AES-256-CBC E2EE）、通知振り分けと重複防止、`/api/ios/*`（`sync`・`widget-summary`・`syllabus-bundle`・`gbox-repo.json`） | 単体テスト（マイグレーション上げ下げ・E2EE 復号・時刻注入通知調停・Canvas 非通信確認）が通り、実機 Bark から `kadai://` でアプリが開く |
+| I-2 | **`KadaiCore` パッケージ完成：** Codable 型、API クライアント、`GRDB` ローカル DB（FTS5 含む）、`SyncEngine`、64枠ローカル通知計算、`SubmissionNaming`、`check_clean_build.sh` 連携 | `KadaiCoreTests`（深夜保留・64枠・オフライン操作・構造力学21件命名・FTS5）と既存テストが全件通る |
+| I-3 | **認証・課題一覧・詳細・Bark 設定・通知アクション：** 登録/ワンタイムコードログイン（圏外保護）、Bark ワンタップ連携、3タブ課題一覧（スワイプ操作）、詳細（フォーム・Canvas 自動ログイン・提出履歴）、通知長押し提出済み操作 | 実機でオフライン 0.0 秒起動、一覧・詳細操作、通知アクションからの提出済み反映、Bark ディープリンク遷移を確認 |
+| I-4 | **ネイティブ提出 PDF スタジオ ＆ Share Extension：** `VisionKit` 書類スキャン、`PhotosPicker` 無加工 EXIF 正規化、厳密命名、`PDFView` プレビュー、直接優先提出、予約提出、写真/ファイル共有からの直接提出拡張 | 実機でスキャン/写真からの PDF 生成・直接提出・予約提出・Share Extension 提出を確認 |
+| I-5 | **授業資料・教科書 `PDFKit`・シラバス FTS5：** 資料/解答表示版/バックアップ閲覧とオフライン保存、180MB 教科書 `PDFKit`＋紙面ページ連動の英単語（音声発音）・解答シート、シラバス高速検索 | 180MB 教科書の安定高速表示、ページ連動シート、圏外でのシラバス検索・保存資料閲覧を実機確認 |
+| I-6 | **カレンダー・時間割・ポータルお知らせ：** 週時間割・月表示・Q時間割表、授業日程、休講/教室変更/補講オーバーレイ、シラバス「試験?」確定/修正/消去、予定作成、大学お知らせ＆添付 QuickLook | PWA 版のカレンダー・時間割・お知らせと表示・操作が一致して動く |
+| I-7 | **完全ネイティブ小テスト受験エンジン：** New Quizzes / Classic 直接通信、`AnswerIdentityV2` 厳密照合、全対応設問 SwiftUI、1問ごとの下書き保護、「共有された正答」「みんなの回答」、Classic 一括入力 | 模擬クイズ API での全設問・照合不一致停止・通信失敗時の回答保持テストが通り、実機で動作確認 |
+| I-8 | **本番 Widget・Live Activity・管理画面・席決め・OTA 導線：** Interactive Widgets、ロック画面 Widget、Live Activity + `AppIntents` + Spotlight、Face ID 管理コンソール、SSE + `CoreHaptics` 席決め、GBox ソース更新導線 | 全機能の通し確認と全テスト通過、本番デプロイ |
 
 ## 旧botからの教訓
 
