@@ -57,7 +57,8 @@ def test_全テーブルができる(migrated_db: str) -> None:
     # 大学ポータルの教務掲示・お知らせで2個追加（0022）。
     # カレンダーの予定と、選ばれたメンバーで2個追加（0023）。
     # シラバスの試験の目安を消した回で1個追加（0024）。
-    assert len(ALL_TABLES) == 32
+    # iOS ネイティブアプリの端末・Bark E2EE 通知設定で1個追加（0025）。
+    assert len(ALL_TABLES) == 33
 
 
 def test_notifications_の一意キー(migrated_db: str) -> None:
@@ -228,3 +229,21 @@ def test_0018_monitor_reason_can_be_added_and_rolled_back(tmp_path):
     engine = create_engine(url)
     assert "monitor_reason" not in {c["name"] for c in inspect(engine).get_columns("quiz_result_snapshots")}
     engine.dispose()
+
+
+def test_0025_ios_devices_can_be_added_and_rolled_back(tmp_path: Path) -> None:
+    path = tmp_path / "ios_devices.db"
+    url = f"sqlite:///{path.as_posix()}"
+    _alembic(path, "upgrade", "0024")
+    _alembic(path, "upgrade", "0025")
+    engine = create_engine(url)
+    assert "ios_devices" in inspect(engine).get_table_names()
+    cols = {c["name"] for c in inspect(engine).get_columns("ios_devices")}
+    assert {"user_id", "session_id", "notif_mode", "bark_device_key_enc", "bark_cipher_key_enc", "mute_web_push"} <= cols
+    engine.dispose()
+
+    _alembic(path, "downgrade", "0024")
+    engine = create_engine(url)
+    assert "ios_devices" not in inspect(engine).get_table_names()
+    engine.dispose()
+    _alembic(path, "upgrade", "head")

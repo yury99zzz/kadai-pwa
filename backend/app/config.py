@@ -92,6 +92,13 @@ class Settings(BaseSettings):
     vapid_private_key: str = ""
     vapid_subject: str = ""
 
+    # iOS ネイティブアプリ連携（Bark E2EE APNs ブリッジ・GBox リポジトリ配信）
+    # 空にすると Bark 送信を行わない止め弁になる
+    bark_internal_url: str = "http://bark:8080"
+    # GBox ソフトウェアソース (/api/ios/gbox-repo.json?key=...) の保護トークン。空なら非公開
+    ios_repo_token: str = ""
+    ios_release_dir: str = "./ios_releases"
+
     # アプリ
     session_secret: str = ""
     domain: str = "localhost"

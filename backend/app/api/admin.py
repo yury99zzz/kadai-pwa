@@ -29,6 +29,7 @@ from ..models import (
     CanvasLink,
     Course,
     Invite,
+    IosDevice,
     PushSubscription,
     QuarterPeriod,
     TimetableChange,
@@ -120,7 +121,18 @@ def get_status(db: Session = Depends(get_db)) -> AdminStatusOut:
         interval_sec=state.current_interval(db, get_settings().sync_interval_sec),
         token_invalid=state.is_token_invalid(db),
         user_count=db.execute(select(func.count()).select_from(User)).scalar_one(),
-        push_count=db.execute(select(func.count()).select_from(PushSubscription)).scalar_one(),
+        push_count=(
+            db.execute(select(func.count()).select_from(PushSubscription)).scalar_one()
+            + db.execute(
+                select(func.count())
+                .select_from(IosDevice)
+                .where(
+                    IosDevice.bark_enabled.is_(True),
+                    IosDevice.bark_device_key_enc.is_not(None),
+                    IosDevice.bark_cipher_key_enc.is_not(None),
+                )
+            ).scalar_one()
+        ),
         course_count=db.execute(
             select(func.count()).select_from(Course).where(Course.is_active.is_(True))
         ).scalar_one(),
@@ -267,6 +279,19 @@ def list_users(db: Session = Depends(get_db)) -> list[AdminUserOut]:
             )
         ).all()
     )
+    for uid, cnt, mx in db.execute(
+        select(IosDevice.user_id, func.count(), func.max(IosDevice.last_push_at))
+        .where(
+            IosDevice.bark_enabled.is_(True),
+            IosDevice.bark_device_key_enc.is_not(None),
+            IosDevice.bark_cipher_key_enc.is_not(None),
+        )
+        .group_by(IosDevice.user_id)
+    ).all():
+        push_counts[uid] = push_counts.get(uid, 0) + cnt
+        prev = last_push.get(uid)
+        if mx is not None and (prev is None or mx > prev):
+            last_push[uid] = mx
     course_ids: dict[int, list[int]] = {}
     for user_id, course_id in db.execute(
         select(UserCourse.user_id, UserCourse.course_id)

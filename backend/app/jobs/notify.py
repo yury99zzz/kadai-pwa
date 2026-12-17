@@ -21,6 +21,7 @@ Canvas と連携している人（と運用者）には、さらに次の2つを
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import threading
@@ -38,6 +39,7 @@ from ..models import (
     CanvasLink,
     FeedbackEvent,
     Course,
+    IosDevice,
     Notification,
     PushSubscription,
     User,
@@ -572,7 +574,18 @@ def notify_once(
     users = db.execute(select(User)).scalars().all()
     # 通知の送り先がまだない人（登録した直後で「通知を許可する」の前など）は判定しない。
     # 判定すると送れないまま候補を使い切ってしまい、許可した後に届かなくなる
-    with_targets = set(db.execute(select(PushSubscription.user_id).distinct()).scalars())
+    web_targets = set(db.execute(select(PushSubscription.user_id).distinct()).scalars())
+    ios_rows = db.execute(
+        select(IosDevice).where(
+            IosDevice.bark_enabled.is_(True),
+            IosDevice.bark_device_key_enc.is_not(None),
+            IosDevice.bark_cipher_key_enc.is_not(None),
+        )
+    ).scalars().all()
+    ios_by_user: dict[int, list[IosDevice]] = {}
+    for dev in ios_rows:
+        ios_by_user.setdefault(dev.user_id, []).append(dev)
+    with_targets = web_targets | set(ios_by_user.keys())
     for user in users:
         if user.id not in with_targets:
             continue
@@ -597,6 +610,31 @@ def notify_once(
 
         if not to_send:
             continue
+
+        # iOS hybrid モードの重複調停: 端末が現在の未提出状態ハッシュでローカル予約済みなら、
+        # 締切段階 (24h/3h/1h) のサーバー送信を抑止し、新着・採点などの突発通知だけを送る
+        user_ios = ios_by_user.get(user.id, [])
+        if user_ios and (user.id not in web_targets or any(d.mute_web_push for d in user_ios)):
+            if all(
+                d.notif_mode == "hybrid"
+                and d.local_horizon_at is not None
+                and d.local_horizon_at >= now
+                and d.local_state_hash
+                for d in user_ios
+            ):
+                current_hash = compute_pending_state_hash(db, user.id)
+                if all(d.local_state_hash == current_hash for d in user_ios):
+                    min_horizon = min(d.local_horizon_at for d in user_ios if d.local_horizon_at is not None)
+                    remaining: list[Candidate] = []
+                    for c in to_send:
+                        if c.kind in ("24h", "3h", "1h") and c.due_at is not None and c.due_at <= min_horizon:
+                            _record(db, c, "sent", now, sent=True)
+                            result.skipped += 1
+                        else:
+                            remaining.append(c)
+                    to_send = remaining
+                    if not to_send:
+                        continue
 
         title, body, url = compose_message(to_send, now)
         if sender is not None:
@@ -737,6 +775,47 @@ def run_notify_job(session_factory: Any, now: datetime | None = None) -> NotifyR
             return result
 
 
+def compute_pending_state_hash(db: Session, user_id: int) -> str:
+    """そのユーザーの選択コース内の未提出・非ミュート課題集合から決定論的ハッシュ（先頭16文字）を返す。"""
+    rows = db.execute(
+        select(Assignment.id, Assignment.due_at)
+        .join(Course, Course.id == Assignment.course_id)
+        .join(UserCourse, UserCourse.course_id == Assignment.course_id)
+        .outerjoin(
+            UserAssignmentState,
+            (UserAssignmentState.assignment_id == Assignment.id)
+            & (UserAssignmentState.user_id == user_id),
+        )
+        .where(
+            UserCourse.user_id == user_id,
+            Assignment.deleted_at.is_(None),
+            Course.is_hidden.is_(False),
+            UserAssignmentState.done_at.is_(None),
+            UserAssignmentState.muted_at.is_(None),
+        )
+    ).all()
+    tokens = sorted(
+        f"{aid}:{due.astimezone(timezone.utc).isoformat() if due is not None else ''}"
+        for aid, due in rows
+    )
+    return hashlib.sha256("\n".join(tokens).encode("utf-8")).hexdigest()[:16]
+
+
 def has_push_targets(db: Session) -> bool:
     """通知先が1つもなければ判定を省ける（開発時のログを静かにする）。"""
-    return db.execute(select(PushSubscription).limit(1)).scalars().first() is not None
+    if db.execute(select(PushSubscription).limit(1)).scalars().first() is not None:
+        return True
+    return (
+        db.execute(
+            select(IosDevice)
+            .where(
+                IosDevice.bark_enabled.is_(True),
+                IosDevice.bark_device_key_enc.is_not(None),
+                IosDevice.bark_cipher_key_enc.is_not(None),
+            )
+            .limit(1)
+        )
+        .scalars()
+        .first()
+        is not None
+    )

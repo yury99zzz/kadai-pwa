@@ -55,4 +55,5 @@ Canvas LMS の課題を取得し、各メンバーに「自分が未提出の課
 - `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, `GOOGLE_REFRESH_TOKEN`（学部時間割のスプレッドシートを読む OAuth。読み取りのみ。`scripts/google_auth.py` で取る。1つでも空なら取り込みは無効）, `TIMETABLE_SHEET_ID`, `TIMETABLE_SHEET_GID`, `TIMETABLE_SYNC_HOUR`/`TIMETABLE_SYNC_MINUTE`（初期値 12:00 JST）
 - `PORTAL_USER_ID`, `PORTAL_PASSWORD`（運用者本人の大学ポータルの ID・パスワード。1つでも空なら取り込みは無効。運用者が自分で書く）, `PORTAL_SYNC_TIMES`（初期値 07:00,17:00 JST）
 - `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`
+- `BARK_INTERNAL_URL`（初期値 `http://bark:8080`。空なら Bark 通知送信を無効化）, `IOS_REPO_TOKEN`（初期値 空。GBox リポジトリ配信の保護鍵）
 - `SESSION_SECRET`, `DOMAIN`

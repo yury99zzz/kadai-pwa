@@ -428,7 +428,7 @@ Canvasのコースの「ファイル」を一覧にし、取り出してスマ�
 
 ## データモデル
 
-テーブルは32個（MVPの11個、メンバーのCanvas連携で足した4個、採点などの通知の`feedback_events`、解答表示版の`unblocked_materials`、授業資料バックアップの`material_backups`、予約提出の`scheduled_submissions`、時間割の2個、シラバスの`syllabus_courses`、小テスト結果の監視・共有通知の3個、パッチノート通知の`patch_notices`、大学の授業日程の`academic_days`、大学ポータルの`portal_class_notices`・`portal_messages`、カレンダーの予定の`calendar_events`・`calendar_event_members`、試験の目安を消した回の`exam_hint_dismissals`。ほかにシラバス全文検索用のFTS5仮想テーブル`syllabus_fts`）。テーブルの作成と変更はすべてAlembicのマイグレーションで行い、手動でのテーブル作成はしない。
+テーブルは33個（MVPの11個、メンバーのCanvas連携で足した4個、採点などの通知の`feedback_events`、解答表示版の`unblocked_materials`、授業資料バックアップの`material_backups`、予約提出の`scheduled_submissions`、時間割の2個、シラバスの`syllabus_courses`、小テスト結果の監視・共有通知の3個、パッチノート通知の`patch_notices`、大学の授業日程の`academic_days`、大学ポータルの`portal_class_notices`・`portal_messages`、カレンダーの予定の`calendar_events`・`calendar_event_members`、試験の目安を消した回の`exam_hint_dismissals`、iOSネイティブアプリ端末・Bark通知設定の`ios_devices`。ほかにシラバス全文検索用のFTS5仮想テーブル`syllabus_fts`）。テーブルの作成と変更はすべてAlembicのマイグレーションで行い、手動でのテーブル作成はしない。
 
 メンバーのトークンは、当初`users.canvas_token_enc`に持つ予定だったが、取得の状態（次の取得時刻、失敗回数など）も一緒に持つ必要があるため`canvas_links`に分けた（2026-09-29に変更）。
 
@@ -467,6 +467,7 @@ Canvasのコースの「ファイル」を一覧にし、取り出してスマ�
 | `calendar_event_members` | event_id, user_id, created_at, notified_at | メンバーの予定に選ばれた人（作った人は入れない）。notified_at はプッシュで知らせた時刻 |
 | `exam_hint_dismissals` | course_id, lesson_no（主キーは2つの組）, created_by, created_at | シラバスの試験の目安を「試験はない」として消した回。そのコースを選んでいる全員に効き、誰でも元に戻せる。消した人の名前は画面に出さない |
 | `portal_messages` | id, msg_id（ポータルの番号）, title, sender, received_at, body, urls_json, attachments_json, posted_from, posted_to, recipients_students, visibility（auto / show / hide）, detail_ok | 大学からのお知らせ（種別「お知らせ」だけ）。添付ファイルは `MATERIALS_DIR/portal/` に保存 |
+| `ios_devices` | id, user_id, session_id（一意）, device_name, notif_mode（bark_all / hybrid / local_only）, bark_enabled, bark_device_key_enc, bark_cipher_key_enc, mute_web_push, local_horizon_at, local_state_hash, app_version, created_at, last_seen_at, last_push_at | iOSネイティブアプリの端末設定とBark E2EE通知鍵（Fernet暗号化保存） |
 | `sync_state` | key, value | 最終取得時刻、失敗回数、現在の取得間隔 |
 
 `notifications`は（user\_id, assignment\_id, kind, due\_at\_snapshot）を一意キーにする。締切が変わると`due_at_snapshot`が変わるので、送信済み記録を消さなくても新しい締切に対して自然に再通知される。
