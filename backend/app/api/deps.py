@@ -25,11 +25,23 @@ def _log_unauthorized(reason: str, request: Request) -> None:
     logger.info("未ログイン（%s）: %s %s", reason, request.url.path, ua)
 
 
-def get_current_user(request: Request, db: Session = Depends(get_db)) -> User:
-    """Cookie のセッショントークンから本人を特定する。"""
-    token = request.cookies.get(SESSION_COOKIE)
+def _extract_session_token(request: Request) -> str | None:
+    """Authorization: Bearer トークン（iOS アプリ）を優先し、なければ Cookie（PWA）を読む。"""
+    auth = request.headers.get("Authorization")
+    if auth:
+        scheme, _, value = auth.strip().partition(" ")
+        if scheme.lower() == "bearer" and value.strip():
+            return value.strip()
+    return request.cookies.get(SESSION_COOKIE)
+
+
+def get_current_user_and_session(
+    request: Request, db: Session = Depends(get_db)
+) -> tuple[User, UserSession]:
+    """Bearer または Cookie のセッショントークンから (本人, セッション行) を特定する。"""
+    token = _extract_session_token(request)
     if not token:
-        # 端末が Cookie を持っていない（初めて・消された）。ログインが外れたと言われた時の切り分け用
+        # 端末がトークン / Cookie を持っていない（初めて・消された）。ログインが外れたと言われた時の切り分け用
         _log_unauthorized("cookie なし", request)
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="登録が必要です")
 
@@ -37,7 +49,7 @@ def get_current_user(request: Request, db: Session = Depends(get_db)) -> User:
         select(UserSession).where(UserSession.token_hash == hash_token(token))
     ).scalar_one_or_none()
     if row is None:
-        # Cookie はあるのにサーバーにセッションがない（サーバー側で消えた）
+        # トークンはあるのにサーバーにセッションがない（サーバー側で消えた）
         _log_unauthorized("セッションが見つからない（サーバー側にない）", request)
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="登録が必要です")
 
@@ -64,7 +76,12 @@ def get_current_user(request: Request, db: Session = Depends(get_db)) -> User:
             # 錠を取れなかった。目安の時刻のために本来の処理を失敗させない（次の機会に書く）
             db.rollback()
             logger.info("last_seen_at を書けなかった（DB が混んでいる）: user_id=%s", user.id)
-    return user
+    return user, row
+
+
+def get_current_user(request: Request, db: Session = Depends(get_db)) -> User:
+    """Bearer または Cookie のセッショントークンから本人を特定する。"""
+    return get_current_user_and_session(request, db)[0]
 
 
 def require_admin(user: User = Depends(get_current_user)) -> User:

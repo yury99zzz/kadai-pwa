@@ -12,7 +12,7 @@ from .. import scheduled
 from ..config import get_settings
 from ..db import get_db
 from ..jobs.member_sync import remove_link
-from ..models import Course, PushSubscription, TimetableRow, User, UserCourse
+from ..models import Course, IosDevice, PushSubscription, TimetableRow, User, UserCourse
 from ..schemas import CourseOut, CourseSlotOut, CoursesIn, MeOut, MePatch
 from ..security import SESSION_COOKIE, clear_session_cookie, cookie_secure, set_session_cookie
 from ..terms import course_term, current_quarter_from_db, is_in_quarter, is_past, term_label
@@ -28,9 +28,20 @@ def build_me(db: Session, user: User) -> MeOut:
     course_count = db.execute(
         select(func.count()).select_from(UserCourse).where(UserCourse.user_id == user.id)
     ).scalar_one()
-    push_count = db.execute(
+    web_push_count = db.execute(
         select(func.count()).select_from(PushSubscription).where(PushSubscription.user_id == user.id)
     ).scalar_one()
+    ios_push_count = db.execute(
+        select(func.count())
+        .select_from(IosDevice)
+        .where(
+            IosDevice.user_id == user.id,
+            IosDevice.bark_enabled.is_(True),
+            IosDevice.bark_device_key_enc.is_not(None),
+            IosDevice.bark_cipher_key_enc.is_not(None),
+        )
+    ).scalar_one()
+    push_count = web_push_count + ios_push_count
     return MeOut(
         id=user.id,
         display_name=user.display_name,

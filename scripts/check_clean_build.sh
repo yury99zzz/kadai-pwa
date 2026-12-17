@@ -15,7 +15,7 @@ set -eu
 REPO=$(git rev-parse --show-toplevel)
 cd "$REPO"
 TARGET=${1:-all}
-case "$TARGET" in all | frontend | backend) ;; *) echo "使い方: $0 [all|frontend|backend]" >&2; exit 2 ;; esac
+case "$TARGET" in all | frontend | backend | ios) ;; *) echo "使い方: $0 [all|frontend|backend|ios]" >&2; exit 2 ;; esac
 
 # 1) 未コミットの変更の警告（失敗にはしない。HEAD の検査は下で行う）
 dirty=$(git status --porcelain --untracked-files=no)
@@ -62,9 +62,22 @@ if [ "$TARGET" = all ] || [ "$TARGET" = backend ]; then
     echo "[失敗] backend/.venv が見つかりません。PYTHON=<python のパス> で指定してください" >&2
     exit 2
   fi
-  git archive HEAD backend | tar -x -C "$BACK"
+  git archive HEAD backend scripts | tar -x -C "$BACK"
   echo "== backend: pytest =="
   (cd "$BACK/backend" && "$PY" -m pytest -q -p no:cacheprovider) || { echo "[失敗] backend のテスト"; fail=1; }
+fi
+
+# 3) iOS（KadaiCore）。swift がある環境（macOS など）だけ。Windows では何もしない（CI の macOS ランナーで実行される）
+if [ "$TARGET" = all ] || [ "$TARGET" = ios ]; then
+  if command -v swift >/dev/null 2>&1; then
+    IOSDIR=$(mktemp -d)
+    git archive HEAD ios | tar -x -C "$IOSDIR"
+    echo "== ios: swift test (KadaiCore) =="
+    (cd "$IOSDIR" && swift test --package-path ios/Packages/KadaiCore) || { echo "[失敗] KadaiCore のテスト"; fail=1; }
+    rm -rf "$IOSDIR"
+  else
+    echo "== ios: swift が無いのでスキップ（GitHub Actions の iOS Build で swift test が走ります） =="
+  fi
 fi
 
 if [ "$fail" -ne 0 ]; then

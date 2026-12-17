@@ -1,0 +1,138 @@
+import Foundation
+import KadaiCore
+import UserNotifications
+import WidgetKit
+
+/// アプリ全体で 1 つだけ持つ土台（DB・ログイン情報・同期エンジン）。
+/// 通知の長押し操作でアプリがバックグラウンドから起動された時は View が作られないので、画面とは独立して使えるようにしてある。
+final class AppServices: @unchecked Sendable {
+    static let shared = AppServices()
+
+    let session = SessionStore()
+    let db: LocalDatabase
+    private let lock = NSLock()
+    private var cachedEngine: SyncEngine?
+    private var cachedEngineURL: URL?
+
+    private init() {
+        let fm = FileManager.default
+        let dir = (try? fm.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true))
+            ?? fm.temporaryDirectory
+        let path = dir.appendingPathComponent("kadai_local.sqlite").path
+        if let opened = try? LocalDatabase.open(path: path) {
+            db = opened
+        } else {
+            // ファイルを開けない異常時でも落とさない（この起動の間だけメモリ上で動く）
+            db = try! LocalDatabase.inMemory()
+        }
+    }
+
+    func api() -> URLSessionKadaiAPI? {
+        guard let url = session.serverURL else { return nil }
+        let session = self.session
+        return URLSessionKadaiAPI(baseURL: url, tokenProvider: { session.token })
+    }
+
+    var engine: SyncEngine? {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let url = session.serverURL, session.token != nil else { return nil }
+        if let e = cachedEngine, cachedEngineURL == url { return e }
+        guard let api = api() else { return nil }
+        let db = self.db
+        let hooks = SyncHooks { list in
+            await NotificationScheduler.reschedule(assignments: list, db: db)
+            WidgetCenter.shared.reloadAllTimelines()
+        }
+        let e = SyncEngine(api: api, db: db, hooks: hooks)
+        cachedEngine = e
+        cachedEngineURL = url
+        return e
+    }
+
+    func resetEngine() {
+        lock.lock()
+        cachedEngine = nil
+        cachedEngineURL = nil
+        lock.unlock()
+    }
+}
+
+/// この端末の通知モード（サーバーの端末設定と同じ値を端末にも持つ）。
+enum DeviceSettings {
+    static var notifMode: NotifMode {
+        get { NotifMode(rawValue: UserDefaults.standard.string(forKey: "notif_mode") ?? "") ?? .hybrid }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: "notif_mode") }
+    }
+
+    /// 直近の再計画で端末が通知を受け持つ範囲の終わり（サーバーへ報告する）。
+    static var localHorizonAt: Date? {
+        get {
+            let t = UserDefaults.standard.double(forKey: "local_horizon_at")
+            return t > 0 ? Date(timeIntervalSince1970: t) : nil
+        }
+        set { UserDefaults.standard.set(newValue?.timeIntervalSince1970 ?? 0, forKey: "local_horizon_at") }
+    }
+
+    /// Bark に設定する暗号鍵。サーバーは鍵を返さないので、後から何度でも見せられるよう端末に残す。
+    static var barkCipherKey: String {
+        if let k = SharedStorage.shared.getString(forKey: "bark_cipher_key"), BarkPairing.isValidCipherKey(k) { return k }
+        let k = BarkPairing.generateCipherKey()
+        try? SharedStorage.shared.setString(k, forKey: "bark_cipher_key")
+        return k
+    }
+}
+
+/// ローカル通知の再計画。再計画で消すのは、この計算が作った通知（due-・unlock-・digest-）だけで、スヌーズは消さない。
+enum NotificationScheduler {
+    static func reschedule(assignments: [LocalAssignment], db: LocalDatabase) async {
+        guard let me = try? db.me() else { return }
+        let now = Date()
+        let center = UNUserNotificationCenter.current()
+        let pending = await center.pendingNotificationRequests()
+        // iOS の上限は 64 件。手動スヌーズ（snooze-…）が使っている分だけ、計算の枠を減らす
+        let snoozeCount = pending.filter { $0.identifier.hasPrefix("snooze-") }.count
+        let limit = max(0, min(LocalNotificationAllocator.limit, 64 - snoozeCount))
+        let plan = LocalNotificationAllocator.plan(
+            now: now,
+            assignments: assignments,
+            settings: NotificationSettings(me: me),
+            mode: DeviceSettings.notifMode,
+            limit: limit
+        )
+        DeviceSettings.localHorizonAt = horizon(plan: plan, assignments: assignments, limit: limit, now: now)
+        let keep = Set(plan.map(\.id))
+        let stale = pending.map(\.identifier).filter { LocalNotificationAllocator.isManagedID($0) && !keep.contains($0) }
+        if !stale.isEmpty { center.removePendingNotificationRequests(withIdentifiers: stale) }
+        for n in plan {
+            try? await center.add(request(for: n, now: now))
+        }
+    }
+
+    /// 端末が通知を受け持つ範囲の終わり。枠が足りて全部予約できたなら最後の締切まで（無ければ 1 週間先）、
+    /// 枠が足りず打ち切ったなら最後に予約した通知の時刻まで（それより前に締切が来る課題の通知は全段階そろっている）。
+    static func horizon(plan: [PlannedNotification], assignments: [LocalAssignment], limit: Int, now: Date) -> Date {
+        if plan.count >= limit, let last = plan.last { return last.fireAt }
+        let dues = assignments.filter { $0.status == .pending }.compactMap(\.dueAt).filter { $0 > now }
+        return dues.max() ?? now.addingTimeInterval(7 * 86_400)
+    }
+
+    static func request(for n: PlannedNotification, now: Date) -> UNNotificationRequest {
+        let content = UNMutableNotificationContent()
+        content.title = n.title
+        content.body = n.body
+        content.sound = .default
+        content.interruptionLevel = .timeSensitive
+        if let id = n.assignmentId {
+            content.categoryIdentifier = NotificationHandler.reminderCategoryID
+            content.userInfo = ["assignment_id": id]
+        }
+        let interval = max(1, n.fireAt.timeIntervalSince(now))
+        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: interval, repeats: false)
+        return UNNotificationRequest(identifier: n.id, content: content, trigger: trigger)
+    }
+
+    static func requestAuthorization() async {
+        _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])
+    }
+}

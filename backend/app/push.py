@@ -16,6 +16,7 @@ from requests.exceptions import RequestException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from .bark_push import active_ios_devices, send_bark_one
 from .config import get_settings
 from .models import PushSubscription
 
@@ -100,16 +101,27 @@ def send_to_user(
     subs = db.execute(
         select(PushSubscription).where(PushSubscription.user_id == user_id)
     ).scalars().all()
+    ios_devs = active_ios_devices(db, user_id)
+    suppress_web_push = any(d.mute_web_push for d in ios_devs)
 
     payload = {"title": title, "body": body, "url": url, "tag": tag}
     sent = 0
     removed = 0
-    for sub in subs:
-        if send_one(db, sub, payload, ttl=ttl):
+    if not suppress_web_push:
+        for sub in subs:
+            if send_one(db, sub, payload, ttl=ttl):
+                sent += 1
+            else:
+                # 削除された場合は expunge されているので、消えたかどうかで数える
+                if sub in db.deleted:
+                    removed += 1
+
+    for dev in ios_devs:
+        ok, disabled = send_bark_one(db, dev, title=title, body=body, url=url, tag=tag)
+        if ok:
             sent += 1
-        else:
-            # 削除された場合は expunge されているので、消えたかどうかで数える
-            if sub in db.deleted:
-                removed += 1
+        elif disabled:
+            removed += 1
+
     db.commit()
     return sent, removed

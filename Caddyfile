@@ -20,6 +20,17 @@
 		reverse_proxy backend:8000
 	}
 
+	# iOS Bark アプリからの端末登録・疎通確認のみ許可（プッシュ送信 /push は外部から遮断し backend 内部通信のみ）
+	handle_path /bark/* {
+		@bark_public path /ping /register /register/*
+		handle @bark_public {
+			reverse_proxy bark:8080
+		}
+		handle {
+			respond "Forbidden" 403
+		}
+	}
+
 	# ビルドで名前に中身のハッシュが付くファイル。無ければ 404 を返す（index.html を返すと
 	# 「'text/html' is not a valid JavaScript MIME type」になり、原因が分かりにくい）
 	handle /assets/* {

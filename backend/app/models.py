@@ -866,6 +866,43 @@ class ExamHintDismissal(Base):
     created_at: Mapped[datetime] = mapped_column(UtcDateTime, nullable=False, default=utcnow)
 
 
+class IosDevice(Base):
+    """iOS ネイティブアプリの端末と通知設定（docs/ios_design.md 第3章）。
+
+    Bark の device_key と E2EE 共通鍵（32文字 ASCII）は CANVAS_TOKEN_KEY の Fernet で
+    暗号化して保存し、平文は DB・API 応答・ログに一切出さない。
+    """
+
+    __tablename__ = "ios_devices"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    session_id: Mapped[int | None] = mapped_column(
+        ForeignKey("sessions.id", ondelete="SET NULL"), unique=True
+    )
+    device_name: Mapped[str] = mapped_column(String(64), nullable=False, default="iPhone")
+    notif_mode: Mapped[str] = mapped_column(String(16), nullable=False, default="bark_all")
+    bark_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    bark_device_key_enc: Mapped[str | None] = mapped_column(Text)
+    bark_cipher_key_enc: Mapped[str | None] = mapped_column(Text)
+    mute_web_push: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    local_horizon_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    local_state_hash: Mapped[str | None] = mapped_column(String(64))
+    app_version: Mapped[str | None] = mapped_column(String(32))
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, nullable=False, default=utcnow)
+    last_seen_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    last_push_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+
+    __table_args__ = (
+        CheckConstraint(
+            "notif_mode IN ('bark_all', 'hybrid', 'local_only')",
+            name="ios_notif_mode",
+        ),
+    )
+
+
 ALL_TABLES = (
     "users",
     "sessions",
@@ -899,4 +936,5 @@ ALL_TABLES = (
     "calendar_events",
     "calendar_event_members",
     "exam_hint_dismissals",
+    "ios_devices",
 )

@@ -1,0 +1,140 @@
+import Foundation
+import UserNotifications
+import KadaiCore
+import SwiftUI
+
+/// 画面が見る状態。データの正本は端末内 DB（LocalDatabase）で、ここはその写し。
+@MainActor
+final class AppModel: ObservableObject {
+    static let shared = AppModel()
+
+    let services = AppServices.shared
+
+    @Published var assignments: [LocalAssignment] = []
+    @Published var me: MeInfo?
+    @Published var loggedIn: Bool
+    @Published var canvasLinked = false
+    @Published var isSyncing = false
+    @Published var banner: String?
+    @Published var pendingCount = 0
+    @Published var lastSyncedAt: Date?
+    /// 通知・Bark・URL から来た行き先（RootView が受け取って消す）
+    @Published var deepLink: DeepLink?
+    /// 課題一覧が受け取って詳細を開く
+    @Published var openAssignmentId: String?
+    @Published var feedbackTick = 0
+    /// kadai://settings?paired=1（Bark のテスト通知のタップ）で戻ってきた回数
+    @Published var barkPairedTick = 0
+
+    private init() {
+        loggedIn = AppServices.shared.session.isLoggedIn
+        reload()
+    }
+
+    /// 端末内 DB から表示用の状態を読み直す（通信はしない。圏外でも 0.0 秒で出る）。
+    func reload() {
+        let db = services.db
+        assignments = (try? db.assignments()) ?? []
+        me = try? db.me()
+        canvasLinked = ((try? db.meta("canvas_linked")) ?? "0") == "1"
+        pendingCount = (try? db.pendingMutations().count) ?? 0
+        lastSyncedAt = try? db.lastSyncedAt()
+    }
+
+    func didLogin(token: String, serverURL: URL, me: MeInfo) {
+        try? services.session.save(token: token, serverURL: serverURL)
+        services.resetEngine()
+        loggedIn = true
+        reload()
+        Task {
+            await NotificationScheduler.requestAuthorization()
+            await sync()
+        }
+    }
+
+    /// 認証切れ（401）のときだけログアウトする。通信エラーでは何も消さない。
+    func handleUnauthorized() {
+        services.session.clearToken()
+        services.resetEngine()
+        loggedIn = false
+    }
+
+    func logout() {
+        services.session.clearToken()
+        services.resetEngine()
+        UNUserNotificationCenterHelper.removeAll()
+        loggedIn = false
+    }
+
+    func sync(refreshCanvas: Bool = false) async {
+        guard let engine = services.engine, !isSyncing else { return }
+        isSyncing = true
+        defer { isSyncing = false }
+        if refreshCanvas, canvasLinked, let api = services.api() {
+            // 連携済みの時だけ Canvas から取り直す。サーバー側の制限（2 分）などで失敗しても同期は続ける
+            _ = try? await api.refreshCanvas()
+        }
+        do {
+            let outcome = try await engine.sync()
+            switch outcome {
+            case .synced:
+                banner = nil
+                await reportLocalState()
+            case .pendingRemains(let n): banner = "オフラインのため、\(n)件の操作はまだ送れていません"
+            }
+        } catch let e as KadaiAPIError {
+            switch e {
+            case .unauthorized: handleUnauthorized()
+            case .network: banner = "オフラインです（最後に取得した内容を表示しています）"
+            default: banner = "同期に失敗しました。あとでもう一度お試しください"
+            }
+        } catch {
+            banner = "同期に失敗しました。あとでもう一度お試しください"
+        }
+        reload()
+    }
+
+    /// 端末のローカル通知がどの時点の状態を覆っているかをサーバーへ伝える（hybrid の二重通知防止）。
+    /// 溜めた操作が残っている間は、サーバーの状態と食い違うので報告しない。通知モードもここで揃える。
+    private func reportLocalState() async {
+        guard let api = services.api() else { return }
+        var hash: String?
+        if (try? services.db.pendingMutations().isEmpty) == true {
+            hash = try? services.db.meta("pending_state_hash")
+        }
+        let horizon = DeviceSettings.localHorizonAt.map { KadaiDate.format($0) }
+        _ = try? await api.updateDevice(DeviceUpdate(
+            notifMode: DeviceSettings.notifMode,
+            appVersion: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
+            localStateHash: hash ?? "",
+            localHorizonAt: hash == nil ? nil : horizon
+        ))
+    }
+
+    /// 提出済み・ミュートなどの操作。まず端末内を更新して表示に反映し、可能ならサーバーへ送る。
+    func perform(_ action: MutationAction, assignmentId: String) async {
+        guard let engine = services.engine else { return }
+        do {
+            let outcome = try await engine.perform(action, assignmentId: assignmentId)
+            if case .pendingRemains(let n) = outcome { banner = "オフラインのため、\(n)件の操作はまだ送れていません" } else { banner = nil }
+        } catch let e as KadaiAPIError where e == .unauthorized {
+            handleUnauthorized()
+        } catch {
+            banner = "操作を送れませんでした。あとで自動的に再送します"
+        }
+        feedbackTick += 1
+        reload()
+    }
+
+    func route(_ link: DeepLink) {
+        deepLink = link
+    }
+}
+
+enum UNUserNotificationCenterHelper {
+    static func removeAll() {
+        let c = UNUserNotificationCenter.current()
+        c.removeAllPendingNotificationRequests()
+        c.removeAllDeliveredNotifications()
+    }
+}

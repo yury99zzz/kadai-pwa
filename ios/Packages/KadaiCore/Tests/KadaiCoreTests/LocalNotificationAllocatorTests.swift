@@ -1,0 +1,96 @@
+import XCTest
+@testable import KadaiCore
+
+final class LocalNotificationAllocatorTests: XCTestCase {
+    let settings = NotificationSettings()  // 24h/3h/1h すべて有効、深夜 0〜7 時
+
+    func testHybridListsThreeStagesAndSortsByTime() {
+        let now = jst(2026, 12, 17, 9)
+        let due = jst(2026, 12, 18, 18)  // 翌日 18:00。24h 前=17日 18:00、3h 前=15:00、1h 前=17:00
+        let plan = LocalNotificationAllocator.plan(now: now, assignments: [assignment("a", due: due)], settings: settings, mode: .hybrid)
+        XCTAssertEqual(plan.map(\.kind), [.due24h, .due3h, .due1h])
+        XCTAssertEqual(plan.map(\.fireAt), [jst(2026, 12, 17, 18), jst(2026, 12, 18, 15), jst(2026, 12, 18, 17)])
+        XCTAssertEqual(plan[0].assignmentId, "a")
+    }
+
+    func testPastStagesAndNonPendingAreSkipped() {
+        let now = jst(2026, 12, 17, 12)
+        let due = jst(2026, 12, 17, 14)  // 24h・3h 前はもう過ぎた。1h 前=13:00 だけ
+        let list = [
+            assignment("a", due: due),
+            assignment("done", due: due, status: .done),
+            assignment("muted", due: due, status: .muted),
+            assignment("past", due: jst(2026, 12, 16, 9)),
+        ]
+        let plan = LocalNotificationAllocator.plan(now: now, assignments: list, settings: settings, mode: .localOnly)
+        XCTAssertEqual(plan.count, 1)
+        XCTAssertEqual(plan[0].kind, .due1h)
+        XCTAssertEqual(plan[0].fireAt, jst(2026, 12, 17, 13))
+    }
+
+    func testSettingsTurnStagesOff() {
+        let now = jst(2026, 12, 15, 9)
+        let s = NotificationSettings(notify24h: false, notify3h: true, notify1h: false)
+        let plan = LocalNotificationAllocator.plan(now: now, assignments: [assignment("a", due: jst(2026, 12, 17, 18))], settings: s, mode: .hybrid)
+        XCTAssertEqual(plan.map(\.kind), [.due3h])
+    }
+
+    func testUnlockIsListed() {
+        let now = jst(2026, 12, 17, 9)
+        let plan = LocalNotificationAllocator.plan(now: now, assignments: [assignment("a", unlock: jst(2026, 12, 17, 10))], settings: settings, mode: .hybrid)
+        XCTAssertEqual(plan.map(\.kind), [.unlock])
+    }
+
+    func testQuietHoursMergeIntoMorningDigest() {
+        // 締切 12/18 10:00。24h 前=12/17 10:00（通常）、3h 前=7:00（深夜明けちょうど＝通常）。
+        // 別の締切 12/18 03:30 → 24h 前=17日 03:30（深夜・締切は明け前ではない…が 3:30 は 7 時より前）
+        let now = jst(2026, 12, 16, 12)
+        let a = assignment("a", due: jst(2026, 12, 17, 12))   // 24h 前=16日 12:00、3h 前=9:00、1h 前=11:00（すべて通常）
+        let b = assignment("b", due: jst(2026, 12, 17, 9))    // 24h 前=16日 9:00(過去)、3h 前=6:00(深夜・締切9時は7時より後→保留)、1h 前=8:00
+        let c = assignment("c", due: jst(2026, 12, 17, 9, 30)) // 3h 前=6:30(深夜→保留)
+        let plan = LocalNotificationAllocator.plan(now: now, assignments: [a, b, c], settings: NotificationSettings(notify24h: false), mode: .hybrid)
+        let digest = plan.filter { $0.kind == .digest }
+        XCTAssertEqual(digest.count, 1)
+        XCTAssertEqual(digest[0].fireAt, jst(2026, 12, 17, 7))
+        XCTAssertEqual(digest[0].assignmentIds, ["b", "c"])
+        XCTAssertEqual(digest[0].title, "締切が近い課題が2件あります")
+        // 深夜帯の個別通知は 1 つも残らない
+        for n in plan { XCTAssertFalse(QuietHours.isQuiet(n.fireAt, start: 0, end: 7) && n.kind != .digest) }
+    }
+
+    func testDueBeforeQuietEndIsNotHeld() {
+        let now = jst(2026, 12, 16, 20)
+        // 締切 12/17 05:00。1h 前=4:00 は深夜だが、締切が 7 時より前なので保留せずそのまま鳴らす
+        let plan = LocalNotificationAllocator.plan(now: now, assignments: [assignment("a", due: jst(2026, 12, 17, 5))], settings: NotificationSettings(notify24h: false, notify3h: false), mode: .hybrid)
+        XCTAssertEqual(plan.map(\.fireAt), [jst(2026, 12, 17, 4)])
+        XCTAssertEqual(plan[0].kind, .due1h)
+    }
+
+    func testSingleHeldItemKeepsItsOwnNotificationMovedToMorning() {
+        let now = jst(2026, 12, 16, 20)
+        let plan = LocalNotificationAllocator.plan(now: now, assignments: [assignment("a", due: jst(2026, 12, 17, 9))], settings: NotificationSettings(notify24h: false, notify1h: false), mode: .hybrid)
+        XCTAssertEqual(plan.count, 1)  // 3h 前=6:00 は深夜 → 7:00 に移動
+        XCTAssertEqual(plan[0].fireAt, jst(2026, 12, 17, 7))
+        XCTAssertEqual(plan[0].assignmentId, "a")
+    }
+
+    func testBarkAllSafetyNetIsAtLeastTwoHoursAhead() {
+        let now = jst(2026, 12, 17, 9)
+        let due = jst(2026, 12, 17, 20)  // 24h 前・3h 前(17:00)・1h 前(19:00)
+        let plan = LocalNotificationAllocator.plan(now: now, assignments: [assignment("a", due: due)], settings: settings, mode: .barkAll)
+        // 24h 前（過去）は now+2h=11:00 に繰り下がる。3h・1h 前はそのまま
+        XCTAssertEqual(plan.first?.fireAt, jst(2026, 12, 17, 11))
+        XCTAssertTrue(plan.allSatisfy { $0.fireAt >= now.addingTimeInterval(2 * 3600) })
+        // 締切まで 2 時間を切っている課題には安全網を作らない
+        let near = LocalNotificationAllocator.plan(now: now, assignments: [assignment("n", due: jst(2026, 12, 17, 10, 30))], settings: settings, mode: .barkAll)
+        XCTAssertTrue(near.isEmpty)
+    }
+
+    func testLimitIs60() {
+        let now = jst(2026, 12, 17, 9)
+        let list = (0..<40).map { assignment("a\($0)", due: jst(2026, 12, 20, 12)) }
+        let plan = LocalNotificationAllocator.plan(now: now, assignments: list, settings: settings, mode: .hybrid)
+        XCTAssertEqual(plan.count, 60)
+        XCTAssertEqual(plan.map(\.fireAt), plan.map(\.fireAt).sorted())
+    }
+}

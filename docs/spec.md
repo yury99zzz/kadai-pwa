@@ -31,7 +31,7 @@ Canvas公式アプリとの差別化：
 - **メンバー：** Canvasの情報を何も渡さずに使える。提出済みは手動でマークする
 - **メンバーのトークン連携（任意）：** 連携した人は、提出済みが自動で付き、運用者が受講していないコースも取得される（「メンバーのCanvas連携」）
 - **iPhone：** Webのプッシュ通知はiOS 16.4以降、ホーム画面に追加したアプリでのみ受け取れる
-- **ネイティブアプリは作らない：** 配布にApple Developer Program（年$99）が必要なため
+- **ネイティブアプリは作らない（初期方針 → 2026-12-17 更新）：** 一般配布にはApple Developer Program（年$99）が必要なためPWAから始めた。2026-12-17より、年$99を払わずに購入署名のサイドロードで動かす100% Pure SwiftUIネイティブiOSアプリを追加する（PWAは友人・PC・Web招待用にそのまま残す。詳細は「iOSアプリ」節と `docs/ios_design.md`）
 
 ## 利用開始フロー
 
@@ -428,7 +428,7 @@ Canvasのコースの「ファイル」を一覧にし、取り出してスマ�
 
 ## データモデル
 
-テーブルは32個（MVPの11個、メンバーのCanvas連携で足した4個、採点などの通知の`feedback_events`、解答表示版の`unblocked_materials`、授業資料バックアップの`material_backups`、予約提出の`scheduled_submissions`、時間割の2個、シラバスの`syllabus_courses`、小テスト結果の監視・共有通知の3個、パッチノート通知の`patch_notices`、大学の授業日程の`academic_days`、大学ポータルの`portal_class_notices`・`portal_messages`、カレンダーの予定の`calendar_events`・`calendar_event_members`、試験の目安を消した回の`exam_hint_dismissals`。ほかにシラバス全文検索用のFTS5仮想テーブル`syllabus_fts`）。テーブルの作成と変更はすべてAlembicのマイグレーションで行い、手動でのテーブル作成はしない。
+テーブルは33個（MVPの11個、メンバーのCanvas連携で足した4個、採点などの通知の`feedback_events`、解答表示版の`unblocked_materials`、授業資料バックアップの`material_backups`、予約提出の`scheduled_submissions`、時間割の2個、シラバスの`syllabus_courses`、小テスト結果の監視・共有通知の3個、パッチノート通知の`patch_notices`、大学の授業日程の`academic_days`、大学ポータルの`portal_class_notices`・`portal_messages`、カレンダーの予定の`calendar_events`・`calendar_event_members`、試験の目安を消した回の`exam_hint_dismissals`、iOSネイティブアプリ端末・Bark通知設定の`ios_devices`。ほかにシラバス全文検索用のFTS5仮想テーブル`syllabus_fts`）。テーブルの作成と変更はすべてAlembicのマイグレーションで行い、手動でのテーブル作成はしない。
 
 メンバーのトークンは、当初`users.canvas_token_enc`に持つ予定だったが、取得の状態（次の取得時刻、失敗回数など）も一緒に持つ必要があるため`canvas_links`に分けた（2026-09-29に変更）。
 
@@ -467,6 +467,7 @@ Canvasのコースの「ファイル」を一覧にし、取り出してスマ�
 | `calendar_event_members` | event_id, user_id, created_at, notified_at | メンバーの予定に選ばれた人（作った人は入れない）。notified_at はプッシュで知らせた時刻 |
 | `exam_hint_dismissals` | course_id, lesson_no（主キーは2つの組）, created_by, created_at | シラバスの試験の目安を「試験はない」として消した回。そのコースを選んでいる全員に効き、誰でも元に戻せる。消した人の名前は画面に出さない |
 | `portal_messages` | id, msg_id（ポータルの番号）, title, sender, received_at, body, urls_json, attachments_json, posted_from, posted_to, recipients_students, visibility（auto / show / hide）, detail_ok | 大学からのお知らせ（種別「お知らせ」だけ）。添付ファイルは `MATERIALS_DIR/portal/` に保存 |
+| `ios_devices` | id, user_id, session_id（一意）, device_name, notif_mode（bark_all / hybrid / local_only）, bark_enabled, bark_device_key_enc, bark_cipher_key_enc, mute_web_push, local_horizon_at, local_state_hash, app_version, created_at, last_seen_at, last_push_at | iOSネイティブアプリの端末設定とBark E2EE通知鍵（Fernet暗号化保存） |
 | `sync_state` | key, value | 最終取得時刻、失敗回数、現在の取得間隔 |
 
 `notifications`は（user\_id, assignment\_id, kind, due\_at\_snapshot）を一意キーにする。締切が変わると`due_at_snapshot`が変わるので、送信済み記録を消さなくても新しい締切に対して自然に再通知される。
@@ -908,6 +909,38 @@ MVPが安定してから、効果の大きい順に足す。
 - **合言葉：** 部屋の合言葉は `X-Seat-Key`、参加者の印は `X-Seat-Token` ヘッダで送り、URL のパス・クエリ（＝ログ）に載せない。招待URLでは `#` の後ろ（サーバーに送られない）に置く。参加者の印は端末の localStorage に保存。
 - **制限：** 部屋は最大200・最後の操作から24時間で消える。名前12文字まで。部屋を作る・参加するは IP ごとに1分20回まで。画面は1.5秒おきに状態を取り直し（画面が裏にある間は止める）、中身が変わった所だけ描き直す（押そうとしたボタンが入れ替わらないように）。
 - **テスト：** `backend/tests/test_seat_game.py`（判定とチップ・2列の並び・合言葉・自動開始・今いる人数で開始・抜ける・取り直し・判定までの秘匿と判定後の公開・強気どうし・禁止と救済・2人で必ずかぶらない・制限時間・やり直し・保存と読み戻し・入力の確認と期限・ランダム200試合が必ず終わる・API・回数制限）。
+
+### iOSアプリ（2026-12-17 合意・全面刷新。実装の詳細正本は `docs/ios_design.md`）
+
+目的：年額 $99 の Apple Developer Program を契約せず、手持ちの**購入署名**（GBox から取り出した `.p12` + `.mobileprovision`）によるサイドロードで、100% ネイティブ品質の iOS アプリ・ホーム/ロック画面ウィジェット・Dynamic Island（Live Activity）・書類スキャン提出・オフライン高速動作を実現する。**今の機能は 1 つも削らない**。PWA（Web 版）はそのまま残す。まずは運用者本人の iPhone 用として構築し、後から友人も各自の署名（GBox / Feather / SideStore）で入れられる構造にしておく。
+
+**実装の正本（必ず読むこと）：** 各モジュールの型・テーブル定義・暗号仕様・Swift 実装コード骨格・エッジケースはすべて **`docs/ios_design.md`** に綿密に記載している。どのモデル・セッションで実装する場合も、各ステップの着手前に必ず `docs/ios_design.md` の該当章を読むこと。
+
+**旧案（2026-12-16 の Expo + WebView 案）からの変更理由：**
+- 購入署名では署名ベンダーの `.p8`（APNs 秘密鍵）を取得できないため、旧案の「自前 Bundle ID へ直接 APNs 送信」「Live Activity の `push-to-start`」は動作しない。
+- WebView（DOM components）ラッパーでは PDF 閲覧・小テスト・画面遷移のネイティブ品質に達しないため、**100% Pure Swift 6 + SwiftUI（iOS 17.0+、WebView ラッパー禁止）** でゼロから作る。
+
+**コア設計の要点（詳細は `docs/ios_design.md` 第1〜7章）：**
+1. **Windows 完結のビルド・署名基盤：** `.xcodeproj` は持たず **XcodeGen（`ios/project.yml`）+ SwiftPM（`ios/Packages/KadaiCore`）** で管理する。UI 非依存の `KadaiCore` は `swift test` で単体テストし、IPA ビルドは **GitHub Actions（`macos-15`）** で未署名 IPA（GBox オンデバイス署名・GBox ソース更新用）と購入署名済み IPA（GitHub Secrets 設定時）を自動出力する。
+2. **購入署名（Wildcard / Explicit 両対応）のデータ共有：** Main App・WidgetKit・Share Extension 間の共有は、実行時に署名証明書の 10 桁 Team ID を動的解決する **Shared Keychain（`<TeamID>.kadai.shared`）** を主軸とし、App Group が有効なプロファイルでは自動併用する（`SharedStorage.swift`）。
+3. **3層ハイブリッド通知（$0 で「1分以内」と「ネイティブ操作」を両立）：**
+   - **突発通知（1分以内）：** Oracle Cloud の `docker-compose.yml` に公式 OSS の **`bark-server`**（APNs 証明書内蔵・RAM 約 15MB）を同居させる（Caddy では `/bark/ping` と `/bark/register*` のみ外部公開し、`/push` は `backend` からの内部通信のみ許可）。FastAPI が **AES-256-CBC（PKCS#7）で E2EE 暗号化** した通知＋ディープリンク（`kadai://...`）を送り、無料アプリ Bark 経由で 1 秒で着信・タップで直接ネイティブアプリの該当画面を開く。
+   - **確定スケジュール＆圏外保護：** `UNUserNotificationCenter` の 64 枠スマートアロケータ（深夜保留ルール完全一致）と、通知長押しからの「提出済みにする」「30分後に再通知」「ミュート」アクションボタンを実装する。
+   - **重複抑止：** `ios_devices` テーブル（マイグレーション `0025`）の `mute_web_push` と `notif_mode`（`bark_all` / `hybrid` / `local_only`）により、同一端末での Web Push 二重着信と PC 提出後の誤通知を防ぐ。
+4. **Local-First（`GRDB.swift` + SQLite FTS5）：** 起動 0.0 秒でローカル DB から即時描画し、裏で `GET /api/ios/sync` により一括差分同期する（`pending_mutations` キューを先に消化してから同期）。シラバス約 2,400 科目は端末内 FTS5（`trigram`）で圏外でも 2ms 検索する。**Canvas への定期取得は引き続きサーバーだけが行い、端末が増えても Canvas 通信は増やさない**（小テスト受験中の本人 IP 直接通信のみ例外）。
+5. **ネイティブならではの機能進化：** `VisionKit` 書類スキャナ＋無加工写真モードによる構造力学 PDF 作成と `KadaiShareExtension` からの直接提出、`PDFKit` による 180MB 教科書の高速閲覧＋紙面ページ番号（`/PageLabels`）連動の英単語（`AVSpeechSynthesizer` 発音付き）・解答ハーフモーダル、全設問 SwiftUI ネイティブの小テスト受験（version 2 厳密照合・みんなの回答・一括入力）、Interactive Widgets、通信ゼロの `Text(timerInterval:)` Live Activity、Face ID 保護付き管理コンソール、SSE + `CoreHaptics` 対応「せーので席決め」。
+
+| # | やること（各ステップの詳細は `docs/ios_design.md` 第8章） | 完了条件 |
+| --- | --- | --- |
+| I-0 | **署名検査と実機プロトタイプ検証：** `scripts/inspect_provision.py`、`XcodeGen` 最小構成（Main + Widget + Live Activity + `SharedStorage` + `kadai://`）、GitHub Actions ビルド、GBox 購入署名での実機確認 | **完了（2026-12-17）**：GBox で `Kadai-Unsigned.ipa` を購入署名（Team ID `78L42QXUPF`）して実機に入れ、① App Group 無効環境での動的 Team ID Shared Keychain（`78L42QXUPF.kadai.shared`）による Widget 共有・表示、② ローカル開始 Live Activity（`Text(timerInterval:)`）の通信ゼロ秒単位カウントダウン、③ `kadai://` ディープリンク起動、④ ローカル通知長押し「提出済みにする」アクションのすべてが動くことを実機で確認 |
+| I-1 | **バックエンド拡張と `bark-server` 同居：** Bearer 認証、マイグレーション `0025_ios_devices`、`bark_push.py`（AES-256-CBC E2EE）、通知振り分けと重複防止、`/api/ios/*`（`sync`・`widget-summary`・`syllabus-bundle`・`gbox-repo.json`） | 単体テスト（マイグレーション上げ下げ・E2EE 復号・時刻注入通知調停・Canvas 非通信確認）が通り、実機 Bark から `kadai://` でアプリが開く |
+| I-2 | **`KadaiCore` パッケージ完成：** Codable 型、API クライアント、`GRDB` ローカル DB（FTS5 含む）、`SyncEngine`、64枠ローカル通知計算、`SubmissionNaming`、`check_clean_build.sh` 連携 | `KadaiCoreTests`（深夜保留・64枠・オフライン操作・構造力学21件命名・FTS5）と既存テストが全件通る **実装済み（2026-12-17）**：GitHub Actions の macOS ランナーで `swift test` 42 件が全て通過。FTS5 trigram は 3 文字未満の語ではヒットしないため、3 文字未満は LIKE で検索する（設計書を訂正）。サーバーの実レスポンスを Fixture にして Codable の読み込みを検証している |
+| I-3 | **認証・課題一覧・詳細・Bark 設定・通知アクション：** 登録/ワンタイムコードログイン（圏外保護）、Bark ワンタップ連携、3タブ課題一覧（スワイプ操作）、詳細（フォーム・Canvas 自動ログイン・提出履歴）、通知長押し提出済み操作 | 実機でオフライン 0.0 秒起動、一覧・詳細操作、通知アクションからの提出済み反映、Bark ディープリンク遷移を確認 **コード完成（2026-12-17）**：GitHub Actions で `swift test` 63 件と `xcodebuild` が通過。**実機での確認は未**（ログイン・通知の長押し・Bark のタップで課題へ移動）。hybrid の二重通知防止のため、同期のたびに端末の通知範囲（`local_state_hash`・`local_horizon_at`）をサーバーへ報告する。サーバーの `/api/ios/devices/pair` は無く、ペアリングは `PUT /api/ios/devices/me` |
+| I-4 | **ネイティブ提出 PDF スタジオ ＆ Share Extension：** `VisionKit` 書類スキャン、`PhotosPicker` 無加工 EXIF 正規化、厳密命名、`PDFView` プレビュー、直接優先提出、予約提出、写真/ファイル共有からの直接提出拡張 | 実機でスキャン/写真からの PDF 生成・直接提出・予約提出・Share Extension 提出を確認 |
+| I-5 | **授業資料・教科書 `PDFKit`・シラバス FTS5：** 資料/解答表示版/バックアップ閲覧とオフライン保存、180MB 教科書 `PDFKit`＋紙面ページ連動の英単語（音声発音）・解答シート、シラバス高速検索 | 180MB 教科書の安定高速表示、ページ連動シート、圏外でのシラバス検索・保存資料閲覧を実機確認 |
+| I-6 | **カレンダー・時間割・ポータルお知らせ：** 週時間割・月表示・Q時間割表、授業日程、休講/教室変更/補講オーバーレイ、シラバス「試験?」確定/修正/消去、予定作成、大学お知らせ＆添付 QuickLook | PWA 版のカレンダー・時間割・お知らせと表示・操作が一致して動く |
+| I-7 | **完全ネイティブ小テスト受験エンジン：** New Quizzes / Classic 直接通信、`AnswerIdentityV2` 厳密照合、全対応設問 SwiftUI、1問ごとの下書き保護、「共有された正答」「みんなの回答」、Classic 一括入力 | 模擬クイズ API での全設問・照合不一致停止・通信失敗時の回答保持テストが通り、実機で動作確認 |
+| I-8 | **本番 Widget・Live Activity・管理画面・席決め・OTA 導線：** Interactive Widgets、ロック画面 Widget、Live Activity + `AppIntents` + Spotlight、Face ID 管理コンソール、SSE + `CoreHaptics` 席決め、GBox ソース更新導線 | 全機能の通し確認と全テスト通過、本番デプロイ |
 
 ## 旧botからの教訓
 
