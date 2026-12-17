@@ -1,0 +1,327 @@
+import SwiftUI
+import UIKit
+import KadaiCore
+
+struct ShareSubmissionView: View {
+    let loadSharedItems: () async -> ShareViewController.SharedPayload
+    let onClose: () -> Void
+
+    @State private var payload: ShareViewController.SharedPayload = .empty
+    @State private var loading = true
+    @State private var loggedIn = false
+    @State private var canSubmitDirectly = false
+    @State private var candidates: [PendingAssignmentSummary] = []
+    @State private var selectedId: String = ""
+    @State private var studentNumber = StudentNumberStore.shared.load()
+
+    @State private var pdfs: [PDFUploadFile] = []
+    @State private var building = false
+    @State private var submitting = false
+    @State private var submitted = false
+    @State private var errorMessage: String?
+    @State private var successMessage: String?
+    @State private var showPreview = false
+    @State private var showConfirmSubmit = false
+    @State private var showScheduleConfirm = false
+
+    private let sessionStore = SessionStore()
+
+    private var selectedAssignment: PendingAssignmentSummary? {
+        candidates.first { $0.id == selectedId }
+    }
+
+    private var validNumber: Bool {
+        SubmissionNaming.isStudentNumber(studentNumber)
+    }
+
+    private var sourceCount: Int {
+        switch payload {
+        case .images(let imgs): return imgs.count
+        case .pdfs(let list): return list.count
+        case .empty: return 0
+        }
+    }
+
+    private var isLocked: Bool {
+        guard let u = selectedAssignment?.unlockAt else { return false }
+        return u > Date()
+    }
+
+    private var generatedNames: [String] {
+        guard let item = selectedAssignment, let kind = item.submissionKind, validNumber, sourceCount > 0 else {
+            return []
+        }
+        let maxN = SubmissionNaming.maxPhotos(kind)
+        return SubmissionNaming.buildPDFFileNames(
+            studentNumber: studentNumber,
+            kind: kind,
+            count: min(sourceCount, maxN)
+        )
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if loading {
+                    Section {
+                        HStack(spacing: 10) {
+                            ProgressView()
+                            Text("読み込み中…")
+                        }
+                    }
+                } else if !loggedIn {
+                    Section {
+                        Text("先に「課題リマインダー」アプリでログインしてください。")
+                            .foregroundStyle(.secondary)
+                    }
+                } else if sourceCount == 0 {
+                    Section {
+                        Text("画像または PDF を読み込めませんでした。")
+                            .foregroundStyle(.secondary)
+                    }
+                } else if !canSubmitDirectly {
+                    Section {
+                        Text("直接提出を使うには、アプリの設定画面から Canvas と連携してください。")
+                            .foregroundStyle(.secondary)
+                    }
+                } else if candidates.isEmpty {
+                    Section {
+                        Text("提出用 PDF を作れる未提出の課題が見つかりません。")
+                            .foregroundStyle(.secondary)
+                    }
+                } else {
+                    assignmentSection
+                    filesSection
+                    actionSection
+                }
+
+                if let errorMessage {
+                    Section {
+                        Text(errorMessage).foregroundStyle(.red).font(.footnote)
+                    }
+                }
+                if let successMessage {
+                    Section {
+                        Text(successMessage).foregroundStyle(.green).font(.subheadline.weight(.semibold))
+                    }
+                }
+            }
+            .navigationTitle("課題に提出")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("閉じる") { onClose() }
+                }
+            }
+            .task { await initialize() }
+            .sheet(isPresented: $showPreview) {
+                PDFPreviewSheet(files: pdfs)
+            }
+            .sheet(isPresented: $showScheduleConfirm) {
+                let unlockText = unlockTimeText()
+                PDFPreviewSheet(
+                    files: pdfs,
+                    headerTitle: "予約提出の確認",
+                    confirmMessage: "この内容で \(unlockText) に自動で提出します。よろしいですか？",
+                    confirmButtonTitle: "この内容で自動提出を予約する",
+                    onConfirm: {
+                        Task { await submit(scheduled: true) }
+                    }
+                )
+            }
+            .alert("Canvas に提出しますか？", isPresented: $showConfirmSubmit) {
+                Button("提出する", role: .destructive) {
+                    Task { await submit(scheduled: false) }
+                }
+                Button("キャンセル", role: .cancel) {}
+            } message: {
+                Text((selectedAssignment?.title ?? "") + "\n" + pdfs.map(\.name).joined(separator: "\n"))
+            }
+        }
+    }
+
+    private var assignmentSection: some View {
+        Section("提出先と学生番号") {
+            Picker("課題", selection: $selectedId) {
+                ForEach(candidates) { item in
+                    Text("\(item.title)（\(item.courseName)）").tag(item.id)
+                }
+            }
+            .onChange(of: selectedId) { _, _ in
+                pdfs = []
+                submitted = false
+                errorMessage = nil
+                successMessage = nil
+            }
+
+            TextField("学生番号（下5桁・半角数字）", text: $studentNumber)
+                .keyboardType(.numberPad)
+                .onChange(of: studentNumber) { _, newValue in
+                    let filtered = String(newValue.filter(\.isASCII).filter(\.isNumber).prefix(5))
+                    if filtered != newValue { studentNumber = filtered }
+                    if SubmissionNaming.isStudentNumber(filtered) {
+                        StudentNumberStore.shared.save(filtered)
+                    }
+                    pdfs = []
+                    submitted = false
+                }
+        }
+    }
+
+    private var filesSection: some View {
+        Section("作成される PDF（\(generatedNames.count) 件）") {
+            if let item = selectedAssignment, let kind = item.submissionKind,
+               sourceCount > SubmissionNaming.maxPhotos(kind) {
+                Text("この課題は最大 \(SubmissionNaming.maxPhotos(kind)) 枚までなので先頭 \(SubmissionNaming.maxPhotos(kind)) 枚のみ使います。")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+            }
+
+            ForEach(generatedNames, id: \.self) { name in
+                Text(name)
+                    .font(.system(.caption, design: .monospaced))
+            }
+
+            Button {
+                Task { await preparePDFs() }
+            } label: {
+                if building {
+                    ProgressView()
+                } else {
+                    Text(pdfs.isEmpty ? "PDF を準備する" : "PDF をプレビューする")
+                }
+            }
+            .disabled(building || generatedNames.isEmpty)
+        }
+    }
+
+    private var actionSection: some View {
+        Section {
+            if !pdfs.isEmpty {
+                if isLocked {
+                    Button {
+                        showScheduleConfirm = true
+                    } label: {
+                        if submitting {
+                            ProgressView()
+                        } else {
+                            Text("解放されたら自動で提出する")
+                        }
+                    }
+                    .disabled(submitting || submitted)
+                } else {
+                    Button {
+                        showConfirmSubmit = true
+                    } label: {
+                        if submitting {
+                            ProgressView()
+                        } else {
+                            Text(submitted ? "提出済み" : "Canvas に提出する")
+                        }
+                    }
+                    .disabled(submitting || submitted)
+                }
+            }
+        }
+    }
+
+    // MARK: - 処理
+
+    private func makeAPI() -> URLSessionKadaiAPI? {
+        guard let url = sessionStore.serverURL, sessionStore.token != nil else { return nil }
+        let store = sessionStore
+        return URLSessionKadaiAPI(baseURL: url, tokenProvider: { store.token })
+    }
+
+    private func initialize() async {
+        loading = true
+        defer { loading = false }
+
+        let loadedPayload = await loadSharedItems()
+        payload = loadedPayload
+
+        guard let api = makeAPI() else {
+            loggedIn = false
+            return
+        }
+        loggedIn = true
+
+        do {
+            async let linkTask = api.fetchCanvasLink()
+            async let listTask = api.fetchPendingAssignmentsForShare()
+            let (link, list) = try await (linkTask, listTask)
+            canSubmitDirectly = link.canSubmitDirectly
+            let eligible = list.filter { $0.submissionKind != nil }
+            candidates = eligible
+            if let first = eligible.first {
+                selectedId = first.id
+            }
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func preparePDFs() async {
+        if !pdfs.isEmpty {
+            showPreview = true
+            return
+        }
+        guard !generatedNames.isEmpty else { return }
+        building = true
+        errorMessage = nil
+        defer { building = false }
+
+        StudentNumberStore.shared.save(studentNumber)
+        let names = generatedNames
+
+        do {
+            switch payload {
+            case .images(let imgs):
+                let slice = Array(imgs.prefix(names.count))
+                let built = try await Task.detached(priority: .userInitiated) {
+                    try SubmissionPDFBuilder.buildPDFs(from: slice, fileNames: names)
+                }.value
+                pdfs = built
+                showPreview = true
+            case .pdfs(let rawList):
+                let slice = Array(rawList.prefix(names.count))
+                let built = zip(names, slice).map { PDFUploadFile(name: $0, data: $1) }
+                try MultipartFormData.validate(built)
+                pdfs = built
+                showPreview = true
+            case .empty:
+                break
+            }
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func submit(scheduled: Bool) async {
+        guard let item = selectedAssignment, !pdfs.isEmpty, let api = makeAPI() else { return }
+        submitting = true
+        errorMessage = nil
+        successMessage = nil
+        defer { submitting = false }
+
+        do {
+            if scheduled {
+                _ = try await api.createSchedule(assignmentId: item.id, files: pdfs)
+                submitted = true
+                successMessage = "自動提出を予約しました（「閉じる」で戻れます）"
+            } else {
+                let res = try await api.submitAssignmentPDFs(assignmentId: item.id, files: pdfs)
+                submitted = true
+                successMessage = "Canvas に \(res.submittedFiles) ファイルを提出しました（「閉じる」で戻れます）"
+            }
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func unlockTimeText() -> String {
+        guard let u = selectedAssignment?.unlockAt else { return "公開時刻" }
+        let p = JSTFormat.dueParts(u.addingTimeInterval(5))
+        return "\(p.date)(\(p.weekday)) \(p.time)"
+    }
+}

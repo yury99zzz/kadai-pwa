@@ -31,6 +31,7 @@ targets:
         UILaunchScreen: {}
         NSSupportsLiveActivities: true
         ITSAppUsesNonExemptEncryption: false
+        NSCameraUsageDescription: 手書きの課題答案をスキャンして提出用PDFを作成するためにカメラを使用します。写真は端末内でのみ処理されます。
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
           - UIInterfaceOrientationLandscapeLeft
@@ -57,6 +58,8 @@ targets:
       - package: KadaiCore
       - target: KadaiWidgets
         embed: true
+      - target: KadaiShareExtension
+        embed: true
 
   KadaiWidgets:
     type: app-extension
@@ -80,6 +83,33 @@ targets:
       - sdk: SwiftUI.framework
       - sdk: ActivityKit.framework
 
+  KadaiShareExtension:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: KadaiShareExtension
+      - path: KadaiApp/Features/Submission/PDFPreviewSheet.swift
+    info:
+      path: Config/Generated/KadaiShareExtension-Info.plist
+      properties:
+        CFBundleDisplayName: 課題に提出
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController
+          NSExtensionAttributes:
+            NSExtensionActivationRule:
+              NSExtensionActivationSupportsImageWithMaxCount: 20
+              NSExtensionActivationSupportsFileWithMaxCount: 20
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: jp.ac.nu.cit.kadai.app.share
+        CODE_SIGN_ENTITLEMENTS: Config/KadaiShare.entitlements
+        SKIP_INSTALL: YES
+    dependencies:
+      - package: KadaiCore
+      - sdk: UniformTypeIdentifiers.framework
+      - sdk: PDFKit.framework
+
 schemes:
   KadaiApp:
     shared: true
@@ -87,6 +117,7 @@ schemes:
       targets:
         KadaiApp: all
         KadaiWidgets: all
+        KadaiShareExtension: all
     run:
       config: Debug
     archive:

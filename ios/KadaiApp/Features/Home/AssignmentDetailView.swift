@@ -21,8 +21,16 @@ struct AssignmentDetailView: View {
                 VStack(alignment: .leading, spacing: 12) {
                     header(a)
                     actions(a)
+                    if let subKind = SubmissionNaming.parseSubmission(courseName: a.courseName, title: a.title, type: a.type) {
+                        SubmissionStudioCard(assignment: a, kind: subKind) {
+                            Task {
+                                await model.sync()
+                                await loadSubmission()
+                            }
+                        }
+                    }
                     if !a.formUrls.isEmpty { forms(a) }
-                    if model.canvasLinked { submissionCard }
+                    if model.canvasLinked || model.me?.isAdmin == true { submissionCard }
                     description(a)
                 }
                 .padding(16)
@@ -221,7 +229,7 @@ struct AssignmentDetailView: View {
     // MARK: - 通信
 
     private func loadSubmission() async {
-        guard model.canvasLinked, let api = model.services.api() else { return }
+        guard (model.canvasLinked || model.me?.isAdmin == true), let api = model.services.api() else { return }
         submissionState = .loading
         do {
             submission = try await api.fetchMySubmission(assignmentId: assignmentId)

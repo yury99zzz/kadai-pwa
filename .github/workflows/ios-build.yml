@@ -71,6 +71,11 @@ jobs:
               --entitlements ios/Config/KadaiWidgets.entitlements \
               "$WORK/Payload/KadaiApp.app/PlugIns/KadaiWidgets.appex"
           fi
+          if [ -d "$WORK/Payload/KadaiApp.app/PlugIns/KadaiShareExtension.appex" ]; then
+            codesign --force --sign - \
+              --entitlements ios/Config/KadaiShare.entitlements \
+              "$WORK/Payload/KadaiApp.app/PlugIns/KadaiShareExtension.appex"
+          fi
           codesign --force --sign - \
             --entitlements ios/Config/KadaiApp.entitlements \
             "$WORK/Payload/KadaiApp.app"
