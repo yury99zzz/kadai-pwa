@@ -1,8 +1,10 @@
 import Foundation
 import UserNotifications
-import WidgetKit
 import KadaiCore
 
+/// ローカル通知のカテゴリと、通知の長押しアクション（提出済み・30 分後に再通知・ミュート）。
+/// アクションはアプリを開かずに実行される。端末内 DB を更新してからサーバーへ送り（圏外なら溜める）、
+/// 通知の再計画までしてから完了を返す。
 public final class NotificationHandler: NSObject, UNUserNotificationCenterDelegate, @unchecked Sendable {
     public static let shared = NotificationHandler()
     public static let reminderCategoryID = "ASSIGNMENT_REMINDER"
@@ -16,21 +18,9 @@ public final class NotificationHandler: NSObject, UNUserNotificationCenterDelega
     public var onActionReceived: (@Sendable (String) -> Void)?
 
     public func registerCategories() {
-        let doneAction = UNNotificationAction(
-            identifier: ActionID.markDone,
-            title: "提出済みにする",
-            options: []
-        )
-        let snoozeAction = UNNotificationAction(
-            identifier: ActionID.snooze30m,
-            title: "30分後に再通知",
-            options: []
-        )
-        let muteAction = UNNotificationAction(
-            identifier: ActionID.mute,
-            title: "ミュート",
-            options: [.destructive]
-        )
+        let doneAction = UNNotificationAction(identifier: ActionID.markDone, title: "提出済みにする", options: [])
+        let snoozeAction = UNNotificationAction(identifier: ActionID.snooze30m, title: "30分後に再通知", options: [])
+        let muteAction = UNNotificationAction(identifier: ActionID.mute, title: "ミュート", options: [.destructive])
         let category = UNNotificationCategory(
             identifier: Self.reminderCategoryID,
             actions: [doneAction, snoozeAction, muteAction],
@@ -56,35 +46,45 @@ public final class NotificationHandler: NSObject, UNUserNotificationCenterDelega
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
         let action = response.actionIdentifier
-        let formatter = ISO8601DateFormatter()
-        let stamp = formatter.string(from: Date())
-        let summary: String
+        let assignmentId = response.notification.request.content.userInfo["assignment_id"] as? String
+        let stamp = ISO8601DateFormatter().string(from: Date())
+        let finish = completionHandler
 
-        switch action {
-        case ActionID.markDone:
-            summary = "「提出済みにする」を実行 (\(stamp))"
-            if var snap = SharedStorage.shared.getCompressedCodable(
-                WidgetPreviewSnapshot.self,
-                forKey: SharedStorage.Keys.widgetSnapshot
-            ), !snap.items.isEmpty {
-                snap.items[0].isDone = true
-                snap.updatedAt = Date()
-                snap.note = "通知アクションから提出済みに更新"
-                try? SharedStorage.shared.setCompressedCodable(snap, forKey: SharedStorage.Keys.widgetSnapshot)
-                WidgetCenter.shared.reloadAllTimelines()
+        Task {
+            let services = AppServices.shared
+            var summary = "アクション: \(action) (\(stamp))"
+            switch action {
+            case ActionID.markDone:
+                summary = "「提出済みにする」を実行 (\(stamp))"
+                if let id = assignmentId { await Self.perform(.done, id: id, services: services) }
+            case ActionID.mute:
+                summary = "「ミュート」を実行 (\(stamp))"
+                if let id = assignmentId { await Self.perform(.mute, id: id, services: services) }
+            case ActionID.snooze30m:
+                summary = "「30分後に再通知」を実行 (\(stamp))"
+                if let id = assignmentId,
+                   let a = (try? services.db.assignments())?.first(where: { $0.id == id }) {
+                    let n = LocalNotificationAllocator.snooze(a, now: Date())
+                    try? await UNUserNotificationCenter.current().add(NotificationScheduler.request(for: n, now: Date()))
+                }
+            case UNNotificationDefaultActionIdentifier:
+                summary = "通知本体をタップして起動 (\(stamp))"
+                if let id = assignmentId {
+                    await MainActor.run { AppModel.shared.route(.assignment(id: id)) }
+                }
+            default:
+                break
             }
-        case ActionID.snooze30m:
-            summary = "「30分後に再通知」を実行 (\(stamp))"
-        case ActionID.mute:
-            summary = "「ミュート」を実行 (\(stamp))"
-        case UNNotificationDefaultActionIdentifier:
-            summary = "通知本体をタップして起動 (\(stamp))"
-        default:
-            summary = "アクション: \(action) (\(stamp))"
+            try? SharedStorage.shared.setString(summary, forKey: SharedStorage.Keys.lastNotificationAction)
+            self.onActionReceived?(summary)
+            await MainActor.run { AppModel.shared.reload() }
+            finish()
         }
+    }
 
-        try? SharedStorage.shared.setString(summary, forKey: SharedStorage.Keys.lastNotificationAction)
-        onActionReceived?(summary)
-        completionHandler()
+    /// 端末内 DB の更新 → 送信（圏外なら溜める）→ 通知の再計画 まで。SyncEngine.perform が行う。
+    private static func perform(_ action: MutationAction, id: String, services: AppServices) async {
+        guard let engine = services.engine else { return }
+        _ = try? await engine.perform(action, assignmentId: id)
     }
 }

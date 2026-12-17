@@ -3,8 +3,8 @@ import KadaiCore
 
 @main
 struct KadaiApp: App {
-    @State private var lastDeepLink: String = SharedStorage.shared.getString(forKey: SharedStorage.Keys.lastDeepLink) ?? "未受信"
-    @State private var lastNotifAction: String = SharedStorage.shared.getString(forKey: SharedStorage.Keys.lastNotificationAction) ?? "未実行"
+    @StateObject private var model = AppModel.shared
+    @Environment(\.scenePhase) private var scenePhase
 
     init() {
         NotificationHandler.shared.registerCategories()
@@ -12,30 +12,17 @@ struct KadaiApp: App {
 
     var body: some Scene {
         WindowGroup {
-            PrototypeCheckView(
-                lastDeepLink: $lastDeepLink,
-                lastNotifAction: $lastNotifAction
-            )
-            .onAppear {
-                NotificationHandler.shared.onActionReceived = { summary in
-                    Task { @MainActor in
-                        lastNotifAction = summary
+            RootView()
+                .environmentObject(model)
+                .onOpenURL { url in
+                    // Bark の通知タップ・ショートカットなどから来る kadai:// を行き先に変える
+                    if let link = DeepLink.parse(url) { model.route(link) }
+                }
+                .onChange(of: scenePhase) { _, phase in
+                    if phase == .active, model.loggedIn {
+                        Task { await model.sync() }
                     }
                 }
-            }
-            .onOpenURL { url in
-                let formatted = "\(url.absoluteString) (\(Self.timeText()))"
-                lastDeepLink = formatted
-                try? SharedStorage.shared.setString(formatted, forKey: SharedStorage.Keys.lastDeepLink)
-            }
         }
-    }
-
-    private static func timeText() -> String {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "ja_JP")
-        f.timeZone = TimeZone(identifier: "Asia/Tokyo")
-        f.dateFormat = "MM/dd HH:mm:ss"
-        return f.string(from: Date())
     }
 }
