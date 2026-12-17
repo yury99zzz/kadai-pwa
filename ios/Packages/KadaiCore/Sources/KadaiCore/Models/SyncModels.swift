@@ -38,6 +38,24 @@ public struct CourseInfo: Codable, Sendable, Equatable {
     public var syllabusCode: String?
 }
 
+extension CourseInfo {
+    /// サーバーは term_label を null で返すことがある（学期が決まらない授業）。空文字として読む。
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            id: try c.decode(Int.self, forKey: .id),
+            name: try c.decode(String.self, forKey: .name),
+            selected: try c.decode(Bool.self, forKey: .selected),
+            termLabel: try c.decodeIfPresent(String.self, forKey: .termLabel) ?? "",
+            isCurrent: try c.decode(Bool.self, forKey: .isCurrent),
+            isPast: try c.decode(Bool.self, forKey: .isPast),
+            timetable: try c.decode([CourseTimetableSlot].self, forKey: .timetable),
+            syllabusYear: try c.decodeIfPresent(Int.self, forKey: .syllabusYear),
+            syllabusCode: try c.decodeIfPresent(String.self, forKey: .syllabusCode)
+        )
+    }
+}
+
 public enum AssignmentStatus: String, Codable, Sendable, Equatable {
     case pending
     case done

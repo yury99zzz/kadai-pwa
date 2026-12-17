@@ -35,6 +35,16 @@ final class FixtureDecodingTests: XCTestCase {
         XCTAssertEqual(r.syllabusEtag.count, 16)
     }
 
+    func testCourseWithNullTermLabelDecodes() throws {
+        let json = #"""
+        {"id": 1, "name": "A", "selected": true, "term_label": null, "is_current": false,
+         "is_past": false, "timetable": [], "syllabus_year": null, "syllabus_code": null}
+        """#
+        let c = try KadaiJSON.decoder.decode(CourseInfo.self, from: Data(json.utf8))
+        XCTAssertEqual(c.termLabel, "")
+        XCTAssertNil(c.syllabusYear)
+    }
+
     func testWidgetSummaryDecodes() throws {
         let w = try KadaiJSON.decoder.decode(WidgetSummary.self, from: try fixture("widget_summary"))
         XCTAssertEqual(w.pendingTotal, 1)
