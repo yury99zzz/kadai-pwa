@@ -931,7 +931,7 @@ MVPが安定してから、効果の大きい順に足す。
 
 | # | やること（各ステップの詳細は `docs/ios_design.md` 第8章） | 完了条件 |
 | --- | --- | --- |
-| I-0 | **署名検査と実機プロトタイプ検証：** `scripts/inspect_provision.py`、`XcodeGen` 最小構成（Main + Widget + Live Activity + `SharedStorage` + `kadai://`）、GitHub Actions ビルド、GBox 購入署名での実機確認 | 実機に入り、Shared Keychain 経由の Widget 表示、機内モードでも秒単位で減る Live Activity（`Text(timerInterval:)`）、`kadai://` 起動を確認して結果を記録 |
+| I-0 | **署名検査と実機プロトタイプ検証：** `scripts/inspect_provision.py`、`XcodeGen` 最小構成（Main + Widget + Live Activity + `SharedStorage` + `kadai://`）、GitHub Actions ビルド、GBox 購入署名での実機確認 | **完了（2026-12-17）**：GBox で `Kadai-Unsigned.ipa` を購入署名（Team ID `78L42QXUPF`）して実機に入れ、① App Group 無効環境での動的 Team ID Shared Keychain（`78L42QXUPF.kadai.shared`）による Widget 共有・表示、② ローカル開始 Live Activity（`Text(timerInterval:)`）の通信ゼロ秒単位カウントダウン、③ `kadai://` ディープリンク起動、④ ローカル通知長押し「提出済みにする」アクションのすべてが動くことを実機で確認 |
 | I-1 | **バックエンド拡張と `bark-server` 同居：** Bearer 認証、マイグレーション `0025_ios_devices`、`bark_push.py`（AES-256-CBC E2EE）、通知振り分けと重複防止、`/api/ios/*`（`sync`・`widget-summary`・`syllabus-bundle`・`gbox-repo.json`） | 単体テスト（マイグレーション上げ下げ・E2EE 復号・時刻注入通知調停・Canvas 非通信確認）が通り、実機 Bark から `kadai://` でアプリが開く |
 | I-2 | **`KadaiCore` パッケージ完成：** Codable 型、API クライアント、`GRDB` ローカル DB（FTS5 含む）、`SyncEngine`、64枠ローカル通知計算、`SubmissionNaming`、`check_clean_build.sh` 連携 | `KadaiCoreTests`（深夜保留・64枠・オフライン操作・構造力学21件命名・FTS5）と既存テストが全件通る |
 | I-3 | **認証・課題一覧・詳細・Bark 設定・通知アクション：** 登録/ワンタイムコードログイン（圏外保護）、Bark ワンタップ連携、3タブ課題一覧（スワイプ操作）、詳細（フォーム・Canvas 自動ログイン・提出履歴）、通知長押し提出済み操作 | 実機でオフライン 0.0 秒起動、一覧・詳細操作、通知アクションからの提出済み反映、Bark ディープリンク遷移を確認 |
