@@ -608,7 +608,7 @@ WidgetKit のメモリ上限（30MB）と高速描画を守るため、**2KB 未
        tokenize='trigram'
    );
    ```
-   （※SQLite 標準の `trigram` トークナイザを使うことで、日本語の2〜3文字部分一致「構造」「力学」「小テスト」でも形態素解析なしで超高速に FTS インデックス検索がヒットし、2文字未満のクエリだけ `LIKE` にフォールバックすれば 2,400 件を 2ms 以内で検索できる！）
+   （※SQLite 標準の `trigram` トークナイザを使うことで、日本語の3文字以上の部分一致「構造力」「小テスト」は形態素解析なしで超高速に FTS インデックス検索がヒットし、3文字未満（「構造」など）のクエリだけ `LIKE` にフォールバックすれば 2,400 件を 2ms 以内で検索できる！）
 7. `pending_mutations`（オフライン操作キュー）：
    - `id INTEGER PRIMARY KEY AUTOINCREMENT`, `assignment_id TEXT NOT NULL`, `action TEXT NOT NULL`（`"done"` / `"undone"` / `"mute"` / `"unmute"`）, `created_at TEXT NOT NULL`。
    - **同期順序の鉄則（Optimistic UI の巻き戻り防止）**：`SyncEngine.sync()` は **必ず先に `pending_mutations` の未送信キューを順番にサーバーへ送信・消化してから**、`GET /api/ios/sync` を取得してローカルテーブルを更新し、直後に `SharedStorage` の `widget_snapshot_zlib` 更新 → `WidgetCenter.shared.reloadAllTimelines()` → `LocalNotificationAllocator` の再スケジュールを一連のパイプラインとして実行する。
