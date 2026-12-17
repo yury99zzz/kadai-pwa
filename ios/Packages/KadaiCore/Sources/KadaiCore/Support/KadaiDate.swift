@@ -70,10 +70,30 @@ public enum KadaiDate {
     }
 }
 
+struct AnyKey: CodingKey {
+    var stringValue: String
+    var intValue: Int?
+    init?(stringValue: String) { self.stringValue = stringValue; self.intValue = nil }
+    init?(intValue: Int) { self.stringValue = String(intValue); self.intValue = intValue }
+}
+
+/// "notify_24h" → "notify24h"、"html_url" → "htmlUrl"。先頭の語はそのまま、2 語目以降は先頭だけ大文字にする。
+func snakeToCamel(_ s: String) -> String {
+    if !s.contains("_") { return s }
+    let parts = s.split(separator: "_", omittingEmptySubsequences: true).map(String.init)
+    guard let first = parts.first else { return s }
+    return first + parts.dropFirst().map { $0.prefix(1).uppercased() + $0.dropFirst() }.joined()
+}
+
 public enum KadaiJSON {
     public static var decoder: JSONDecoder {
         let d = JSONDecoder()
-        d.keyDecodingStrategy = .convertFromSnakeCase
+        // 標準の convertFromSnakeCase は notify_24h のような「アンダースコア＋数字」を変換しないので自前で変換する
+        d.keyDecodingStrategy = .custom { keys in
+            let last = keys.last!
+            if last.intValue != nil { return last }
+            return AnyKey(stringValue: snakeToCamel(last.stringValue))!
+        }
         d.dateDecodingStrategy = .custom { decoder in
             let c = try decoder.singleValueContainer()
             let s = try c.decode(String.self)
