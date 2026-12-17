@@ -403,7 +403,10 @@ def test_timetable_cells_use_the_new_room_and_notes(client: TestClient, db: Sess
     assert mon.notes == ["12/14(月) 休講"] and not mon.room_changed
 
 
-def test_my_class_notices_api(client: TestClient, db: Session) -> None:
+def test_my_class_notices_api(
+    client: TestClient, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("app.api.portal.today_jst", lambda _now: date(2026, 12, 12))
     _timetable(client, db)
     _store_notices(db)
     res = client.get("/api/portal/class-notices")
