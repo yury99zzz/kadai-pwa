@@ -161,21 +161,26 @@ final class SubmissionAPITests: XCTestCase {
 
         MockURLProtocol.handler = { req in
             XCTAssertEqual(req.value(forHTTPHeaderField: "Authorization"), "Bearer bearer-test-token")
-            if req.url?.path == "/api/assignments/assignment:10/submit" {
+            let path = req.url?.path.removingPercentEncoding ?? req.url?.path ?? ""
+            if path == "/api/assignments/assignment:10/submit" {
                 XCTAssertEqual(req.httpMethod, "POST")
                 let bodyText = String(decoding: self.requestBodyBytes(req), as: UTF8.self)
                 XCTAssertTrue(bodyText.contains("31356－Ｎｏ．１.pdf"))
                 let resp = HTTPURLResponse(url: req.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
                 return (resp, Data("{\"submitted_files\":1,\"submitted_at\":\"2026-12-17T09:10:00Z\"}".utf8))
             }
-            if req.url?.path == "/api/assignments/assignment:20/schedule-submit" {
+            if path == "/api/assignments/assignment:20/schedule-submit" {
                 let status = req.httpMethod == "POST" ? 201 : 200
                 let state = req.httpMethod == "DELETE" ? "cancelled" : "pending"
                 let resp = HTTPURLResponse(url: req.url!, statusCode: status, httpVersion: nil, headerFields: nil)!
                 return (resp, Data("{\"status\":\"\(state)\",\"file_names\":[\"31356－第３回.pdf\"]}".utf8))
             }
+            if path == "/api/assignments/assignment:30/schedule-submit" {
+                let resp = HTTPURLResponse(url: req.url!, statusCode: 400, httpVersion: nil, headerFields: nil)!
+                return (resp, Data("{\"detail\":\"予約は同時に5件までです\"}".utf8))
+            }
             let resp = HTTPURLResponse(url: req.url!, statusCode: 400, httpVersion: nil, headerFields: nil)!
-            return (resp, Data("{\"detail\":\"予約は同時に5件までです\"}".utf8))
+            return (resp, Data("{\"detail\":\"予期しないパス: \(req.url?.absoluteString ?? "nil")\"}".utf8))
         }
 
         let res = try await api.submitAssignmentPDFs(

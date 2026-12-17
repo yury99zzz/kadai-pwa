@@ -98,11 +98,10 @@ struct SubmissionStudioCard: View {
             PDFPreviewSheet(files: pdfs)
         }
         .sheet(isPresented: $showScheduleConfirmPreview) {
-            let unlockStr = unlockTimeText()
             PDFPreviewSheet(
                 files: pdfs,
                 headerTitle: "予約提出の確認",
-                confirmMessage: "この内容で \(unlockStr) に自動で提出します。よろしいですか？",
+                confirmMessage: "この内容で \(unlockTimeText()) に自動で提出します。よろしいですか？",
                 confirmButtonTitle: "この内容で自動提出を予約する",
                 onConfirm: {
                     Task { await createSchedule() }

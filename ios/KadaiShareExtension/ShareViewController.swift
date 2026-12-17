@@ -8,9 +8,10 @@ final class ShareViewController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
 
+        let context = self.extensionContext
         let rootView = ShareSubmissionView(
-            loadSharedItems: { [weak self] in
-                await Self.extractInputs(from: self?.extensionContext)
+            loadSharedItems: {
+                await Self.extractInputs(from: context)
             },
             onClose: { [weak self] in
                 self?.extensionContext?.completeRequest(returningItems: nil)
