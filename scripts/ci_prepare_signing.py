@@ -24,7 +24,9 @@ def prepare_signed_bundle(
 ) -> dict[str, object]:
     """プロファイルの Team ID・Wildcard/Explicit・App Groups に合わせて Info.plist と署名用 entitlements を生成する。"""
     prov_bytes = provision_path.read_bytes()
-    summary = summarize_provision(extract_plist_from_mobileprovision(prov_bytes))
+    raw_plist = extract_plist_from_mobileprovision(prov_bytes)
+    prov_ent = raw_plist.get("Entitlements") if isinstance(raw_plist.get("Entitlements"), dict) else {}
+    summary = summarize_provision(raw_plist)
     team = summary.team_id
     if not team:
         raise ValueError("プロファイルから TeamIdentifier を取得できませんでした")
@@ -44,7 +46,7 @@ def prepare_signed_bundle(
         data["CFBundleIdentifier"] = new_bid
         plist_path.write_bytes(plistlib.dumps(data, fmt=plistlib.FMT_XML))
 
-    def write_entitlements(out_path: Path, bid: str) -> None:
+    def write_entitlements(out_path: Path, bid: str, *, is_main_app: bool = False) -> None:
         ent: dict[str, object] = {
             "application-identifier": f"{team}.{bid}",
             "com.apple.developer.team-identifier": team,
@@ -54,13 +56,20 @@ def prepare_signed_bundle(
             ent["com.apple.security.application-groups"] = summary.app_groups
         if summary.profile_kind == "development":
             ent["get-task-allow"] = True
+        if is_main_app:
+            for opt_key in (
+                "com.apple.developer.usernotifications.time-sensitive",
+                "com.apple.developer.kernel.increased-memory-limit",
+            ):
+                if prov_ent.get(opt_key) is True:
+                    ent[opt_key] = True
         out_path.write_bytes(plistlib.dumps(ent, fmt=plistlib.FMT_XML))
 
     out_certs_dir.mkdir(parents=True, exist_ok=True)
     patch_info_plist(app_dir / "Info.plist", main_bid)
     shutil.copyfile(provision_path, app_dir / "embedded.mobileprovision")
     app_ent_path = out_certs_dir / "app.entitlements"
-    write_entitlements(app_ent_path, main_bid)
+    write_entitlements(app_ent_path, main_bid, is_main_app=True)
 
     plugins_dir = app_dir / "PlugIns"
     kept_extensions: list[str] = []
