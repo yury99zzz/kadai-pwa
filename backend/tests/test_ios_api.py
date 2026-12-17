@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import os
 from collections.abc import Iterator
+from pathlib import Path
 from datetime import date, datetime, timedelta, timezone
 
 import pytest
@@ -293,6 +295,14 @@ def test_ios_sync_widget_summary_and_syllabus_bundle_use_db_only(
         headers={**headers, "If-None-Match": f'"{etag}"'},
     )
     assert cached.status_code == 304
+
+    # Swift 側 Codable のデコード検証用に実レスポンスを保存する（DUMP_IOS_FIXTURES=1 のときだけ）
+    if os.environ.get("DUMP_IOS_FIXTURES") == "1":
+        fx = Path(__file__).resolve().parents[2] / "ios/Packages/KadaiCore/Tests/KadaiCoreTests/Fixtures"
+        fx.mkdir(parents=True, exist_ok=True)
+        (fx / "sync.json").write_text(sync_res.text, encoding="utf-8")
+        (fx / "widget_summary.json").write_text(w_res.text, encoding="utf-8")
+        (fx / "syllabus_bundle.json").write_text(b_res.text, encoding="utf-8")
 
     # 4) /api/ios/gbox-repo.json の鍵保護
     assert client.get("/api/ios/gbox-repo.json").status_code == 404
