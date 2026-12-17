@@ -86,10 +86,12 @@ final class AppModel: ObservableObject {
             switch e {
             case .unauthorized: handleUnauthorized()
             case .network: banner = "オフラインです（最後に取得した内容を表示しています）"
-            default: banner = "同期に失敗しました。あとでもう一度お試しください"
+            case .decoding:
+                banner = "同期に失敗しました（読み込み）: " + String(KadaiAPIError.lastDecodingDetail.prefix(500))
+            case .http(let code): banner = "同期に失敗しました（サーバー \(code)）"
             }
         } catch {
-            banner = "同期に失敗しました。あとでもう一度お試しください"
+            banner = "同期に失敗しました（保存）: " + String(String(describing: error).prefix(500))
         }
         reload()
     }

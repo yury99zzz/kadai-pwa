@@ -11,6 +11,9 @@ public enum KadaiAPIError: Error, Equatable {
 }
 
 extension KadaiAPIError {
+    /// 読み込みに失敗した時の詳しい理由（診断用。画面の案内に添える）。
+    public nonisolated(unsafe) static var lastDecodingDetail = ""
+
     /// 溜めた操作を再送してもずっと失敗する種類か（課題が消えた等）。捨てて先へ進んでよい。
     public var isPermanentRejection: Bool {
         if case .http(let code) = self {
@@ -69,7 +72,10 @@ public struct URLSessionKadaiAPI: KadaiAPI {
     }
 
     func decode<T: Decodable>(_ type: T.Type, from data: Data) throws -> T {
-        do { return try KadaiJSON.decoder.decode(type, from: data) } catch { throw KadaiAPIError.decoding }
+        do { return try KadaiJSON.decoder.decode(type, from: data) } catch {
+            KadaiAPIError.lastDecodingDetail = "\(type): \(error)"
+            throw KadaiAPIError.decoding
+        }
     }
 
     public func fetchSync(calendarStart: String?, calendarEnd: String?) async throws -> SyncResponse {
