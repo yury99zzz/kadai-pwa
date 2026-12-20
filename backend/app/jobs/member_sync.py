@@ -66,6 +66,8 @@ COURSES_SYNC_INTERVAL = timedelta(hours=1)
 BACKFILL_DAYS = 120
 # アプリを開いた時の取得は、同じ人について2分に1回まで
 ON_DEMAND_MIN_INTERVAL = timedelta(minutes=2)
+# 提出した直後の即時取得（force）の最短間隔。連打で Canvas に負荷をかけないための下限
+FORCE_MIN_INTERVAL = timedelta(seconds=10)
 # 締切のない課題の確認で、最後に見たコースID
 UNDATED_CURSOR = "undated_cursor"
 
@@ -569,10 +571,12 @@ async def sync_member_now(
     now: datetime | None = None,
     *,
     client_factory: ClientFactory = _default_client,
+    force: bool = False,
 ) -> MemberSyncResult | None:
     """本人がアプリを開いた時・引っ張って更新した時に、その人の分だけすぐ取る（2分に1回まで）。
 
     連携直後の初回取得にも使う。取らなかった時は None。
+    force=True は提出した直後用で、2分の間隔を短い間隔（FORCE_MIN_INTERVAL）に縮める。
     """
     settings = get_settings()
     if not settings.canvas_base_url or not is_available(settings.canvas_token_key):
@@ -584,7 +588,8 @@ async def sync_member_now(
             link = db.get(CanvasLink, user_id)
             if link is None or not _usable(link, now):
                 return None
-            if link.last_sync_at is not None and now - link.last_sync_at < ON_DEMAND_MIN_INTERVAL:
+            min_interval = FORCE_MIN_INTERVAL if force else ON_DEMAND_MIN_INTERVAL
+            if link.last_sync_at is not None and now - link.last_sync_at < min_interval:
                 return None
             out = MemberSyncResult()
             await sync_link_full(db, link, now, settings, client_factory, out)

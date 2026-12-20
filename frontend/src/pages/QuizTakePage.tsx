@@ -360,6 +360,8 @@ export default function QuizTakePage() {
     }
     clearDraft(localStorage, tk.qid)
     await c.finish(psidRef.current).catch(() => undefined) // 確定に失敗しても答えは提出済み
+    // 一覧の「提出済み」をすぐ反映するため、結果の採点待ちと並行して自分の分の取得を依頼する
+    void api.canvasRefresh(true).catch(() => undefined)
     await showResult(c, psidRef.current)
   }
 

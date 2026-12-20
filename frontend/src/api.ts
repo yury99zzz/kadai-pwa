@@ -798,8 +798,9 @@ export const api = {
     request<CanvasLink>('/api/me/canvas', { method: 'PATCH', body: JSON.stringify({ auto_extend: autoExtend }) }),
   deleteCanvasLink: () => request<void>('/api/me/canvas', { method: 'DELETE' }),
   // 開いた時・更新した時に自分の分をすぐ取る（サーバー側で2分に1回まで）
-  canvasRefresh: () =>
-    request<{ refreshed: boolean }>('/api/me/canvas/refresh', { method: 'POST' }),
+  // force=true は提出した直後用（間隔を10秒に縮めて、提出済みをすぐ反映する）
+  canvasRefresh: (force = false) =>
+    request<{ refreshed: boolean }>(`/api/me/canvas/refresh${force ? '?force=true' : ''}`, { method: 'POST' }),
 
   adminStatus: () => request<AdminStatus>('/api/admin/status'),
   adminAcademicDays: () => request<AcademicDay[]>('/api/admin/academic-days'),

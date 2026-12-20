@@ -536,3 +536,19 @@ def test_開いた時の取得は2分に1回まで(db: Session, session_factory:
     assert now_sync(NOW + timedelta(minutes=2)) is not None
     # 連携していない人は何もしない
     assert asyncio.run(sync_member_now(session_factory, base["b"], NOW, client_factory=canvas.factory)) is None
+
+
+def test_提出直後の取得は10秒に縮まる(db: Session, session_factory: sessionmaker, canvas: FakeCanvas, base: dict) -> None:
+    uid = base["a"]
+    link(db, uid, "tok-a")
+    canvas.courses["tok-a"] = [raw_course(X, 3)]
+
+    def now_sync(t: datetime, force: bool):  # noqa: ANN202
+        return asyncio.run(
+            sync_member_now(session_factory, uid, t, client_factory=canvas.factory, force=force)
+        )
+
+    assert now_sync(NOW, False) is not None
+    assert now_sync(NOW + timedelta(seconds=5), True) is None
+    assert now_sync(NOW + timedelta(seconds=30), False) is None
+    assert now_sync(NOW + timedelta(seconds=30), True) is not None
