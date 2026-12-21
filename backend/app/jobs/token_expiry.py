@@ -208,6 +208,10 @@ async def refresh_admin_expiry(
     ok, expires_at = await read_expiry(client)
     if not ok:
         return
+    # 延長まで Canvas に聞き終えてから、まとめて書く（書き込みの錠を持ったまま待たない）
+    result, new_expires = None, None
+    if settings.token_auto_extend_enabled:
+        result, new_expires = await extend_expiry(client, expires_at, now, settings.token_extend_before_days)
     new_value = expires_at.isoformat() if expires_at else NO_EXPIRY
     if state.get_value(db, ADMIN_TOKEN_EXPIRES_AT) != new_value:
         # .env のトークンを差し替えた（期限が変わった）ので、知らせた段階をやり直す
@@ -216,9 +220,6 @@ async def refresh_admin_expiry(
     state.set_value(db, ADMIN_TOKEN_EXPIRES_AT, new_value)
     state.set_dt(db, ADMIN_EXPIRY_CHECKED_AT, now)
 
-    if not settings.token_auto_extend_enabled:
-        return
-    result, new_expires = await extend_expiry(client, expires_at, now, settings.token_extend_before_days)
     if result == EXTENDED and new_expires is not None:
         state.set_value(db, ADMIN_TOKEN_EXPIRES_AT, new_expires.isoformat())
         state.set_value(db, ADMIN_EXPIRY_STAGE, None)

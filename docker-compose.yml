@@ -29,7 +29,8 @@ services:
 
   # iOS アプリ向け APNs ブリッジ（内蔵証明書で APNs へ中継。外部ポートは開けない）
   bark:
-    image: finab/bark-server:latest
+    # 版を固定する（知らないうちに中身が替わらないように）。上げる時は手で書き替えて確かめる
+    image: finab/bark-server:v2.4.1
     restart: unless-stopped
     volumes:
       - bark_data:/data

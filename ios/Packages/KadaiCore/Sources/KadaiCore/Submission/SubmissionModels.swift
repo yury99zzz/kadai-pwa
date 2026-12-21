@@ -119,6 +119,24 @@ public struct PendingAssignmentSummary: Codable, Sendable, Equatable, Identifiab
         SubmissionNaming.parseSubmission(courseName: courseName, title: title, type: type)
     }
 
+    public func isOverdue(now: Date) -> Bool {
+        guard let dueAt else { return false }
+        return dueAt <= now
+    }
+
+    /// 共有からの提出で並べる順：これからの締切が近い順 → 締切なし → 締切を過ぎたもの（最近のものから）
+    public static func orderedForShare(_ items: [PendingAssignmentSummary], now: Date) -> [PendingAssignmentSummary] {
+        func rank(_ a: PendingAssignmentSummary) -> Int {
+            a.dueAt == nil ? 1 : (a.isOverdue(now: now) ? 2 : 0)
+        }
+        return items.sorted { a, b in
+            let (ra, rb) = (rank(a), rank(b))
+            if ra != rb { return ra < rb }
+            guard let da = a.dueAt, let db = b.dueAt, da != db else { return a.id < b.id }
+            return ra == 2 ? da > db : da < db
+        }
+    }
+
     public init(
         id: String,
         courseId: Int,

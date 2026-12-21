@@ -1,0 +1,54 @@
+name: Test
+
+# PWA とサーバーのテスト。push のたびに、別の環境（Linux）でも通ることを確かめる。
+# iOS は ios-build.yml（macOS）で行う
+on:
+  push:
+    paths-ignore:
+      - "ios/**"
+      - "docs/**"
+      - "**/*.md"
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements*.txt
+      - run: pip install -r requirements-dev.txt
+      - run: python -m pytest -q
+
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      # 型とテストが通ってもビルドで落ちることがある（Service Worker・PDF の文字データ）
+      - run: npx vite build

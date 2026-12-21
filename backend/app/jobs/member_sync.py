@@ -49,11 +49,11 @@ from .sync import (
     ADMIN_SOURCE,
     PLANNER_DAYS_BACK,
     SyncResult,
-    _needs_detail,
     admin_user_id,
     apply_planner_items,
     apply_submissions,
-    fetch_details,
+    collect_details,
+    store_details,
     user_source,
 )
 
@@ -204,11 +204,20 @@ async def _apply_with_details(
     source: str,
     user_id: int | None,
     scope: set[int] | None = None,
-    new_course_ids: set[int] | None = None,
+    courses: Callable[[], set[int]] | None = None,
     no_new_notice: bool = False,
     detect_lost: bool = True,
     emit_feedback: bool = True,
 ) -> SyncResult:
+    """詳細を集めてから、課題・詳細・提出状況を DB に反映する。
+
+    courses は、集め終わった後に受講コースを書いて、初めて登録したコースのIDを返す関数。
+    """
+    new_course_ids: set[int] | None = None
+    # Canvas への問い合わせを全部済ませてから書く（書き込みの錠を持ったまま待たない）
+    plan = await collect_details(db, client, items)
+    if courses is not None:
+        new_course_ids = courses()
     result = apply_planner_items(
         db,
         items,
@@ -221,13 +230,7 @@ async def _apply_with_details(
         owner_user_id=user_id,
         emit_feedback=emit_feedback,
     )
-    # 説明文がまだない課題だけ詳細を取る（運用者側で取れていれば取らない）
-    targets = set(result.created)
-    for item in items:
-        row = db.get(Assignment, item.assignment_id)
-        if row is not None and _needs_detail(row, item):
-            targets.add(item.assignment_id)
-    await fetch_details(db, client, items, targets, result)
+    store_details(db, plan, result)
     if user_id is not None:
         apply_submissions(db, user_id, items, now, result)
     return result
@@ -376,21 +379,28 @@ async def sync_link_full(
     async with client_factory(settings.canvas_base_url_clean, token) as client:
         try:
             added: set[int] = set()
-            created: list[int] = []
+            course_list = None
             if (
                 initial
                 or link.courses_synced_at is None
                 or now - link.courses_synced_at >= COURSES_SYNC_INTERVAL
             ):
-                added, created = upsert_member_courses(db, link, await client.fetch_courses(), now)
+                course_list = await client.fetch_courses()
+
+            def store_courses() -> set[int]:
+                nonlocal added
+                if course_list is None:
+                    return set()
+                added, created = upsert_member_courses(db, link, course_list, now)
                 link.courses_synced_at = now
+                return set(created)
 
             items = await client.fetch_planner_items(
                 days_back=BACKFILL_DAYS if backfill else PLANNER_DAYS_BACK
             )
             result = await _apply_with_details(
                 db, client, items, now, source=user_source(link.user_id),
-                user_id=link.user_id, new_course_ids=set(created),
+                user_id=link.user_id, courses=store_courses,
                 # 連携直後の初回取得・さかのぼりで見つかった課題は新着にしない
                 no_new_notice=initial or backfill,
                 # さかのぼった範囲は、普段の範囲より広い。「返ってこなくなった」判定は普段の範囲でだけ行う
@@ -407,14 +417,6 @@ async def sync_link_full(
     if user is not None and added:
         auto_select_for_user(db, user, current_quarter_from_db(db, now), only=added)
 
-    # トークンの期限を1日1回読み直し、残りが少なければ延ばす（通常取得と同じクライアントは閉じたので、開き直す）
-    if link_needs_check(link, now):
-        async with client_factory(settings.canvas_base_url_clean, token) as client:
-            known, expires_at = await read_expiry(client)
-            if known:
-                set_link_expiry(link, expires_at, now)
-                await extend_link_expiry(client, link, now, settings)
-
     record_success(link)
     link.last_sync_at = now
     link.next_sync_at = now + timedelta(seconds=settings.member_sync_interval_sec)
@@ -424,6 +426,16 @@ async def sync_link_full(
         link.backfilled_at = now
         logger.info("過去の課題の提出状況をさかのぼって反映した: user_id=%s 取得%d件", link.user_id, result.fetched)
     out.results.append(result)
+    # 取得の結果を確定してから、トークンの期限を確かめる（書き込みの錠を持ったまま Canvas を待たない）
+    db.commit()
+
+    # トークンの期限を1日1回読み直し、残りが少なければ延ばす（通常取得と同じクライアントは閉じたので、開き直す）
+    if link_needs_check(link, now):
+        async with client_factory(settings.canvas_base_url_clean, token) as client:
+            known, expires_at = await read_expiry(client)
+            if known:
+                set_link_expiry(link, expires_at, now)
+                await extend_link_expiry(client, link, now, settings)
 
 
 async def _check_undated_course(
@@ -513,6 +525,7 @@ async def check_undated(
         last = state.get_int(db, UNDATED_CURSOR, 0)
         course_id = next((c for c in course_ids if c > last), course_ids[0])
         state.set_value(db, UNDATED_CURSOR, str(course_id))
+        db.commit()
         course_ids = [course_id]
     for course_id in course_ids:
         await _check_undated_course(

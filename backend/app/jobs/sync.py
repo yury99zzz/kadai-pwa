@@ -433,8 +433,11 @@ def admin_user_id(db: Session) -> int | None:
     ).scalar_one_or_none()
 
 
-def _needs_detail(row: Assignment, item: PlannerItem) -> bool:
-    """説明文を取り直すか。新規と、Canvas 側の更新日時が変わった時だけ取る。"""
+def _needs_detail(row: Any, item: PlannerItem) -> bool:
+    """説明文を取り直すか。新規と、Canvas 側の更新日時が変わった時だけ取る。
+
+    row は apply_planner_items で書き換える前の値（書いた後だと、更新日時がいつも同じになる）。
+    """
     if row.description is None and row.form_urls is None:
         return True
     if row.submission_types is None:
@@ -455,27 +458,46 @@ def quiz_kind_of(item_type: str, detail: dict) -> str:
     return "none"
 
 
-async def fetch_details(
-    db: Session,
-    client: CanvasClient,
-    items: list[PlannerItem],
-    targets: set[str],
-    result: SyncResult,
-) -> None:
-    """指定された課題の詳細（説明文・unlock_at・フォームURL・提出方法）を1件ずつ取る。
+@dataclass
+class DetailPlan:
+    """詳細（説明文・unlock_at・フォームURL・提出方法）を取った結果。DB にはまだ書いていない。"""
 
-    1件の失敗で取得全体を止めない。次の回でまた試す。
-    1回に取るのは MAX_DETAILS_PER_SYNC 件まで（新しい課題を先に）。一度に何十件も取ると、その間
-    DB の書き込みの錠を持ち続け、画面の操作が待たされて失敗するため。残りは次の回に取る。
+    details: dict[str, dict] = field(default_factory=dict)
+    # 1回の上限で取り残した課題の、今 DB にある更新日時。次の回でまた「更新された」と分かるように残す
+    left_over: dict[str, datetime | None] = field(default_factory=dict)
+
+
+async def collect_details(db: Session, client: CanvasClient, items: list[PlannerItem]) -> DetailPlan:
+    """新しい課題と、Canvas 側で更新された課題の詳細を1件ずつ取る。DB は読むだけで、書かない。
+
+    書き込みを始めてから Canvas の返事を待つと、その間 DB の書き込みの錠を持ち続け、画面の操作が
+    待たされて失敗する。先に全部集めてから、呼び出し側が短くまとめて書く。
+    1件の失敗で取得全体を止めない。1回に取るのは MAX_DETAILS_PER_SYNC 件まで（新しい課題を先に）。
     """
-    by_id = {i.assignment_id: i for i in items}
-    created = set(result.created)
-    ordered = sorted(targets, key=lambda a: (a not in created, a))[:MAX_DETAILS_PER_SYNC]
-    for assignment_id in ordered:
-        item = by_id.get(assignment_id)
-        row = db.get(Assignment, assignment_id)
-        if item is None or row is None:
-            continue
+    known = {
+        r.id: r
+        for r in db.execute(
+            select(
+                Assignment.id,
+                Assignment.description,
+                Assignment.form_urls,
+                Assignment.submission_types,
+                Assignment.quiz_kind,
+                Assignment.canvas_updated_at,
+            ).where(Assignment.id.in_([i.assignment_id for i in items]))
+        )
+    }
+    targets = {
+        i.assignment_id: i
+        for i in items
+        if i.assignment_id not in known or _needs_detail(known[i.assignment_id], i)
+    }
+    ordered = sorted(targets, key=lambda a: (a in known, a))
+    plan = DetailPlan(
+        left_over={a: known[a].canvas_updated_at for a in ordered[MAX_DETAILS_PER_SYNC:] if a in known}
+    )
+    for assignment_id in ordered[:MAX_DETAILS_PER_SYNC]:
+        item = targets[assignment_id]
         try:
             if item.type == "quiz":
                 detail = await client.fetch_quiz_detail(item.course_id, item.canvas_id)
@@ -486,17 +508,31 @@ async def fetch_details(
         except CanvasError as e:
             logger.warning("詳細の取得に失敗（次の回で再試行）: %s: %s", assignment_id, e)
             continue
+        plan.details[assignment_id] = detail
+    return plan
 
+
+def store_details(db: Session, plan: DetailPlan, result: SyncResult) -> None:
+    """collect_details で取った詳細を課題に書く。apply_planner_items の後に呼ぶ。"""
+    for assignment_id, detail in plan.details.items():
+        row = db.get(Assignment, assignment_id)
+        if row is None:
+            continue
         description = detail.get("description")
         row.description = description
         row.form_urls = json.dumps(extract_form_urls(description), ensure_ascii=False)
         row.unlock_at = parse_dt(detail.get("unlock_at"))
         types = detail.get("submission_types")
-        if item.type == "quiz":
+        if row.type == "quiz":
             types = ["online_quiz"]
         row.submission_types = json.dumps(types if isinstance(types, list) else [])
-        row.quiz_kind = quiz_kind_of(item.type, detail)
+        row.quiz_kind = quiz_kind_of(row.type, detail)
         result.detail_fetched.append(assignment_id)
+    for assignment_id, updated_at in plan.left_over.items():
+        row = db.get(Assignment, assignment_id)
+        if row is not None:
+            row.canvas_updated_at = updated_at
+    db.flush()
 
 
 async def sync_once(
@@ -506,45 +542,39 @@ async def sync_once(
     *,
     sync_courses: bool | None = None,
 ) -> SyncResult:
-    """1回分の取得。例外は呼び出し側（run_sync_job）で扱う。"""
+    """1回分の取得。例外は呼び出し側（run_sync_job）で扱う。
+
+    前半で Canvas から全部集め、後半で DB に書く（書いている間は Canvas を待たない）。
+    """
     now = now or datetime.now(timezone.utc)
 
     # コース一覧は1時間ごと
-    new_course_ids: set[int] = set()
-    classified: list[int] = []
     if sync_courses is None:
         last = state.get_dt(db, state.LAST_COURSES_SYNC_AT)
         sync_courses = last is None or (now - last) >= timedelta(hours=1)
-    if sync_courses:
-        new_course_ids = set(
-            upsert_courses(db, await client.fetch_courses(), now, classified=classified)
-        )
+    courses = await client.fetch_courses() if sync_courses else None
+    items = await client.fetch_planner_items(days_back=PLANNER_DAYS_BACK)
+    plan = await collect_details(db, client, items)
+
+    # ここから先は書くだけ
+    new_course_ids: set[int] = set()
+    classified: list[int] = []
+    if courses is not None:
+        new_course_ids = set(upsert_courses(db, courses, now, classified=classified))
         state.set_dt(db, state.LAST_COURSES_SYNC_AT, now)
         logger.info("コース一覧を更新（新規 %d 件）", len(new_course_ids))
 
-    items = await client.fetch_planner_items(days_back=PLANNER_DAYS_BACK)
     # コース一覧で新しく作ったコースも「初回取得」として扱う
     admin_id = admin_user_id(db)
     result = apply_planner_items(
         db, items, now, new_course_ids=new_course_ids, owner_user_id=admin_id
     )
 
-    # 新規と、Canvas 側で更新されたものだけ詳細を取る
-    targets = set(result.created)
-    for item in items:
-        row = db.get(Assignment, item.assignment_id)
-        if row is not None and _needs_detail(row, item):
-            targets.add(item.assignment_id)
-    await fetch_details(db, client, items, targets, result)
+    store_details(db, plan, result)
 
     # 運用者自身の提出状況を、運用者の提出済みに反映する
     if admin_id is not None:
         apply_submissions(db, admin_id, items, now, result)
-
-    # 運用者のトークンの期限を1日1回読み直す（切れる前に知らせるため）
-    from .token_expiry import refresh_admin_expiry
-
-    await refresh_admin_expiry(db, client, now)
 
     # Q の切り替わり・新しく分かったコースに自動でチェックを入れる
     run_auto_selection(db, now, changed_course_ids=set(result.new_courses) | set(classified))
@@ -593,4 +623,15 @@ async def run_sync_job(session_factory: Any, now: datetime | None = None) -> Syn
             state.record_success(db, now, settings.sync_interval_sec)
             db.commit()
             logger.info("取得完了: %s", result.summary())
+
+            # 運用者のトークンの期限を1日1回読み直す（切れる前に知らせるため）。
+            # 取得の結果を確定した後に行い、ここでの失敗は取得の失敗に数えない
+            from .token_expiry import refresh_admin_expiry
+
+            try:
+                await refresh_admin_expiry(db, client, now)
+                db.commit()
+            except CanvasError as e:
+                db.rollback()
+                logger.warning("運用者のトークンの期限の確認に失敗: %s", e)
             return result

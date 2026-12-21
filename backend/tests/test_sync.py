@@ -5,13 +5,15 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy.orm import Session
 
 from app.canvas.client import PlannerItem
-from app.jobs.sync import apply_planner_items, upsert_courses
-from app.models import Assignment, Course
+from app.db import create_db_engine
+from app.jobs.sync import apply_planner_items, sync_once, upsert_courses
+from app.models import Assignment, Base, Course
 
 NOW = datetime(2026, 9, 28, 12, 0, tzinfo=timezone.utc)
 COURSE_ID = 108166
@@ -200,3 +202,70 @@ def test_コース一覧の反映(db: Session) -> None:
     assert course.name == "測量学(3Q) 改"
     # 一覧から消えたコースは非アクティブにする
     assert db.get(Course, 2).is_active is False
+
+
+class FakeClient:
+    """Canvas の代わり。詳細を聞かれるたびに on_detail を呼ぶ。"""
+
+    def __init__(self, items: list[PlannerItem], on_detail=None) -> None:  # noqa: ANN001
+        self.items = items
+        self.on_detail = on_detail
+        self.asked: list[int] = []
+
+    async def fetch_courses(self) -> list[dict]:
+        return [{"id": COURSE_ID, "name": "構造力学", "course_code": "X"}]
+
+    async def fetch_planner_items(self, **_k: object) -> list[PlannerItem]:
+        return self.items
+
+    async def fetch_assignment_detail(self, _c: int, n: int) -> dict:
+        self.asked.append(n)
+        if self.on_detail:
+            self.on_detail()
+        return {"description": f"説明{len(self.asked)}", "unlock_at": None, "submission_types": ["online_upload"]}
+
+
+def test_Canvasを待っている間はDBの書き込みの錠を持たない(tmp_path) -> None:  # noqa: ANN001
+    """取得の途中でも、画面の操作（別の接続の書き込み）が待たされずに通る。"""
+    engine = create_db_engine(f"sqlite:///{(tmp_path / 'lock.db').as_posix()}")
+    Base.metadata.create_all(engine)
+    wrote: list[bool] = []
+
+    def write_from_screen() -> None:
+        with engine.connect() as other:
+            other.exec_driver_sql("PRAGMA busy_timeout=0")  # 錠があればすぐ失敗する
+            other.exec_driver_sql("INSERT INTO sync_state(key, value, updated_at) VALUES (?, 'x', '2026-01-01')", (f"k{len(wrote)}",))
+            other.commit()
+        wrote.append(True)
+
+    with Session(engine, autoflush=False) as db:
+        asyncio.run(sync_once(db, FakeClient([item(1), item(2)], write_from_screen), NOW))  # type: ignore[arg-type]
+        db.commit()
+        assert len(wrote) == 2
+        assert db.get(Assignment, "assignment:2").description is not None
+    engine.dispose()
+
+
+def test_Canvas側で更新された課題は詳細を取り直し_変わらなければ取らない(db: Session) -> None:
+    def run(updated_at: datetime, now: datetime) -> list[int]:
+        c = FakeClient([item(1, updated_at=updated_at)])
+        asyncio.run(sync_once(db, c, now, sync_courses=False))  # type: ignore[arg-type]
+        return c.asked
+
+    assert run(NOW, NOW) == [1]
+    assert run(NOW, NOW + timedelta(minutes=1)) == []
+    assert run(NOW + timedelta(hours=1), NOW + timedelta(hours=1)) == [1]
+    assert run(NOW + timedelta(hours=1), NOW + timedelta(hours=2)) == []
+
+
+def test_一度に取りきれなかった更新は次の回に取る(db: Session) -> None:
+    items = [item(n) for n in range(1, 13)]
+    for k in range(2):
+        asyncio.run(sync_once(db, FakeClient(items), NOW + timedelta(minutes=k), sync_courses=False))  # type: ignore[arg-type]
+    later = [item(n, updated_at=NOW + timedelta(hours=1)) for n in range(1, 13)]
+    asked: list[int] = []
+    for k in range(3):
+        c = FakeClient(later)
+        asyncio.run(sync_once(db, c, NOW + timedelta(hours=1, minutes=k), sync_courses=False))  # type: ignore[arg-type]
+        asked.append(len(c.asked))
+    assert asked == [10, 2, 0]

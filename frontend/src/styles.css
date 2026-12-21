@@ -795,6 +795,49 @@ details.fold > summary {
   margin: 16px 0 4px;
 }
 
+/* 登録した直後の「はじめの設定」 */
+.setup-steps {
+  list-style: none;
+  margin: 8px 0 12px;
+  padding: 0;
+}
+
+.setup-steps a {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 6px 0;
+  color: var(--text);
+  text-decoration: none;
+}
+
+.setup-mark {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  font-size: 13px;
+}
+
+.setup-steps a.next .setup-mark {
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.setup-done {
+  display: inline-block;
+}
+
+.setup-note {
+  display: block;
+  font-size: 13px;
+}
+
 /* 通知がオフの人に、課題の一覧の上で出す案内（閉じるまで場所を取って出す） */
 .notify-card {
   display: flex;

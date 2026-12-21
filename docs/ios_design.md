@@ -329,7 +329,7 @@ public final class SharedStorage: Sendable {
 **`docker-compose.yml` への追加仕様**：
 ```yaml
   bark:
-    image: finab/bark-server:latest
+    image: finab/bark-server:v2.4.1  # 版を固定（2026-12-22）
     restart: unless-stopped
     volumes:
       - bark_data:/data
@@ -847,6 +847,8 @@ iOS の「写真」アプリや外部スキャナアプリ、「ファイル」�
 ### Step I-4：ネイティブ提出 PDF スタジオ ＆ `KadaiShareExtension`
 - **実装範囲**：`VisionKit` 書類スキャナ、`PhotosPicker` 無加工 EXIF 正規化＆16.7MP 上限リサイズ、ページ並べ替え、学生番号下5桁ローカル管理、`PDFView` 実物プレビュー、直接優先提出、ロック中課題の予約提出＆キャンセル、写真/ファイルアプリの共有シートから直接提出できる `KadaiShareExtension`。
 - **完了条件**：実機で書類スキャンおよび写真選択から正しい全角半角ファイル名の PDF が生成され、直接提出・予約提出・Share Extension 提出が動作すること。
+
+> **途中の版での見せ方（2026-12-22）**：まだ作っていない機能を、できているように見せない。試作データのホーム画面ウィジェットは束から外す（I-8 で本物を入れる）。カレンダーのタブとお知らせは、I-6 までは Web 版を開くボタンにする。「実機プロトタイプ検証」は DEBUG ビルドだけに出す。共有からの提出では、これからの締切が近い課題を最初に選び、過ぎた課題には「締切後」と出して確認文でも知らせる。
 
 ### Step I-5：授業資料・解答表示版・バックアップ・教科書 `PDFKit` ビューア ＆ シラバス FTS5
 - **実装範囲**：授業タブ、コース選択画面、シラバス 2,400 科目オフライン検索画面、資料一覧（通常 / 解答表示版 / バックアップ自動切替＋オフラインキャッシュ保存）、`NativePdfViewer`（目次・検索・ページジャンプ・QuickLook 連携）、基礎英語教科書の `/PageLabels` 連動ハーフモーダル＋`AVSpeechSynthesizer` 英単語発音再生。

@@ -71,6 +71,15 @@ async def convert_to_pdf(src: Path, dest: Path) -> None:
         logger.warning("答えの位置の合わせ直しに失敗（最初の変換結果を使う）", exc_info=True)
 
 
+def _convert_env(home: str) -> dict[str, str]:
+    """変換の道具に渡す環境変数。動くのに要るものだけにする。
+
+    先生のファイルを開く別のプログラムなので、トークンや鍵（.env の中身）は渡さない。
+    """
+    keep = ("PATH", "LANG", "LC_ALL", "LC_CTYPE", "TZ", "TMPDIR", "TEMP", "TMP", "SYSTEMROOT", "FONTCONFIG_PATH")
+    return {**{k: os.environ[k] for k in keep if k in os.environ}, "HOME": home}
+
+
 async def _soffice_convert(src: Path, dest: Path) -> None:
     soffice = shutil.which("soffice") or shutil.which("libreoffice")
     if soffice is None:
@@ -94,7 +103,7 @@ async def _soffice_convert(src: Path, dest: Path) -> None:
                 str(src),
                 stdout=asyncio.subprocess.DEVNULL,
                 stderr=asyncio.subprocess.PIPE,
-                env={**os.environ, "HOME": tmp},
+                env=_convert_env(tmp),
             )
             try:
                 _, err = await asyncio.wait_for(proc.communicate(), CONVERT_TIMEOUT_SEC)

@@ -34,10 +34,21 @@ struct AssignmentListView: View {
 
                 if sections.upcoming.isEmpty && sections.overdue.isEmpty && sections.past.isEmpty {
                     Section {
-                        ContentUnavailableView(
-                            tab == .pending ? "未提出の課題はありません" : "課題はありません",
-                            systemImage: "checkmark.circle"
-                        )
+                        Group {
+                            // 一度も取得できていない間は「ありません」と言い切らない
+                            if model.lastSyncedAt == nil {
+                                ContentUnavailableView(
+                                    model.isSyncing ? "課題を取得しています…" : "まだ課題を取得していません",
+                                    systemImage: "arrow.triangle.2.circlepath",
+                                    description: Text(model.isSyncing ? "" : "下に引っ張ると、もう一度取得します。")
+                                )
+                            } else {
+                                ContentUnavailableView(
+                                    tab == .pending ? "未提出の課題はありません" : "課題はありません",
+                                    systemImage: "checkmark.circle"
+                                )
+                            }
+                        }
                         .listRowBackground(Color.clear)
                     }
                 } else {

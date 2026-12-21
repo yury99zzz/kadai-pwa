@@ -372,12 +372,12 @@ def test_詳細は1回に10件まで_新しい課題を先に(db: Session) -> No
     """一度に何十件も詳細を取って DB の書き込みの錠を長く持たない。"""
     import asyncio
 
-    from app.jobs.sync import SyncResult, fetch_details
+    from app.jobs.sync import collect_details
 
     db.add(Course(id=1, name="c", first_synced_at=NOW))
     db.flush()
     items = [item(n) for n in range(1, 16)]
-    for it in items:
+    for it in items[:13]:  # 14・15 はまだ DB にない（新しい課題）
         db.add(Assignment(id=it.assignment_id, course_id=1, type="assignment", title="t", first_seen_at=NOW))
     db.flush()
 
@@ -388,7 +388,7 @@ def test_詳細は1回に10件まで_新しい課題を先に(db: Session) -> No
             fetched.append(n)
             return {"description": "", "unlock_at": None, "submission_types": ["online_upload"]}
 
-    result = SyncResult(created=["assignment:15", "assignment:14"])
-    asyncio.run(fetch_details(db, C(), items, {i.assignment_id for i in items}, result))  # type: ignore[arg-type]
+    asyncio.run(collect_details(db, C(), items))  # type: ignore[arg-type]
+    assert not db.new and not db.dirty  # 集めている間は何も書かない
     assert len(fetched) == 10
     assert fetched[:2] == [14, 15]  # 新しい課題が先

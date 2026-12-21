@@ -12,7 +12,7 @@ struct RootView: View {
                     AssignmentListView()
                         .tabItem { Label("課題", systemImage: "checklist") }
                         .tag(0)
-                    PlaceholderTab(title: "カレンダー", note: "週表示・月表示・時間割は Step I-6 で入ります。")
+                    CalendarWebTab()
                         .tabItem { Label("カレンダー", systemImage: "calendar") }
                         .tag(1)
                     MaterialsRootView()
@@ -79,23 +79,35 @@ struct MenuView: View {
                     Label("設定", systemImage: "gearshape")
                 }
             }
-            Section("これから") {
-                Label("大学からのお知らせ（Step I-6）", systemImage: "megaphone").foregroundStyle(.secondary)
-                Label("せーので席決め（Step I-8）", systemImage: "chair").foregroundStyle(.secondary)
+            if let base = model.services.session.serverURL {
+                Section("Web 版で開く") {
+                    Link(destination: base.appendingPathComponent("notices")) {
+                        Label("大学からのお知らせ", systemImage: "megaphone")
+                    }
+                }
             }
         }
         .navigationTitle("メニュー")
     }
 }
 
-struct PlaceholderTab: View {
-    let title: String
-    let note: String
+/// カレンダーはまだアプリに入っていないので、Web 版を開く
+struct CalendarWebTab: View {
+    @EnvironmentObject private var model: AppModel
 
     var body: some View {
         NavigationStack {
-            ContentUnavailableView(title, systemImage: "hammer", description: Text(note))
-                .navigationTitle(title)
+            ContentUnavailableView {
+                Label("カレンダーは Web 版で見られます", systemImage: "calendar")
+            } description: {
+                Text("時間割・休講・予定は、課題リマインダーの Web 版にあります。")
+            } actions: {
+                if let url = model.services.session.serverURL?.appendingPathComponent("calendar") {
+                    Link("Web 版のカレンダーを開く", destination: url)
+                        .buttonStyle(.borderedProminent)
+                }
+            }
+            .navigationTitle("カレンダー")
         }
     }
 }

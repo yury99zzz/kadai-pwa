@@ -209,4 +209,17 @@ final class SubmissionAPITests: XCTestCase {
             XCTAssertEqual(err.errorDescription, "予約は同時に5件までです")
         }
     }
+
+    func testShareOrderPutsUpcomingFirstAndOverdueLast() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        func make(_ id: String, _ hours: Double?) -> PendingAssignmentSummary {
+            PendingAssignmentSummary(
+                id: id, courseId: 1, courseName: "構造力学", type: "assignment", title: id,
+                dueAt: hours.map { now.addingTimeInterval($0 * 3600) }
+            )
+        }
+        let items = [make("old", -500), make("recent", -2), make("none", nil), make("far", 90), make("near", 3)]
+        let ordered = PendingAssignmentSummary.orderedForShare(items, now: now).map(\.id)
+        XCTAssertEqual(ordered, ["near", "far", "none", "recent", "old"])
+    }
 }

@@ -615,6 +615,21 @@ def test_公開直後で締切が近い課題は1件にまとめて1回だけ書
     assert url == "/a/assignment:8"
 
 
+def test_締切を過ぎて見つかった課題は本文の後ろに置く() -> None:
+    from app.jobs.notify import Candidate
+
+    now = jst(2026, 10, 20, 11, 11)
+    past, soon = jst(2026, 10, 1, 23, 59), jst(2026, 10, 21, 9, 0)
+    _, body, _ = compose_message(
+        [
+            Candidate(1, "assignment:1", "new", None, "過ぎた課題", "測量学", past),
+            Candidate(1, "assignment:2", "24h", soon, "これからの課題", "測量学", soon),
+        ],
+        now,
+    )
+    assert body.index("これからの課題") < body.index("過ぎた課題")
+
+
 def test_複数の課題でも同じ課題は1件として数える() -> None:
     from app.jobs.notify import Candidate
 

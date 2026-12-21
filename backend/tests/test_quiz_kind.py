@@ -9,7 +9,7 @@ import pytest
 from sqlalchemy.orm import Session
 
 from app.canvas.client import PlannerItem
-from app.jobs.sync import SyncResult, _needs_detail, fetch_details, quiz_kind_of
+from app.jobs.sync import SyncResult, _needs_detail, collect_details, quiz_kind_of, store_details
 from app.models import Assignment, Course
 
 NOW = datetime(2026, 11, 26, 12, 0, tzinfo=timezone.utc)
@@ -53,7 +53,8 @@ def test_詳細を取ると種類が入る(db: Session) -> None:
         async def fetch_quiz_detail(self, _c: int, n: int) -> dict:
             return {"description": "", "unlock_at": None}
 
-    asyncio.run(fetch_details(db, C(), items, {i.assignment_id for i in items}, SyncResult()))  # type: ignore[arg-type]
+    store_details(db, asyncio.run(collect_details(db, C(), items)), SyncResult())  # type: ignore[arg-type]
+    db.flush()
     kinds = {a.id: a.quiz_kind for a in db.query(Assignment).all()}
     assert kinds == {"assignment:1": "new", "assignment:2": "none", "quiz:3": "classic"}
 

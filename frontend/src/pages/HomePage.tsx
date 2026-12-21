@@ -5,6 +5,7 @@ import { api, type Assignment } from './../api'
 import { readCache, writeCache } from './../cache'
 import Icon from './../Icon'
 import NotifyCard from './../NotifyCard'
+import SetupCard, { inSetup } from './../SetupCard'
 import { dueParts, remainingText, urgency } from './../time'
 import { Empty, LoadError, Loading, PageHeader } from './../ui'
 import TodayCard from './TodayCard'
@@ -70,6 +71,8 @@ export default function HomePage({ pushOff, onPushEnabled }: { pushOff: boolean;
   )
   const [error, setError] = useState<string | null>(null)
   const [refreshing, setRefreshing] = useState(false)
+  // 登録した直後の人には、通知の案内の代わりに「はじめの設定」を出す
+  const [setup, setSetup] = useState(inSetup)
   // 「締切を過ぎた未提出」を開いているか。詳細から戻った時も同じ状態にする
   const [overdueOpen, setOverdueOpenState] = useState(() => {
     try {
@@ -266,7 +269,11 @@ export default function HomePage({ pushOff, onPushEnabled }: { pushOff: boolean;
         }
       />
 
-      {pushOff && <NotifyCard onEnabled={onPushEnabled} />}
+      {setup ? (
+        <SetupCard onClose={() => setSetup(false)} />
+      ) : (
+        pushOff && <NotifyCard onEnabled={onPushEnabled} />
+      )}
       <TodayCard />
 
       <div className="tabs" role="tablist">

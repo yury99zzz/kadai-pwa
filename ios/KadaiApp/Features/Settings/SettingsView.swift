@@ -41,11 +41,13 @@ struct SettingsView: View {
                 Text("Bark が届かない圏外でも、端末のローカル通知が締切を知らせます。Bark を中心にすると、端末の通知は圏外時の安全網だけになります。")
             }
 
+            #if DEBUG
             Section("診断") {
                 NavigationLink("実機プロトタイプ検証") {
                     PrototypeCheckView(lastDeepLink: $lastDeepLink, lastNotifAction: $lastNotifAction)
                 }
             }
+            #endif
 
             Section {
                 LabeledContent("保存済みファイル", value: cachedCount == 0 ? "なし" : "\(cachedCount)件（\(TextbookAnswerHelper.formatByteSize(cachedBytes))）")

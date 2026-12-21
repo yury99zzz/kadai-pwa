@@ -30,6 +30,10 @@ struct ShareSubmissionView: View {
         candidates.first { $0.id == selectedId }
     }
 
+    private var overdueWarning: String {
+        selectedAssignment?.isOverdue(now: Date()) == true ? "この課題は締切を過ぎています。\n" : ""
+    }
+
     private var validNumber: Bool {
         SubmissionNaming.isStudentNumber(studentNumber)
     }
@@ -135,7 +139,7 @@ struct ShareSubmissionView: View {
                 }
                 Button("キャンセル", role: .cancel) {}
             } message: {
-                Text((selectedAssignment?.title ?? "") + "\n" + pdfs.map(\.name).joined(separator: "\n"))
+                Text(overdueWarning + (selectedAssignment?.title ?? "") + "\n" + pdfs.map(\.name).joined(separator: "\n"))
             }
         }
     }
@@ -144,7 +148,7 @@ struct ShareSubmissionView: View {
         Section("提出先と学生番号") {
             Picker("課題", selection: $selectedId) {
                 ForEach(candidates) { item in
-                    Text("\(item.title)（\(item.courseName)）").tag(item.id)
+                    Text("\(item.isOverdue(now: Date()) ? "【締切後】" : "")\(item.title)（\(item.courseName)）").tag(item.id)
                 }
             }
             .onChange(of: selectedId) { _, _ in
@@ -251,7 +255,8 @@ struct ShareSubmissionView: View {
             async let listTask = api.fetchPendingAssignmentsForShare()
             let (link, list) = try await (linkTask, listTask)
             canSubmitDirectly = link.canSubmitDirectly
-            let eligible = list.filter { $0.submissionKind != nil }
+            // これからの締切が近い順。過ぎた課題は最後（一番上が最初に選ばれるので、出し間違いを防ぐ）
+            let eligible = PendingAssignmentSummary.orderedForShare(list.filter { $0.submissionKind != nil }, now: Date())
             candidates = eligible
             if let first = eligible.first {
                 selectedId = first.id
