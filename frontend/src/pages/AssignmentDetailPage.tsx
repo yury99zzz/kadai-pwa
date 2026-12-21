@@ -9,7 +9,7 @@ import CanvasOpenButton from '../CanvasOpenButton'
 import SubmissionPdfCard from './SubmissionPdfCard'
 import { formatFull, remainingText, urgency } from './../time'
 import Icon from '../Icon'
-import { CardTitle, Loading, PageHeader, useBack } from '../ui'
+import { CardTitle, LoadError, Loading, PageHeader, useBack } from '../ui'
 
 export default function AssignmentDetailPage() {
   const { id = '' } = useParams()
@@ -55,9 +55,9 @@ export default function AssignmentDetailPage() {
         back={{ label: '戻る', onClick: () => (location.state?.quizDirectReturn ? navigate('/', { replace: true }) : back()) }}
       />
 
-      {error && <div className="error">{error}</div>}
+      {error && item && <div className="error">{error}</div>}
       {!item ? (
-        <Loading />
+        error ? <LoadError message={error} onRetry={() => void load()} /> : <Loading />
       ) : (
         <>
           <div className={`card ${urgency(item.due_at)}`}>

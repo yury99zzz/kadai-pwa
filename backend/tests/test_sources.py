@@ -204,12 +204,27 @@ def test_ミュート中でも提出済みは付き_ミュートは残る(db: Se
     assert s.done_source == "canvas" and s.muted_at == NOW
 
 
-def test_手で提出済みを付け外しするとmanualになる(client_api: object, db: Session) -> None:
-    """API の PUT/DELETE /done は done_source を manual にする。"""
+def test_手で付けた提出済みを外すと自動判定に戻る(client_api: object, db: Session) -> None:
+    """押し間違いを直しただけなら、後で Canvas に提出した時に自動で提出済みになる。"""
     client, uid = client_api
     assert client.put("/api/assignments/assignment:1/done").status_code == 204
     assert _state(db, uid, 1).done_source == "manual"
     assert client.delete("/api/assignments/assignment:1/done").status_code == 204
+    s = _state(db, uid, 1)
+    assert s.done_at is None and s.done_source is None
+
+
+def test_Canvasで付いた提出済みを手で外したら手動を優先する(client_api: object, db: Session) -> None:
+    """出し直すつもりで外した人の印を、次の取得で勝手に戻さない。"""
+    client, uid = client_api
+    db.add(
+        UserAssignmentState(
+            user_id=uid, assignment_id="assignment:1", done_at=datetime.now(timezone.utc), done_source="canvas"
+        )
+    )
+    db.commit()
+    assert client.delete("/api/assignments/assignment:1/done").status_code == 204
+    db.expire_all()
     s = _state(db, uid, 1)
     assert s.done_at is None and s.done_source == "manual"
 

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 
 import { api, type CalendarClass, type CalendarDay, type CalendarEvent, type ClassNotice } from '../api'
@@ -16,7 +16,7 @@ import {
 } from '../calendarDates'
 import EventForm, { TAG_LABELS, type ExamPreset } from './EventForm'
 import Icon from '../Icon'
-import { CardTitle, Loading, PageHeader } from '../ui'
+import { CardTitle, LoadError, Loading, PageHeader } from '../ui'
 
 type View = 'month' | 'week'
 
@@ -62,20 +62,22 @@ export default function CalendarPage() {
     () => (view === 'month' ? monthGrid(selected) : { start: mondayOf(selected), end: addDays(mondayOf(selected), 6) }),
     [view, selected],
   )
-  const [days, setDays] = useState<CalendarDay[] | null>(null)
+  // 読み込んだ範囲ごとに持つ。今の範囲の分がない間は「読み込み中」を出す
+  // （前の週の分で描くと、まだ分からないだけの日に「締切はありません」と出てしまう）
+  const rangeKey = `${range.start}_${range.end}`
+  const [loaded, setLoaded] = useState<Record<string, CalendarDay[]>>({})
+  const days = loaded[rangeKey] ?? null
   const [error, setError] = useState<string | null>(null)
   // 予定を足した・変えた時に読み直す
   const [version, setVersion] = useState(0)
 
   useEffect(() => {
     let alive = true
+    setError(null)
     api
       .calendar(range.start, range.end)
       .then((d) => {
-        if (alive) {
-          setDays(d)
-          setError(null)
-        }
+        if (alive) setLoaded((prev) => ({ ...prev, [`${range.start}_${range.end}`]: d }))
       })
       .catch((e) => alive && setError(e instanceof Error ? e.message : '読み込めませんでした'))
     return () => {
@@ -87,9 +89,21 @@ export default function CalendarPage() {
 
   // 自分の授業のこれからの休講・補講・教室変更（大学のポータルから）
   const [notices, setNotices] = useState<ClassNotice[] | null>(null)
-  useEffect(() => {
-    api.classNotices().then(setNotices).catch(() => setNotices([]))
+  const [noticesFailed, setNoticesFailed] = useState(false)
+  const loadNotices = useCallback(() => {
+    setNoticesFailed(false)
+    api
+      .classNotices()
+      .then(setNotices)
+      .catch(() => setNoticesFailed(true))
   }, [])
+  useEffect(loadNotices, [loadNotices])
+
+  // 予定を足した・変えた後は、ほかの範囲の分も古くなっているので捨てる（今の範囲は出したまま読み直す）
+  function changed() {
+    setLoaded((prev) => (prev[rangeKey] ? { [rangeKey]: prev[rangeKey] } : {}))
+    setVersion((v) => v + 1)
+  }
 
   function go(next: { view?: View; d?: string }) {
     const p = new URLSearchParams(params)
@@ -140,7 +154,15 @@ export default function CalendarPage() {
         )}
       </div>
 
-      {error && <div className="error">{error}</div>}
+      {error && <LoadError message={error} onRetry={() => setVersion((v) => v + 1)} />}
+      {noticesFailed && (
+        <p className="muted notices-failed" role="alert">
+          休講・教室変更の情報を読み込めませんでした。
+          <button className="link-btn" onClick={loadNotices}>
+            もう一度
+          </button>
+        </p>
+      )}
       {notices && notices.length > 0 && <NoticeList notices={notices} onPick={(d) => go({ d })} />}
       {days === null && !error && <Loading />}
 
@@ -175,7 +197,7 @@ export default function CalendarPage() {
       {days !== null &&
         (view === 'month' ? (
           byDate.get(selected) && (
-            <DayDetail key={selected} day={byDate.get(selected)!} onChanged={() => setVersion((v) => v + 1)} />
+            <DayDetail key={selected} day={byDate.get(selected)!} onChanged={changed} />
           )
         ) : (
           <WeekList start={range.start} byDate={byDate} onPick={(d) => go({ view: 'month', d })} />

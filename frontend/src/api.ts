@@ -400,8 +400,18 @@ function textbookUrl(name: string): string {
   return `/api/textbooks/file?name=${encodeURIComponent(name)}`
 }
 
+// 圏外・サーバーに届かない時、ブラウザは英語の「Failed to fetch」を投げる。日本語の理由に直す
+async function send(url: string, init?: RequestInit): Promise<Response> {
+  try {
+    return await fetch(url, init)
+  } catch (e) {
+    if (e instanceof DOMException && e.name === 'AbortError') throw e
+    throw new ApiError(0, '通信できませんでした。電波の状態を確かめて、もう一度お試しください。')
+  }
+}
+
 async function downloadFile(url: string, name: string, signal?: AbortSignal): Promise<File> {
-  const res = await fetch(url, { credentials: 'include', signal })
+  const res = await send(url, { credentials: 'include', signal })
   if (!res.ok) {
     notifyUnauthorized(res.status)
     let detail = `取り出せませんでした（${res.status}）`
@@ -587,7 +597,7 @@ function notifyUnauthorized(status: number): void {
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(path, {
+  const res = await send(path, {
     ...init,
     credentials: 'include',
     headers: init?.body ? { 'Content-Type': 'application/json', ...init?.headers } : init?.headers,
@@ -617,7 +627,7 @@ async function submitAssignment(
 ): Promise<{ submitted_files: number; submitted_at: string }> {
   const form = new FormData()
   for (const f of files) form.append('files', f, f.name)
-  const res = await fetch(`/api/assignments/${encodeURIComponent(id)}/submit`, {
+  const res = await send(`/api/assignments/${encodeURIComponent(id)}/submit`, {
     method: 'POST',
     body: form,
     credentials: 'include',
@@ -654,7 +664,7 @@ async function scheduleCall(id: string, method: string, files?: File[]): Promise
     body = new FormData()
     for (const f of files) body.append('files', f, f.name)
   }
-  const res = await fetch(url, { method, body, credentials: 'include' })
+  const res = await send(url, { method, body, credentials: 'include' })
   if (!res.ok) {
     notifyUnauthorized(res.status)
     let detail = `予約できませんでした（${res.status}）`

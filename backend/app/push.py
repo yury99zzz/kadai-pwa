@@ -2,7 +2,7 @@
 
 - 1人が複数の端末を登録していたら、全端末に送る
 - 404 または 410 が返った通知先は削除する
-- リマインドの TTL は1時間。それ以上オフラインの端末には届けない
+- TTL の既定は1時間。締切のリマインドなどは、役に立つ間（次の段階か締切まで）を呼び出し側が渡す
 """
 
 from __future__ import annotations
@@ -23,6 +23,7 @@ from .models import PushSubscription
 logger = logging.getLogger(__name__)
 
 DEFAULT_TTL_SEC = 3600  # 1時間
+MAX_TTL_SEC = 24 * 3600  # 長くても1日。古い通知が後から届かないように
 SEND_TIMEOUT_SEC = 10  # 1つの送り先を待つ上限
 
 # 通知の種類（端末の上で、同じ種類の通知だけが置き換わる）
@@ -47,6 +48,7 @@ def send_one(
     payload: dict[str, object],
     *,
     ttl: int = DEFAULT_TTL_SEC,
+    urgent: bool = False,
 ) -> bool:
     """1つの通知先に送る。送れたら True。
 
@@ -63,6 +65,8 @@ def send_one(
             vapid_private_key=settings.vapid_private_key,
             vapid_claims=_vapid_claims(),
             ttl=ttl,
+            # 締切が近い通知は、省電力中の端末にもすぐ届けてもらう
+            headers={"Urgency": "high"} if urgent else {},
             # 既定は無期限に待つ。送り先が応答しないと通知判定が錠を持ったまま止まり、
             # 全員の通知と取得ジョブが止まってしまう
             timeout=SEND_TIMEOUT_SEC,
@@ -79,6 +83,9 @@ def send_one(
             return False
         logger.warning("通知の送信に失敗: id=%s code=%s %s", subscription.id, code, e)
         return False
+    except Exception as e:  # noqa: BLE001 - 壊れた鍵など。1台のせいでほかの端末・ほかの人を止めない
+        logger.warning("通知の送信に失敗（想定外）: id=%s %s", subscription.id, type(e).__name__)
+        return False
     subscription.last_success_at = datetime.now(timezone.utc)
     return True
 
@@ -92,6 +99,8 @@ def send_to_user(
     url: str = "/",
     ttl: int = DEFAULT_TTL_SEC,
     tag: str = TAG_REMINDER,
+    due_at: datetime | None = None,
+    urgent: bool = False,
 ) -> tuple[int, int]:
     """その人の全端末に送る。(送れた数, 削除した通知先の数) を返す。
 
@@ -104,12 +113,15 @@ def send_to_user(
     ios_devs = active_ios_devices(db, user_id)
     suppress_web_push = any(d.mute_web_push for d in ios_devs)
 
-    payload = {"title": title, "body": body, "url": url, "tag": tag}
+    payload: dict[str, object] = {"title": title, "body": body, "url": url, "tag": tag}
+    if due_at is not None:
+        # 遅れて届いた時に、端末の側で「あと○時間」を書き直すため
+        payload["due_at"] = due_at.astimezone(timezone.utc).isoformat()
     sent = 0
     removed = 0
     if not suppress_web_push:
         for sub in subs:
-            if send_one(db, sub, payload, ttl=ttl):
+            if send_one(db, sub, payload, ttl=ttl, urgent=urgent):
                 sent += 1
             else:
                 # 削除された場合は expunge されているので、消えたかどうかで数える
@@ -117,7 +129,11 @@ def send_to_user(
                     removed += 1
 
     for dev in ios_devs:
-        ok, disabled = send_bark_one(db, dev, title=title, body=body, url=url, tag=tag)
+        try:
+            ok, disabled = send_bark_one(db, dev, title=title, body=body, url=url, tag=tag)
+        except Exception as e:  # noqa: BLE001 - 1台のせいでほかの人の通知を止めない
+            logger.warning("Bark の送信に失敗（想定外）: id=%s %s", dev.id, type(e).__name__)
+            continue
         if ok:
             sent += 1
         elif disabled:

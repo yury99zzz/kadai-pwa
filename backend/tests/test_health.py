@@ -67,3 +67,17 @@ def test_HEADでも答える(client: TestClient, db: Session) -> None:
 
     state.record_success(db, NOW - timedelta(minutes=30), 60)
     assert client.head("/healthz").status_code == 503
+
+
+def test_通知の判定が10分以上うまく終わっていなければ503(
+    client: TestClient, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app import main
+
+    state.record_success(db, NOW - timedelta(minutes=1), 60)
+    monkeypatch.setattr(main.notify_health, "last_ok", datetime.now(timezone.utc) - timedelta(minutes=9))
+    assert client.get("/healthz").status_code == 200
+    monkeypatch.setattr(main.notify_health, "last_ok", datetime.now(timezone.utc) - timedelta(minutes=11))
+    res = client.get("/healthz")
+    assert res.status_code == 503
+    assert res.json()["last_notify_age_sec"] >= 600

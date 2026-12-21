@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom'
 import { api, type Assignment } from './../api'
 import Icon from './../Icon'
 import { dueParts, remainingText, urgency } from './../time'
-import { Empty, Loading, PageHeader } from './../ui'
+import { Empty, LoadError, Loading, PageHeader } from './../ui'
 
 type Tab = 'pending' | 'done' | 'muted'
 
@@ -229,10 +229,10 @@ export default function HomePage() {
         ))}
       </div>
 
-      {error && <div className="error">{error}</div>}
+      {error && <LoadError message={error} onRetry={() => void load(tab)} />}
 
       {items === null ? (
-        <Loading />
+        !error && <Loading />
       ) : items.length === 0 ? (
         <Empty
           icon={tab === 'muted' ? 'mute' : 'tasks'}

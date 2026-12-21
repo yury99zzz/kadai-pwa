@@ -57,6 +57,15 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     emptyOutDir: true,
-    rollupOptions: { output: { manualChunks: { pdfjs: ['pdfjs-dist'] } } },
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          // 共通の小さな部品（commonjs の変換）が pdfjs のファイルに入ると、アプリ本体が起動のたびに
+          // PDF のライブラリを読むことになり、圏外では真っ白になる。必ず別のファイルに分ける
+          if (id.includes('commonjsHelpers')) return 'shared'
+          if (id.includes('node_modules/pdfjs-dist')) return 'pdfjs'
+        },
+      },
+    },
   },
 })

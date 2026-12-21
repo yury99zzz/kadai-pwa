@@ -157,10 +157,13 @@ def _set_flag(
     if state is None:
         state = UserAssignmentState(user_id=user.id, assignment_id=assignment_id)
         db.add(state)
+    undo_manual = field == "done_at" and value is None and state.done_source == "manual"
     setattr(state, field, value)
     if field == "done_at":
-        # 手で付けた・外した記録は、Canvas の提出状況による自動判定より優先する
-        state.done_source = "manual"
+        # 手で付けた・外した記録は、Canvas の提出状況による自動判定より優先する。
+        # ただし、自分で付けた印を外しただけなら自動判定に戻す（押し間違いを直した後、
+        # Canvas で提出しても未提出のまま通知が続くのを防ぐ）
+        state.done_source = None if undo_manual else "manual"
     db.commit()
 
 

@@ -60,6 +60,19 @@ export function Loading() {
   )
 }
 
+/** 読み込めなかった時。理由と「もう一度」だけを出す（空の一覧や「読み込み中」と一緒に出さない） */
+export function LoadError({ message, onRetry }: { message: string; onRetry: () => void }) {
+  return (
+    <div className="load-error" role="alert">
+      <div className="error">{message}</div>
+      <button type="button" onClick={onRetry}>
+        <Icon name="refresh" />
+        もう一度読み込む
+      </button>
+    </div>
+  )
+}
+
 /** カードの見出し（アイコン＋名前） */
 export function CardTitle({ icon, children }: { icon: IconName; children: ReactNode }) {
   return (

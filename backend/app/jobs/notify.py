@@ -47,7 +47,7 @@ from ..models import (
     UserCourse,
 )
 from .sync import ADMIN_SOURCE, admin_user_id, user_source
-from ..push import TAG_ADMIN, TAG_FEEDBACK, TAG_LINK, TAG_REMINDER, send_to_user
+from ..push import MAX_TTL_SEC, TAG_ADMIN, TAG_FEEDBACK, TAG_LINK, TAG_REMINDER, send_to_user
 from . import state
 
 logger = logging.getLogger(__name__)
@@ -113,11 +113,13 @@ class NotifyResult:
     removed_subscriptions: int = 0
     # 全端末への送信に失敗した人数。記録せず、次の判定で送り直す
     failed: int = 0
+    # 判定の途中で例外が出て飛ばした人数・処理の数（/healthz で異常を知らせる）
+    errors: int = 0
 
     def summary(self) -> str:
         return (
             f"送信{self.sent_count}人 保留{self.held} 送信済み扱い{self.skipped} "
-            f"送信失敗{self.failed}人 無効な通知先の削除{self.removed_subscriptions}"
+            f"送信失敗{self.failed}人 例外{self.errors} 無効な通知先の削除{self.removed_subscriptions}"
         )
 
 
@@ -480,10 +482,15 @@ def compose_message(candidates: list[Candidate], now: datetime) -> tuple[str, st
         parts.append(f"採点・コメントなどが{len(events)}件")
     title = "、".join(parts) + "あります"
 
-    # 締切が近い順に並べて、先頭3件を本文に出す
+    # 締切が近い順に並べて、先頭3件を本文に出す。締切を過ぎたもの（遅れて見つかった課題など）は、
+    # これからの締切より後ろに置く
     ordered = sorted(
         candidates,
-        key=lambda c: (c.due_at is None, c.due_at or datetime.max.replace(tzinfo=timezone.utc)),
+        key=lambda c: (
+            c.due_at is not None and c.due_at <= now,
+            c.due_at is None,
+            c.due_at or datetime.max.replace(tzinfo=timezone.utc),
+        ),
     )
     lines = []
     for c in ordered[:3]:
@@ -492,6 +499,26 @@ def compose_message(candidates: list[Candidate], now: datetime) -> tuple[str, st
     if len(ordered) > 3:
         lines.append(f"ほか{len(ordered) - 3}件")
     return title, "\n".join(lines), "/"
+
+
+# 段階ごとの、次の段階までの残り時間（この時刻を過ぎたら、次の通知が代わりに出る）
+_NEXT_STAGE = {"24h": timedelta(hours=3), "3h": timedelta(hours=1), "1h": timedelta(0)}
+
+
+def message_ttl(candidates: list[Candidate], now: datetime) -> int:
+    """通知サービスに預けておく秒数。端末がオフラインでも、役に立つ間は後から届くようにする。
+
+    締切のリマインドは次の段階か締切まで、それ以外は締切まで（締切なし・過ぎたものは1日）。
+    まとめた通知は一番長いものに合わせる。
+    """
+    longest = 0.0
+    for c in candidates:
+        if c.due_at is None or c.due_at <= now:
+            left = float(MAX_TTL_SEC)
+        else:
+            left = (c.due_at - _NEXT_STAGE.get(c.kind, timedelta(0)) - now).total_seconds()
+        longest = max(longest, left)
+    return int(min(max(longest, 60), MAX_TTL_SEC))
 
 
 # --- 判定の本体 ---
@@ -564,14 +591,18 @@ def notify_once(
     now: datetime,
     sender: Callable[[Session, int, str, str, str], tuple[int, int]] | None = None,
 ) -> NotifyResult:
-    """1回分の判定。sender を差し替えるとテストで送信を止められる。"""
-    result = NotifyResult(sent_users=[])
+    """1回分の判定。sender を差し替えるとテストで送信を止められる。
 
+    1人の判定で例外が出ても、その人の分だけ取り消して次の人へ進む。送り終えた人の記録は
+    その場で確定する（後の人の失敗で記録が消え、同じ通知が毎分届くのを防ぐ）。
+    """
+    result = NotifyResult(sent_users=[])
 
     # 送り先がなくなった人の保留は送られないまま残るので、締切を過ぎたものは送信済み扱いにする
     _expire_stale_held(db, now)
+    db.commit()
 
-    users = db.execute(select(User)).scalars().all()
+    user_ids = db.execute(select(User.id).order_by(User.id)).scalars().all()
     # 通知の送り先がまだない人（登録した直後で「通知を許可する」の前など）は判定しない。
     # 判定すると送れないまま候補を使い切ってしまい、許可した後に届かなくなる
     web_targets = set(db.execute(select(PushSubscription.user_id).distinct()).scalars())
@@ -586,83 +617,105 @@ def notify_once(
     for dev in ios_rows:
         ios_by_user.setdefault(dev.user_id, []).append(dev)
     with_targets = web_targets | set(ios_by_user.keys())
-    for user in users:
-        if user.id not in with_targets:
+    for user_id in user_ids:
+        if user_id not in with_targets:
             continue
-        quiet = in_quiet_hours(now, user.quiet_start, user.quiet_end)
-        fresh = collect_for_user(db, user, now) + collect_mismatch(db, user, now)
-        # 採点などの出来事は深夜は送らず、出来事のまま残して明けてから送る
-        event_cands, events = ([], []) if quiet else collect_events(db, user, now)
-
-        to_send: list[Candidate] = []
-        if quiet:
-            # ルール4：保留する。ただし締切に間に合わなくなるものはそのまま送る
-            for c in fresh:
-                if must_send_during_quiet(now, c.due_at, user.quiet_end):
-                    to_send.append(c)
-                else:
-                    _record(db, c, "held", now)
-                    result.held += 1
-        else:
-            # 深夜が明けたので、保留していた分もまとめて送る
-            to_send = _held_candidates(db, user, now) + fresh
-        to_send += event_cands
-
-        if not to_send:
-            continue
-
-        # iOS hybrid モードの重複調停: 端末が現在の未提出状態ハッシュでローカル予約済みなら、
-        # 締切段階 (24h/3h/1h) のサーバー送信を抑止し、新着・採点などの突発通知だけを送る
-        user_ios = ios_by_user.get(user.id, [])
-        if user_ios and (user.id not in web_targets or any(d.mute_web_push for d in user_ios)):
-            if all(
-                d.notif_mode == "hybrid"
-                and d.local_horizon_at is not None
-                and d.local_horizon_at >= now
-                and d.local_state_hash
-                for d in user_ios
-            ):
-                current_hash = compute_pending_state_hash(db, user.id)
-                if all(d.local_state_hash == current_hash for d in user_ios):
-                    min_horizon = min(d.local_horizon_at for d in user_ios if d.local_horizon_at is not None)
-                    remaining: list[Candidate] = []
-                    for c in to_send:
-                        if c.kind in ("24h", "3h", "1h") and c.due_at is not None and c.due_at <= min_horizon:
-                            _record(db, c, "sent", now, sent=True)
-                            result.skipped += 1
-                        else:
-                            remaining.append(c)
-                    to_send = remaining
-                    if not to_send:
-                        continue
-
-        title, body, url = compose_message(to_send, now)
-        if sender is not None:
-            sent, removed = sender(db, user.id, title, body, url)
-        else:
-            # 採点などだけの通知は別の種類にして、後から来た締切のリマインドで消えないようにする
-            only_events = all(c.kind in EVENT_KINDS for c in to_send)
-            sent, removed = send_to_user(
-                db, user.id, title=title, body=body, url=url,
-                tag=TAG_FEEDBACK if only_events else TAG_REMINDER,
-            )
-        result.removed_subscriptions += removed
-
-        if sent == 0:
-            # 1台にも届かなかった。送信済みにせず、次の判定で送り直す
-            # （保留していた分は held のまま残る。締切を過ぎれば通常のルールで送信済みになる）
-            result.failed += 1
-            continue
-        for c in to_send:
-            if c.kind not in EVENT_KINDS:
-                _record(db, c, "sent", now, sent=True)
-        for ev in events:
-            ev.notified_at = now
-        result.sent_count += 1
-        result.sent_users.append(user.id)
-
-    db.flush()
+        try:
+            user = db.get(User, user_id)
+            if user is None:
+                continue
+            _notify_user(db, user, now, sender, result, user_id in web_targets, ios_by_user.get(user_id, []))
+            db.commit()
+        except Exception:  # noqa: BLE001 - 1人の失敗でほかの人の通知を止めない
+            db.rollback()
+            result.errors += 1
+            logger.exception("通知判定に失敗（この人だけ飛ばす）: user_id=%s", user_id)
     return result
+
+
+def _notify_user(
+    db: Session,
+    user: User,
+    now: datetime,
+    sender: Callable[[Session, int, str, str, str], tuple[int, int]] | None,
+    result: NotifyResult,
+    has_web: bool,
+    user_ios: list[IosDevice],
+) -> None:
+    """1人分の判定と送信。"""
+    quiet = in_quiet_hours(now, user.quiet_start, user.quiet_end)
+    fresh = collect_for_user(db, user, now) + collect_mismatch(db, user, now)
+    # 採点などの出来事は深夜は送らず、出来事のまま残して明けてから送る
+    event_cands, events = ([], []) if quiet else collect_events(db, user, now)
+
+    to_send: list[Candidate] = []
+    if quiet:
+        # ルール4：保留する。ただし締切に間に合わなくなるものはそのまま送る
+        for c in fresh:
+            if must_send_during_quiet(now, c.due_at, user.quiet_end):
+                to_send.append(c)
+            else:
+                _record(db, c, "held", now)
+                result.held += 1
+    else:
+        # 深夜が明けたので、保留していた分もまとめて送る
+        to_send = _held_candidates(db, user, now) + fresh
+    to_send += event_cands
+
+    if not to_send:
+        return
+
+    # iOS hybrid モードの重複調停: 端末が現在の未提出状態ハッシュでローカル予約済みなら、
+    # 締切段階 (24h/3h/1h) のサーバー送信を抑止し、新着・採点などの突発通知だけを送る
+    if user_ios and (not has_web or any(d.mute_web_push for d in user_ios)):
+        if all(
+            d.notif_mode == "hybrid"
+            and d.local_horizon_at is not None
+            and d.local_horizon_at >= now
+            and d.local_state_hash
+            for d in user_ios
+        ):
+            current_hash = compute_pending_state_hash(db, user.id)
+            if all(d.local_state_hash == current_hash for d in user_ios):
+                min_horizon = min(d.local_horizon_at for d in user_ios if d.local_horizon_at is not None)
+                remaining: list[Candidate] = []
+                for c in to_send:
+                    if c.kind in ("24h", "3h", "1h") and c.due_at is not None and c.due_at <= min_horizon:
+                        _record(db, c, "sent", now, sent=True)
+                        result.skipped += 1
+                    else:
+                        remaining.append(c)
+                to_send = remaining
+                if not to_send:
+                    return
+
+    title, body, url = compose_message(to_send, now)
+    if sender is not None:
+        sent, removed = sender(db, user.id, title, body, url)
+    else:
+        # 採点などだけの通知は別の種類にして、後から来た締切のリマインドで消えないようにする
+        only_events = all(c.kind in EVENT_KINDS for c in to_send)
+        sent, removed = send_to_user(
+            db, user.id, title=title, body=body, url=url,
+            tag=TAG_FEEDBACK if only_events else TAG_REMINDER,
+            ttl=message_ttl(to_send, now),
+            due_at=to_send[0].due_at if len(to_send) == 1 and to_send[0].kind in _NEXT_STAGE else None,
+            urgent=any(c.kind in ("1h", "mismatch") for c in to_send),
+        )
+    result.removed_subscriptions += removed
+
+    if sent == 0:
+        # 1台にも届かなかった。送信済みにせず、次の判定で送り直す
+        # （保留していた分は held のまま残る。締切を過ぎれば通常のルールで送信済みになる）
+        result.failed += 1
+        return
+    for c in to_send:
+        if c.kind not in EVENT_KINDS:
+            _record(db, c, "sent", now, sent=True)
+    for ev in events:
+        ev.notified_at = now
+    result.sent_count += 1
+    result.sent_users.append(user.id)
 
 
 def notify_admins(db: Session, now: datetime, sender: Callable[..., tuple[int, int]] | None = None) -> int:
@@ -757,22 +810,24 @@ def run_notify_job(session_factory: Any, now: datetime | None = None) -> NotifyR
     with _NOTIFY_LOCK:
         # 錠を待った後の時刻で判定する
         now = now or datetime.now(timezone.utc)
+        from .timetable_notify import notify_timetable_changes
+        from .token_expiry import notify_token_expiry
+
         with session_factory() as db:
             result = notify_once(db, now)
-            notify_admins(db, now)
-            notify_invalid_links(db, now)
-            from .token_expiry import notify_token_expiry
 
-            notify_token_expiry(db, now)
-            from .timetable_notify import notify_timetable_changes
-
-            tt = notify_timetable_changes(db, now)
-            if tt.sent_users or tt.deferred_users:
-                logger.info("時間割の変更の通知: %s", tt.summary())
-            db.commit()
-            if result.sent_count or result.held or result.skipped or result.failed:
-                logger.info("通知判定: %s", result.summary())
-            return result
+        # 種類ごとに分けて実行する。1つが失敗しても、残りの通知は出す
+        for step in (notify_admins, notify_invalid_links, notify_token_expiry, notify_timetable_changes):
+            try:
+                with session_factory() as db:
+                    step(db, now)
+                    db.commit()
+            except Exception:  # noqa: BLE001
+                result.errors += 1
+                logger.exception("通知の処理に失敗（この種類だけ飛ばす）: %s", step.__name__)
+        if result.sent_count or result.held or result.skipped or result.failed or result.errors:
+            logger.info("通知判定: %s", result.summary())
+        return result
 
 
 def compute_pending_state_hash(db: Session, user_id: int) -> str:

@@ -547,6 +547,19 @@ label.field span {
   margin: 16px 0;
 }
 
+/* 読み込めなかった時（ui.tsx の LoadError） */
+.load-error {
+  margin: 12px 0 24px;
+}
+
+.load-error .error {
+  margin: 0 0 12px;
+}
+
+.load-failed {
+  margin-top: 24px;
+}
+
 /* アイコン（Icon.tsx）。線の太さ・端はここで決める */
 .icon {
   display: inline-block;

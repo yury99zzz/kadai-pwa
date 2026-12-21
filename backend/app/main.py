@@ -20,7 +20,7 @@ from .api import ios as ios_api, portal as portal_api, classic_quiz, admin, patc
 from .config import get_settings
 from .db import SessionLocal, get_db
 from .jobs import state
-from .jobs.notify import run_notify_job
+from .jobs.notify import NotifyResult, run_notify_job
 from .jobs.material_backup import run_material_backup_job
 from .jobs.member_sync import run_member_sync
 from .jobs.quiz_auto import run_auto
@@ -68,6 +68,26 @@ _setup_file_log()
 # 最終取得がこれより古いと /healthz が 503 を返す。
 # 取得間隔の延長は最大10分なので、延長中に誤警告は出ない（spec「運用・監視」）
 HEALTH_STALE_SEC = 15 * 60
+# 通知の判定（1分ごと）が、これより長く1度も問題なく終わっていなければ /healthz が 503 を返す
+NOTIFY_STALE_SEC = 10 * 60
+
+
+class NotifyHealth:
+    """通知の判定が最後に問題なく終わった時刻。
+
+    ワーカーは1つなのでメモリに持つ（DB に毎分書くと、取得ジョブの書き込みの錠を待つことになる）。
+    起動した直後は、まだ1度も動いていなくても異常にしない。
+    """
+
+    def __init__(self) -> None:
+        self.last_ok = datetime.now(timezone.utc)
+
+    def age_sec(self, now: datetime) -> float:
+        return (now - self.last_ok).total_seconds()
+
+
+notify_health = NotifyHealth()
+
 
 def ensure_bootstrap_invite(session_factory: Callable[[], Session]) -> None:
     """まだ誰も登録していなければ、最初の招待コードを1つ作ってログに出す。
@@ -167,14 +187,18 @@ def _calendar_notify(session_factory: Callable[[], Session]) -> None:
 
 def _notify_job(session_factory: Callable[[], Session]) -> None:
     """1分ごとの通知判定。DB だけを見る（Canvas には問い合わせない）。"""
-    try:
-        run_notify_job(session_factory)
-        notify_quiz_answers(session_factory)
-        notify_patch(session_factory)
-        _portal_notify(session_factory)
-        _calendar_notify(session_factory)
-    except Exception:  # noqa: BLE001 - ジョブが死ぬとスケジューラが止まるので握る
-        logger.exception("通知ジョブで想定外の例外")
+    ok = True
+    # 種類ごとに分けて実行する。1つが失敗しても、残りの通知は出す
+    for step in (run_notify_job, notify_quiz_answers, notify_patch, _portal_notify, _calendar_notify):
+        try:
+            result = step(session_factory)
+            if isinstance(result, NotifyResult) and result.errors:
+                ok = False
+        except Exception:  # noqa: BLE001 - ジョブが死ぬとスケジューラが止まるので握る
+            ok = False
+            logger.exception("通知ジョブで想定外の例外: %s", step.__name__)
+    if ok:
+        notify_health.last_ok = datetime.now(timezone.utc)
 
 
 async def _quiz_results_job(session_factory: Callable[[], Session]) -> None:
@@ -326,17 +350,24 @@ app.include_router(seat_api.router)
 # UptimeRobot などの監視は既定で HEAD を投げてくるので、HEAD も受ける
 @app.api_route("/healthz", methods=["GET", "HEAD"])
 def healthz(response: Response, db: Session = Depends(get_db)) -> dict[str, object]:
-    """死活監視用。最終取得が15分以上前なら 503 を返す。"""
+    """死活監視用。最終取得が15分以上前か、通知の判定が10分以上うまく終わっていなければ 503 を返す。"""
     now = datetime.now(timezone.utc)
     stale = state.stale_seconds(db, now)
     token_invalid = state.is_token_invalid(db)
 
-    ok = not token_invalid and stale is not None and stale < HEALTH_STALE_SEC
+    notify_age = notify_health.age_sec(now)
+    ok = (
+        not token_invalid
+        and stale is not None
+        and stale < HEALTH_STALE_SEC
+        and notify_age < NOTIFY_STALE_SEC
+    )
     if not ok:
         response.status_code = 503
     return {
         "status": "ok" if ok else "stale",
         "last_sync_age_sec": None if stale is None else int(stale),
+        "last_notify_age_sec": int(notify_age),
         "token_invalid": token_invalid,
         "fail_count": state.get_int(db, state.FAIL_COUNT),
     }

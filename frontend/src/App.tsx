@@ -2,13 +2,12 @@ import { Suspense, lazy, useCallback, useEffect, useState } from 'react'
 import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 
 import { ApiError, UNAUTHORIZED_EVENT, api, type Me } from './api'
+import ErrorBoundary from './ErrorBoundary'
 import Icon, { type IconName } from './Icon'
 import NotifyBanner from './NotifyBanner'
 import { refreshPushSubscription } from './push'
 import { Loading } from './ui'
-import AdminPage from './pages/AdminPage'
 import AssignmentDetailPage from './pages/AssignmentDetailPage'
-import QuizTakePage from './pages/QuizTakePage'
 import CoursesPage from './pages/CoursesPage'
 import MaterialsPage from './pages/MaterialsPage'
 import HomePage from './pages/HomePage'
@@ -21,7 +20,10 @@ import SettingsPage from './pages/SettingsPage'
 import SyllabusPage, { SyllabusDetailPage } from './pages/SyllabusPage'
 import TimetablePage from './pages/TimetablePage'
 
-// PDF を描くライブラリ（大きい）は、解答表示版を開いた時だけ読み込む
+// 管理と小テストの画面は、使う人・使う時が限られるので、開いた時に読み込む
+const AdminPage = lazy(() => import('./pages/AdminPage'))
+const QuizTakePage = lazy(() => import('./pages/QuizTakePage'))
+// PDF を描くライブラリ（大きい）は、PDF を開いた時だけ読み込む
 const PdfViewerPage = lazy(() => import('./pages/PdfViewerPage'))
 // 小テストの表示確認（開発用）。import.meta.env.DEV が false の本番ビルドでは、この行ごと取り除かれて含まれない
 const QuizDemoPage = import.meta.env.DEV ? lazy(() => import('./pages/QuizDemoPage')) : null
@@ -39,6 +41,7 @@ function Tab({ to, match, icon, label }: { to: string; match: string[]; icon: Ic
 }
 
 export default function App() {
+  const { pathname } = useLocation()
   const [me, setMe] = useState<Me | null>(null)
   const [loading, setLoading] = useState(true)
   // 登録済みの人がアプリを開いたか（登録した直後は「通知を許可する」の手順があるのでバナーを出さない）
@@ -141,6 +144,8 @@ export default function App() {
     <>
       <NotifyBanner show={pushOff} />
       <div className="app">
+        <ErrorBoundary resetKey={pathname}>
+        <Suspense fallback={<Loading />}>
         <Routes>
           <Route path="/" element={<HomePage />} />
           <Route path="/a/:id" element={<AssignmentDetailPage />} />
@@ -151,23 +156,9 @@ export default function App() {
           <Route path="/syllabus/:year/:code" element={<SyllabusDetailPage />} />
           <Route path="/materials" element={<MaterialsPage />} />
           {QuizDemoPage && (
-            <Route
-              path="/dev/quiz"
-              element={
-                <Suspense fallback={<Loading />}>
-                  <QuizDemoPage />
-                </Suspense>
-              }
-            />
+            <Route path="/dev/quiz" element={<QuizDemoPage />} />
           )}
-          <Route
-            path="/materials/view/:id"
-            element={
-              <Suspense fallback={<Loading />}>
-                <PdfViewerPage />
-              </Suspense>
-            }
-          />
+          <Route path="/materials/view/:id" element={<PdfViewerPage />} />
           <Route path="/patch-notes" element={<PatchNotesPage />} />
           <Route path="/menu" element={<MenuPage me={me} />} />
           <Route path="/calendar" element={<CalendarPage />} />
@@ -179,6 +170,8 @@ export default function App() {
           />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
+        </Suspense>
+        </ErrorBoundary>
       </div>
 
       <nav className="bottom">

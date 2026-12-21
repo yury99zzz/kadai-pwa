@@ -2,12 +2,23 @@
 // プッシュ通知を受け取って表示する Service Worker。
 // 画面のキャッシュは vite-plugin-pwa（Workbox）が injectManifest で埋め込む。
 
-import { cleanupOutdatedCaches, precacheAndRoute } from 'workbox-precaching'
+import { cleanupOutdatedCaches, createHandlerBoundToURL, precacheAndRoute } from 'workbox-precaching'
 
 declare const self: ServiceWorkerGlobalScope
 
 precacheAndRoute(self.__WB_MANIFEST)
 cleanupOutdatedCaches()
+
+// どの画面の URL で開いても（通知から /a/… を開く・/calendar を開き直すなど）、保存してある画面を返す。
+// これがないと、圏外では「/」以外がブラウザのエラーになる。サーバーが返すもの・席決めは対象にしない
+const appShell = createHandlerBoundToURL('/index.html')
+const NOT_APP = /^\/(api|healthz|bark|seat|assets)(\/|$)|\.[a-z0-9]+$/i
+self.addEventListener('fetch', (event) => {
+  if (event.request.mode !== 'navigate') return
+  const url = new URL(event.request.url)
+  if (url.origin !== self.location.origin || url.pathname === '/' || NOT_APP.test(url.pathname)) return
+  event.respondWith(appShell({ event, request: event.request, url }))
+})
 
 // 新しい版をすぐ使う（古い SW が残ると通知の処理も古いままになる）
 self.addEventListener('install', () => {
@@ -17,7 +28,20 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(self.clients.claim())
 })
 
-type PushPayload = { title?: string; body?: string; url?: string; tag?: string }
+type PushPayload = { title?: string; body?: string; url?: string; tag?: string; due_at?: string }
+
+// 端末がつながらず遅れて届いた時に、「あと24時間で締切」のまま出さない
+function reminderTitle(payload: PushPayload): string {
+  const title = payload.title ?? '課題リマインダー'
+  const m = /^あと(\d+)時間で締切$/.exec(title)
+  const due = payload.due_at ? Date.parse(payload.due_at) : NaN
+  if (!m || Number.isNaN(due)) return title
+  const minutes = Math.floor((due - Date.now()) / 60_000)
+  if (minutes <= 0) return '締切を過ぎました'
+  if (minutes < 60) return `あと${minutes}分で締切`
+  const hours = Math.ceil(minutes / 60)
+  return hours < Number(m[1]) ? `あと${hours}時間で締切` : title
+}
 
 self.addEventListener('push', (event) => {
   let payload: PushPayload = {}
@@ -27,7 +51,7 @@ self.addEventListener('push', (event) => {
     payload = { body: event.data?.text() }
   }
 
-  const title = payload.title ?? '課題リマインダー'
+  const title = reminderTitle(payload)
   event.waitUntil(
     self.registration.showNotification(title, {
       body: payload.body ?? '',
