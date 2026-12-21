@@ -11,9 +11,9 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends gcc libffi-dev \
     && rm -rf /var/lib/apt/lists/*
 
-# 授業スライド（pptx）を PDF にするための LibreOffice（Impress だけ）と、日本語・英語のフォント
+# 授業スライド（pptx）を PDF にするための LibreOffice（Impress だけ）と、日本語・英語のフォント（Carlito は Calibri、Caladea は Cambria と同じ文字幅。無いと幅の広い代わりの字体になり、穴埋めの答えの位置などが崩れる）
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends libreoffice-impress fonts-noto-cjk fonts-liberation fonts-dejavu-core \
+    && apt-get install -y --no-install-recommends libreoffice-impress fonts-noto-cjk fonts-liberation fonts-dejavu-core fonts-crosextra-carlito fonts-crosextra-caladea \
     && rm -rf /var/lib/apt/lists/*
 
 COPY requirements.txt ./

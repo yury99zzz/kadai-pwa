@@ -32,8 +32,12 @@ def is_slide_name(name: str) -> bool:
     return name.lower().endswith(SLIDE_SUFFIXES)
 
 
+# 変換のやり方（フォントなど）を変えたら上げる。以前の変換結果を使い回さず作り直す
+RENDER_REV = "2"
+
+
 def slide_version(modified_at: str | None, size: int | None) -> str:
-    raw = f"{modified_at or ''}|{size or 0}".encode()
+    raw = f"{RENDER_REV}|{modified_at or ''}|{size or 0}".encode()
     return hashlib.sha1(raw).hexdigest()[:12]
 
 
