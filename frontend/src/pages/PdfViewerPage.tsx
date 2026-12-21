@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import * as pdfjsLib from 'pdfjs-dist'
 import type { PDFDocumentProxy, RenderTask } from 'pdfjs-dist'
@@ -34,6 +34,9 @@ function PdfViewer({ id, name, kind }: { id: string | undefined; name: string; k
   const positionKey = useMemo(() => pdfPositionKey(kind, id, name), [kind, id, name])
   const savedPage = useMemo(() => loadPdfPage(positionKey), [positionKey])
   const restored = useRef(savedPage === undefined)
+  // 1ページ目の縦横比が分かるまで、各ページの高さは仮の値。その間に移動すると、後で伸びて違うページに着地する
+  const [sizeReady, setSizeReady] = useState(false)
+  const markSizeReady = useCallback(() => setSizeReady(true), [])
   const [answerData, setAnswerData] = useState<{ labels: string[]; answers: TextbookAnswers } | null>(null)
   const [showAnswers, setShowAnswers] = useState(false)
   const width = useViewWidth()
@@ -99,6 +102,18 @@ function PdfViewer({ id, name, kind }: { id: string | undefined; name: string; k
   }, [pdf, kind, name])
 
   useEffect(() => {
+    if (restored.current) return
+    const arm = () => {
+      restored.current = true
+    }
+    const events = ['wheel', 'touchmove', 'keydown', 'pointerdown'] as const
+    for (const e of events) window.addEventListener(e, arm, { once: true, passive: true })
+    return () => {
+      for (const e of events) window.removeEventListener(e, arm)
+    }
+  }, [])
+
+  useEffect(() => {
     if (!pdf) return
     if (!restored.current) {
       if (current !== savedPage) return
@@ -129,11 +144,11 @@ function PdfViewer({ id, name, kind }: { id: string | undefined; name: string; k
           </button>
         )}
         <SlideToggleButton state={slides} update={updateSlides} />
-        {pdf && pdf.numPages > 1 && <PageJump total={pdf.numPages} current={current} setCurrent={setCurrent} startAt={savedPage} />}
+        {pdf && pdf.numPages > 1 && <PageJump total={pdf.numPages} current={current} setCurrent={setCurrent} startAt={sizeReady ? savedPage : undefined} />}
       </header>
       {error && <div className="error">{error}</div>}
       {!pdf && !error && <Loading />}
-      {pdf && <Pages pdf={pdf} width={width} />}
+      {pdf && <Pages pdf={pdf} width={width} onReady={markSizeReady} />}
       <SlideOverlay state={slides} update={updateSlides} />
       {showAnswers && answerData && (
         <AnswerPanel page={answerData.labels[current - 1]} answers={answerData.answers} />
@@ -211,14 +226,30 @@ function PageJump({ total, current, setCurrent, startAt }: {
     setText(String(page))
   }
 
-  // 開いた時に、前回のページへ移る（最初の1回だけ）
+  // 開いた時に、前回のページへ移る。ページの高さは描くたびに確定して変わるので、
+  // 利用者が触るか 2.5 秒たつまでは、変わるたびに同じページへ合わせ直す
   const started = useRef(false)
   useEffect(() => {
     if (started.current || !startAt || startAt <= 1) return
     started.current = true
-    const id = requestAnimationFrame(() => go(startAt))
+    let active = true
+    const stop = () => {
+      active = false
+    }
+    const events = ['wheel', 'touchstart', 'keydown', 'pointerdown'] as const
+    for (const e of events) window.addEventListener(e, stop, { once: true, passive: true })
+    const raf = requestAnimationFrame(() => go(startAt))
+    const first = document.querySelector<HTMLElement>('[data-pdf-page="1"]')
+    const ro = new ResizeObserver(() => {
+      if (active) go(startAt)
+    })
+    if (first?.parentElement) ro.observe(first.parentElement)
+    const timer = window.setTimeout(stop, 2500)
     return () => {
-      cancelAnimationFrame(id)
+      cancelAnimationFrame(raf)
+      window.clearTimeout(timer)
+      ro.disconnect()
+      for (const e of events) window.removeEventListener(e, stop)
       started.current = false
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -361,7 +392,7 @@ function usePdfPixelRatio(): number {
   return pixelRatio
 }
 
-function Pages({ pdf, width }: { pdf: PDFDocumentProxy; width: number }) {
+function Pages({ pdf, width, onReady }: { pdf: PDFDocumentProxy; width: number; onReady: () => void }) {
   const [ratio, setRatio] = useState(0.75)
   const pixelRatio = usePdfPixelRatio()
   // 1ページ目の縦横比を、まだ描いていないページの高さの目安にする
@@ -369,12 +400,15 @@ function Pages({ pdf, width }: { pdf: PDFDocumentProxy; width: number }) {
     let cancelled = false
     void pdf.getPage(1).then((p) => {
       const v = p.getViewport({ scale: 1 })
-      if (!cancelled) setRatio(v.height / v.width)
+      if (!cancelled) {
+        setRatio(v.height / v.width)
+        onReady()
+      }
     })
     return () => {
       cancelled = true
     }
-  }, [pdf])
+  }, [pdf, onReady])
 
   return (
     <div>
