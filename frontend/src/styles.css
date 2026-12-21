@@ -385,6 +385,15 @@ button.small,
 .btn.small {
   padding: 6px 12px;
   font-size: 14px;
+  /* 見た目は小さいまま、押せる範囲を上下に広げる（指で押す最小の44px） */
+  position: relative;
+}
+
+button.small::after,
+.btn.small::after {
+  content: '';
+  position: absolute;
+  inset: -7px 0; /* 枠線1pxと、押した時に1px動く分を足す */
 }
 
 button > .icon,
@@ -431,6 +440,7 @@ select {
   font-family: inherit;
   font-size: 16px;
   padding: 11px 12px;
+  min-height: 44px;
   width: 100%;
   border: 1px solid var(--field-border);
   border-radius: 10px;
@@ -1068,6 +1078,8 @@ details.fold > summary {
   text-decoration: none;
 }
 .syllabus-link {
+  display: inline-block;
+  padding: 10px 12px 10px 0;
   display: inline-flex;
   align-items: center;
   margin-top: 2px;
@@ -2392,6 +2404,13 @@ span.file-thumb {
   font-weight: 400;
   font-variant-numeric: tabular-nums;
 }
+/* 折りたたみの見出しだけのカード（パッチノート・登録画面）も、行全体を押しやすくする */
+.card > details > summary,
+details.card > summary {
+  padding: 9px 0;
+  cursor: pointer;
+}
+
 .patch-summary {
   margin: 8px 0 4px;
 }
