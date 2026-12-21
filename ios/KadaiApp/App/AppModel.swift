@@ -116,6 +116,8 @@ final class AppModel: ObservableObject {
             hash = try? services.db.meta("pending_state_hash")
         }
         let horizon = DeviceSettings.localHorizonAt.map { KadaiDate.format($0) }
+        // 端末で通知できない時は、締切通知をサーバーに任せる（ハッシュを空で送ると、受け持ちなしになる）
+        if horizon == nil { hash = nil }
         _ = try? await api.updateDevice(DeviceUpdate(
             notifMode: DeviceSettings.notifMode,
             appVersion: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,

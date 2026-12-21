@@ -25,6 +25,7 @@ from ..jobs import timetable_sync as ts
 from ..jobs.member_sync import remove_link
 from ..jobs.token_expiry import ADMIN_EXTEND_STATE, admin_expires_at, admin_last_extended_at
 from ..models import (
+    AdminViewLog,
     Assignment,
     CanvasLink,
     Course,
@@ -43,6 +44,7 @@ from ..schemas import (
     AdminCoursePatch,
     AdminStatusOut,
     AdminUserOut,
+    AdminViewLogOut,
     CoursesIn,
     CurrentQuarterOut,
     DeviceCodeOut,
@@ -325,9 +327,14 @@ def list_users(db: Session = Depends(get_db)) -> list[AdminUserOut]:
     ]
 
 
+def _record_view(db: Session, admin: User, target_user_id: int, kind: str) -> None:
+    """運用者がメンバー本人の情報に触れたことを残す（中身は残さない）。commit は呼び出し側で行う。"""
+    db.add(AdminViewLog(admin_id=admin.id, target_user_id=target_user_id, kind=kind))
+
+
 @router.get("/users/{user_id}/canvas-profile", response_model=AdminCanvasProfileOut)
 async def get_member_canvas_profile(
-    user_id: int, request: Request, db: Session = Depends(get_db)
+    user_id: int, request: Request, db: Session = Depends(get_db), admin: User = Depends(require_admin)
 ) -> AdminCanvasProfileOut:
     """運用者が、Canvas連携しているメンバー本人の学籍番号・ログインID・メールを確認する。
 
@@ -347,6 +354,8 @@ async def get_member_canvas_profile(
     except _ProfileFetchError as e:
         raise HTTPException(status_code=e.status_code, detail=e.detail) from None
 
+    _record_view(db, admin, user.id, "canvas_profile")
+    db.commit()
     return AdminCanvasProfileOut(
         user_id=user.id,
         display_name=user.display_name,
@@ -358,7 +367,9 @@ async def get_member_canvas_profile(
 
 
 @router.get("/canvas-profiles", response_model=list[AdminCanvasProfileOut])
-async def list_canvas_profiles(request: Request, db: Session = Depends(get_db)) -> list[AdminCanvasProfileOut]:
+async def list_canvas_profiles(
+    request: Request, db: Session = Depends(get_db), admin: User = Depends(require_admin)
+) -> list[AdminCanvasProfileOut]:
     """運用者が、Canvas連携している全メンバーの学籍番号・ログインID・メールを一覧で確認する。
 
     Canvasへのリクエストは1人ずつ順番に行う（CLAUDE.md「守るルール」）。DBには保存しない。
@@ -388,7 +399,24 @@ async def list_canvas_profiles(request: Request, db: Session = Depends(get_db)) 
                 email=profile.get("primary_email"),
             )
         )
+        _record_view(db, admin, user.id, "canvas_profile")
+    db.commit()
     return out
+
+
+@router.get("/view-logs", response_model=list[AdminViewLogOut])
+def list_view_logs(db: Session = Depends(get_db)) -> list[AdminViewLogOut]:
+    """運用者がメンバー本人の情報を見た記録。新しい順に50件。"""
+    rows = db.execute(
+        select(AdminViewLog, User.display_name)
+        .outerjoin(User, User.id == AdminViewLog.target_user_id)
+        .order_by(AdminViewLog.id.desc())
+        .limit(50)
+    ).all()
+    return [
+        AdminViewLogOut(id=r.id, target_name=name or "登録を消した人", kind=r.kind, created_at=r.created_at)
+        for r, name in rows
+    ]
 
 
 @router.put("/users/{user_id}/courses", response_model=AdminUserOut)
@@ -432,6 +460,7 @@ def create_member_device_code(
     if user is None:
         raise HTTPException(status_code=404, detail="メンバーが見つかりません")
     row = issue_device_code(db, user.id, ADMIN_DEVICE_CODE_TTL)
+    _record_view(db, admin, user.id, "login_code")
     db.commit()
     logger.info("運用者がログイン用コードを発行した: admin_id=%s 対象user_id=%s", admin.id, user.id)
     return DeviceCodeOut(code=row.code, expires_at=row.expires_at)

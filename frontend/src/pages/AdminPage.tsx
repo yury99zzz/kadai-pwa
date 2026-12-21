@@ -6,6 +6,7 @@ import {
   type AdminCourse,
   type AdminStatus,
   type AdminUser,
+  type AdminViewLog,
   type Invite,
   type Quarters,
   type TimetableStatus,
@@ -147,6 +148,8 @@ export default function AdminPage() {
 
   // 招待コードの期限（日数。0 は期限なし）と、コピーした直後のコード（「コピーしました」を出す）
   const [inviteDays, setInviteDays] = useState(14)
+  // コードが外に漏れても使い放題にならないよう、使える人数を決めて発行する
+  const [inviteUses, setInviteUses] = useState(5)
   const [copiedCode, setCopiedCode] = useState<string | null>(null)
 
   async function copyInvite(code: string) {
@@ -161,7 +164,7 @@ export default function AdminPage() {
 
   async function newInvite() {
     try {
-      await api.createInvite(inviteDays === 0 ? null : inviteDays, null)
+      await api.createInvite(inviteDays === 0 ? null : inviteDays, inviteUses === 0 ? null : inviteUses)
       setInvites(await api.adminInvites())
     } catch (e) {
       setError(e instanceof Error ? e.message : '発行できませんでした')
@@ -508,6 +511,7 @@ export default function AdminPage() {
               </tbody>
             </table>
           )}
+          <ViewLogs />
         </div>
       )}
 
@@ -639,6 +643,17 @@ export default function AdminPage() {
               <option value={30}>30日間</option>
               <option value={0}>期限なし</option>
             </select>
+            <select
+              aria-label="招待コードを使える人数"
+              value={inviteUses}
+              onChange={(e) => setInviteUses(Number(e.target.value))}
+              style={{ width: 'auto' }}
+            >
+              <option value={1}>1人まで</option>
+              <option value={5}>5人まで</option>
+              <option value={10}>10人まで</option>
+              <option value={0}>人数の上限なし</option>
+            </select>
             <button className="primary" onClick={() => void newInvite()}>
               新しい招待コードを発行
             </button>
@@ -661,6 +676,31 @@ export default function AdminPage() {
         </>
       )}
     </>
+  )
+}
+
+// 運用者がメンバー本人の情報を見た記録（日時と相手だけ。中身は残さない）
+function ViewLogs() {
+  const [logs, setLogs] = useState<AdminViewLog[] | null>(null)
+  const [failed, setFailed] = useState(false)
+  return (
+    <details
+      onToggle={(e) => {
+        if (!e.currentTarget.open) return
+        setFailed(false)
+        api.adminViewLogs().then(setLogs).catch(() => setFailed(true))
+      }}
+    >
+      <summary className="muted">メンバーの情報を見た記録</summary>
+      {failed && <p className="error">読み込めませんでした。</p>}
+      {logs?.length === 0 && <p className="muted">まだありません。</p>}
+      {logs?.map((l) => (
+        <p className="muted" key={l.id}>
+          {formatFull(l.created_at)}　{l.target_name}　
+          {l.kind === 'login_code' ? 'ログイン用コードの発行' : '学籍番号・メールなどの確認'}
+        </p>
+      ))}
+    </details>
   )
 }
 

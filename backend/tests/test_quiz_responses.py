@@ -9,7 +9,7 @@ from cryptography.fernet import Fernet
 from app.canvas.token_crypto import encrypt_token
 from app.config import Settings
 from app.jobs.quiz_results import run_quiz_results_job, store_result
-from app.models import Assignment, CanvasLink, Course, QuizResultSnapshot, User, UserCourse
+from app.models import Assignment, CanvasLink, CanvasLinkCourse, Course, QuizResultSnapshot, User, UserCourse
 from app.quiz_responses import classic_history_responses, classic_responses, new_quiz_responses, normalize_answer
 
 NOW = datetime(2026, 12, 3, 4, tzinfo=timezone.utc)
@@ -78,6 +78,8 @@ def setup(db):
     for u in users:
         db.add(UserCourse(user_id=u.id, course_id=1))
         db.add(CanvasLink(user_id=u.id, canvas_user_id=u.id + 100, token_enc=encrypt_token(f"t{u.id}", KEY), status="ok"))
+        db.flush()
+        db.add(CanvasLinkCourse(user_id=u.id, course_id=1))
     db.commit()
     return users
 
@@ -204,6 +206,43 @@ def test_api_requires_flags_and_selected_course(db, setup, session_factory, monk
         assert c.get("/api/assignments/quiz:10/quiz-responses").status_code == 404
     finally:
         app.dependency_overrides.clear()
+
+
+def test_受講を確かめられない人には名前つきの回答を見せない(db, setup, session_factory, monkeypatch):
+    """コースを自分で選んだだけの人（Canvas で受講が確認できない人）には出さない。"""
+    put(session_factory, setup[0].id, [r("1", ["A"])], score=5, pp=10)
+    monkeypatch.setattr(quiz, "get_settings", lambda: Settings(
+        quiz_sharing_enabled=True, quiz_answer_sharing_enabled=True, canvas_token_key=KEY, canvas_token=""))
+    app.dependency_overrides[get_db] = lambda: db
+    app.dependency_overrides[get_current_user] = lambda: setup[1]
+    try:
+        c = TestClient(app)
+        db.delete(db.get(CanvasLinkCourse, (setup[1].id, 1)))
+        db.commit()
+        for path in ("quiz-responses", "quiz-responses/detail", "quiz-responses/verified"):
+            res = c.get(f"/api/assignments/quiz:10/{path}")
+            assert res.status_code == 403 and "u0" not in res.text
+        # 終わったQで受講一覧から消えていても、本人の結果の記録があれば見られる
+        put(session_factory, setup[1].id, [r("1", ["A"])])
+        assert c.get("/api/assignments/quiz:10/quiz-responses/detail").status_code == 200
+        app.dependency_overrides[get_current_user] = lambda: setup[0]  # 運用者は例外
+        assert c.get("/api/assignments/quiz:10/quiz-responses/detail").status_code == 200
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_本人が共有を切ると集計にも詳細にも出ない(db, setup, session_factory):
+    put(session_factory, setup[0].id, [r("1", ["A"])])
+    put(session_factory, setup[1].id, [r("1", ["A"])])
+    assert build_summary(db, "quiz:10")["respondents"] == 2
+    setup[1].quiz_share_answers = False
+    db.commit()
+    assert build_summary(db, "quiz:10")["respondents"] == 1
+    assert [m["name"] for m in build_detail(db, "quiz:10", setup[1].id)["members"]] == ["u0"]
+    # 回答そのものは消さないので、戻せばまた出る
+    setup[1].quiz_share_answers = True
+    db.commit()
+    assert build_summary(db, "quiz:10")["respondents"] == 2
 
 
 def test_history_submission_data_short_answer_fill_blank_and_skips_empty():

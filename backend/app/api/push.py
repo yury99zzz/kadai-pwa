@@ -13,10 +13,10 @@ from sqlalchemy.orm import Session
 
 from ..config import get_settings
 from ..db import get_db
-from ..models import PushSubscription, User
+from ..models import PushSubscription, User, UserSession
 from ..push import TAG_TEST, send_to_user
 from ..schemas import PushSubscriptionDeleteIn, PushSubscriptionIn
-from .deps import get_current_user
+from .deps import get_current_user, get_current_user_and_session
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/push", tags=["push"])
@@ -34,9 +34,10 @@ def vapid_public_key() -> dict[str, str]:
 def add_subscription(
     payload: PushSubscriptionIn,
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    auth: tuple[User, UserSession] = Depends(get_current_user_and_session),
 ) -> None:
     """通知の送り先を登録する。同じ endpoint が既にあれば持ち主を付け替える。"""
+    user, session_row = auth
     existing = db.execute(
         select(PushSubscription).where(PushSubscription.endpoint == payload.endpoint)
     ).scalar_one_or_none()
@@ -45,6 +46,7 @@ def add_subscription(
         existing.p256dh = payload.p256dh
         existing.auth = payload.auth
         existing.user_agent = payload.user_agent
+        existing.session_id = session_row.id
     else:
         db.add(
             PushSubscription(
@@ -53,6 +55,7 @@ def add_subscription(
                 p256dh=payload.p256dh,
                 auth=payload.auth,
                 user_agent=payload.user_agent,
+                session_id=session_row.id,
             )
         )
     db.commit()

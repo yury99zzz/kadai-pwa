@@ -785,48 +785,74 @@ details.fold > summary {
   margin: 16px 0 4px;
 }
 
-/* 通知がオフの人に、開いた時だけ上に小さく出す案内（5秒で消える） */
-.notify-banner {
-  position: fixed;
-  top: calc(env(safe-area-inset-top, 0px) + 8px);
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 50;
-  width: max-content;
-  max-width: calc(100% - 32px);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  padding: 6px 14px;
-  border-radius: 999px;
-  border: 1px solid var(--line);
-  background: var(--card);
-  color: var(--muted);
-  font-size: 13px;
-  box-shadow: var(--shadow-float);
-  cursor: pointer;
-  animation: notify-banner-in 0.25s ease-out;
+/* 通知がオフの人に、課題の一覧の上で出す案内（閉じるまで場所を取って出す） */
+.notify-card {
+  display: flex;
+  gap: 12px;
+  border-color: var(--accent-line);
 }
 
-.notify-banner-link {
+.notify-card > .icon {
+  flex: none;
+  margin-top: 2px;
   color: var(--accent);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .notify-banner {
-    animation: none;
-  }
+.notify-card-body {
+  flex: 1;
+  min-width: 0;
 }
 
-@keyframes notify-banner-in {
-  from {
-    opacity: 0;
-    transform: translate(-50%, -6px);
-  }
-  to {
-    opacity: 1;
-    transform: translate(-50%, 0);
-  }
+.notify-card-body p {
+  margin: 4px 0 12px;
+  font-size: 13px;
+}
+
+.notify-card-body .btn-row {
+  margin: 0;
+}
+
+/* メニューの行で、対応が必要な状態（連携切れ・通知オフ） */
+.menu-alert {
+  color: var(--due-near);
+}
+
+/* ログインしている端末の1行 */
+.device-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+
+.device-row > span {
+  min-width: 0;
+}
+
+.device-row b {
+  margin-right: 8px;
+}
+
+.device-row small {
+  display: block;
+  font-size: 13px;
+}
+
+.device-row button {
+  flex: none;
+}
+
+/* 登録画面の「保存するもの・見えるもの」 */
+.privacy p {
+  margin: 0 0 8px;
+}
+
+.privacy ul {
+  margin: 8px 0 0;
+  padding-left: 20px;
+  font-size: 13px;
 }
 
 /* コースの教室（曜日時限と教室を、コース名の下に小さく出す） */

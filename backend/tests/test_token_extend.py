@@ -314,7 +314,7 @@ def test_更新できない時はその場に1回と1日前に1回(db: Session, 
     notify_token_expiry(db, NOW, sender, ON)
     notify_token_expiry(db, NOW + timedelta(hours=1), sender, ON)  # 同じ段階は重ねない
     assert [c["title"] for c in sender.calls] == ["Canvas連携の期限を自動で延ばせませんでした"]
-    assert sender.calls[0]["url"] == "/settings"
+    assert sender.calls[0]["url"] == "/settings/canvas"
     notify_token_expiry(db, NOW + timedelta(days=4, hours=1), sender, ON)  # 残り23時間
     assert len(sender.calls) == 2
     notify_token_expiry(db, NOW + timedelta(days=4, hours=2), sender, ON)

@@ -16,10 +16,23 @@ export type Me = {
   notify_calendar: boolean
   quiz_auto_submit?: boolean
   quiz_auto_available?: boolean
+  // 自分の小テストの回答を「みんなの回答」に出すか。available は機能が使えるサーバーか
+  quiz_share_answers?: boolean
+  quiz_share_available?: boolean
   quiet_start: number
   quiet_end: number
   course_count: number
   push_count: number
+}
+
+export type AdminViewLog = { id: number; target_name: string; kind: string; created_at: string }
+
+export type DeviceSession = {
+  id: number
+  device: string
+  created_at: string
+  last_seen_at: string | null
+  is_current: boolean
 }
 
 export type Course = {
@@ -714,6 +727,9 @@ export const api = {
 
   deleteMe: () => request<void>('/api/me', { method: 'DELETE' }),
 
+  sessions: () => request<DeviceSession[]>('/api/me/sessions'),
+  deleteSession: (id: number) => request<void>(`/api/me/sessions/${id}`, { method: 'DELETE' }),
+
   calendar: (start: string, end: string) =>
     request<CalendarDay[]>(`/api/calendar?start=${start}&end=${end}`),
   classNotices: () => request<ClassNotice[]>('/api/portal/class-notices'),
@@ -853,6 +869,7 @@ export const api = {
     }),
   deleteAdminUser: (userId: number) =>
     request<void>(`/api/admin/users/${userId}`, { method: 'DELETE' }),
+  adminViewLogs: () => request<AdminViewLog[]>('/api/admin/view-logs'),
   adminInvites: () => request<Invite[]>('/api/admin/invites'),
   createInvite: (expiresInDays: number | null, maxUses: number | null) =>
     request<Invite>('/api/admin/invites', {

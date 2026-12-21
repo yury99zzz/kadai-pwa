@@ -130,7 +130,7 @@ export default function RegisterPage({ onRegistered }: { onRegistered: (me: Me) 
         ) : (
           <label className="field">
             <span>
-              ワンタイムコード（使えている端末の設定画面で発行。ログインが外れた時は、運用者に発行してもらう）
+              ワンタイムコード（使えている端末の「メニュー → アカウント」で発行。ログインが外れた時は、運用者に発行してもらう）
             </span>
             <input
               type="text"
@@ -150,13 +150,23 @@ export default function RegisterPage({ onRegistered }: { onRegistered: (me: Me) 
         </button>
       </form>
 
-      <div className="card">
-        <p className="muted" style={{ margin: 0 }}>
-          保存するのは <strong>表示名</strong>、<strong>選んだコース</strong>、
-          <strong>提出済み・ミュートの記録</strong>、<strong>通知の送り先</strong> だけです。
-          Canvas の ID やパスワードは預かりません。他の人の提出状況は表示されません。
-          提出済みを自動で付けたい人は、登録後に設定画面から Canvas と連携できます（任意）。
+      <div className="card privacy">
+        <p className="muted">
+          登録で保存するのは、<strong>表示名</strong>、<strong>選んだコース</strong>、
+          <strong>提出済み・ミュートの記録</strong>、<strong>カレンダーの予定</strong>、
+          <strong>通知の送り先</strong>です。大学の ID やパスワードは預かりません。
         </p>
+        <details>
+          <summary>ほかの人に見えるもの</summary>
+          <ul className="muted">
+            <li>表示名は、カレンダーの予定に人を加える時に、ほかのメンバーにも見えます。</li>
+            <li>課題の提出状況は、ほかのメンバーには見えません。運用者は、管理のために確認できます。</li>
+            <li>
+              Canvas と連携すると（任意）、小テストの回答と得点も保存します。「みんなの回答」が使える時は、
+              同じコースの連携した人に表示名つきで見えます。連携のあとに自分の分を出さない設定にもできます。
+            </li>
+          </ul>
+        </details>
       </div>
     </>
   )

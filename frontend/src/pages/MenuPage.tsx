@@ -1,7 +1,7 @@
-import type { ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 
-import type { Me } from '../api'
+import { api, type CanvasLink, type Me } from '../api'
 import Icon, { type IconName } from '../Icon'
 import { PageHeader } from '../ui'
 
@@ -22,7 +22,19 @@ function RowBody({ icon, title, desc }: { icon: IconName; title: string; desc: R
   )
 }
 
+function canvasDesc(link: CanvasLink | null): ReactNode {
+  if (link === null || !link.available) return '提出済みの自動判定・アプリからの提出'
+  if (link.admin_token) return '運用者のトークンで取得中'
+  if (link.status === 'invalid') return <span className="menu-alert">連携が切れています。つなぎ直してください</span>
+  return link.linked ? '連携中' : '未連携（つなぐと、提出済みが自動で付きます）'
+}
+
 export default function MenuPage({ me }: { me: Me }) {
+  const [link, setLink] = useState<CanvasLink | null>(null)
+  useEffect(() => {
+    api.canvasLink().then(setLink).catch(() => undefined)
+  }, [])
+
   return (
     <>
       <PageHeader title="メニュー" />
@@ -31,10 +43,28 @@ export default function MenuPage({ me }: { me: Me }) {
         <Link to="/notices" className="menu-row">
           <RowBody icon="notices" title="大学からのお知らせ" desc="ポータルに届いたお知らせ（添付ファイルも見られます）" />
         </Link>
-        <Link to="/settings" className="menu-row">
-          <RowBody icon="settings" title="設定" desc="表示名・通知・Canvas 連携" />
+      </div>
+
+      <h2 className="section">設定</h2>
+      <div className="card menu">
+        <Link to="/settings/notify" className="menu-row">
+          <RowBody
+            icon="bell"
+            title="通知"
+            desc={me.push_count > 0 ? `オン（${me.push_count}台）` : <span className="menu-alert">オフ：締切のお知らせが届きません</span>}
+          />
         </Link>
-        <Link to="/patch-notes" className="menu-row">
+        <Link to="/settings/canvas" className="menu-row">
+          <RowBody icon="link" title="Canvas連携" desc={canvasDesc(link)} />
+        </Link>
+        <Link to="/settings/account" className="menu-row">
+          <RowBody icon="user" title="アカウント" desc={`${me.display_name}・ログインしている端末`} />
+        </Link>
+      </div>
+
+      <h2 className="section">このアプリについて</h2>
+      <div className="card menu">
+        <Link to="/patch-notes" className="menu-row" data-testid="patch-notes-link">
           <RowBody icon="history" title="パッチノート" desc="アプリの更新内容" />
         </Link>
         {me.is_admin && (
@@ -64,6 +94,10 @@ export default function MenuPage({ me }: { me: Me }) {
           />
         </a>
       </div>
+
+      <p className="muted center app-version" id="app-version">
+        アプリの版：{__BUILD_TIME__}
+      </p>
     </>
   )
 }

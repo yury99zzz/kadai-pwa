@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 
-from fastapi import APIRouter, Depends, Request, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -12,13 +12,13 @@ from .. import scheduled
 from ..config import get_settings
 from ..db import get_db
 from ..jobs.member_sync import remove_link
-from ..models import Course, IosDevice, PushSubscription, TimetableRow, User, UserCourse
-from ..schemas import CourseOut, CourseSlotOut, CoursesIn, MeOut, MePatch
+from ..models import Course, IosDevice, PushSubscription, TimetableRow, User, UserCourse, UserSession
+from ..schemas import CourseOut, CourseSlotOut, CoursesIn, MeOut, MePatch, SessionOut
 from ..security import SESSION_COOKIE, clear_session_cookie, cookie_secure, set_session_cookie
 from ..terms import course_term, current_quarter_from_db, is_in_quarter, is_past, term_label
 from ..timetable import RoomSpec, display_rooms, is_room_certain
 from ..timetable_lookup import rows_for_courses
-from .deps import get_current_user
+from .deps import get_current_user, get_current_user_and_session
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api", tags=["me"])
@@ -47,6 +47,8 @@ def build_me(db: Session, user: User) -> MeOut:
         quiz_auto_submit=user.quiz_auto_submit,
         quiz_auto_available=settings.quiz_sharing_enabled and settings.quiz_in_app_enabled
         and (user.is_admin or not settings.quiz_in_app_admin_only),
+        quiz_share_answers=user.quiz_share_answers,
+        quiz_share_available=settings.quiz_sharing_enabled and settings.quiz_answer_sharing_enabled,
         id=user.id,
         display_name=user.display_name,
         is_admin=user.is_admin,
@@ -112,6 +114,77 @@ def delete_me(
     db.commit()
     logger.info("本人が登録を削除した: user_id=%s（%s）", uid, name)
     clear_session_cookie(response)
+
+
+def device_name(user_agent: str | None) -> str:
+    """端末の一覧に出す名前（ブラウザの名乗りから、機種とブラウザだけを読む）。"""
+    ua = user_agent or ""
+    if ua.startswith("Kadai") or "CFNetwork" in ua:
+        return "iPhone のアプリ"
+    kind = next(
+        (name for key, name in (("iPhone", "iPhone"), ("iPad", "iPad"), ("Android", "Android"),
+                                ("Windows", "Windows"), ("Macintosh", "Mac"), ("CrOS", "Chromebook"),
+                                ("Linux", "Linux")) if key in ua),
+        "不明な端末",
+    )
+    browser = next(
+        (name for key, name in (("Edg", "Edge"), ("CriOS", "Chrome"), ("FxiOS", "Firefox"),
+                                ("Firefox", "Firefox"), ("Chrome", "Chrome"), ("Safari", "Safari")) if key in ua),
+        "",
+    )
+    return f"{kind}（{browser}）" if browser else kind
+
+
+def end_session(db: Session, row: UserSession) -> None:
+    """1つの端末のログインを終わらせ、その端末への通知も止める。commit は呼び出し側で行う。"""
+    subs = db.execute(select(PushSubscription).where(PushSubscription.user_id == row.user_id)).scalars().all()
+    for sub in subs:
+        # つながりを記録する前の古い送り先は、ブラウザの名乗りが同じものを消す
+        # （まだ使っている端末の分なら、次にアプリを開いた時に自動で登録し直される）
+        if sub.session_id == row.id or (sub.session_id is None and sub.user_agent == row.user_agent):
+            db.delete(sub)
+    for dev in db.execute(select(IosDevice).where(IosDevice.session_id == row.id)).scalars():
+        db.delete(dev)
+    db.flush()
+    db.delete(row)
+
+
+@router.get("/me/sessions", response_model=list[SessionOut])
+def list_sessions(
+    db: Session = Depends(get_db),
+    auth: tuple[User, UserSession] = Depends(get_current_user_and_session),
+) -> list[SessionOut]:
+    """ログインしている端末の一覧。今の端末を先頭に、最近使った順。"""
+    user, current = auth
+    rows = db.execute(select(UserSession).where(UserSession.user_id == user.id)).scalars().all()
+    rows = sorted(rows, key=lambda r: (r.id != current.id, -(r.last_seen_at or r.created_at).timestamp()))
+    return [
+        SessionOut(
+            id=r.id, device=device_name(r.user_agent), created_at=r.created_at,
+            last_seen_at=r.last_seen_at, is_current=r.id == current.id,
+        )
+        for r in rows
+    ]
+
+
+@router.delete("/me/sessions/{session_id}", status_code=status.HTTP_204_NO_CONTENT, response_model=None)
+def delete_session(
+    session_id: int,
+    response: Response,
+    db: Session = Depends(get_db),
+    auth: tuple[User, UserSession] = Depends(get_current_user_and_session),
+) -> None:
+    """端末をログアウトさせる（自分の端末だけ。失くした端末を遠くから止める時にも使う）。"""
+    user, current = auth
+    row = db.get(UserSession, session_id)
+    if row is None or row.user_id != user.id:
+        raise HTTPException(status_code=404, detail="端末が見つかりません")
+    is_current = row.id == current.id
+    end_session(db, row)
+    db.commit()
+    logger.info("端末をログアウトさせた: user_id=%s session_id=%s 自分=%s", user.id, session_id, is_current)
+    if is_current:
+        clear_session_cookie(response)
 
 
 def timetable_for_courses(rows_by_course: dict[int, list[TimetableRow]]) -> dict[int, list[CourseSlotOut]]:

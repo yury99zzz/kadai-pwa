@@ -23,7 +23,8 @@ from ..canvas.client import CanvasAuthError, CanvasError
 from ..config import get_settings
 from ..db import get_db, SessionLocal
 from ..jobs.member_sync import invalidate
-from ..models import Assignment, User, UserCourse
+from ..jobs.sync import user_source
+from ..models import Assignment, AssignmentSource, CanvasLinkCourse, QuizResultSnapshot, User, UserCourse
 from ..schemas import CanvasOpenOut, QuizInfoOut, QuizLaunchOut
 from ..security import RateLimiter
 from .deps import get_current_user
@@ -72,6 +73,15 @@ def _responses_gate(db: Session, user: User, assignment_id: str, response: Respo
     assignment = _own_assignment(db, user, assignment_id)
     if assignment.quiz_kind not in kinds:
         raise HTTPException(status_code=404, detail="小テストではありません")
+    # 名前と得点が出るので、Canvas との連携で受講を確かめられた人だけ（コースを選ぶだけでは見られない）
+    # 終わったQのコースは Canvas の受講一覧から消えることがあるので、本人の課題・結果の記録があればそれでもよい
+    if not (
+        user.is_admin
+        or db.get(CanvasLinkCourse, (user.id, assignment.course_id))
+        or db.get(AssignmentSource, (assignment.id, user_source(user.id)))
+        or db.get(QuizResultSnapshot, (user.id, assignment.id))
+    ):
+        raise HTTPException(status_code=403, detail="Canvasと連携して、受講を確認できた人だけが見られます")
     response.headers["Cache-Control"] = "no-store"
 
 

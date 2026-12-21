@@ -27,6 +27,13 @@ class DeviceLoginIn(BaseModel):
     code: str = Field(min_length=1, max_length=32)
 
 
+class AdminViewLogOut(BaseModel):
+    id: int
+    target_name: str
+    kind: str
+    created_at: datetime
+
+
 class DeviceCodeOut(BaseModel):
     code: str
     expires_at: datetime
@@ -45,6 +52,9 @@ class MeOut(BaseModel):
     notify_calendar: bool
     quiz_auto_submit: bool
     quiz_auto_available: bool
+    # 小テストの自分の回答を「みんなの回答」に出すか。available は機能がこのサーバーで有効か
+    quiz_share_answers: bool = True
+    quiz_share_available: bool = False
     quiet_start: int
     quiet_end: int
     course_count: int
@@ -60,9 +70,20 @@ class MePatch(BaseModel):
     notify_feedback: bool | None = None
     notify_patch: bool | None = None
     quiz_auto_submit: bool | None = None
+    quiz_share_answers: bool | None = None
     notify_calendar: bool | None = None
     quiet_start: int | None = Field(default=None, ge=0, le=23)
     quiet_end: int | None = Field(default=None, ge=0, le=23)
+
+
+class SessionOut(BaseModel):
+    """ログインしている端末。"""
+
+    id: int
+    device: str
+    created_at: datetime
+    last_seen_at: datetime | None = None
+    is_current: bool = False
 
 
 class CourseSlotOut(BaseModel):

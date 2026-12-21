@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 
 import { api, type Assignment } from './../api'
 import Icon from './../Icon'
+import NotifyCard from './../NotifyCard'
 import { dueParts, remainingText, urgency } from './../time'
 import { Empty, LoadError, Loading, PageHeader } from './../ui'
 
@@ -43,7 +44,7 @@ function loadScroll(tab: Tab): number {
   }
 }
 
-export default function HomePage() {
+export default function HomePage({ pushOff, onPushEnabled }: { pushOff: boolean; onPushEnabled: () => void }) {
   const [tab, setTabState] = useState<Tab>(loadTab)
   // 今開いているタブ。読み込みの返事が遅れて届いた時に、別のタブの一覧を上書きしないための印
   const tabRef = useRef<Tab>(tab)
@@ -220,6 +221,8 @@ export default function HomePage() {
           </button>
         }
       />
+
+      {pushOff && <NotifyCard onEnabled={onPushEnabled} />}
 
       <div className="tabs" role="tablist">
         {(['pending', 'done', 'muted'] as Tab[]).map((t) => (

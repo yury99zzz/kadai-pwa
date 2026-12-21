@@ -156,6 +156,11 @@ def test_運用者はメンバーの学籍番号を確認できる(client: TestC
     assert body["email"] == "ciso25203@g.nihon-u.ac.jp"
     assert TOKEN not in res.text
 
+    # 見た記録が残る（相手と日時だけで、中身は残さない）
+    logs = client.get("/api/admin/view-logs")
+    assert [(r["target_name"], r["kind"]) for r in logs.json()] == [("友人", "canvas_profile")]
+    assert "ciso25203" not in logs.text
+
 
 def test_連携していないメンバーは404(client: TestClient, db: Session) -> None:
     member_id = _register(client, db, "友人")  # 連携しない

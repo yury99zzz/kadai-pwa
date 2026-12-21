@@ -4,7 +4,6 @@ import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { ApiError, UNAUTHORIZED_EVENT, api, type Me } from './api'
 import ErrorBoundary from './ErrorBoundary'
 import Icon, { type IconName } from './Icon'
-import NotifyBanner from './NotifyBanner'
 import { refreshPushSubscription } from './push'
 import { Loading } from './ui'
 import AssignmentDetailPage from './pages/AssignmentDetailPage'
@@ -16,7 +15,9 @@ import CalendarPage from './pages/CalendarPage'
 import NoticesPage from './pages/NoticesPage'
 import MenuPage from './pages/MenuPage'
 import RegisterPage from './pages/RegisterPage'
-import SettingsPage from './pages/SettingsPage'
+import AccountSettingsPage from './pages/AccountSettingsPage'
+import CanvasSettingsPage from './pages/CanvasSettingsPage'
+import NotifySettingsPage from './pages/NotifySettingsPage'
 import SyllabusPage, { SyllabusDetailPage } from './pages/SyllabusPage'
 import TimetablePage from './pages/TimetablePage'
 
@@ -44,7 +45,7 @@ export default function App() {
   const { pathname } = useLocation()
   const [me, setMe] = useState<Me | null>(null)
   const [loading, setLoading] = useState(true)
-  // 登録済みの人がアプリを開いたか（登録した直後は「通知を許可する」の手順があるのでバナーを出さない）
+  // 登録済みの人がアプリを開いたか（登録した直後は「通知を許可する」の手順があるので案内を出さない）
   const [openedRegistered, setOpenedRegistered] = useState(false)
 
   // 登録済みかどうかを確かめられなかった（サーバーの不調・圏外）。未登録とは区別する：
@@ -80,7 +81,7 @@ export default function App() {
   // 通知の送り先を、いまのアカウントに付け直す。アプリを開いた時だけでなく、登録・コードでのログインの
   // 直後にも行う（端末が前のアカウントの送り先を持ったままだと、設定には「許可済み」と出るのに、
   // サーバーには送り先がなく、通知がオフ→オンにし直すまで届かなかった）。
-  // 通知がオフの案内（バナー）は、登録した直後は「通知を許可する」の手順があるので出さない
+  // 通知がオフの案内（課題の一覧の上のカード）は、登録した直後は「通知を許可する」の手順があるので出さない
   const [pushOff, setPushOff] = useState(false)
   const meId = me?.id
   useEffect(() => {
@@ -142,12 +143,11 @@ export default function App() {
 
   return (
     <>
-      <NotifyBanner show={pushOff} />
       <div className="app">
         <ErrorBoundary resetKey={pathname}>
         <Suspense fallback={<Loading />}>
         <Routes>
-          <Route path="/" element={<HomePage />} />
+          <Route path="/" element={<HomePage pushOff={pushOff && me.push_count === 0} onPushEnabled={() => void api.me().then(setMe).catch(() => undefined)} />} />
           <Route path="/a/:id" element={<AssignmentDetailPage />} />
           <Route path="/a/:id/take" element={<QuizTakePage />} />
           <Route path="/courses" element={<CoursesPage />} />
@@ -163,7 +163,11 @@ export default function App() {
           <Route path="/menu" element={<MenuPage me={me} />} />
           <Route path="/calendar" element={<CalendarPage />} />
           <Route path="/notices" element={<NoticesPage me={me} />} />
-          <Route path="/settings" element={<SettingsPage me={me} onChange={setMe} />} />
+          <Route path="/settings/notify" element={<NotifySettingsPage me={me} onChange={setMe} />} />
+          <Route path="/settings/canvas" element={<CanvasSettingsPage me={me} onChange={setMe} />} />
+          <Route path="/settings/account" element={<AccountSettingsPage me={me} onChange={setMe} />} />
+          {/* 前の版の1枚の設定画面。前に届いた通知などから開いた時は、メニューから選んでもらう */}
+          <Route path="/settings" element={<Navigate to="/menu" replace />} />
           <Route
             path="/admin"
             element={me.is_admin ? <AdminPage /> : <Navigate to="/" replace />}

@@ -76,6 +76,8 @@ class User(Base):
     is_admin: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
 
     quiz_auto_submit: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    # 小テストの自分の回答と得点を「みんなの回答」に出すか（本人が止められる）
+    quiz_share_answers: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default=true())
     notify_24h: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     notify_3h: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     notify_1h: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
@@ -211,6 +213,8 @@ class PushSubscription(Base):
     p256dh: Mapped[str] = mapped_column(Text, nullable=False)
     auth: Mapped[str] = mapped_column(Text, nullable=False)
     user_agent: Mapped[str | None] = mapped_column(Text)
+    # どのログイン（端末）の送り先か。遠くからログアウトさせた時に、通知も止めるため。古い行は NULL
+    session_id: Mapped[int | None] = mapped_column(Integer)
     created_at: Mapped[datetime] = mapped_column(UtcDateTime, nullable=False, default=utcnow)
     last_success_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
 
@@ -876,6 +880,21 @@ class ExamHintDismissal(Base):
     created_at: Mapped[datetime] = mapped_column(UtcDateTime, nullable=False, default=utcnow)
 
 
+class AdminViewLog(Base):
+    """運用者が、メンバー本人の情報（学籍番号・メールなど）を見た・ログイン用コードを出した記録。
+
+    誰のを見たかと日時だけで、見た中身は残さない。登録を消しても記録は残す（外部キーにしない）。
+    """
+
+    __tablename__ = "admin_view_logs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    admin_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    target_user_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    kind: Mapped[str] = mapped_column(String(32), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, nullable=False, default=utcnow)
+
+
 class IosDevice(Base):
     """iOS ネイティブアプリの端末と通知設定（docs/ios_design.md 第3章）。
 
@@ -914,6 +933,7 @@ class IosDevice(Base):
 
 
 ALL_TABLES = (
+    "admin_view_logs",
     "users",
     "sessions",
     "invites",

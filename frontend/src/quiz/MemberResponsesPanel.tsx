@@ -15,7 +15,9 @@ export function useResponseSummary(assignmentId: string): { summary: ResponseSum
     let timer: ReturnType<typeof setTimeout>
     const load = () => {
       api.quizResponses(assignmentId).then((s) => { if (alive) { setSummary(s); setError('') } }).catch((e) => {
-        if (alive && !(e instanceof ApiError && e.status === 404)) setError('みんなの回答を読み込めませんでした。')
+        if (!alive || (e instanceof ApiError && e.status === 404)) return
+        // 403 は、Canvas と連携していない（受講を確かめられない）人。理由をそのまま出す
+        setError(e instanceof ApiError && e.status === 403 ? e.message : 'みんなの回答を読み込めませんでした。')
       }).finally(() => {
         // 画面が裏にある間は取り直さない（開き直したときに、次の周期で追いつく）
         if (alive) timer = setTimeout(load, RESPONSES_REFRESH_MS)

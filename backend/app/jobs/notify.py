@@ -790,7 +790,7 @@ def notify_invalid_links(
             user.id,
             title="Canvas連携が切れました",
             body="トークンの期限切れか削除が原因です。設定画面からもう一度連携してください。",
-            url="/settings",
+            url="/settings/canvas",
         )
         link.invalid_notified_at = now
         count += sent

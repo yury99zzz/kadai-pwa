@@ -279,7 +279,7 @@ def notify_token_expiry(
             db, user.id,
             title=title,
             body=f"{_jst(link.expires_at)}に期限が切れます。設定から、トークンを発行し直して貼り付けてください。",
-            url="/settings",
+            url="/settings/canvas",
         )
         if sent:
             link.expiry_notified_stage = stage

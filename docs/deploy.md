@@ -172,7 +172,9 @@ DB と `.env`（メンバーのトークンを暗号化する鍵・VAPID 鍵）�
   OCI_BUCKET=kadai-backup ENV_BACKUP_PASSPHRASE_FILE=/root/.env-backup-pass ./scripts/backup.sh
   ```
 
-- 手元の PC に写す：週に1回など、`scp` で `backups/` の最新の `app-*.db.gz` と `env-*.bak` を取ってくる
+- VM の中に残す `.env` も、`ENV_BACKUP_PASSPHRASE_FILE` を渡すと暗号化した `env-*.bak.enc` だけになる（渡さないと平文の `env-*.bak`）。cron の行にも同じように書く
+
+- 手元の PC に写す：週に1回など、`scp` で `backups/` の最新の `app-*.db.gz` と `env-*.bak`（または `.bak.enc`）を取ってくる。平文の `.env` と DB は別の場所に置く
 
 ### 復元
 

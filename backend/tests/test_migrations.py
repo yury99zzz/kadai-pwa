@@ -59,7 +59,8 @@ def test_全テーブルができる(migrated_db: str) -> None:
     # シラバスの試験の目安を消した回で1個追加（0024）。
     # iOS ネイティブアプリの端末・Bark E2EE 通知設定で1個追加（0025）。
     # 小テスト自動提出の実行履歴（0026）。
-    assert len(ALL_TABLES) == 34
+    # 運用者がメンバーの情報を見た記録で1個追加（0027）。
+    assert len(ALL_TABLES) == 35
 
 
 def test_notifications_の一意キー(migrated_db: str) -> None:

@@ -115,7 +115,7 @@ def test_友人の連携の期限が近づいたら7日前と1日前に1回ず�
     notify_token_expiry(db, NOW, sender)
     notify_token_expiry(db, NOW + timedelta(hours=1), sender)
     assert [c["title"] for c in sender.calls] == ["Canvas連携の期限が近づいています"]
-    assert sender.calls[0]["url"] == "/settings"
+    assert sender.calls[0]["url"] == "/settings/canvas"
     notify_token_expiry(db, NOW + timedelta(days=5, hours=1), sender)  # 残り23時間
     assert len(sender.calls) == 2
 

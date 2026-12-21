@@ -5,7 +5,7 @@ import { formatFull } from './../time'
 import { expiryNote, lastExtendedText } from './../tokenExtend'
 import { CardTitle } from '../ui'
 
-// 設定画面の「Canvasと連携」。預かるのはアクセストークンだけで、画面にもAPIにも二度と出さない。
+// 設定「Canvas連携」の本体。預かるのはアクセストークンだけで、画面にもAPIにも二度と出さない。
 export default function CanvasLinkCard() {
   const [link, setLink] = useState<CanvasLink | null>(null)
   const [token, setToken] = useState('')
@@ -175,6 +175,10 @@ export default function CanvasLinkCard() {
             <li>預かるのはCanvasの「アクセストークン」だけです。大学のIDやパスワードは使いません。</li>
             <li>
               使うのは、課題と提出状況・採点やコメントの取得、授業資料の取り出し、あなたがこのアプリから行う提出（予約提出を含む）です。
+            </li>
+            <li>
+              小テストの自分の回答と得点も保存します。「みんなの回答」が使える時は、同じコースの連携した人に
+              表示名つきで見えます（連携したあと、この画面でオフにできます）。
             </li>
             <li>
               運用者は管理画面で、連携した人のCanvas上の名前・学籍番号・ログインID・メールアドレスを確認できます。

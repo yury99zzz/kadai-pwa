@@ -20,6 +20,10 @@ logger = logging.getLogger(__name__)
 LAST_SEEN_WRITE_INTERVAL = timedelta(minutes=10)
 
 
+# これより長く使っていない端末のログインは無効にする（Cookie の期限と同じ1年）
+SESSION_IDLE_MAX = timedelta(days=365)
+
+
 def _log_unauthorized(reason: str, request: Request) -> None:
     ua = (request.headers.get("user-agent") or "")[:80]
     logger.info("未ログイン（%s）: %s %s", reason, request.url.path, ua)
@@ -51,6 +55,10 @@ def get_current_user_and_session(
     if row is None:
         # トークンはあるのにサーバーにセッションがない（サーバー側で消えた）
         _log_unauthorized("セッションが見つからない（サーバー側にない）", request)
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="登録が必要です")
+
+    if datetime.now(timezone.utc) - (row.last_seen_at or row.created_at) > SESSION_IDLE_MAX:
+        _log_unauthorized("長く使っていない", request)
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="登録が必要です")
 
     user = db.get(User, row.user_id)

@@ -105,8 +105,15 @@ enum NotificationScheduler {
         let keep = Set(plan.map(\.id))
         let stale = pending.map(\.identifier).filter { LocalNotificationAllocator.isManagedID($0) && !keep.contains($0) }
         if !stale.isEmpty { center.removePendingNotificationRequests(withIdentifiers: stale) }
+        var allScheduled = true
         for n in plan {
-            try? await center.add(request(for: n, now: now))
+            do { try await center.add(request(for: n, now: now)) } catch { allScheduled = false }
+        }
+        // 端末で通知が許可されていない・予約に失敗した時は、受け持てる範囲を「なし」にする。
+        // 受け持つと伝えてしまうと、サーバーが締切の通知を止め、どこからも届かなくなる
+        let status = await center.notificationSettings().authorizationStatus
+        if !allScheduled || !(status == .authorized || status == .ephemeral) {
+            DeviceSettings.localHorizonAt = nil
         }
     }
 
