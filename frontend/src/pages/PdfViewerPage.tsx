@@ -7,6 +7,7 @@ import workerUrl from 'pdfjs-dist/build/pdf.worker.min.js?url'
 import { api, type TextbookAnswers } from './../api'
 import Icon from '../Icon'
 import SlideOverlay, { SlideToggleButton, useSlideState } from '../SlideOverlay'
+import { loadPdfPage, pdfPositionKey, savePdfPage } from '../pdfPosition'
 import { Loading } from '../ui'
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl
@@ -29,6 +30,10 @@ function PdfViewer({ id, name, kind }: { id: string | undefined; name: string; k
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [current, setCurrent] = useState(1)
+  // 前回見ていたページ（開き直したらそこから）。最初の位置に戻り終えるまでは保存しない
+  const positionKey = useMemo(() => pdfPositionKey(kind, id, name), [kind, id, name])
+  const savedPage = useMemo(() => loadPdfPage(positionKey), [positionKey])
+  const restored = useRef(savedPage === undefined)
   const [answerData, setAnswerData] = useState<{ labels: string[]; answers: TextbookAnswers } | null>(null)
   const [showAnswers, setShowAnswers] = useState(false)
   const width = useViewWidth()
@@ -93,6 +98,15 @@ function PdfViewer({ id, name, kind }: { id: string | undefined; name: string; k
     return () => controller.abort()
   }, [pdf, kind, name])
 
+  useEffect(() => {
+    if (!pdf) return
+    if (!restored.current) {
+      if (current !== savedPage) return
+      restored.current = true
+    }
+    savePdfPage(positionKey, current)
+  }, [pdf, current, savedPage, positionKey])
+
   function back() {
     // 履歴がなければ（直接開いた時）資料の一覧へ
     if (window.history.length > 1) navigate(-1)
@@ -115,7 +129,7 @@ function PdfViewer({ id, name, kind }: { id: string | undefined; name: string; k
           </button>
         )}
         <SlideToggleButton state={slides} update={updateSlides} />
-        {pdf && pdf.numPages > 1 && <PageJump total={pdf.numPages} current={current} setCurrent={setCurrent} />}
+        {pdf && pdf.numPages > 1 && <PageJump total={pdf.numPages} current={current} setCurrent={setCurrent} startAt={savedPage} />}
       </header>
       {error && <div className="error">{error}</div>}
       {!pdf && !error && <Loading />}
@@ -150,7 +164,9 @@ function AnswerPanel({ page, answers }: { page: string; answers: TextbookAnswers
 
 // ページ指定で移動する（ページ数の多い PDF 用）。今見ているページも出す。
 // 各ページの箱に data-pdf-page を付けてあるので、そこへスクロールする
-function PageJump({ total, current, setCurrent }: { total: number; current: number; setCurrent: (page: number) => void }) {
+function PageJump({ total, current, setCurrent, startAt }: {
+  total: number; current: number; setCurrent: (page: number) => void; startAt?: number
+}) {
   const [text, setText] = useState('1')
   const [editing, setEditing] = useState(false)
 
@@ -194,6 +210,19 @@ function PageJump({ total, current, setCurrent }: { total: number; current: numb
     setCurrent(page)
     setText(String(page))
   }
+
+  // 開いた時に、前回のページへ移る（最初の1回だけ）
+  const started = useRef(false)
+  useEffect(() => {
+    if (started.current || !startAt || startAt <= 1) return
+    started.current = true
+    const id = requestAnimationFrame(() => go(startAt))
+    return () => {
+      cancelAnimationFrame(id)
+      started.current = false
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [startAt, total])
 
   return (
     <form
