@@ -1,9 +1,12 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { api, ApiError } from '../api'
 import { correctMark, hintsFor, longNote, questionTitle, scoreMismatchNote, scoreText, type ResponseDetail, type ResponseSummary } from './memberResponses'
+import { CardTitle } from '../ui'
 import { plainText } from './html'
 
 export const RESPONSES_REFRESH_MS = 60_000
+
+export type ResponseState = { summary: ResponseSummary | null; error: string }
 
 // 「みんなの回答」の集計を読み込み、画面を開いている間は1分ごとに取り直す（監視の間隔と同じ。DBを読むだけ）。
 // 無効（404）・取得失敗の時は summary が null のまま
@@ -56,12 +59,10 @@ export default function MemberResponsesPanel({ assignmentId, state }: { assignme
   }
 
   if (error || detailError) return <div className="card"><p className="muted" style={{ margin: 0 }}>{error || detailError}</p></div>
-  if (!summary) return null
+  if (!summary || summary.respondents === 0) return null
   return <div className="card" data-testid="member-responses">
-    <h2>みんなの回答</h2>
-    {summary.respondents === 0
-      ? <p className="muted">まだ回答を読み込めたメンバーはいません。提出した人が出ると、ここに表示されます。</p>
-      : <p className="muted" style={{ marginTop: 0 }}>{summary.respondents} 人の回答です（Canvasと連携しているメンバーのみ）。<strong>正解が確認できていない回答は、正解かどうか分かりません。</strong>参考として見てください。</p>}
+    <CardTitle icon="users">みんなの回答</CardTitle>
+    <p className="muted" style={{ marginTop: 0 }}>{summary.respondents} 人の回答です（Canvasと連携しているメンバーのみ）。<strong>正解が確認できていない回答は、正解かどうか分かりません。</strong>参考として見てください。</p>
     {summary.questions.map((q, i) => <div key={`${q.id}-${q.label}`} style={{ marginBottom: 14 }}>
       <p style={{ margin: '0 0 4px', fontWeight: 600 }}>{i + 1}. {plainText(questionTitle(q, i))}</p>
       {!q.correct_known && <p className="muted" style={{ margin: '0 0 4px', fontSize: 13 }}>正解かは未確認です</p>}
@@ -70,13 +71,14 @@ export default function MemberResponsesPanel({ assignmentId, state }: { assignme
           <span>{a.text}{correctMark(a.correct) && <strong style={{ marginLeft: 8 }}>{correctMark(a.correct)}</strong>}</span>
           <span>{a.count}人（{a.percent}%）</span>
         </div>
-        <div style={{ background: 'rgba(128,128,128,.2)', borderRadius: 4, height: 6 }} aria-hidden="true">
-          <div style={{ width: `${a.percent}%`, height: 6, borderRadius: 4, background: a.correct === false ? '#c0392b' : '#2e7d32' }} />
+        {/* 正解と分かっている時だけ緑。未確認は灰色（多いだけの回答が正解に見えないように） */}
+        <div className="answer-bar" aria-hidden="true">
+          <div className={a.correct === true ? 'ok' : a.correct === false ? 'ng' : ''} style={{ width: `${a.percent}%` }} />
         </div>
       </div>)}
       {longNote(q) && <p className="muted" style={{ margin: '4px 0 0', fontSize: 13 }}>{longNote(q)}</p>}
     </div>)}
-    {summary.respondents > 0 && <button onClick={() => void toggleDetail()} aria-expanded={showDetail}>{showDetail ? '詳細を閉じる' : '詳細を見る（誰が何を回答したか）'}</button>}
+    <button onClick={() => void toggleDetail()} aria-expanded={showDetail}>{showDetail ? '詳細を閉じる' : '詳細を見る（誰が何を回答したか）'}</button>
     {showDetail && !detail && <p className="muted" role="status">読み込み中…</p>}
     {showDetail && detail && <div data-testid="member-responses-detail" style={{ marginTop: 12 }}>
       {detail.members.map((m) => <details key={m.name + String(m.submitted_at)} style={{ margin: '8px 0' }} open={m.is_me}>

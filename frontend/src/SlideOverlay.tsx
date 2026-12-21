@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import * as pdfjsLib from 'pdfjs-dist'
 import type { PDFDocumentProxy, RenderTask } from 'pdfjs-dist'
+
+import { openPdf } from './pdfLib'
 
 import { api, type Course, type Material } from './api'
 import {
@@ -216,7 +217,7 @@ function SlideViewer({ deck, savedPage, onPage, onChange, onHide }: {
     void (async () => {
       try {
         const file = await api.downloadSlides(deck.fileId, deck.name, controller.signal)
-        doc = await pdfjsLib.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise
+        doc = await openPdf({ data: new Uint8Array(await file.arrayBuffer()) }).promise
         if (controller.signal.aborted) {
           void doc.destroy()
           return

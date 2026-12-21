@@ -1,14 +1,35 @@
-import { defineConfig } from 'vite'
+import { readFileSync, readdirSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+
+import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
 
 // 画面の版（ビルドした日時、日本時間）。設定画面に出し、古い版のままか分かるようにする
 const BUILD_TIME = new Date().toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo', hour12: false })
 
+// PDF.js の文字の対応表と標準の書体を /pdfjs/ に置く（src/pdfLib.ts）。
+// 先のキャッシュ（Service Worker）には入れない。必要な PDF を開いた時だけ読む
+function pdfjsData(): Plugin {
+  return {
+    name: 'pdfjs-data',
+    apply: 'build',
+    generateBundle() {
+      for (const dir of ['cmaps', 'standard_fonts']) {
+        const root = fileURLToPath(new URL(`./node_modules/pdfjs-dist/${dir}/`, import.meta.url))
+        for (const f of readdirSync(root)) {
+          this.emitFile({ type: 'asset', fileName: `pdfjs/${dir}/${f}`, source: readFileSync(root + f) })
+        }
+      }
+    },
+  }
+}
+
 export default defineConfig({
   define: { __BUILD_TIME__: JSON.stringify(BUILD_TIME) },
   plugins: [
     react(),
+    pdfjsData(),
     VitePWA({
       // プッシュ通知を自分で書くので、Service Worker は src/sw.ts を使う
       strategies: 'injectManifest',

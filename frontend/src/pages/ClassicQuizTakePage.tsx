@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
-import { useLocation, useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { api, type AssignmentDetail, type QuizInfo } from '../api'
 import CanvasOpenButton from '../CanvasOpenButton'
 import QuestionView from '../quiz/QuestionView'
-import SharedAnswersPanel from '../quiz/SharedAnswerPanel'
-import MemberResponsesPanel, { QuestionHint } from '../quiz/MemberResponsesPanel'
+import SharedSection from '../quiz/SharedSection'
+import { QuestionHint } from '../quiz/MemberResponsesPanel'
 import type { ResponseSummary } from '../quiz/memberResponses'
 import { canonical, type SharedAnswers } from '../quiz/sharedAnswers'
 import { autofillEntries, describeEntries } from '../quiz/classicAutofill'
@@ -16,6 +16,7 @@ import { PageHeader } from '../ui'
 
 export default function ClassicQuizTakePage({ item, info, responses }: { item: AssignmentDetail; info: QuizInfo; responses: { summary: ResponseSummary | null; error: string } }) {
   const navigate = useNavigate(), location = useLocation()
+  const sharedFirst = useSearchParams()[0].get('shared') === '1'
   const [session, setSession] = useState<ClassicSession | null>(null)
   const [shared, setShared] = useState<SharedAnswers | null>(null)
   const [entries, setEntries] = useState<Record<number, ResponseEntry>>({})
@@ -100,16 +101,17 @@ export default function ClassicQuizTakePage({ item, info, responses }: { item: A
   }
   const autoActive = !!auto && fingerprintOf(Object.values(entries)) === auto.fingerprint
   const back = () => location.state?.quizReturnTo === `/a/${encodeURIComponent(item.id)}` ? navigate(-1) : navigate(`/a/${encodeURIComponent(item.id)}`, { replace:true, state:{quizDirectReturn:true} })
+  const missing = taking && session ? unansweredNumbers(session.items, Object.values(entries)) : []
+  const sharedPanels = <SharedSection shared={shared} assignmentId={item.id} responses={responses} explicit={sharedFirst} />
   return <><PageHeader title={item.title} back={{ label: '戻る', onClick: back }} />
-    <SharedAnswersPanel shared={shared} />
-    <MemberResponsesPanel assignmentId={item.id} state={responses} />
+    {sharedFirst && sharedPanels}
     {error && <p className="error" role="alert">{error}</p>}
     {!session && !error && <p>受験状態を確認しています…</p>}
     {completed && <div className="card" data-testid="classic-result"><p>提出済みです。採点結果の詳細はCanvasで確認してください。</p></div>}
     {!taking && session && info.in_app && <div className="card">
       <p>クラシッククイズをアプリで受けます。開始すると受験回数を1回使い、提出は取り消せません。</p>
       <label><input type="checkbox" checked={understood} onChange={e=>setUnderstood(e.target.checked)} />説明を理解して開始します</label>
-      <button disabled={!understood || busy} onClick={() => void start()}>{completed ? 'もう一度受験する' : '受験を開始する'}</button>
+      <button className="primary" disabled={!understood || busy} onClick={() => void start()}>{completed ? 'もう一度受験する' : '受験を開始する'}</button>
     </div>}
     {!taking && !info.in_app && <p>{info.in_app_reason || 'この設定はCanvasで受けてください。'}</p>}
     {taking && session && <>
@@ -132,10 +134,11 @@ export default function ClassicQuizTakePage({ item, info, responses }: { item: A
       <div className="card"><p>回答はこの端末に下書き保存されます。提出時にCanvasへ回答保存と提出を行います。</p>
       {unsupportedItems(session.items).length > 0 && <p className="error">未対応の問題形式があります。Canvasで続きを受けてください。</p>}
       {!confirm ? <button disabled={busy || !Object.keys(entries).length || unsupportedItems(session.items).length>0} onClick={()=>setConfirm(true)}>提出する…</button> : <div role="alertdialog" aria-label="提出の確認"><p>提出すると取り消せません。提出しますか？</p>
-        {unansweredNumbers(session.items,Object.values(entries)).length>0 && <p>未回答の問題があります。</p>}
-        <button disabled={busy} onClick={()=>void submit()}>提出する（取り消せません）</button><button disabled={busy} onClick={()=>setConfirm(false)}>戻る</button></div>}
+        {missing.length>0 && <p>未回答の問題があります：問{missing.join('、')}</p>}
+        <button className="primary" disabled={busy} onClick={()=>void submit()}>提出する（取り消せません）</button><button disabled={busy} onClick={()=>setConfirm(false)}>戻る</button></div>}
       </div></>}
     </>}
     <CanvasOpenButton id={item.id} url={item.html_url} />
+    {!sharedFirst && sharedPanels}
   </>
 }

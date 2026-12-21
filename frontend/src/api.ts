@@ -342,7 +342,11 @@ export type QuizLaunch = {
   participant_session_id: string
 }
 
-export type AssignmentDetail = Assignment & { description: string | null }
+export type AssignmentDetail = Assignment & {
+  description: string | null
+  // ファイルのアップロードで提出する課題か（アプリから PDF を提出できるか）。まだ分からなければ null
+  accepts_upload: boolean | null
+}
 
 // 授業資料（Canvas のコースのファイル）
 export type Material = {

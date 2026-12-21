@@ -1,0 +1,33 @@
+// 前回の内容をこの端末に残し、開いた時にすぐ出す（回線が遅い・圏外でも真っ白にしない）。
+// 出したあと必ず取り直して置き換える。登録が外れた時・別の人に替わった時は全部消す。
+//
+// 残すのは、本人の課題の一覧と今日の予定、自分の設定だけ。版が変わると形が変わりうるので、版ごとに分ける。
+const PREFIX = 'kadai.cache.'
+const VERSION = __BUILD_TIME__
+
+export function readCache<T>(key: string): T | null {
+  try {
+    const raw = localStorage.getItem(PREFIX + key)
+    if (!raw) return null
+    const box = JSON.parse(raw) as { v?: string; data?: T }
+    return box.v === VERSION && box.data !== undefined ? box.data : null
+  } catch {
+    return null
+  }
+}
+
+export function writeCache(key: string, data: unknown): void {
+  try {
+    localStorage.setItem(PREFIX + key, JSON.stringify({ v: VERSION, data }))
+  } catch {
+    // 残せなくても（容量・プライベートブラウズ）、普段どおり取りに行くだけ
+  }
+}
+
+export function clearCache(): void {
+  try {
+    for (const k of Object.keys(localStorage)) if (k.startsWith(PREFIX)) localStorage.removeItem(k)
+  } catch {
+    // 使えない環境では残ってもいない
+  }
+}

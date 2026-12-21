@@ -43,6 +43,17 @@ def _course_name(course: Course | None) -> str:
     return course.display_name or course.name
 
 
+def _accepts_upload(assignment: Assignment) -> bool | None:
+    """ファイルのアップロードで提出する課題か。提出方法をまだ取っていなければ None。"""
+    if assignment.submission_types is None:
+        return None
+    try:
+        types = json.loads(assignment.submission_types)
+    except json.JSONDecodeError:
+        return None
+    return assignment.type == "assignment" and isinstance(types, list) and "online_upload" in types
+
+
 def _to_out(
     assignment: Assignment,
     course: Course | None,
@@ -144,7 +155,9 @@ def get_assignment(
         assignment, course, state, canvas_unsubmitted(db, user, assignment, state),
         current_quarter_from_db(db),
     )
-    return AssignmentDetailOut(**base.model_dump(), description=assignment.description)
+    return AssignmentDetailOut(
+        **base.model_dump(), description=assignment.description, accepts_upload=_accepts_upload(assignment)
+    )
 
 
 def _set_flag(

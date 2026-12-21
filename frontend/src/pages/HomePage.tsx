@@ -2,10 +2,12 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { Link } from 'react-router-dom'
 
 import { api, type Assignment } from './../api'
+import { readCache, writeCache } from './../cache'
 import Icon from './../Icon'
 import NotifyCard from './../NotifyCard'
 import { dueParts, remainingText, urgency } from './../time'
 import { Empty, LoadError, Loading, PageHeader } from './../ui'
+import TodayCard from './TodayCard'
 
 type Tab = 'pending' | 'done' | 'muted'
 
@@ -62,7 +64,10 @@ export default function HomePage({ pushOff, onPushEnabled }: { pushOff: boolean;
       // 覚えられなくても動く
     }
   }
-  const [items, setItems] = useState<Assignment[] | null>(() => listCache[loadTab()] ?? null)
+  // アプリを開いた直後は、前回の未提出の一覧をこの端末から出しておき、取れたら置き換える
+  const [items, setItems] = useState<Assignment[] | null>(
+    () => listCache[loadTab()] ?? (loadTab() === 'pending' ? readCache<Assignment[]>('pending') : null),
+  )
   const [error, setError] = useState<string | null>(null)
   const [refreshing, setRefreshing] = useState(false)
   // 「締切を過ぎた未提出」を開いているか。詳細から戻った時も同じ状態にする
@@ -107,6 +112,7 @@ export default function HomePage({ pushOff, onPushEnabled }: { pushOff: boolean;
       try {
         const fresh = await api.assignments(which)
         listCache[which] = fresh
+        if (which === 'pending') writeCache('pending', fresh)
         // 返事を待つ間に別のタブへ替えていたら、そのタブの一覧は上書きしない（次に開いた時にキャッシュを使う）
         if (tabRef.current === which) setItems(fresh)
       } catch (e) {
@@ -202,8 +208,46 @@ export default function HomePage({ pushOff, onPushEnabled }: { pushOff: boolean;
   const pastLabel =
     tab === 'pending' ? '過去のQの未提出' : tab === 'done' ? '過去のQの提出済み' : '過去のQのミュート'
 
+  // 一覧の丸いボタンで提出済みにする。押し間違いはその場で戻せる
+  const [justDone, setJustDone] = useState<Assignment | null>(null)
+  useEffect(() => {
+    if (!justDone) return
+    const t = window.setTimeout(() => setJustDone(null), 6000)
+    return () => window.clearTimeout(t)
+  }, [justDone])
+
+  async function mark(a: Assignment, done: boolean) {
+    setError(null)
+    setJustDone(done ? a : null)
+    // 先に画面から外す（戻す時は読み直しで元の位置に入る）
+    if (done) {
+      const next = (listCache.pending ?? all).filter((x) => x.id !== a.id)
+      listCache.pending = next
+      if (tabRef.current === 'pending') setItems(next)
+    }
+    try {
+      await api.setDone(a.id, done)
+    } catch (e) {
+      setJustDone(null)
+      setError(e instanceof Error ? e.message : '変更できませんでした')
+    }
+    delete listCache.done
+    await load(tabRef.current)
+  }
+  const onDone = tab === 'pending' ? (a: Assignment) => void mark(a, true) : undefined
+
   return (
     <>
+      {justDone && (
+        <div className="toast-area">
+          <div className="notice toast undo" role="status">
+            <span>「{justDone.title}」を提出済みにしました。</span>
+            <button className="small" onClick={() => void mark(justDone, false)}>
+              元に戻す
+            </button>
+          </div>
+        </div>
+      )}
       <PageHeader
         title="課題"
         action={
@@ -223,6 +267,7 @@ export default function HomePage({ pushOff, onPushEnabled }: { pushOff: boolean;
       />
 
       {pushOff && <NotifyCard onEnabled={onPushEnabled} />}
+      <TodayCard />
 
       <div className="tabs" role="tablist">
         {(['pending', 'done', 'muted'] as Tab[]).map((t) => (
@@ -232,7 +277,12 @@ export default function HomePage({ pushOff, onPushEnabled }: { pushOff: boolean;
         ))}
       </div>
 
-      {error && <LoadError message={error} onRetry={() => void load(tab)} />}
+      {error && (
+        <LoadError
+          message={items ? `${error}（下は前回の内容です）` : error}
+          onRetry={() => void load(tab)}
+        />
+      )}
 
       {items === null ? (
         !error && <Loading />
@@ -256,7 +306,7 @@ export default function HomePage({ pushOff, onPushEnabled }: { pushOff: boolean;
       ) : (
         <>
           {upcoming.map((a) => (
-            <AssignmentCard key={a.id} a={a} />
+            <AssignmentCard key={a.id} a={a} onDone={onDone} />
           ))}
           {upcoming.length === 0 && (overdue.length > 0 || past.length > 0) && (
             <Empty icon={tab === 'muted' ? 'mute' : 'tasks'}>
@@ -276,7 +326,7 @@ export default function HomePage({ pushOff, onPushEnabled }: { pushOff: boolean;
             >
               <summary>締切を過ぎた未提出（{overdue.length}件）</summary>
               {overdue.map((a) => (
-                <AssignmentCard key={a.id} a={a} />
+                <AssignmentCard key={a.id} a={a} onDone={onDone} />
               ))}
             </details>
           )}
@@ -291,7 +341,7 @@ export default function HomePage({ pushOff, onPushEnabled }: { pushOff: boolean;
                 {pastLabel}（{past.length}件）
               </summary>
               {past.map((a) => (
-                <AssignmentCard key={a.id} a={a} />
+                <AssignmentCard key={a.id} a={a} onDone={onDone} />
               ))}
             </details>
           )}
@@ -301,35 +351,48 @@ export default function HomePage({ pushOff, onPushEnabled }: { pushOff: boolean;
   )
 }
 
-// 課題のカード。左に締切の「時刻の柱」（日付・曜日と時刻）、右に題名・残り・コース・タグ
-function AssignmentCard({ a }: { a: Assignment }) {
-  const u = urgency(a.due_at)
+// 課題のカード。左に締切の「時刻の柱」（日付・曜日と時刻）、中に題名・残り・コース・タグ、右に提出済みの丸いボタン
+function AssignmentCard({ a, onDone }: { a: Assignment; onDone?: (a: Assignment) => void }) {
+  // 提出済みのものは、締切が近くても急がせる色を付けない
+  const u = a.done ? 'done' : urgency(a.due_at)
   const d = a.due_at ? dueParts(a.due_at) : null
   return (
-    <Link to={`/a/${encodeURIComponent(a.id)}`} className={`card task ${u}`}>
-      <span className="when">
-        {d ? (
-          <>
-            <b>{d.date}</b>
-            <small>
-              {d.weekday} {d.time}
-            </small>
-          </>
-        ) : (
-          <small>締切なし</small>
-        )}
-      </span>
-      <span className="task-body">
-        <span className="title">{a.title}</span>
-        <span className="meta">
-          {a.due_at && <span className={`due ${u}`}>{remainingText(a.due_at)}</span>}
-          <span>{a.course_name}</span>
-          {a.quiz_kind && <span className="badge">小テスト</span>}
-          {a.form_urls.length > 0 && <span className="badge">フォームあり</span>}
-          {a.done_by_canvas && <span className="badge ok">Canvasで提出済み</span>}
-          {a.canvas_unsubmitted && <span className="badge warn">Canvasでは未提出</span>}
+    <div className={`card task ${u}`}>
+      <Link to={`/a/${encodeURIComponent(a.id)}`} className="task-link">
+        <span className="when">
+          {d ? (
+            <>
+              <b>{d.date}</b>
+              <small>
+                {d.weekday} {d.time}
+              </small>
+            </>
+          ) : (
+            <small>締切なし</small>
+          )}
         </span>
-      </span>
-    </Link>
+        <span className="task-body">
+          <span className="title">{a.title}</span>
+          <span className="meta">
+            {a.done ? (
+              <span className="badge ok">{a.done_by_canvas ? 'Canvasで提出済み' : '提出済み'}</span>
+            ) : (
+              a.due_at && <span className={`due ${u}`}>{remainingText(a.due_at)}</span>
+            )}
+            <span>{a.course_name}</span>
+            {a.quiz_kind && <span className="badge">小テスト</span>}
+            {a.form_urls.length > 0 && <span className="badge">フォームあり</span>}
+            {a.canvas_unsubmitted && <span className="badge warn">Canvasでは未提出</span>}
+          </span>
+        </span>
+      </Link>
+      {onDone && (
+        <button className="task-check" aria-label={`「${a.title}」を提出済みにする`} title="提出済みにする" onClick={() => onDone(a)}>
+          <span>
+            <Icon name="check" size={16} />
+          </span>
+        </button>
+      )}
+    </div>
   )
 }

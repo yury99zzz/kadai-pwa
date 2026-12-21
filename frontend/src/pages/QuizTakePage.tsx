@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useLocation, useNavigate, useParams } from 'react-router-dom'
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 
 import { api, type AssignmentDetail, type QuizInfo } from './../api'
 import { NqClient, type ItemResult, type ParticipantInfo, type QuizSessionJson } from './../quiz/nqClient'
@@ -11,8 +11,9 @@ import { resultDetail, summarizeCorrectAnswers } from './../quiz/resultDetail'
 import { clearDraft, draftConflicts, initialEntries, loadDraft, saveDraft, unsupportedItems } from './../quiz/takeSupport'
 import type { ResponseEntry, ResponseValue, SessionItem } from './../quiz/types'
 import { attemptsText, infoRows } from './../quizInfo'
-import SharedAnswersPanel, { SharedAnswerLines } from './../quiz/SharedAnswerPanel'
-import MemberResponsesPanel, { QuestionHint, useResponseSummary } from '../quiz/MemberResponsesPanel'
+import { SharedAnswerLines } from './../quiz/SharedAnswerPanel'
+import SharedSection from './../quiz/SharedSection'
+import { QuestionHint, useResponseSummary } from '../quiz/MemberResponsesPanel'
 import { completeItems, findSharedAnswer, retainMatchingEntries, sharedEntries, submissionFingerprint, type SharedAnswers } from './../quiz/sharedAnswers'
 import { PageHeader } from '../ui'
 
@@ -53,6 +54,7 @@ export default function QuizTakePage() {
   const { id = '' } = useParams()
   const navigate = useNavigate()
   const location = useLocation()
+  const sharedFirst = useSearchParams()[0].get('shared') === '1'
   const detailPath = `/a/${encodeURIComponent(id)}`
   const goBack = () => {
     if (location.state?.quizReturnTo === detailPath) navigate(-1)
@@ -370,6 +372,11 @@ export default function QuizTakePage() {
     <PageHeader title={item ? item.title : '小テスト'} back={{ label: '戻る', onClick: goBack }} />
   )
 
+  // 共有された正答・みんなの回答。中身がない時は場所を取らない。「共有された正答を見る」から来た時だけ先頭に出す
+  const sharedPanels = (
+    <SharedSection shared={shared} assignmentId={id} responses={responses} explicit={sharedFirst} />
+  )
+
   if (phase.t === 'classic' && item) return <ClassicQuizTakePage key={item.id} item={item} info={phase.info} responses={responses} />
 
   if (phase.t === 'loading' || phase.t === 'classic') {
@@ -378,7 +385,7 @@ export default function QuizTakePage() {
         {header}
         <p className="muted">条件を確認しています…</p>
         {/* 条件の確認（Canvasへの問い合わせ）を待たずに、DBだけで出せる「みんなの回答」を先に出す */}
-        <MemberResponsesPanel assignmentId={id} state={responses} />
+        {sharedPanels}
       </>
     )
   }
@@ -387,8 +394,7 @@ export default function QuizTakePage() {
     return (
       <>
         {header}
-        <SharedAnswersPanel shared={shared} />
-        <MemberResponsesPanel assignmentId={id} state={responses} />
+        {sharedFirst && sharedPanels}
         <div className="card">
           <p className="error" style={{ marginTop: 0 }}>
             {phase.message}
@@ -399,6 +405,7 @@ export default function QuizTakePage() {
             </button>
           </div>
         </div>
+        {!sharedFirst && sharedPanels}
       </>
     )
   }
@@ -422,8 +429,7 @@ export default function QuizTakePage() {
     return (
       <>
         {header}
-        <SharedAnswersPanel shared={shared} />
-        <MemberResponsesPanel assignmentId={id} state={responses} />
+        {sharedFirst && sharedPanels}
         <div className="card" data-testid="quiz-ready">
           {notice && <p className="notice">{notice}</p>}
           <p className="muted" style={{ marginTop: 0 }}>
@@ -467,6 +473,7 @@ export default function QuizTakePage() {
             </>
           )}
         </div>
+        {!sharedFirst && sharedPanels}
       </>
     )
   }
@@ -577,8 +584,6 @@ export default function QuizTakePage() {
   return (
     <>
       {header}
-      <SharedAnswersPanel shared={shared} />
-      <MemberResponsesPanel assignmentId={id} state={responses} />
       <div className="card" data-testid="quiz-result">
         <p className="muted" style={{ marginTop: 0 }}>
           提出しました
@@ -624,6 +629,7 @@ export default function QuizTakePage() {
           <button onClick={() => void openInCanvas()}>Canvasで結果を見る</button>
         </div>
       </div>
+      {sharedPanels}
     </>
   )
 }

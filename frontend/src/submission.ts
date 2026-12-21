@@ -63,9 +63,30 @@ export function buildFileNames(studentNumber: string, sub: SubmissionKind, count
   )
 }
 
-/** 課題は1枚、演習は何枚でも。 */
-export function maxPhotos(sub: SubmissionKind): number {
-  return sub.kind === 'kadai' ? 1 : 20
+/** 課題は1枚、演習・決まった名前がない課題は何枚でも（1回の提出は20ファイルまで）。 */
+export function maxPhotos(sub: SubmissionKind | null): number {
+  return sub?.kind === 'kadai' ? 1 : 20
+}
+
+/** 1回に提出できる合計の大きさ（サーバーの上限と同じ）。 */
+export const MAX_TOTAL_BYTES = 20 * 1024 * 1024
+
+export function isPdf(f: { name: string; type: string }): boolean {
+  return f.type === 'application/pdf' || /\.pdf$/i.test(f.name)
+}
+
+/**
+ * 名前の決まりがない課題の、提出するファイル名（拡張子なし）。選んだファイルの名前をそのまま使う。
+ * iPhone の写真はどれも image.jpg などの同じ名前になるので、同じ名前には番号を付ける。
+ */
+export function plainFileNames(files: { name: string }[]): string[] {
+  const used = new Map<string, number>()
+  return files.map((f) => {
+    const base = f.name.replace(/\.[^.]+$/, '').trim() || '提出'
+    const n = (used.get(base) ?? 0) + 1
+    used.set(base, n)
+    return n === 1 ? base : `${base}（${n}）`
+  })
 }
 
 // 学生番号はこの端末の中にだけ保存する（サーバーには送らない）。本人が手で入力する。

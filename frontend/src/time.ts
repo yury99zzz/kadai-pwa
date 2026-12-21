@@ -65,6 +65,18 @@ export function remainingText(iso: string | null, now: Date = new Date()): strin
 
 export type Urgency = 'overdue' | 'soon' | 'near' | 'normal' | 'none'
 
+/** 今日の授業の「10:40」のような時刻を、日本時間の今と比べるための分にする。 */
+export function minutesOf(hhmm: string): number {
+  const [h, m] = hhmm.split(':').map(Number)
+  return h * 60 + m
+}
+
+export function nowMinutesJst(now: Date = new Date()): number {
+  const p: Record<string, string> = {}
+  for (const x of partsFormat.formatToParts(now)) p[x.type] = x.value
+  return Number(p.hour) * 60 + Number(p.minute)
+}
+
 /** 残り時間で色分けする。24時間以内＝赤、3日以内＝黄（spec「機能要件」）。 */
 export function urgency(iso: string | null, now: Date = new Date()): Urgency {
   if (!iso) return 'none'

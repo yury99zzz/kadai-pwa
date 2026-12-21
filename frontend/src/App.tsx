@@ -2,6 +2,7 @@ import { Suspense, lazy, useCallback, useEffect, useState } from 'react'
 import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 
 import { ApiError, UNAUTHORIZED_EVENT, api, type Me } from './api'
+import { clearCache, readCache, writeCache } from './cache'
 import ErrorBoundary from './ErrorBoundary'
 import Icon, { type IconName } from './Icon'
 import { refreshPushSubscription } from './push'
@@ -43,28 +44,46 @@ function Tab({ to, match, icon, label }: { to: string; match: string[]; icon: Ic
 
 export default function App() {
   const { pathname } = useLocation()
-  const [me, setMe] = useState<Me | null>(null)
-  const [loading, setLoading] = useState(true)
+  // 前回の内容があれば、確かめ終わる前にすぐ画面を出す（確かめた結果、登録が外れていたら登録画面に戻す）
+  const [me, setMeState] = useState<Me | null>(() => readCache<Me>('me'))
+  const [loading, setLoading] = useState(() => readCache<Me>('me') === null)
+  const setMe = useCallback((next: Me | null | ((prev: Me | null) => Me | null)) => {
+    setMeState((prev) => (typeof next === 'function' ? next(prev) : next))
+  }, [])
   // 登録済みの人がアプリを開いたか（登録した直後は「通知を許可する」の手順があるので案内を出さない）
   const [openedRegistered, setOpenedRegistered] = useState(false)
 
   // 登録済みかどうかを確かめられなかった（サーバーの不調・圏外）。未登録とは区別する：
   // 登録画面を出すと、登録済みの人が招待コードで登録し直して別のアカウントができてしまう
   const [loadFailed, setLoadFailed] = useState(false)
+  // 今の登録をサーバーで確かめ終わったか（前回の内容で出している間は false）
+  const [verified, setVerified] = useState(false)
 
   const reload = useCallback(async () => {
-    setLoading(true)
+    const cached = readCache<Me>('me')
+    setLoading(cached === null)
     setLoadFailed(false)
     try {
-      setMe(await api.me())
+      const fresh = await api.me()
+      // 別の人に替わっていたら、前の人の一覧を見せない
+      if (cached && cached.id !== fresh.id) clearCache()
+      setMe(fresh)
+      setVerified(true)
       setOpenedRegistered(true)
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) setMe(null)
-      else setLoadFailed(true)
+      // 前回の内容があれば、そのまま出しておく（各画面が、取れなかったことを出す）
+      else if (cached === null) setLoadFailed(true)
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [setMe])
+
+  // 次に開いた時のために残す。登録が外れたら、一覧なども含めて消す
+  useEffect(() => {
+    if (me) writeCache('me', me)
+    else if (!loading && !loadFailed) clearCache()
+  }, [me, loading, loadFailed])
 
   useEffect(() => {
     void reload()
@@ -76,25 +95,27 @@ export default function App() {
     const onUnauthorized = () => setMe(null)
     window.addEventListener(UNAUTHORIZED_EVENT, onUnauthorized)
     return () => window.removeEventListener(UNAUTHORIZED_EVENT, onUnauthorized)
-  }, [])
+  }, [setMe])
 
   // 通知の送り先を、いまのアカウントに付け直す。アプリを開いた時だけでなく、登録・コードでのログインの
   // 直後にも行う（端末が前のアカウントの送り先を持ったままだと、設定には「許可済み」と出るのに、
   // サーバーには送り先がなく、通知がオフ→オンにし直すまで届かなかった）。
   // 通知がオフの案内（課題の一覧の上のカード）は、登録した直後は「通知を許可する」の手順があるので出さない
+  // （出すのは、確かめ終わって、送り先が1つもない時だけ）
   const [pushOff, setPushOff] = useState(false)
   const meId = me?.id
   useEffect(() => {
-    if (meId === undefined) return
+    if (meId === undefined || !verified) return
     let cancelled = false
     void (async () => {
       try {
-        await refreshPushSubscription()
-        const fresh = await api.me()
-        if (cancelled) return
-        // 設定の「登録済みの端末：N台」も、付け直した結果に合わせる
-        setMe((prev) => (prev && prev.id === fresh.id ? fresh : prev))
-        if (openedRegistered) setPushOff(fresh.push_count === 0)
+        // 付け直した時だけ、設定の「通知が届く端末：N台」も読み直す（何もしていなければ、さっきの結果で足りる）
+        if (await refreshPushSubscription()) {
+          const fresh = await api.me()
+          if (cancelled) return
+          setMe((prev) => (prev && prev.id === fresh.id ? fresh : prev))
+        }
+        if (!cancelled && openedRegistered) setPushOff(true)
       } catch {
         // 確かめられない時は出さない
       }
@@ -102,7 +123,7 @@ export default function App() {
     return () => {
       cancelled = true
     }
-  }, [meId, openedRegistered])
+  }, [meId, openedRegistered, verified, setMe])
 
   if (loading) {
     return (
@@ -136,7 +157,12 @@ export default function App() {
   if (!me) {
     return (
       <div className="app">
-        <RegisterPage onRegistered={setMe} />
+        <RegisterPage
+          onRegistered={(m) => {
+            setMe(m)
+            setVerified(true)
+          }}
+        />
       </div>
     )
   }

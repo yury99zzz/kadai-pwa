@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest'
 
-import { buildFileNames, isStudentNumber, maxPhotos, parseSubmission, toFullWidthNumber } from './submission'
+import {
+  buildFileNames,
+  isPdf,
+  isStudentNumber,
+  maxPhotos,
+  parseSubmission,
+  plainFileNames,
+  toFullWidthNumber,
+} from './submission'
 
 const COURSE = '構造力学及び演習Ⅱ(3Q)'
 
@@ -87,5 +95,24 @@ describe('fitPixels', () => {
       expect(r.width * r.height).toBeLessThanOrEqual(16_000_000)
       expect(Math.abs(r.width / r.height - w / h)).toBeLessThan(0.001)
     }
+  })
+})
+
+describe('名前の決まりがない課題のファイル', () => {
+  it('選んだファイルの名前をそのまま使い、同じ名前には番号を付ける', () => {
+    expect(plainFileNames([{ name: 'レポート.pdf' }, { name: 'image.jpg' }, { name: 'image.jpg' }])).toEqual([
+      'レポート',
+      'image',
+      'image（2）',
+    ])
+    expect(plainFileNames([{ name: '.pdf' }])).toEqual(['提出'])
+  })
+  it('PDFかどうかは、種類か拡張子で見る', () => {
+    expect(isPdf({ name: 'a.PDF', type: '' })).toBe(true)
+    expect(isPdf({ name: 'a', type: 'application/pdf' })).toBe(true)
+    expect(isPdf({ name: 'a.jpg', type: 'image/jpeg' })).toBe(false)
+  })
+  it('決まった名前がない課題は20ファイルまで', () => {
+    expect(maxPhotos(null)).toBe(20)
   })
 })

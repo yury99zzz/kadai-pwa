@@ -232,6 +232,8 @@ class AssignmentOut(BaseModel):
 
 class AssignmentDetailOut(AssignmentOut):
     description: str | None
+    # ファイルのアップロードで提出する課題か（アプリから PDF を提出できるか）。まだ分からなければ None
+    accepts_upload: bool | None = None
 
 
 class PushSubscriptionIn(BaseModel):

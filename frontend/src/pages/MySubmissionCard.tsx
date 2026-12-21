@@ -31,7 +31,7 @@ export default function MySubmissionCard({ item }: { item: AssignmentDetail }) {
 
   return (
     <div className="card" id="my-submission">
-      <CardTitle icon="check">Canvasでの提出</CardTitle>
+      <CardTitle icon={sub.submitted_at ? 'check' : 'info'}>Canvasでの提出</CardTitle>
       {sub.submitted_at ? (
         <>
           <p style={{ margin: '0 0 6px' }}>

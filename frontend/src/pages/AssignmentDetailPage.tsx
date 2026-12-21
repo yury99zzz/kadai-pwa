@@ -6,8 +6,9 @@ import { sanitizeHtml } from './../sanitize'
 import MySubmissionCard from './MySubmissionCard'
 import QuizCard from './QuizCard'
 import CanvasOpenButton from '../CanvasOpenButton'
-import SubmissionPdfCard from './SubmissionPdfCard'
-import { formatFull, remainingText, urgency } from './../time'
+import SubmissionPdfCard, { type SubmitMode } from './SubmissionPdfCard'
+import { parseSubmission } from './../submission'
+import { formatDue, remainingText, urgency } from './../time'
 import Icon from '../Icon'
 import { CardTitle, LoadError, Loading, PageHeader, useBack } from '../ui'
 
@@ -33,6 +34,18 @@ export default function AssignmentDetailPage() {
     void load()
   }, [load])
 
+  // アプリから直接提出できるか（DB を見るだけ）。確かめられない時に黙って「共有」に切り替えると、
+  // 提出のつもりで共有メニュー（印刷など）が開いてしまうので、分けて扱う
+  const [mode, setMode] = useState<SubmitMode>('checking')
+  const checkMode = useCallback(() => {
+    setMode('checking')
+    api
+      .canvasLink()
+      .then((l) => setMode((l.linked && l.status === 'ok') || l.admin_token ? 'direct' : 'share'))
+      .catch(() => setMode('error'))
+  }, [])
+  useEffect(checkMode, [checkMode])
+
   async function toggle(kind: 'done' | 'muted') {
     if (!item) return
     setBusy(true)
@@ -48,10 +61,19 @@ export default function AssignmentDetailPage() {
     }
   }
 
+  // 主のボタンは1画面に1つ。小テストは「受ける」、アプリから出せる課題は「提出する」を主にし、
+  // どちらもない時だけ、手で付ける「提出済みにする」を主にする
+  const canSubmitHere =
+    !!item &&
+    mode === 'direct' &&
+    (item.accepts_upload === true || parseSubmission(item.course_name, item.title, item.type) !== null)
+  const markIsPrimary = !!item && !item.done && item.type !== 'quiz' && mode !== 'checking' && !canSubmitHere
+  const unlockLater = !!item?.unlock_at && new Date(item.unlock_at).getTime() > Date.now()
+
   return (
     <>
       <PageHeader
-        title="課題の詳細"
+        title={item?.title ?? '課題の詳細'}
         back={{ label: '戻る', onClick: () => (location.state?.quizDirectReturn ? navigate('/', { replace: true }) : back()) }}
       />
 
@@ -60,12 +82,19 @@ export default function AssignmentDetailPage() {
         error ? <LoadError message={error} onRetry={() => void load()} /> : <Loading />
       ) : (
         <>
-          <div className={`card ${urgency(item.due_at)}`}>
-            <p className="title detail-title">{item.title}</p>
+          <div className={`card detail-head ${item.done ? '' : urgency(item.due_at)}`}>
+            <p className="detail-due">
+              <b>{item.due_at ? `${formatDue(item.due_at)} 締切` : '締切なし'}</b>
+              {item.done ? (
+                <span className="badge ok">{item.done_by_canvas ? 'Canvasで提出済み' : '提出済み'}</span>
+              ) : (
+                item.due_at && <span className={`due ${urgency(item.due_at)}`}>{remainingText(item.due_at)}</span>
+              )}
+            </p>
             <div className="meta">
               <span>{item.course_name}</span>
-              <span className="badge">{item.type === 'quiz' ? '小テスト' : '課題'}</span>
-              {item.done_by_canvas && <span className="badge ok">Canvasで提出済み</span>}
+              {item.type === 'quiz' && <span className="badge">小テスト</span>}
+              {item.muted && <span className="badge">ミュート中</span>}
               {item.canvas_unsubmitted && <span className="badge warn">Canvasでは未提出</span>}
             </div>
             {item.canvas_unsubmitted && (
@@ -73,52 +102,27 @@ export default function AssignmentDetailPage() {
                 提出済みにしていますが、Canvasでは未提出のままです。提出できているか確認してください。
               </p>
             )}
-            <p className="detail-due">
-              <Icon name="clock" size={16} className="inline-icon" />
-              締切：{formatFull(item.due_at)}
-              {item.due_at && <> （{remainingText(item.due_at)}）</>}
-            </p>
-            {item.unlock_at && (
-              <p className="muted">
-                公開：{formatFull(item.unlock_at)}
-              </p>
-            )}
-          </div>
-
-          <div className="btn-row">
-            {/* 主のボタンは1画面に1つ。小テストは「受ける」（小テストの欄）を主にする */}
-            <button
-              className={item.done || item.type === 'quiz' ? '' : 'primary'}
-              disabled={busy}
-              onClick={() => void toggle('done')}
-            >
-              <Icon name="check" />
-              {item.done ? '提出済みを外す' : '提出済みにする'}
-            </button>
-            <button disabled={busy} onClick={() => void toggle('muted')}>
-              <Icon name={item.muted ? 'bell' : 'mute'} />
-              {item.muted ? 'ミュートを外す' : 'ミュートする'}
-            </button>
+            {unlockLater && <p className="muted">{formatDue(item.unlock_at)} に公開</p>}
           </div>
 
           <QuizCard key={`quiz-${item.id}`} item={item} />
 
-          <MySubmissionCard key={`sub-${item.id}-${item.done}`} item={item} />
+          <SubmissionPdfCard
+            key={item.id}
+            item={item}
+            mode={mode}
+            onRetryMode={checkMode}
+            onSubmitted={() => void load()}
+          />
 
-          <SubmissionPdfCard key={item.id} item={item} onSubmitted={() => void load()} />
+          <MySubmissionCard key={`sub-${item.id}-${item.done}`} item={item} />
 
           {item.form_urls.length > 0 && (
             <div className="card">
               <CardTitle icon="link">説明文にあったフォーム</CardTitle>
               <div className="btn-row">
                 {item.form_urls.map((url, i) => (
-                  <a
-                    key={url}
-                    className="btn"
-                    href={url}
-                    target="_blank"
-                    rel="noreferrer noopener"
-                  >
+                  <a key={url} className="btn" href={url} target="_blank" rel="noreferrer noopener">
                     <Icon name="external" />
                     フォームを開く{item.form_urls.length > 1 ? ` (${i + 1})` : ''}
                   </a>
@@ -127,24 +131,28 @@ export default function AssignmentDetailPage() {
             </div>
           )}
 
-          {item.html_url && (
-            <div className="btn-row">
+          <div className="btn-row">
+            <button className={markIsPrimary ? 'primary' : ''} disabled={busy} onClick={() => void toggle('done')}>
+              <Icon name={item.done ? 'refresh' : 'check'} />
+              {item.done ? '未提出に戻す' : '提出済みにする'}
+            </button>
+            <button disabled={busy} onClick={() => void toggle('muted')}>
+              <Icon name={item.muted ? 'bell' : 'mute'} />
+              {item.muted ? 'ミュートを外す' : 'ミュートする'}
+            </button>
+            {/* 小テストは、上の欄に「Canvasで開く」がある */}
+            {item.html_url && !item.quiz_kind && (
               <CanvasOpenButton id={item.id} url={item.html_url} label="Canvas で開く" />
-            </div>
-          )}
+            )}
+          </div>
 
           <div className="card">
             <CardTitle icon="materials">説明</CardTitle>
             {item.description ? (
               // Canvas の HTML は sanitizeHtml で script や on* を落としてから出す
-              <div
-                className="desc"
-                dangerouslySetInnerHTML={{ __html: sanitizeHtml(item.description) }}
-              />
+              <div className="desc" dangerouslySetInnerHTML={{ __html: sanitizeHtml(item.description) }} />
             ) : (
-              <p className="muted">
-                説明はありません。
-              </p>
+              <p className="muted">説明はありません。</p>
             )}
           </div>
         </>

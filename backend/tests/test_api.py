@@ -243,6 +243,19 @@ def test_課題の詳細に説明文が入る(client: TestClient, seed: dict) ->
     assert res.json()["description"] == "<p>提出してください</p>"
 
 
+@pytest.mark.parametrize(
+    ("saved", "expected"),
+    [(None, None), ('["online_upload", "online_url"]', True), ('["online_quiz"]', False), ("こわれた値", None)],
+)
+def test_ファイルの提出を受け付ける課題かを返す(
+    client: TestClient, db: Session, seed: dict, saved: str | None, expected: bool | None
+) -> None:
+    register(client)
+    db.get(Assignment, "assignment:10").submission_types = saved
+    db.flush()
+    assert client.get("/api/assignments/assignment:10").json()["accepts_upload"] is expected
+
+
 def test_選んでいないコースの課題の詳細は見られない(client: TestClient, seed: dict) -> None:
     register(client)
     assert client.get("/api/assignments/assignment:10").status_code == 200

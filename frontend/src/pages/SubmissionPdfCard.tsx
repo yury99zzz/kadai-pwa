@@ -3,24 +3,36 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { api, type AssignmentDetail, type ScheduleState } from './../api'
 import { StaleAppError, photoToPdf } from './../pdf'
 import {
+  MAX_TOTAL_BYTES,
   buildFileNames,
+  isPdf,
   isStudentNumber,
   loadStudentNumber,
   maxPhotos,
   parseSubmission,
+  plainFileNames,
   saveStudentNumber,
 } from './../submission'
 import Icon from '../Icon'
 import { CardTitle } from '../ui'
 import { formatFull } from './../time'
 
-// 課題の詳細画面の「提出用PDFを作る」。写真1枚を PDF 1つにし、ルールどおりの名前を付けて共有する。
-// 写真も PDF も学生番号も、この端末の中だけで扱う（サーバーには送らない）。
+// Canvas に提出できるか。direct＝このアプリから直接出せる / share＝連携していないので共有で渡す /
+// error＝連携の状態を確かめられなかった
+export type SubmitMode = 'checking' | 'direct' | 'share' | 'error'
+
+// 課題の詳細画面の「提出」。PDF か写真を選んで、確認してから Canvas に提出する。
+// 構造力学の課題は、先生のルールどおりのファイル名を付ける。それ以外は選んだファイルの名前のまま出す。
+// 写真は端末の中で1枚ずつ PDF にする。学生番号は端末の中にだけ置く。
 export default function SubmissionPdfCard({
   item,
+  mode,
+  onRetryMode,
   onSubmitted,
 }: {
   item: AssignmentDetail
+  mode: SubmitMode
+  onRetryMode: () => void
   onSubmitted: () => void
 }) {
   const sub = useMemo(
@@ -34,9 +46,6 @@ export default function SubmissionPdfCard({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
-  // アプリから直接提出できるか。確かめ終わるまでは決めない（失敗した時に黙って共有に
-  // 切り替えると、提出のつもりで共有メニュー（印刷など）が開いてしまう）
-  const [mode, setMode] = useState<'checking' | 'direct' | 'share' | 'error'>('checking')
   const [submitting, setSubmitting] = useState(false)
   // 提出が終わった PDF は二度出さない（出し直す時は写真を選び直す）
   const [submitted, setSubmitted] = useState(false)
@@ -64,19 +73,6 @@ export default function SubmissionPdfCard({
     return () => document.removeEventListener('visibilitychange', onVisible)
   }, [loadSchedule])
 
-  const checkMode = useCallback(() => {
-    setMode('checking')
-    api
-      .canvasLink()
-      .then((l) => setMode((l.linked && l.status === 'ok') || l.admin_token ? 'direct' : 'share'))
-      .catch(() => setMode('error'))
-  }, [])
-
-  useEffect(() => {
-    if (open) checkMode()
-  }, [open, checkMode])
-
-
   const previews = useMemo(() => photos.map((p) => URL.createObjectURL(p)), [photos])
   useEffect(() => () => previews.forEach((u) => URL.revokeObjectURL(u)), [previews])
 
@@ -85,11 +81,14 @@ export default function SubmissionPdfCard({
   const pdfUrls = useMemo(() => (pdfs ?? []).map((f) => URL.createObjectURL(f)), [pdfs])
   useEffect(() => () => pdfUrls.forEach((u) => URL.revokeObjectURL(u)), [pdfUrls])
 
-  if (!sub) return null
+  // 決まった名前がない課題は、アプリから直接出せる時だけ（出せない時は、下の「Canvas で開く」から出す）
+  if (!sub && !(item.accepts_upload && mode === 'direct')) return null
 
   const limit = maxPhotos(sub)
-  const validNumber = isStudentNumber(studentNumber)
-  const names = validNumber && photos.length > 0 ? buildFileNames(studentNumber, sub, photos.length) : []
+  const validNumber = !sub || isStudentNumber(studentNumber)
+  const names =
+    photos.length === 0 || !validNumber ? [] : sub ? buildFileNames(studentNumber, sub, photos.length) : plainFileNames(photos)
+  const tooBig = pdfs !== null && pdfs.reduce((n, f) => n + f.size, 0) > MAX_TOTAL_BYTES
 
   function changePhotos(next: File[]) {
     setPhotos(next)
@@ -118,11 +117,15 @@ export default function SubmissionPdfCard({
     setError(null)
     setNotice(null)
     try {
-      saveStudentNumber(studentNumber)
+      if (sub) saveStudentNumber(studentNumber)
       const out: File[] = []
       // 1枚ずつ順番に作る（iPhone は大きな画像を同時にいくつも扱えない）
       for (let i = 0; i < photos.length; i++) {
-        out.push(await photoToPdf(photos[i], names[i]))
+        out.push(
+          isPdf(photos[i])
+            ? new File([photos[i]], `${names[i]}.pdf`, { type: 'application/pdf' })
+            : await photoToPdf(photos[i], names[i]),
+        )
       }
       setPdfs(out)
     } catch (e) {
@@ -173,9 +176,12 @@ export default function SubmissionPdfCard({
       })
       setNotice(
         `${at}に${r.submitted_files}ファイルを提出しました。Canvasでも提出を確認できます。` +
-          '出し直す時は写真を選び直してください。',
+          '出し直す時はファイルを選び直してください。',
       )
       setSubmitted(true)
+      // 出し終わったファイルは片付ける（もう一度押して二重に出さないように）
+      setPhotos([])
+      setPdfs(null)
       onSubmitted()
     } catch (e) {
       setError(e instanceof Error ? e.message : '提出できませんでした')
@@ -223,6 +229,7 @@ export default function SubmissionPdfCard({
     }
   }
 
+  const direct = mode === 'direct'
   const scheduleActive = schedule !== null && (schedule.status === 'pending' || schedule.status === 'submitting')
   const scheduleBox = schedule && schedule.status !== 'none' && schedule.status !== 'cancelled' && (
     <div className={schedule.status === 'failed' ? 'error' : 'notice'} id="schedule-box">
@@ -263,15 +270,16 @@ export default function SubmissionPdfCard({
   if (!open) {
     return (
       <div className="card">
-        <CardTitle icon="materials">提出用PDF</CardTitle>
+        <CardTitle icon="materials">提出</CardTitle>
         <p className="muted">
-          写真から、提出用のPDF（{sub.kind === 'exercise' ? '1枚ごとに1ファイル' : '1ファイル'}）を
-          ルールどおりの名前で作れます。
+          {sub
+            ? `PDFか写真を選ぶと、ルールどおりの名前（${sub.kind === 'exercise' ? '1枚ごとに1ファイル' : '1ファイル'}）にします。`
+            : 'PDFか写真を選んで、ここからCanvasに提出できます。'}
         </p>
         {scheduleBox}
-        <button onClick={() => setOpen(true)}>
+        <button className={direct && !item.done && !scheduleActive ? 'primary' : ''} onClick={() => setOpen(true)}>
           <Icon name="plus" />
-          提出用PDFを作る
+          {mode === 'share' ? '提出用PDFを作る' : locked ? '公開されたら提出する' : item.done ? 'もう一度提出する' : '提出する'}
         </button>
       </div>
     )
@@ -279,13 +287,14 @@ export default function SubmissionPdfCard({
 
   return (
     <div className="card" id="submission-pdf">
-      <CardTitle icon="materials">提出用PDF</CardTitle>
-      <p className="muted">写真1枚＝PDF1つ。写真とPDFはこの端末の中だけで作ります。</p>
+      <CardTitle icon="materials">{direct ? '提出' : '提出用PDF'}</CardTitle>
+      <p className="muted">写真は1枚ずつPDFにします。提出のボタンを押すまで、どこにも送りません。</p>
 
       {error && <div className="error">{error}</div>}
       {notice && <div className="notice">{notice}</div>}
       {scheduleBox}
 
+      {sub && (
       <label className="field">
         <span>学生番号の下5桁（例：25B31203 なら 31203。この端末にだけ保存）</span>
         <input
@@ -302,14 +311,15 @@ export default function SubmissionPdfCard({
           }}
         />
       </label>
+      )}
 
       <label className="field">
         <span>
-          写真を選ぶ（{limit === 1 ? '1枚' : '何枚でも。2枚以上なら1枚目から順にＮｏ．１、２…'}）
+          PDFか写真を選ぶ（{limit === 1 ? '1つ' : sub ? '何枚でも。2枚以上なら1枚目から順にＮｏ．１、２…' : 'いくつでも'}）
         </span>
         <input
           type="file"
-          accept="image/*"
+          accept="application/pdf,.pdf,image/*"
           multiple={limit > 1}
           onChange={(e) => {
             addPhotos(e.target.files)
@@ -320,11 +330,11 @@ export default function SubmissionPdfCard({
 
       {photos.map((p, i) => (
         <div className="row" key={`${p.name}-${i}`} style={{ alignItems: 'center' }}>
-          <img
-            src={previews[i]}
-            alt={`${i + 1}枚目`}
-            style={{ width: 56, height: 56, objectFit: 'cover', borderRadius: 6 }}
-          />
+          {isPdf(p) ? (
+            <span className="file-thumb">PDF</span>
+          ) : (
+            <img src={previews[i]} alt={`${i + 1}枚目`} className="file-thumb" />
+          )}
           <span style={{ flex: 1, overflowWrap: 'anywhere', fontSize: 14 }}>
             {names[i] ? `${names[i]}.pdf` : `${i + 1}枚目`}
           </span>
@@ -360,14 +370,14 @@ export default function SubmissionPdfCard({
           disabled={busy || !validNumber || photos.length === 0}
           onClick={() => void makePdfs()}
         >
-          {busy ? 'PDFを作成中…' : `① PDFを作る（${photos.length}ファイル）`}
+          {busy ? 'PDFを用意中…' : `① 提出するファイルを用意する（${photos.length}つ）`}
         </button>
         {pdfs && mode === 'checking' && <button disabled>確認中…</button>}
         {pdfs && mode === 'direct' && !submitted && !locked && (
           <button
             className="primary"
             id="submit-to-canvas"
-            disabled={submitting}
+            disabled={submitting || tooBig}
             onClick={() => void submitToCanvas()}
           >
             {submitting ? '提出中…' : '② Canvasに提出する'}
@@ -379,6 +389,7 @@ export default function SubmissionPdfCard({
           </button>
         )}
       </div>
+      {tooBig && <div className="error">合計が20MBを超えています。写真やPDFを減らすか、Canvasで提出してください。</div>}
       {/* ロック中の課題：今は出せないので、公開されたら自動で出す予約にする。出す内容を必ず見せて確認する */}
       {pdfs && mode === 'direct' && locked && !scheduleActive && (
         <div id="schedule-form" style={{ marginTop: 10 }}>
@@ -391,11 +402,19 @@ export default function SubmissionPdfCard({
               <div className="muted" style={{ fontSize: 13 }}>
                 {names[i]}.pdf
               </div>
-              <img
-                src={previews[i]}
-                alt={`${i + 1}枚目の内容`}
-                style={{ width: '100%', maxWidth: 360, borderRadius: 6 }}
-              />
+              {isPdf(p) ? (
+                pdfs[i] && (
+                  <a href={pdfUrls[i]} target="_blank" rel="noreferrer">
+                    PDFの中身を確認する
+                  </a>
+                )
+              ) : (
+                <img
+                  src={previews[i]}
+                  alt={`${i + 1}枚目の内容`}
+                  style={{ width: '100%', maxWidth: 360, borderRadius: 6 }}
+                />
+              )}
             </div>
           ))}
           <label style={{ display: 'flex', gap: 8, alignItems: 'center', margin: '8px 0' }}>
@@ -408,7 +427,7 @@ export default function SubmissionPdfCard({
           <button
             className="primary"
             id="create-schedule"
-            disabled={scheduling || !confirmed}
+            disabled={scheduling || !confirmed || tooBig}
             onClick={() => void createSchedule()}
           >
             {scheduling ? '予約中…' : '② 解放されたら自動で提出する'}
@@ -416,19 +435,19 @@ export default function SubmissionPdfCard({
         </div>
       )}
       {pdfs && mode === 'share' && locked && (
-        <p className="muted">自動で提出するには、設定でCanvasと連携してください。</p>
+        <p className="muted">自動で提出するには、「メニュー → Canvas連携」で連携してください。</p>
       )}
       {pdfs && mode === 'error' && (
         <div className="error">
           Canvasとの連携の状態を確かめられませんでした。
-          <button className="small inline-btn" onClick={checkMode}>
+          <button className="small inline-btn" onClick={onRetryMode}>
             もう一度確かめる
           </button>
         </div>
       )}
       {pdfs && mode === 'share' && (
         <p className="muted" style={{ marginBottom: 0 }}>
-          共有メニューで「Canvas Student」を選び、提出先の課題を選んでください。設定でCanvasと
+          共有メニューで「Canvas Student」を選び、提出先の課題を選んでください。「メニュー → Canvas連携」で
           連携すると、このアプリから直接提出できます。
         </p>
       )}

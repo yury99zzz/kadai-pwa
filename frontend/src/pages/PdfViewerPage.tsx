@@ -1,16 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import * as pdfjsLib from 'pdfjs-dist'
 import type { PDFDocumentProxy, RenderTask } from 'pdfjs-dist'
-import workerUrl from 'pdfjs-dist/build/pdf.worker.min.js?url'
 
 import { api, type TextbookAnswers } from './../api'
 import Icon from '../Icon'
 import SlideOverlay, { SlideToggleButton, useSlideState } from '../SlideOverlay'
+import { openPdf } from '../pdfLib'
 import { loadPdfPage, pdfPositionKey, savePdfPage } from '../pdfPosition'
 import { Loading } from '../ui'
-
-pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl
 
 // 授業資料の PDF（解答表示版・Canvas の資料・バックアップ）を、アプリの中で開く画面。
 // ?k= で取り出し元を選ぶ（なければ解答表示版）。
@@ -49,7 +46,7 @@ function PdfViewer({ id, name, kind }: { id: string | undefined; name: string; k
       try {
         if (kind === 'textbook') {
           // 大きな PDF は丸ごと読まず、必要なページだけサーバーから取る（Range 要求）
-          doc = await pdfjsLib.getDocument({
+          doc = await openPdf({
             url: api.textbookUrl(name),
             withCredentials: true,
             // 2MB ずつ（1ページの画像が約1MBなので、1ページ1〜2回で済む）、見るページの分だけ取る。先読み（全体の取得）と、小刻みの大量の要求はしない
@@ -69,7 +66,7 @@ function PdfViewer({ id, name, kind }: { id: string | undefined; name: string; k
         const f = await get(Number(id), name)
         if (cancelled) return
         setFile(f)
-        doc = await pdfjsLib.getDocument({ data: new Uint8Array(await f.arrayBuffer()) }).promise
+        doc = await openPdf({ data: new Uint8Array(await f.arrayBuffer()) }).promise
         if (cancelled) {
           void doc.destroy()
           return

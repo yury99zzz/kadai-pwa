@@ -95,18 +95,22 @@ export async function disablePush(): Promise<void> {
 /**
  * アプリを開いた時に送り先が生きているか確かめ、サーバーに無ければ登録し直す
  * （spec「通知仕様」：アプリを開いた時に通知先を確認し、無効なら再登録する）。
+ * 登録し直した時だけ true を返す。
  */
-export async function refreshPushSubscription(): Promise<void> {
-  if (!pushSupported() || Notification.permission !== 'granted') return
+export async function refreshPushSubscription(): Promise<boolean> {
+  if (!pushSupported() || Notification.permission !== 'granted') return false
   const reg = await navigator.serviceWorker.getRegistration()
   const sub = await reg?.pushManager.getSubscription()
-  if (!sub) return
-  await api
+  if (!sub) return false
+  return api
     .addPushSubscription({
       endpoint: sub.endpoint,
       p256dh: toBase64Url(sub.getKey('p256dh')),
       auth: toBase64Url(sub.getKey('auth')),
       user_agent: navigator.userAgent,
     })
-    .catch(() => undefined)
+    .then(
+      () => true,
+      () => false,
+    )
 }
