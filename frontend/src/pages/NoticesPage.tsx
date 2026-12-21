@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 
 import { api, type Me, type PortalMessage, type PortalMessageDetail } from '../api'
 import Icon from '../Icon'
-import { Empty, Loading, PageHeader } from '../ui'
+import { Empty, LoadError, Loading, PageHeader } from '../ui'
 
 const VIS_LABEL = { auto: '自動', show: '出す', hide: '隠す' } as const
 
@@ -97,7 +97,8 @@ export default function NoticesPage({ me }: { me: Me }) {
       <p className="muted">
         大学のポータルに届いたお知らせです（朝7時と夕方17時に取り込みます）。学生全体などに送られたものだけを表示しています。
       </p>
-      {error && <div className="error">{error}</div>}
+      {error && items === null && <LoadError message={error} onRetry={load} />}
+      {error && items !== null && <div className="error">{error}</div>}
       {items === null && !error && <Loading />}
       {items !== null && items.length === 0 && <Empty icon="notices">まだお知らせはありません。</Empty>}
 

@@ -109,6 +109,7 @@ def test_academic_date_and_slot() -> None:
     assert parse.academic_date("1/19 (火)", 2026) == date(2027, 1, 19)
     assert parse.academic_date("12/15 (火)", 2026) == date(2026, 12, 15)
     assert parse.parse_slot("火３") == ("火", 3) and parse.parse_slot("他他") == (None, None)
+    assert parse.room_display("37803") == "37号館803" and parse.room_display("04104") == "4号館104"
     assert parse.room_display("39-302教室") == "39号館302" and parse.room_display("教室なし【機械】") == "教室なし"
 
 

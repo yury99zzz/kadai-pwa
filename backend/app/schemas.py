@@ -548,6 +548,15 @@ class BackupOut(BaseModel):
     backed_up_at: datetime
 
 
+class LatestMaterialOut(BaseModel):
+    """コースごとの、いちばん新しく保存した資料（授業タブにすぐ開ける1件として出す）。"""
+
+    course_id: int
+    id: int
+    name: str
+    backed_up_at: datetime
+
+
 class MaterialsOut(BaseModel):
     """コースの授業資料。見られない時は available が偽で、理由を reason に入れる。
 

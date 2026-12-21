@@ -3,7 +3,7 @@ import { Link, useParams, useSearchParams } from 'react-router-dom'
 
 import { api, type SyllabusDetail, type SyllabusFilters, type SyllabusItem } from './../api'
 import Icon from '../Icon'
-import { Empty, Loading, PageHeader, useBack } from '../ui'
+import { Empty, LoadError, Loading, PageHeader, useBack } from '../ui'
 
 const PAGE = 20
 const WEEKDAYS = ['月', '火', '水', '木', '金']
@@ -181,7 +181,7 @@ export default function SyllabusPage() {
         )}
       </div>
 
-      {error && <div className="error">{error}</div>}
+      {error && <LoadError message={error} onRetry={() => void run(0)} />}
       {filters && filters.count === 0 && <Empty icon="syllabus">シラバスはまだ取り込まれていません。</Empty>}
       {total !== null && filters && filters.count > 0 && (
         <p className="muted">
@@ -223,23 +223,25 @@ export function SyllabusDetailPage() {
   const { year, code } = useParams()
   const [d, setD] = useState<SyllabusDetail | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [attempt, setAttempt] = useState(0)
   const back = useBack('/syllabus')
 
   useEffect(() => {
     if (!year || !code) return
     setD(null)
+    setError(null)
     api
       .syllabusDetail(year, code)
       .then(setD)
       .catch((e) => setError(e instanceof Error ? e.message : '読み込めませんでした'))
-  }, [year, code])
+  }, [year, code, attempt])
 
   const header = (title: string) => <PageHeader title={title} back={{ label: '戻る', onClick: back }} />
   if (error)
     return (
       <>
         {header('シラバス')}
-        <div className="error">{error}</div>
+        <LoadError message={error} onRetry={() => setAttempt((n) => n + 1)} />
       </>
     )
   if (!d)

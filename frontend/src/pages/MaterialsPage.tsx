@@ -1,10 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 
-import { api, type Course, type Material, type Materials, type Textbook, type UnblockedMaterial } from './../api'
+import { api, type Course, type LatestMaterial, type Material, type Materials, type Textbook, type UnblockedMaterial } from './../api'
 import { formatFull } from './../time'
 import Icon from '../Icon'
-import { CardTitle, Empty, Loading, PageHeader } from '../ui'
+import { CardTitle, Empty, LoadError, Loading, PageHeader } from '../ui'
 
 const biologyTitle = 'やさしい基礎生物学'
 const biologyLessonName = /^やさしい基礎生物学 第\d+回（\d+月\d+日）$/
@@ -15,49 +15,77 @@ const biologyLessonName = /^やさしい基礎生物学 第\d+回（\d+月\d+日
 // PDF をそのまま受け付けず、公式アプリ Print Utility でも異常終了する。spec「授業資料」）。
 export default function MaterialsPage() {
   const [courses, setCourses] = useState<Course[] | null>(null)
+  const [latest, setLatest] = useState<Record<number, LatestMaterial>>({})
   const [error, setError] = useState<string | null>(null)
 
-  useEffect(() => {
+  const load = useCallback(() => {
+    setError(null)
     api
       .courses()
       .then((cs) => setCourses(cs.filter((c) => c.selected).sort((a, b) => Number(b.is_current) - Number(a.is_current))))
       .catch((e) => setError(e instanceof Error ? e.message : '読み込めませんでした'))
+    // 取れなくても、コースを開けばこれまでどおり見られる
+    api
+      .latestMaterials()
+      .then((xs) => setLatest(Object.fromEntries(xs.map((x) => [x.course_id, x]))))
+      .catch(() => undefined)
   }, [])
+  useEffect(load, [load])
+
+  const now = courses?.filter((c) => !c.is_past) ?? []
+  const past = courses?.filter((c) => c.is_past) ?? []
 
   return (
     <>
-      {/* 下のタブ「授業」の最初の画面。一番使う授業資料を先に出し、シラバスと受講するコースは上の入口から */}
+      {/* 下のタブ「授業」の最初の画面。今の授業の資料を先に出し、たまに使うシラバスと受講するコースは下に */}
       <PageHeader title="授業" />
-      <nav className="hub" aria-label="授業の情報">
-        <Link to="/syllabus">
-          <Icon name="syllabus" size={20} />
-          シラバス
-          <small>授業を検索して内容・評価方法を見る</small>
-        </Link>
-        <Link to="/courses">
-          <Icon name="courses" size={20} />
-          受講するコース
-          <small>課題の一覧と通知に出すコースを選ぶ</small>
-        </Link>
-      </nav>
       <h2 className="section">授業資料</h2>
-      <p className="muted">
-        Canvasの資料を取り出して、共有メニューからファイルに保存したり、ほかのアプリに渡せます。
-      </p>
-      <Textbooks />
-      {error && <div className="error">{error}</div>}
-      {courses === null ? (
+      {error ? (
+        <LoadError message={error} onRetry={load} />
+      ) : courses === null ? (
         <Loading />
       ) : courses.length === 0 ? (
         <Empty icon="materials" action={<Link to="/courses">受講するコースを選ぶ</Link>}>
           受講しているコースを選ぶと、ここに資料が出ます。
         </Empty>
       ) : (
-        courses.map((c) => <CourseMaterials key={c.id} course={c} />)
+        <>
+          {now.map((c) => (
+            <CourseMaterials key={c.id} course={c} latest={latest[c.id]} />
+          ))}
+          {now.length === 0 && <p className="muted">今のQの授業はありません。</p>}
+        </>
       )}
+      <Textbooks />
+      {past.length > 0 && (
+        <details className="fold">
+          <summary>終わったQ・前年度の資料（{past.length}件）</summary>
+          {past.map((c) => (
+            <CourseMaterials key={c.id} course={c} latest={latest[c.id]} />
+          ))}
+        </details>
+      )}
+      <nav className="card menu" aria-label="授業の情報">
+        <Link to="/syllabus" className="menu-row">
+          <Icon name="syllabus" size={20} />
+          <span className="menu-text">
+            <b>シラバス</b>
+            <small>授業を検索して内容・評価方法を見る</small>
+          </span>
+          <Icon name="chevronRight" className="chev" />
+        </Link>
+        <Link to="/courses" className="menu-row">
+          <Icon name="courses" size={20} />
+          <span className="menu-text">
+            <b>受講するコース</b>
+            <small>課題の一覧と通知に出すコースを選ぶ</small>
+          </span>
+          <Icon name="chevronRight" className="chev" />
+        </Link>
+      </nav>
       <p className="muted cal-foot">
-        学校のプリンターで印刷する時は、学校のパソコンを使ってください（スマホからの印刷は、学校の
-        印刷サーバーの設定で、今は通りません）。
+        資料は、共有メニューからファイルに保存したり、ほかのアプリに渡せます。学校のプリンターで印刷する時は、
+        学校のパソコンを使ってください（スマホからの印刷は、学校の印刷サーバーの設定で、今は通りません）。
       </p>
     </>
   )
@@ -135,7 +163,7 @@ function sizeText(size: number | null): string {
   return `${(size / 1024 / 1024).toFixed(1)}MB`
 }
 
-function CourseMaterials({ course }: { course: Course }) {
+function CourseMaterials({ course, latest }: { course: Course; latest?: LatestMaterial }) {
   // 閲覧画面から「戻る」で帰った時に、開いていたコースがそのまま開いているように覚えておく
   const storageKey = `kadai.materials.open.${course.id}`
   const [open, setOpen] = useState(() => {
@@ -149,6 +177,7 @@ function CourseMaterials({ course }: { course: Course }) {
   const [error, setError] = useState<string | null>(null)
 
   // 開くたびに読み直す（先生がロックを解除した資料や、新しくできた解答表示版が、アプリを開き直さなくても出る）
+  const [attempt, setAttempt] = useState(0)
   useEffect(() => {
     if (!open) return
     setError(null)
@@ -156,65 +185,72 @@ function CourseMaterials({ course }: { course: Course }) {
       .materials(course.id)
       .then(setData)
       .catch((e) => setError(e instanceof Error ? e.message : '読み込めませんでした'))
-  }, [open, course.id])
+  }, [open, course.id, attempt])
 
   return (
-    <details
-      className="card"
-      open={open}
-      onToggle={(e) => {
-        const isOpen = (e.target as HTMLDetailsElement).open
-        setOpen(isOpen)
-        try {
-          sessionStorage.setItem(storageKey, isOpen ? '1' : '0')
-        } catch {
-          // 覚えられなくても動く
-        }
-      }}
-    >
-      <summary className="fold-title">
-        {course.name}
-        {course.is_current && <span className="badge ok">今のQ</span>}
-      </summary>
-      {error && <div className="error">{error}</div>}
-      {open && data === null && !error && <Loading />}
-      {data && data.unblocked.length > 0 && (
-        <div>
-          <p className="section-label">解答表示版（空欄の目隠しを外した資料）</p>
-          {data.unblocked.map((u) => (
-            <UnblockedRow key={u.id} file={u} />
-          ))}
-        </div>
-      )}
-      {data && data.backups.length > 0 && (
-        <details>
-          <summary className="section-label fold-sub">
-            バックアップ（先生がロックしても見られます・{data.backups.length}件）
-          </summary>
-          {data.backups.map((b) => (
-            <MaterialRow
-              key={b.id}
-              file={{ id: b.id, name: b.name, size: b.size, content_type: null, updated_at: b.backed_up_at, locked: false }}
-              fetcher={api.downloadBackup}
-              kind="backup"
-            />
-          ))}
-        </details>
-      )}
-      {data && !data.available && <p className="muted">{data.reason}</p>}
-      {data && data.available && data.groups.length === 0 && data.unblocked.length === 0 && (
-        <p className="muted">資料はありません。</p>
-      )}
-      {data?.available &&
-        data.groups.map((g) => (
-          <div key={g.name}>
-            <p className="section-label">{g.name}</p>
-            {g.files.map((f) => (
-              <MaterialRow key={`${g.name}-${f.id}`} file={f} />
+    <section className="card course-card">
+      <details
+        open={open}
+        onToggle={(e) => {
+          const isOpen = (e.target as HTMLDetailsElement).open
+          setOpen(isOpen)
+          try {
+            sessionStorage.setItem(storageKey, isOpen ? '1' : '0')
+          } catch {
+            // 覚えられなくても動く
+          }
+        }}
+      >
+        <summary className="fold-title">
+          {course.name}
+        </summary>
+        {error && <LoadError message={error} onRetry={() => setAttempt((n) => n + 1)} />}
+        {open && data === null && !error && <Loading />}
+        {data && data.unblocked.length > 0 && (
+          <div>
+            <p className="section-label">解答表示版（空欄の目隠しを外した資料）</p>
+            {data.unblocked.map((u) => (
+              <UnblockedRow key={u.id} file={u} />
             ))}
           </div>
-        ))}
-    </details>
+        )}
+        {data && data.backups.length > 0 && (
+          <details>
+            <summary className="section-label fold-sub">
+              バックアップ（先生がロックしても見られます・{data.backups.length}件）
+            </summary>
+            {data.backups.map((b) => (
+              <MaterialRow
+                key={b.id}
+                file={{ id: b.id, name: b.name, size: b.size, content_type: null, updated_at: b.backed_up_at, locked: false }}
+                fetcher={api.downloadBackup}
+                kind="backup"
+              />
+            ))}
+          </details>
+        )}
+        {data && !data.available && <p className="muted">{data.reason}</p>}
+        {data && data.available && data.groups.length === 0 && data.unblocked.length === 0 && (
+          <p className="muted">資料はありません。</p>
+        )}
+        {data?.available &&
+          data.groups.map((g) => (
+            <div key={g.name}>
+              <p className="section-label">{g.name}</p>
+              {g.files.map((f) => (
+                <MaterialRow key={`${g.name}-${f.id}`} file={f} />
+              ))}
+            </div>
+          ))}
+      </details>
+      {!open && latest && (
+        <Link className="course-latest" to={`/materials/view/${latest.id}?k=backup&n=${encodeURIComponent(latest.name)}`}>
+          <span className="badge">最新</span>
+          <span className="one-line">{latest.name}</span>
+          <Icon name="chevronRight" className="chev" />
+        </Link>
+      )}
+    </section>
   )
 }
 

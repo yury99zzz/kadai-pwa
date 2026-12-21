@@ -2,15 +2,24 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 
 import { api, type WeekTimetable } from './../api'
-import { Empty, Loading, PageHeader } from '../ui'
+import { Empty, LoadError, Loading } from '../ui'
 
 const QUARTERS = [1, 2, 3, 4]
 
-export default function TimetablePage() {
+// カレンダーの週表示の中の「クォーターごとの時間割」（休講などを入れない、ふだんの時間割）
+export default function QuarterTimetable({
+  quarter,
+  onQuarter,
+  onClose,
+}: {
+  // 未指定なら今のQ（サーバーが決める）
+  quarter: number | undefined
+  onQuarter: (q: number) => void
+  onClose: () => void
+}) {
   const [week, setWeek] = useState<WeekTimetable | null>(null)
   const [error, setError] = useState<string | null>(null)
-  // 未指定なら今のQ（サーバーが決める）
-  const [quarter, setQuarter] = useState<number | undefined>(undefined)
+  const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
     let alive = true
@@ -26,15 +35,19 @@ export default function TimetablePage() {
     return () => {
       alive = false
     }
-  }, [quarter])
+  }, [quarter, attempt])
 
   const selected = week?.quarter ?? quarter
   const empty = week !== null && week.cells.every((day) => day.every((cell) => cell.length === 0))
 
   return (
     <>
-      <PageHeader title="時間割" back={{ to: '/calendar', label: 'カレンダー' }} />
-
+      <div className="quarter-head">
+        <b>クォーターごとの時間割</b>
+        <button className="small" onClick={onClose}>
+          日付の週に戻る
+        </button>
+      </div>
       <div className="seg" role="tablist" aria-label="クォーター">
         {QUARTERS.map((q) => (
           <button
@@ -42,17 +55,17 @@ export default function TimetablePage() {
             role="tab"
             aria-selected={selected === q}
             className={selected === q ? 'on' : ''}
-            onClick={() => setQuarter(q)}
+            onClick={() => onQuarter(q)}
           >
             {q}Q{week?.current_quarter === q && <span className="seg-now">今</span>}
           </button>
         ))}
       </div>
 
-      {error && <div className="error">{error}</div>}
-
-      {week === null ? (
-        !error && <Loading />
+      {error ? (
+        <LoadError message={error} onRetry={() => setAttempt((n) => n + 1)} />
+      ) : week === null ? (
+        <Loading />
       ) : (
         <>
           {week.year && (

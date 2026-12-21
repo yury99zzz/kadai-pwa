@@ -1,13 +1,30 @@
 // 画面の共通の部品（見出し・戻る・空の時・読み込み中）。見た目のルールは styles.css の先頭
-import type { ReactNode } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 
 import Icon, { type IconName } from './Icon'
 
 type Back = { to: string; label: string } | { onClick: () => void; label: string }
 
+let firstPage = true
+
+/** 画面が変わったら、読み上げとキーボードの位置を見出しに移し、タブの名前も画面の名前にする */
+export function usePageTitle(title: string | null) {
+  const ref = useRef<HTMLHeadingElement>(null)
+  useEffect(() => {
+    // アプリを開いた直後は、ブラウザの普通の位置のままにする
+    if (!firstPage) ref.current?.focus({ preventScroll: true })
+    firstPage = false
+  }, [])
+  useEffect(() => {
+    document.title = title ? `${title} - 課題リマインダー` : '課題リマインダー'
+  }, [title])
+  return ref
+}
+
 /** 画面の見出し。下の画面（詳細・設定など）は、上に「‹ 親の画面」を出す */
 export function PageHeader({ title, back, action }: { title: ReactNode; back?: Back; action?: ReactNode }) {
+  const heading = usePageTitle(typeof title === 'string' ? title : null)
   return (
     <header className="top">
       {back &&
@@ -22,7 +39,9 @@ export function PageHeader({ title, back, action }: { title: ReactNode; back?: B
             {back.label}
           </button>
         ))}
-      <h1>{title}</h1>
+      <h1 ref={heading} tabIndex={-1}>
+        {title}
+      </h1>
       {action}
     </header>
   )
@@ -61,15 +80,49 @@ export function Loading() {
 }
 
 /** 読み込めなかった時。理由と「もう一度」だけを出す（空の一覧や「読み込み中」と一緒に出さない） */
-export function LoadError({ message, onRetry }: { message: string; onRetry: () => void }) {
+export function LoadError({
+  message,
+  onRetry,
+  retryLabel = 'もう一度読み込む',
+}: {
+  message: string
+  onRetry: () => void
+  retryLabel?: string
+}) {
   return (
     <div className="load-error" role="alert">
       <div className="error">{message}</div>
       <button type="button" onClick={onRetry}>
         <Icon name="refresh" />
-        もう一度読み込む
+        {retryLabel}
       </button>
     </div>
+  )
+}
+
+/**
+ * 下から出る入力画面。ブラウザの <dialog> を使う（フォーカスの閉じ込めと Esc は標準のもの）。
+ * 外側を触っても閉じない（書きかけを失わないように。中の「やめる」で閉じる）
+ */
+export function Sheet({ label, onClose, children }: { label: string; onClose: () => void; children: ReactNode }) {
+  const ref = useRef<HTMLDialogElement>(null)
+  useEffect(() => {
+    const d = ref.current
+    d?.showModal()
+    return () => d?.close()
+  }, [])
+  return (
+    <dialog
+      ref={ref}
+      className="sheet"
+      aria-label={label}
+      onCancel={(e) => {
+        e.preventDefault()
+        onClose()
+      }}
+    >
+      {children}
+    </dialog>
   )
 }
 

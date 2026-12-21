@@ -2,12 +2,12 @@
   --bg: #f6f7f9;
   --card: #ffffff;
   --text: #16191d;
-  --muted: #6b7280;
+  --muted: #596070;
   --line: #e3e6ea;
   --accent: #1558c7;
-  --red: #d93025;
+  --red: #c4261c;
   --red-bg: #fdeceb;
-  --yellow: #b26a00;
+  --yellow: #945500;
   --yellow-bg: #fff6e0;
   --field-border: #868d98;
   --due-soon: #cc2d23;
@@ -74,7 +74,7 @@
     --on-red: #2a0d0a;
     --line-strong: #46505b;
     --track: rgba(127, 127, 127, 0.16);
-    --raised: #384049;
+    --raised: #2c333a;
     --shadow-float: 0 6px 24px rgba(0, 0, 0, 0.55), 0 1px 3px rgba(0, 0, 0, 0.4);
   }
 }
@@ -116,6 +116,10 @@ header.top {
   gap: 4px 12px;
 }
 
+header.top h1:focus {
+  outline: none;
+}
+
 header.top h1 {
   font-size: 20px;
   line-height: 1.4;
@@ -135,8 +139,10 @@ header.top .back {
   gap: 2px;
   width: fit-content;
   max-width: 100%;
-  margin-left: -6px;
-  padding: 2px 6px;
+  /* 見た目の高さは27px、押せる範囲は44px */
+  margin: -8px 0 -8px -6px;
+  padding: 10px 6px;
+  min-height: 44px;
   border: 0;
   background: none;
   color: var(--accent);
@@ -147,8 +153,8 @@ header.top .back {
 /* 見出しの横のアイコンだけのボタン（更新など） */
 .icon-btn {
   flex: none;
-  width: 40px;
-  height: 40px;
+  width: 44px;
+  height: 44px;
   padding: 0;
 }
 
@@ -167,7 +173,8 @@ header.top .back {
 .seg button {
   flex: 1;
   min-width: 0;
-  padding: 7px 4px;
+  min-height: 44px;
+  padding: 4px;
   border: 1px solid transparent;
   border-radius: 8px;
   background: transparent;
@@ -232,8 +239,10 @@ a.card {
   color: var(--text);
 }
 
-.card.overdue {
-  opacity: 0.7;
+/* 締切を過ぎたもの。薄くするのは太さだけ（文字の濃さは落とさない） */
+.card.overdue .title,
+.card.overdue .when b {
+  font-weight: 500;
 }
 
 .pdf-answers {
@@ -241,7 +250,7 @@ a.card {
   z-index: 9;
   left: 50%;
   transform: translateX(-50%);
-  bottom: calc(70px + var(--safe-bottom) + var(--slide-h, 0px));
+  bottom: calc(64px + var(--safe-bottom) + var(--slide-h, 0px));
   width: min(688px, calc(100% - 32px));
   max-height: min(36vh, 300px);
   max-height: min(36dvh, 300px);
@@ -331,6 +340,11 @@ a.card {
 
 .row label {
   flex: 1;
+  /* 値が長い時に、名前が1文字ずつ縦に折れないように */
+  min-width: min(9em, 45%);
+}
+.row > * {
+  overflow-wrap: anywhere;
 }
 
 /* ボタン：副（既定）・主（.primary）・危険（.danger）・文字ボタン（.link-btn）。小は .small */
@@ -769,7 +783,8 @@ table.admin td {
 details.fold > summary {
   cursor: pointer;
   color: var(--muted);
-  margin: 8px 0 12px;
+  margin: 4px 0;
+  padding: 10px 0;
 }
 
 /* カードの中の小見出し（13px 灰色）。カードの外の区切りは h2.section */
@@ -874,7 +889,7 @@ details.fold > summary {
 .week-head,
 .week-row {
   display: grid;
-  grid-template-columns: var(--time-w) repeat(5, minmax(0, 1fr));
+  grid-template-columns: var(--time-w) repeat(var(--cols, 5), minmax(0, 1fr));
   gap: 3px;
   margin-bottom: 3px;
 }
@@ -928,8 +943,8 @@ details.fold > summary {
   overflow-wrap: anywhere;
 }
 .class-room {
-  color: var(--muted);
-  font-size: 11px;
+  font-size: 12px;
+  font-weight: 600;
   line-height: 1.25;
   overflow-wrap: anywhere;
 }
@@ -1318,38 +1333,6 @@ select.quiz-blank,
 }
 
 /* 授業：シラバス・資料への入口 */
-.hub {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-  margin-bottom: 12px;
-}
-
-.hub a {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 12px 14px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-  background: var(--card);
-  color: inherit;
-  text-decoration: none;
-  font-weight: 600;
-}
-
-.hub a .icon {
-  margin-bottom: 4px;
-  color: var(--accent);
-}
-
-.hub a small {
-  font-weight: 400;
-  color: var(--muted);
-  font-size: 12px;
-  line-height: 1.5;
-}
-
 /* カードの外の区切りの見出し */
 h2.section {
   font-size: 15px;
@@ -1555,8 +1538,8 @@ h2.section {
   font-variant-numeric: tabular-nums;
 }
 .cal-nav button {
-  width: 40px;
-  height: 40px;
+  width: 44px;
+  height: 44px;
   padding: 0;
   border-color: var(--line);
 }
@@ -1611,7 +1594,7 @@ h2.section {
   color: var(--muted);
 }
 .cal-day.other {
-  opacity: 0.45;
+  opacity: 0.7;
 }
 .cal-day.sel {
   border-color: var(--accent);
@@ -1778,8 +1761,77 @@ h2.section {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.cal-week .week-head .cal-wk-today {
+.cal-wk-day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  min-height: 44px;
+  padding: 4px 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  font-size: 12px;
+  line-height: 1.25;
+}
+.cal-wk-today,
+.cal-week .week-head .cal-wk-today small {
   color: var(--accent);
+}
+.cal-wk-today {
+  background: var(--accent-soft);
+}
+.cal-quarter {
+  width: 100%;
+}
+.quarter-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 4px 0 8px;
+}
+/* 1日の表示：教室は一番知りたいので大きく */
+.cal-room {
+  display: block;
+  font-size: 16px;
+  font-weight: 700;
+}
+/* 予定を足す丸いボタン。下のタブのすぐ上に浮かせる */
+.fab {
+  position: fixed;
+  right: max(16px, calc((100vw - 640px) / 2 + 16px));
+  bottom: calc(env(safe-area-inset-bottom) + 78px);
+  z-index: 5;
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  padding: 0;
+  border-radius: 50%;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
+}
+/* 下から出る入力画面 */
+.sheet {
+  position: fixed;
+  inset: auto 0 0;
+  width: 100%;
+  max-width: 640px;
+  max-height: 88dvh;
+  margin: 0 auto;
+  padding: 16px 16px calc(env(safe-area-inset-bottom) + 16px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 0;
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  background: var(--card);
+  color: var(--text);
+}
+.sheet::backdrop {
+  background: rgba(0, 0, 0, 0.45);
+}
+body:has(dialog[open]) {
+  overflow: hidden;
 }
 .cal-closed {
   background: repeating-linear-gradient(135deg, var(--surface-2) 0 6px, transparent 6px 12px);
@@ -1807,11 +1859,11 @@ h2.section {
   border-color: var(--yellow);
 }
 .week-cell .class.cancelled {
-  opacity: 0.6;
   background: var(--surface-2);
   border-color: var(--divider);
 }
 .week-cell .class.cancelled .class-name {
+  color: var(--muted);
   text-decoration: line-through;
 }
 .class-note {
@@ -2012,10 +2064,6 @@ h2.section {
   background: none;
   border: 1px dashed var(--yellow);
 }
-.ev-add {
-  width: 100%;
-  margin: 12px 0 4px;
-}
 .ev-item {
   border-bottom: 1px solid var(--line);
   border-left: 3px solid var(--accent);
@@ -2071,11 +2119,6 @@ h2.section {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  margin: 12px 0;
-  padding: 12px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--surface-2);
 }
 .ev-form .card-title {
   margin: 0;
@@ -2146,11 +2189,6 @@ h2.section {
 }
 .cal-what .cal-exam-hint {
   color: var(--yellow);
-}
-
-/* 「日を直す」で開いたフォームまで動かす時、上に残る見出しの下に出す */
-.ev-form-wrap {
-  scroll-margin-top: 72px;
 }
 
 /* 日の詳細：シラバスの試験の目安（確定・日を直す・消す）。左にタグの柱、下にボタン */
@@ -2336,7 +2374,7 @@ header.top h1.one-line {
   z-index: 10;
   left: 50%;
   transform: translateX(-50%);
-  bottom: calc(70px + var(--safe-bottom));
+  bottom: calc(64px + var(--safe-bottom));
   width: min(688px, calc(100% - 32px));
   height: min(46vh, 420px);
   height: min(46dvh, 420px);
@@ -2412,4 +2450,88 @@ header.top h1.one-line {
 
 .slide-pick[aria-current='true'] {
   font-weight: 700;
+}
+
+/* 授業タブ：コースのカード。閉じている時は、最新の資料を1件だけ下に出す */
+.course-card .fold-title {
+  cursor: pointer;
+  margin: -12px -16px;
+  padding: 12px 16px;
+}
+.course-card details[open] .fold-title {
+  margin-bottom: 0;
+}
+.course-latest {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  margin: 12px 0 -12px;
+  border-top: 1px solid var(--line);
+  color: var(--accent);
+  font-size: 13px;
+  text-decoration: none;
+}
+.course-latest .one-line {
+  flex: 1;
+  min-width: 0;
+}
+
+/* PDF の閲覧：見出しは1段、操作は下の帯（タブの代わり） */
+.pdf-top {
+  flex-wrap: nowrap;
+  gap: 8px;
+  padding: 4px 0;
+}
+.pdf-top h1 {
+  font-size: 16px;
+}
+.pdf-top .icon-btn {
+  margin-left: -12px;
+  border: 0;
+  background: none;
+  color: var(--accent);
+}
+.pdf-bar {
+  position: fixed;
+  z-index: 11;
+  inset: auto 0 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px max(12px, calc((100vw - 688px) / 2)) calc(6px + var(--safe-bottom));
+  border-top: 1px solid var(--line);
+  background: var(--card);
+}
+.pdf-bar-gap {
+  flex: 1;
+}
+.page-jump {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.page-jump button {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+}
+.page-jump input {
+  width: 48px;
+  padding-inline: 4px;
+  text-align: center;
+}
+
+/* 丸いボタンが、最後の行に重ならないように */
+.app:has(.fab) {
+  padding-bottom: calc(152px + var(--safe-bottom));
+}
+/* マスの中では、印と教室を別の行にする（教室名が途中で切れない） */
+.class-room .class-badge {
+  display: block;
+  width: fit-content;
+  margin: 0 0 2px;
+}
+.class-badge.hint {
+  background: var(--card);
 }

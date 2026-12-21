@@ -272,6 +272,21 @@ def test_コースを選んでいる人だけ一覧と取り出しができる(
     assert res.headers["x-content-type-options"] == "nosniff"
 
 
+def test_コースごとに一番新しいPDFだけを返し_選んでいないコースは出さない(
+    client: TestClient, db: Session, env: dict[str, Any]
+) -> None:
+    env["add"](10, 1, "第01回.pdf", b"%PDF-1")
+    env["run"](NOW)
+    env["add"](10, 2, "第02回.pdf", b"%PDF-2")
+    env["add"](10, 3, "予定表.xlsx", b"xlsx", ctype="application/vnd.ms-excel")
+    env["run"](NOW + timedelta(days=1))
+    assert client.get("/api/materials/latest").json() == []
+    db.add(UserCourse(user_id=client.uid, course_id=10))  # type: ignore[attr-defined]
+    db.flush()
+    got = client.get("/api/materials/latest").json()
+    assert [(x["course_id"], x["name"]) for x in got] == [(10, "第02回.pdf")]
+
+
 def test_PDF以外は保存だけで_表示させない(client: TestClient, db: Session, env: dict[str, Any]) -> None:
     env["add"](10, 2, "page.html", b"<script>alert(1)</script>", ctype="text/html")
     env["run"]()

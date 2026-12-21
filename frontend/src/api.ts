@@ -384,6 +384,9 @@ export type Textbook = {
 
 export type TextbookAnswers = Record<string, Record<string, string[]>>
 
+// コースごとの、いちばん新しく保存した資料
+export type LatestMaterial = { course_id: number; id: number; name: string; backed_up_at: string }
+
 export type Materials = {
   available: boolean
   reason: string | null
@@ -710,6 +713,7 @@ export const api = {
   downloadTextbook: (name: string, signal: AbortSignal) => downloadFile(textbookUrl(name), `${name}.pdf`, signal),
   textbookAnswers: (name: string, signal: AbortSignal) =>
     request<TextbookAnswers>(`/api/textbooks/answers?name=${encodeURIComponent(name)}`, { signal }),
+  latestMaterials: () => request<LatestMaterial[]>('/api/materials/latest'),
   materials: (courseId: number) => request<Materials>(`/api/courses/${courseId}/materials`),
 
   register: (inviteCode: string, displayName: string) =>

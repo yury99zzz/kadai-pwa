@@ -65,3 +65,18 @@ export function timeJst(iso: string): string {
     new Date(iso),
   )
 }
+
+// 日大理工の1〜6限の始まり。7限以降や決まった時限のない補講には時刻を付けない
+const PERIOD_STARTS = ['9:00', '10:55', '13:25', '15:20', '17:15', '19:05']
+
+/** 週の時間割に出す曜日の列（0＝月）。土日は授業がある時だけ */
+export function weekColumns(classCounts: number[]): number[] {
+  return [0, 1, 2, 3, 4, 5, 6].filter((i) => i < 5 || (classCounts[i] ?? 0) > 0)
+}
+
+/** 週の時間割に出す時限。4限までは必ず、その先は授業がある所までだけ。時限のない補講（0）は最後の行に */
+export function weekPeriods(used: number[]): { no: number; start: string }[] {
+  const last = Math.max(4, ...used)
+  const rows = Array.from({ length: last }, (_, i) => ({ no: i + 1, start: PERIOD_STARTS[i] ?? '' }))
+  return used.includes(0) ? [...rows, { no: 0, start: '' }] : rows
+}

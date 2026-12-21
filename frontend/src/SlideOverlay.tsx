@@ -40,10 +40,11 @@ export function SlideToggleButton({ state, update }: Props) {
   return (
     <button
       type="button"
+      className="small"
       aria-pressed={state.open}
       onClick={() => update((s) => ({ ...s, open: !s.open }))}
     >
-      {state.open ? 'スライドを隠す' : 'スライド'}
+      {state.open ? 'スライドを隠す' : '授業スライドを重ねる'}
     </button>
   )
 }

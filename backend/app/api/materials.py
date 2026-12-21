@@ -30,7 +30,7 @@ from ..db import get_db
 from ..pdf_unblock import display_name, stored_path
 from ..material_backup import backup_path, file_version, is_pdf
 from ..models import Course, MaterialBackup, UnblockedMaterial, User, UserCourse
-from ..schemas import BackupOut, MaterialGroupOut, MaterialOut, MaterialsOut, UnblockedOut
+from ..schemas import BackupOut, LatestMaterialOut, MaterialGroupOut, MaterialOut, MaterialsOut, UnblockedOut
 from ..security import RateLimiter
 from ..slides import (
     SlideConvertError,
@@ -248,6 +248,31 @@ def _backup_list(db: Session, user: User, course_id: int) -> list[BackupOut]:
         .order_by(MaterialBackup.created_at.desc(), MaterialBackup.id.desc())
     ).scalars()
     return [BackupOut(id=r.id, name=r.name, size=r.size, backed_up_at=r.created_at) for r in rows]
+
+
+@router.get("/materials/latest", response_model=list[LatestMaterialOut])
+def latest_materials(
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> list[LatestMaterialOut]:
+    """選んでいるコースごとに、いちばん新しく保存した PDF を1件ずつ。
+
+    保存してあるコピーだけを見る（Canvas には問い合わせない。コースの数だけ取りに行くと重いため）。
+    """
+    rows = db.execute(
+        select(MaterialBackup)
+        .join(UserCourse, (UserCourse.course_id == MaterialBackup.course_id) & (UserCourse.user_id == user.id))
+        .join(Course, Course.id == MaterialBackup.course_id)
+        .where(Course.is_hidden.is_(False))
+        .order_by(MaterialBackup.created_at.desc(), MaterialBackup.id.desc())
+    ).scalars()
+    latest: dict[int, LatestMaterialOut] = {}
+    for r in rows:
+        if r.course_id not in latest and is_pdf(r.name, r.content_type):
+            latest[r.course_id] = LatestMaterialOut(
+                course_id=r.course_id, id=r.id, name=r.name, backed_up_at=r.created_at
+            )
+    return list(latest.values())
 
 
 @router.get("/backups/{backup_id}")

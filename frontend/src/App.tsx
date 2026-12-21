@@ -20,7 +20,6 @@ import AccountSettingsPage from './pages/AccountSettingsPage'
 import CanvasSettingsPage from './pages/CanvasSettingsPage'
 import NotifySettingsPage from './pages/NotifySettingsPage'
 import SyllabusPage, { SyllabusDetailPage } from './pages/SyllabusPage'
-import TimetablePage from './pages/TimetablePage'
 
 // 管理と小テストの画面は、使う人・使う時が限られるので、開いた時に読み込む
 const AdminPage = lazy(() => import('./pages/AdminPage'))
@@ -31,6 +30,19 @@ const PdfViewerPage = lazy(() => import('./pages/PdfViewerPage'))
 const QuizDemoPage = import.meta.env.DEV ? lazy(() => import('./pages/QuizDemoPage')) : null
 
 // 下のタブ。match のどれかと同じか、その下の画面（例 /syllabus/2026/x）を開いている間は光らせる
+function BottomTabs() {
+  // PDF の閲覧中は、紙面を広く使うためタブを出さない（代わりに閲覧画面の操作の帯が出る）
+  if (useLocation().pathname.startsWith('/materials/view/')) return null
+  return (
+    <nav className="bottom">
+      <Tab to="/" match={['/', '/a']} icon="tasks" label="課題" />
+      <Tab to="/calendar" match={['/calendar', '/timetable']} icon="calendar" label="カレンダー" />
+      <Tab to="/materials" match={['/materials', '/courses', '/syllabus']} icon="courses" label="授業" />
+      <Tab to="/menu" match={['/menu', '/settings', '/patch-notes', '/admin', '/notices']} icon="menu" label="メニュー" />
+    </nav>
+  )
+}
+
 function Tab({ to, match, icon, label }: { to: string; match: string[]; icon: IconName; label: string }) {
   const { pathname } = useLocation()
   const on = match.some((m) => pathname === m || (m !== '/' && pathname.startsWith(m + '/')))
@@ -177,7 +189,7 @@ export default function App() {
           <Route path="/a/:id" element={<AssignmentDetailPage />} />
           <Route path="/a/:id/take" element={<QuizTakePage />} />
           <Route path="/courses" element={<CoursesPage />} />
-          <Route path="/timetable" element={<TimetablePage />} />
+          <Route path="/timetable" element={<Navigate to="/calendar?view=week&q=now" replace />} />
           <Route path="/syllabus" element={<SyllabusPage />} />
           <Route path="/syllabus/:year/:code" element={<SyllabusDetailPage />} />
           <Route path="/materials" element={<MaterialsPage />} />
@@ -204,12 +216,7 @@ export default function App() {
         </ErrorBoundary>
       </div>
 
-      <nav className="bottom">
-        <Tab to="/" match={['/', '/a']} icon="tasks" label="課題" />
-        <Tab to="/calendar" match={['/calendar', '/timetable']} icon="calendar" label="カレンダー" />
-        <Tab to="/materials" match={['/materials', '/courses', '/syllabus']} icon="courses" label="授業" />
-        <Tab to="/menu" match={['/menu', '/settings', '/patch-notes', '/admin', '/notices']} icon="menu" label="メニュー" />
-      </nav>
+      <BottomTabs />
     </>
   )
 }

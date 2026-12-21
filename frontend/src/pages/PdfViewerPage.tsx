@@ -7,7 +7,7 @@ import Icon from '../Icon'
 import SlideOverlay, { SlideToggleButton, useSlideState } from '../SlideOverlay'
 import { openPdf } from '../pdfLib'
 import { loadPdfPage, pdfPositionKey, savePdfPage } from '../pdfPosition'
-import { Loading } from '../ui'
+import { LoadError, Loading, usePageTitle } from '../ui'
 
 // 授業資料の PDF（解答表示版・Canvas の資料・バックアップ）を、アプリの中で開く画面。
 // ?k= で取り出し元を選ぶ（なければ解答表示版）。
@@ -26,6 +26,8 @@ function PdfViewer({ id, name, kind }: { id: string | undefined; name: string; k
   const [file, setFile] = useState<File | null>(null)
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [attempt, setAttempt] = useState(0)
+  const heading = usePageTitle(name)
   const [current, setCurrent] = useState(1)
   // 前回見ていたページ（開き直したらそこから）。最初の位置に戻り終えるまでは保存しない
   const positionKey = useMemo(() => pdfPositionKey(kind, id, name), [kind, id, name])
@@ -42,6 +44,7 @@ function PdfViewer({ id, name, kind }: { id: string | undefined; name: string; k
   useEffect(() => {
     let cancelled = false
     let doc: PDFDocumentProxy | null = null
+    setError(null)
     void (async () => {
       try {
         if (kind === 'textbook') {
@@ -80,7 +83,7 @@ function PdfViewer({ id, name, kind }: { id: string | undefined; name: string; k
       cancelled = true
       if (doc) void doc.destroy()
     }
-  }, [id, name, kind])
+  }, [id, name, kind, attempt])
 
   useEffect(() => {
     if (!pdf || kind !== 'textbook') return
@@ -127,29 +130,41 @@ function PdfViewer({ id, name, kind }: { id: string | undefined; name: string; k
 
   return (
     <>
-      <header className="top">
-        <button type="button" className="back" onClick={back}>
+      {/* 紙面を広く使うため、見出しは1段。ページの移動などは、下のタブの代わりの帯に置く（App がタブを隠す） */}
+      <header className="top pdf-top">
+        <button type="button" className="icon-btn" aria-label="戻る" onClick={back}>
           <Icon name="chevronLeft" size={20} />
-          戻る
         </button>
-        <h1 className="one-line">{name}</h1>
+        <h1 className="one-line" ref={heading} tabIndex={-1}>
+          {name}
+        </h1>
         {file && <SaveButton file={file} />}
         {kind === 'textbook' && <TextbookSaveButton key={name} name={name} />}
-        {answerData && (
-          <button type="button" onClick={() => setShowAnswers((shown) => !shown)}>
-            {showAnswers ? '解答を隠す' : '解答を表示'}
-          </button>
-        )}
-        <SlideToggleButton state={slides} update={updateSlides} />
-        {pdf && pdf.numPages > 1 && <PageJump total={pdf.numPages} current={current} setCurrent={setCurrent} startAt={sizeReady ? savedPage : undefined} />}
       </header>
-      {error && <div className="error">{error}</div>}
+      {error && <LoadError message={error} onRetry={() => setAttempt((n) => n + 1)} />}
       {!pdf && !error && <Loading />}
       {pdf && <Pages pdf={pdf} width={width} onReady={markSizeReady} />}
       <SlideOverlay state={slides} update={updateSlides} />
       {showAnswers && answerData && (
         <AnswerPanel page={answerData.labels[current - 1]} answers={answerData.answers} />
       )}
+      <div className="pdf-bar" role="toolbar" aria-label="PDFの操作">
+        {pdf && pdf.numPages > 1 && (
+          <PageJump
+            total={pdf.numPages}
+            current={current}
+            setCurrent={setCurrent}
+            startAt={sizeReady ? savedPage : undefined}
+          />
+        )}
+        <span className="pdf-bar-gap" />
+        {answerData && (
+          <button type="button" className="small" aria-pressed={showAnswers} onClick={() => setShowAnswers((shown) => !shown)}>
+            {showAnswers ? '解答を隠す' : '解答'}
+          </button>
+        )}
+        <SlideToggleButton state={slides} update={updateSlides} />
+      </div>
     </>
   )
 }
@@ -254,35 +269,39 @@ function PageJump({ total, current, setCurrent, startAt }: {
 
   return (
     <form
-      style={{ flexBasis: '100%', display: 'flex', alignItems: 'center', gap: 8 }}
+      className="page-jump"
       onSubmit={(e) => {
         e.preventDefault()
         const n = Number(text.replace(/[０-９]/g, (c) => String(c.charCodeAt(0) - 0xfee0)))
-        if (Number.isFinite(n)) go(n)
+        if (Number.isFinite(n) && n >= 1 && n !== current) go(n)
+        else setText(String(current))
         setEditing(false)
         ;(document.activeElement as HTMLElement | null)?.blur()
       }}
     >
       <button type="button" onClick={() => go(current - 1)} disabled={current <= 1} aria-label="前のページ">
-        ‹
+        <Icon name="chevronLeft" size={20} />
       </button>
       <input
         type="text"
         inputMode="numeric"
         value={text}
         aria-label="ページ番号"
-        style={{ width: 64, textAlign: 'center' }}
         onFocus={(e) => {
           setEditing(true)
           e.currentTarget.select()
         }}
-        onBlur={() => setEditing(false)}
+        enterKeyHint="go"
+        onBlur={(e) => {
+          // 「移動」ボタンの代わり：入力を終えたら（キーボードを閉じたら）移る
+          setEditing(false)
+          e.currentTarget.form?.requestSubmit()
+        }}
         onChange={(e) => setText(e.target.value)}
       />
-      <span className="muted">/ {total} ページ</span>
-      <button type="submit">移動</button>
+      <span className="muted">/ {total}</span>
       <button type="button" onClick={() => go(current + 1)} disabled={current >= total} aria-label="次のページ">
-        ›
+        <Icon name="chevronRight" size={20} />
       </button>
     </form>
   )

@@ -55,7 +55,7 @@ export default function TodayCard() {
   if (day.classes.length === 0 && items.length === 0) return null
 
   return (
-    <Link to={`/calendar?view=month&d=${today}`} className="card today-card" aria-label="今日の授業と予定">
+    <Link to="/calendar?view=day" className="card today-card" aria-label="今日の授業と予定">
       <span className="today-head">
         <b>
           今日 {Number(today.slice(5, 7))}/{Number(today.slice(8))}（{WEEKDAY_LABELS[weekdayOf(today)]}）

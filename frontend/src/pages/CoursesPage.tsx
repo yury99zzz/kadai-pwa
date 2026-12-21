@@ -1,70 +1,84 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 
 import { api, type Course, type CourseSlot } from './../api'
-import Icon from '../Icon'
-import { Empty, Loading, PageHeader } from '../ui'
+import { Empty, LoadError, Loading, PageHeader } from '../ui'
 
 export default function CoursesPage() {
   const [courses, setCourses] = useState<Course[] | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [saved, setSaved] = useState(false)
-  const [busy, setBusy] = useState(false)
+  const [state, setState] = useState<'idle' | 'saving' | 'saved' | 'failed'>('idle')
+  // 続けて押しても、最後の状態が必ず残るように1つずつ順に送る
+  const wanted = useRef<number[] | null>(null)
+  const sending = useRef(false)
 
-  useEffect(() => {
+  const load = useCallback(() => {
+    setError(null)
     api
       .courses()
-      .then(setCourses)
+      // 選んでいるものを上に。並べるのは開いた時だけ（押すたびに動くと、次に押す場所がずれる）
+      .then((cs) => setCourses([...cs].sort((a, b) => Number(b.selected) - Number(a.selected))))
       .catch((e) => setError(e instanceof Error ? e.message : '読み込めませんでした'))
   }, [])
+  useEffect(load, [load])
 
-  function toggle(id: number) {
-    setCourses((prev) =>
-      prev?.map((c) => (c.id === id ? { ...c, selected: !c.selected } : c)) ?? null,
-    )
-    setSaved(false)
+  async function flush() {
+    if (sending.current) return
+    sending.current = true
+    setState('saving')
+    try {
+      while (wanted.current) {
+        const ids = wanted.current
+        wanted.current = null
+        try {
+          await api.putMyCourses(ids)
+        } catch (e) {
+          wanted.current ??= ids
+          throw e
+        }
+      }
+      setState('saved')
+    } catch {
+      setState('failed')
+    } finally {
+      sending.current = false
+    }
   }
 
-  async function save() {
+  function toggle(id: number) {
     if (!courses) return
-    setBusy(true)
-    setError(null)
-    try {
-      setCourses(await api.putMyCourses(courses.filter((c) => c.selected).map((c) => c.id)))
-      setSaved(true)
-    } catch (e) {
-      setError(e instanceof Error ? e.message : '保存できませんでした')
-    } finally {
-      setBusy(false)
-    }
+    const next = courses.map((c) => (c.id === id ? { ...c, selected: !c.selected } : c))
+    setCourses(next)
+    wanted.current = next.filter((c) => c.selected).map((c) => c.id)
+    void flush()
   }
 
   return (
     <>
-      <PageHeader title="受講するコース" back={{ to: '/materials', label: '授業' }} />
+      <PageHeader
+        title="受講するコース"
+        back={{ to: '/materials', label: '授業' }}
+        action={
+          <span className="muted" role="status">
+            {state === 'saving' ? '保存中…' : state === 'saved' ? '保存しました' : ''}
+          </span>
+        }
+      />
       <p className="muted">
-        チェックしたコースの課題だけが一覧と通知に出ます。Qが変わると、新しいQのコースに自動でチェックが入ります（外したものはそのまま）。
+        チェックしたコースの課題だけが一覧と通知に出ます（押すとすぐ保存されます）。Qが変わると、新しいQのコースに自動でチェックが入ります（外したものはそのまま）。
       </p>
+      {state === 'failed' && <LoadError message="保存できませんでした。" retryLabel="もう一度保存する" onRetry={() => void flush()} />}
 
-      {error && <div className="error">{error}</div>}
-      {saved && <div className="notice">保存しました。</div>}
-
-      {courses === null ? (
+      {error ? (
+        <LoadError message={error} onRetry={load} />
+      ) : courses === null ? (
         <Loading />
       ) : courses.length === 0 ? (
         <Empty icon="courses">まだコースを取得できていません。少し待ってから開き直してください。</Empty>
       ) : (
         <>
-          <CourseGroup
-            label="今のQ"
-            courses={courses.filter((c) => c.is_current)}
-            onToggle={toggle}
-          />
-          <CourseGroup
-            label="そのほか"
-            courses={courses.filter((c) => !c.is_current && !c.is_past)}
-            onToggle={toggle}
-          />
+          <CourseGroup label="今のQ" courses={courses.filter((c) => c.is_current)} onToggle={toggle} />
+          <CourseGroup label="そのほか" courses={courses.filter((c) => !c.is_current && !c.is_past)} onToggle={toggle} />
           {courses.some((c) => c.is_past) && (
             <details className="fold">
               <summary>終わったQ・前年度のコース（{courses.filter((c) => c.is_past).length}件）</summary>
@@ -73,13 +87,6 @@ export default function CoursesPage() {
           )}
         </>
       )}
-
-      <div className="btn-row">
-        <button className="primary" onClick={() => void save()} disabled={busy || !courses}>
-          <Icon name="check" />
-          {busy ? '保存中…' : '保存する'}
-        </button>
-      </div>
     </>
   )
 }

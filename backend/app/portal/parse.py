@@ -16,6 +16,8 @@ from zoneinfo import ZoneInfo
 
 from bs4 import BeautifulSoup, Tag
 
+from ..timetable import room_label
+
 JST = ZoneInfo("Asia/Tokyo")
 
 KIND_CANCEL = "cancel"  # 休講
@@ -123,6 +125,9 @@ def room_display(raw: str) -> str:
     m = _ROOM_RE.match(t)
     if m:
         return f"{int(m.group(1))}号館{m.group(2)}"
+    # 「37803」のような番号だけの書き方もある（時間割のシートと同じ形）
+    if re.fullmatch(r"\d{5}", t.strip()):
+        return room_label(t.strip())
     if t.startswith("教室なし"):
         return "教室なし"
     return t
