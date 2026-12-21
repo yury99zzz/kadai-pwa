@@ -17,6 +17,8 @@ import shutil
 import tempfile
 from pathlib import Path
 
+from .slide_align import align_answers
+
 logger = logging.getLogger(__name__)
 
 SLIDE_SUFFIXES = (".pptx", ".ppt", ".pptm", ".ppsx")
@@ -33,7 +35,7 @@ def is_slide_name(name: str) -> bool:
 
 
 # 変換のやり方（フォントなど）を変えたら上げる。以前の変換結果を使い回さず作り直す
-RENDER_REV = "2"
+RENDER_REV = "3"
 
 
 def slide_version(modified_at: str | None, size: int | None) -> str:
@@ -52,7 +54,24 @@ def prune_old_versions(root: Path, file_id: int, keep: Path) -> None:
 
 
 async def convert_to_pdf(src: Path, dest: Path) -> None:
-    """src（pptx）を dest（PDF）にする。失敗したら SlideConvertError。"""
+    """src（pptx）を dest（PDF）にする。失敗したら SlideConvertError。
+
+    穴埋めスライドは、変換後の空欄に答えの箱を合わせ直して、もう一度変換する（slide_align）。
+    合わせ直しに失敗しても、最初の変換結果をそのまま使う。
+    """
+    await _soffice_convert(src, dest)
+    try:
+        with tempfile.TemporaryDirectory(prefix="slides-align-") as tmp:
+            aligned = Path(tmp) / (src.stem + "-aligned" + src.suffix)
+            moved = await asyncio.to_thread(align_answers, src, dest, aligned)
+            if moved:
+                await _soffice_convert(aligned, dest)
+                logger.info("穴埋めの答え %s 個を空欄に合わせ直した", moved)
+    except Exception:  # noqa: BLE001 - 合わせ直しは、あくまで見た目の補正。失敗しても表示は続ける
+        logger.warning("答えの位置の合わせ直しに失敗（最初の変換結果を使う）", exc_info=True)
+
+
+async def _soffice_convert(src: Path, dest: Path) -> None:
     soffice = shutil.which("soffice") or shutil.which("libreoffice")
     if soffice is None:
         raise SlideConvertError("変換の道具（LibreOffice）がありません")
