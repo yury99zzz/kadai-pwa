@@ -75,6 +75,7 @@ class User(Base):
     display_name: Mapped[str] = mapped_column(String(64), nullable=False)
     is_admin: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
 
+    quiz_auto_submit: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
     notify_24h: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     notify_3h: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     notify_1h: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
@@ -97,6 +98,15 @@ class User(Base):
         CheckConstraint("quiet_start BETWEEN 0 AND 23", name="quiet_start_hour"),
         CheckConstraint("quiet_end BETWEEN 0 AND 23", name="quiet_end_hour"),
     )
+
+
+class QuizAutoAttempt(Base):
+    """開始前に確保し、結果が不明な場合も再実行しない。"""
+    __tablename__ = "quiz_auto_attempts"
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    assignment_id: Mapped[str] = mapped_column(ForeignKey("assignments.id", ondelete="CASCADE"), primary_key=True)
+    status: Mapped[str] = mapped_column(String(16), default="starting")
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
 
 
 class QuizResultSnapshot(Base):
@@ -937,4 +947,5 @@ ALL_TABLES = (
     "calendar_event_members",
     "exam_hint_dismissals",
     "ios_devices",
+    "quiz_auto_attempts",
 )

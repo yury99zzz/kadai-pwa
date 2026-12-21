@@ -43,6 +43,8 @@ class MeOut(BaseModel):
     notify_feedback: bool
     notify_patch: bool
     notify_calendar: bool
+    quiz_auto_submit: bool
+    quiz_auto_available: bool
     quiet_start: int
     quiet_end: int
     course_count: int
@@ -57,6 +59,7 @@ class MePatch(BaseModel):
     notify_new: bool | None = None
     notify_feedback: bool | None = None
     notify_patch: bool | None = None
+    quiz_auto_submit: bool | None = None
     notify_calendar: bool | None = None
     quiet_start: int | None = Field(default=None, ge=0, le=23)
     quiet_end: int | None = Field(default=None, ge=0, le=23)

@@ -18,7 +18,7 @@ from ..canvas.classic_quizzes import read_result as read_classic_result
 from ..canvas.token_crypto import decrypt_token
 from ..config import get_settings
 from ..locks import loop_lock
-from ..models import (Assignment, CanvasLink, QuizAnswerNotice, QuizMonitorState,
+from ..models import (Assignment, CanvasLink, QuizAnswerNotice, QuizAutoAttempt, QuizMonitorState,
                       QuizResultSnapshot, User, UserCourse)
 from ..push import send_to_user
 from ..quiz_answers import shared_catalog
@@ -260,7 +260,7 @@ def _notify_quiz_answers(factory, *, now=None, settings=None, sender=send_to_use
             for user in users:
                 if not user.notify_feedback or in_quiet_hours(now, user.quiet_start, user.quiet_end):
                     continue
-                if db.get(QuizAnswerNotice, (user.id, aid)):
+                if db.get(QuizAutoAttempt, (user.id, aid)) or db.get(QuizAnswerNotice, (user.id, aid)):
                     continue
                 sent, _ = sender(db, user.id, title="小テストの全問正解を確認しました",
                     body=f"{a.title}：共有された正答を確認できます。",

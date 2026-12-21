@@ -23,6 +23,7 @@ from .jobs import state
 from .jobs.notify import run_notify_job
 from .jobs.material_backup import run_material_backup_job
 from .jobs.member_sync import run_member_sync
+from .jobs.quiz_auto import run_auto
 from .jobs.quiz_results import run_quiz_results_job, notify_quiz_answers, ensure_notice_start
 from .patch_notes import notify_patch
 from .jobs.scheduled_submit import run_scheduled_submit_job
@@ -179,6 +180,7 @@ def _notify_job(session_factory: Callable[[], Session]) -> None:
 async def _quiz_results_job(session_factory: Callable[[], Session]) -> None:
     try:
         await run_quiz_results_job(session_factory)
+        await run_auto(session_factory, get_settings())
         await asyncio.to_thread(notify_quiz_answers, session_factory)
     except Exception as exc:
         logger.warning("小テスト結果の監視失敗: %s", type(exc).__name__)

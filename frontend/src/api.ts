@@ -14,6 +14,8 @@ export type Me = {
   notify_feedback: boolean
   notify_patch: boolean
   notify_calendar: boolean
+  quiz_auto_submit?: boolean
+  quiz_auto_available?: boolean
   quiet_start: number
   quiet_end: number
   course_count: number

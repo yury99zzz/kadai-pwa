@@ -36,7 +36,7 @@ class Settings(BaseSettings):
     quiz_in_app_enabled: bool = False
     # true の間は、運用者（管理者）だけが使える。試験が済んだら false にして全員に開く
     quiz_in_app_admin_only: bool = True
-    # 公開済み採点結果の取得・共有。受験開始や提出は監視ジョブでは行わない。
+    # 公開済み採点結果の取得・共有。自動提出には別途アプリ内受験の許可と本人の設定が必要。
     quiz_sharing_enabled: bool = False
     # 提出済みの人の回答・得点を保存し、「みんなの回答」として集計・詳細表示する（spec「小テストの回答共有」）。
     quiz_answer_sharing_enabled: bool = False

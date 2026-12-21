@@ -42,7 +42,11 @@ def build_me(db: Session, user: User) -> MeOut:
         )
     ).scalar_one()
     push_count = web_push_count + ios_push_count
+    settings = get_settings()
     return MeOut(
+        quiz_auto_submit=user.quiz_auto_submit,
+        quiz_auto_available=settings.quiz_sharing_enabled and settings.quiz_in_app_enabled
+        and (user.is_admin or not settings.quiz_in_app_admin_only),
         id=user.id,
         display_name=user.display_name,
         is_admin=user.is_admin,
