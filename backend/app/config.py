@@ -112,6 +112,11 @@ class Settings(BaseSettings):
         return Path(self.materials_dir) / "textbooks"
 
     @property
+    def slides_path(self) -> Path:
+        """pptx を PDF にした授業スライドの置き場所。"""
+        return Path(self.materials_dir) / "slides"
+
+    @property
     def unblock_course_id_list(self) -> list[int]:
         out: list[int] = []
         for part in self.unblock_course_ids.split(","):

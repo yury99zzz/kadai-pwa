@@ -1,0 +1,88 @@
+"""授業スライド（pptx）を PDF に変換して置いておく（spec「授業資料」のスライド表示）。
+
+- 変換は LibreOffice（soffice）をヘッドレスで1回ずつ。メモリの小さい VM で重なると落ちるので、
+  アプリ全体で同時に1つだけ
+- 置き場所は `<MATERIALS_DIR>/slides/<file_id>-<版>.pdf`。版は Canvas の更新日時と大きさから作る
+  ので、先生が差し替えると別の PDF になる
+- 取り出せる人（Canvas でそのファイルを見られる人）にしか配らない。その確認は呼び出し側
+"""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import logging
+import os
+import shutil
+import tempfile
+from pathlib import Path
+
+logger = logging.getLogger(__name__)
+
+SLIDE_SUFFIXES = (".pptx", ".ppt", ".pptm", ".ppsx")
+CONVERT_TIMEOUT_SEC = 180
+_convert_lock = asyncio.Lock()
+
+
+class SlideConvertError(Exception):
+    pass
+
+
+def is_slide_name(name: str) -> bool:
+    return name.lower().endswith(SLIDE_SUFFIXES)
+
+
+def slide_version(modified_at: str | None, size: int | None) -> str:
+    raw = f"{modified_at or ''}|{size or 0}".encode()
+    return hashlib.sha1(raw).hexdigest()[:12]
+
+
+def slide_pdf_path(root: Path, file_id: int, version: str) -> Path:
+    return root / f"{int(file_id)}-{version}.pdf"
+
+
+def prune_old_versions(root: Path, file_id: int, keep: Path) -> None:
+    for p in root.glob(f"{int(file_id)}-*.pdf"):
+        if p != keep:
+            p.unlink(missing_ok=True)
+
+
+async def convert_to_pdf(src: Path, dest: Path) -> None:
+    """src（pptx）を dest（PDF）にする。失敗したら SlideConvertError。"""
+    soffice = shutil.which("soffice") or shutil.which("libreoffice")
+    if soffice is None:
+        raise SlideConvertError("変換の道具（LibreOffice）がありません")
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    async with _convert_lock:
+        with tempfile.TemporaryDirectory(prefix="slides-") as tmp:
+            out = Path(tmp) / "out"
+            out.mkdir()
+            # 毎回まっさらなプロファイル（前回の異常終了のロックを引きずらない）
+            profile = Path(tmp) / "profile"
+            proc = await asyncio.create_subprocess_exec(
+                soffice,
+                f"-env:UserInstallation={profile.resolve().as_uri()}",
+                "--headless",
+                "--norestore",
+                "--convert-to",
+                "pdf",
+                "--outdir",
+                str(out),
+                str(src),
+                stdout=asyncio.subprocess.DEVNULL,
+                stderr=asyncio.subprocess.PIPE,
+                env={**os.environ, "HOME": tmp},
+            )
+            try:
+                _, err = await asyncio.wait_for(proc.communicate(), CONVERT_TIMEOUT_SEC)
+            except TimeoutError:
+                proc.kill()
+                await proc.wait()
+                raise SlideConvertError("変換に時間がかかりすぎました") from None
+            made = out / (src.stem + ".pdf")
+            if proc.returncode != 0 or not made.is_file() or made.stat().st_size == 0:
+                logger.warning("スライドの変換に失敗: rc=%s err=%s", proc.returncode, err[-300:].decode(errors="replace"))
+                raise SlideConvertError("スライドを変換できませんでした")
+            tmp_dest = dest.with_name(dest.name + ".part")
+            shutil.move(str(made), tmp_dest)
+            os.replace(tmp_dest, dest)

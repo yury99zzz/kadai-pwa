@@ -6,6 +6,7 @@ import workerUrl from 'pdfjs-dist/build/pdf.worker.min.js?url'
 
 import { api, type TextbookAnswers } from './../api'
 import Icon from '../Icon'
+import SlideOverlay, { SlideToggleButton, useSlideState } from '../SlideOverlay'
 import { Loading } from '../ui'
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl
@@ -31,6 +32,7 @@ function PdfViewer({ id, name, kind }: { id: string | undefined; name: string; k
   const [answerData, setAnswerData] = useState<{ labels: string[]; answers: TextbookAnswers } | null>(null)
   const [showAnswers, setShowAnswers] = useState(false)
   const width = useViewWidth()
+  const [slides, updateSlides] = useSlideState()
 
   useEffect(() => {
     let cancelled = false
@@ -112,11 +114,13 @@ function PdfViewer({ id, name, kind }: { id: string | undefined; name: string; k
             {showAnswers ? '解答を隠す' : '解答を表示'}
           </button>
         )}
+        <SlideToggleButton state={slides} update={updateSlides} />
         {pdf && pdf.numPages > 1 && <PageJump total={pdf.numPages} current={current} setCurrent={setCurrent} />}
       </header>
       {error && <div className="error">{error}</div>}
       {!pdf && !error && <Loading />}
       {pdf && <Pages pdf={pdf} width={width} />}
+      <SlideOverlay state={slides} update={updateSlides} />
       {showAnswers && answerData && (
         <AnswerPanel page={answerData.labels[current - 1]} answers={answerData.answers} />
       )}

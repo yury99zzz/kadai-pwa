@@ -389,6 +389,11 @@ async function downloadBackup(id: number, name: string): Promise<File> {
   return downloadFile(`/api/backups/${id}`, name)
 }
 
+// スライド（パワーポイント）を PDF にしたもの。サーバーで変換する（初回は数十秒かかることがある）
+async function downloadSlides(id: number, name: string, signal?: AbortSignal): Promise<File> {
+  return downloadFile(`/api/materials/${id}/slides`, name.replace(/\.[^.]+$/, '') + '.pdf', signal)
+}
+
 function textbookUrl(name: string): string {
   return `/api/textbooks/file?name=${encodeURIComponent(name)}`
 }
@@ -670,6 +675,7 @@ export const api = {
   downloadMaterial,
   downloadUnblocked,
   downloadBackup,
+  downloadSlides,
   textbooks: () => request<Textbook[]>('/api/textbooks'),
   textbookUrl,
   downloadTextbook: (name: string, signal: AbortSignal) => downloadFile(textbookUrl(name), `${name}.pdf`, signal),

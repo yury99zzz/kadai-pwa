@@ -222,3 +222,71 @@ def test_ファイルの一覧が非公開でもモジュールは出す(client:
     got = client.get("/api/courses/10/materials").json()
     assert got["available"] is True
     assert [g["name"] for g in got["groups"]] == ["第０１回"]
+
+
+def _slides_settings(monkeypatch: pytest.MonkeyPatch, tmp_path: object) -> None:
+    settings = lambda: Settings(  # noqa: E731
+        canvas_base_url="https://nu.instructure.com", canvas_token_key=KEY, materials_dir=str(tmp_path)
+    )
+    monkeypatch.setattr(materials_api, "get_settings", settings)
+    monkeypatch.setattr(submit_api, "get_settings", settings)
+
+
+def test_スライドをPDFにして返し_同じ版は作り直さない(
+    client: TestClient, db: Session, canvas: FakeCanvas, monkeypatch: pytest.MonkeyPatch, tmp_path: object
+) -> None:
+    _slides_settings(monkeypatch, tmp_path)
+    _link(db, client.uid)  # type: ignore[attr-defined]
+    made: list[str] = []
+
+    async def fake_convert(src, dest) -> None:  # noqa: ANN001
+        made.append(src.name)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(b"%PDF-1.7 slides")
+
+    monkeypatch.setattr(materials_api, "convert_to_pdf", fake_convert)
+    canvas.file = {"id": 7, "display_name": "05 L8 Stars and Planet P3 & P4.pptx", "size": 10,
+                   "modified_at": "2026-12-14T01:55:00Z", "url": "https://files.example/7?verifier=abc"}
+    res = client.get("/api/materials/7/slides")
+    assert res.status_code == 200 and res.content == b"%PDF-1.7 slides"
+    assert res.headers["content-type"] == "application/pdf"
+    assert "inline" in res.headers["content-disposition"]
+    assert client.get("/api/materials/7/slides").status_code == 200
+    assert made == ["slide-7.pptx"]  # 2回目は変換しない
+    # 先生が差し替えたら（更新日時が変わる）作り直し、古い版は消える
+    canvas.file["modified_at"] = "2026-12-15T01:55:00Z"
+    assert client.get("/api/materials/7/slides").status_code == 200
+    assert len(made) == 2
+    assert len(list((tmp_path / "slides").glob("7-*.pdf"))) == 1  # type: ignore[operator]
+
+
+def test_スライドはpptx以外とロック中と未連携は返さない(
+    client: TestClient, db: Session, canvas: FakeCanvas, monkeypatch: pytest.MonkeyPatch, tmp_path: object
+) -> None:
+    _slides_settings(monkeypatch, tmp_path)
+    assert client.get("/api/materials/7/slides").status_code == 400  # 未連携
+    _link(db, client.uid)  # type: ignore[attr-defined]
+    canvas.file = {"id": 7, "display_name": "第01回.pdf", "size": 10, "url": "https://x/7"}
+    assert client.get("/api/materials/7/slides").status_code == 415
+    canvas.file = {"id": 7, "display_name": "a.pptx", "size": 10, "locked_for_user": True, "url": "https://x/7"}
+    assert client.get("/api/materials/7/slides").status_code == 403
+    canvas.forbidden = True
+    assert client.get("/api/materials/7/slides").status_code == 403
+
+
+def test_変換に失敗したら502で_壊れた物は残さない(
+    client: TestClient, db: Session, canvas: FakeCanvas, monkeypatch: pytest.MonkeyPatch, tmp_path: object
+) -> None:
+    from app.slides import SlideConvertError
+
+    _slides_settings(monkeypatch, tmp_path)
+    _link(db, client.uid)  # type: ignore[attr-defined]
+
+    async def broken(src, dest) -> None:  # noqa: ANN001
+        raise SlideConvertError("スライドを変換できませんでした")
+
+    monkeypatch.setattr(materials_api, "convert_to_pdf", broken)
+    canvas.file = {"id": 7, "display_name": "a.pptx", "size": 10, "url": "https://x/7"}
+    res = client.get("/api/materials/7/slides")
+    assert res.status_code == 502 and "変換" in res.json()["detail"]
+    assert not list((tmp_path / "slides").glob("*.pdf")) if (tmp_path / "slides").exists() else True  # type: ignore[operator]

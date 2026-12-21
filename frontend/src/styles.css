@@ -246,7 +246,7 @@ a.card {
   z-index: 9;
   left: 50%;
   transform: translateX(-50%);
-  bottom: calc(70px + var(--safe-bottom));
+  bottom: calc(70px + var(--safe-bottom) + var(--slide-h, 0px));
   width: min(688px, calc(100% - 32px));
   max-height: min(36vh, 300px);
   max-height: min(36dvh, 300px);
@@ -2120,4 +2120,88 @@ header.top h1.one-line {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* 教科書の上に重ねる授業スライド（隠しても中身と枚数は残す） */
+.slide-overlay {
+  position: fixed;
+  z-index: 10;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(70px + var(--safe-bottom));
+  width: min(688px, calc(100% - 32px));
+  height: min(46vh, 420px);
+  height: min(46dvh, 420px);
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-float);
+  overflow: hidden;
+}
+
+.slide-overlay[hidden] {
+  display: none;
+}
+
+.slide-space {
+  height: min(46vh, 420px);
+  height: min(46dvh, 420px);
+}
+
+.slide-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  height: 100%;
+  padding: 8px 10px;
+  box-sizing: border-box;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.slide-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.slide-bar strong {
+  flex: 1;
+  min-width: 0;
+  font-size: 14px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.slide-nav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.slide-nav input {
+  width: 56px;
+  text-align: center;
+}
+
+.slide-stage {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  touch-action: pan-x pan-y pinch-zoom;
+}
+
+.slide-canvas-box canvas {
+  display: block;
+  max-width: 100%;
+}
+
+.slide-pick {
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.slide-pick[aria-current='true'] {
+  font-weight: 700;
 }

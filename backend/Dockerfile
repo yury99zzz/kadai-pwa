@@ -11,6 +11,11 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends gcc libffi-dev \
     && rm -rf /var/lib/apt/lists/*
 
+# 授業スライド（pptx）を PDF にするための LibreOffice（Impress だけ）と、日本語・英語のフォント
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libreoffice-impress fonts-noto-cjk fonts-liberation fonts-dejavu-core \
+    && rm -rf /var/lib/apt/lists/*
+
 COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 

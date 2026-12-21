@@ -11,7 +11,9 @@
 from __future__ import annotations
 
 import logging
+import tempfile
 import time
+from pathlib import Path
 from collections.abc import AsyncIterator
 from typing import Any
 from urllib.parse import quote
@@ -30,6 +32,14 @@ from ..material_backup import backup_path, file_version, is_pdf
 from ..models import Course, MaterialBackup, UnblockedMaterial, User, UserCourse
 from ..schemas import BackupOut, MaterialGroupOut, MaterialOut, MaterialsOut, UnblockedOut
 from ..security import RateLimiter
+from ..slides import (
+    SlideConvertError,
+    convert_to_pdf,
+    is_slide_name,
+    prune_old_versions,
+    slide_pdf_path,
+    slide_version,
+)
 from .deps import get_current_user
 from .submit import _client_factory, _own_token
 
@@ -356,4 +366,71 @@ async def download_material(
         headers["Content-Length"] = str(size)
     return StreamingResponse(
         body(), media_type=info.get("content-type") or "application/octet-stream", headers=headers
+    )
+
+
+@router.get("/materials/{file_id}/slides")
+async def get_material_slides(
+    file_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> FileResponse:
+    """スライド（pptx）を PDF にして返す。教科書の上に重ねて見るための表示用。
+
+    本人が Canvas で見られるファイルだけ（取り出しと同じ確認）。変換した PDF はサーバーに置き、
+    先生が差し替えるまで使い回す。
+    """
+    materials_limiter.check(f"user:{user.id}")
+    settings = get_settings()
+    token, _ = _own_token(db, user, settings)
+    if token is None:
+        raise HTTPException(status_code=400, detail="Canvasと連携すると、スライドを見られます")
+    try:
+        async with _client_factory(request)(
+            settings.canvas_base_url_clean, token, priority=True
+        ) as client:
+            info: dict[str, Any] = await client.fetch_file(file_id)
+    except CanvasForbidden:
+        raise HTTPException(status_code=403, detail="この資料は見られません") from None
+    except CanvasAuthError:
+        raise HTTPException(status_code=400, detail="Canvasとの連携が切れています。設定から連携し直してください") from None
+    except CanvasError:
+        raise HTTPException(status_code=502, detail="Canvasから資料を読めませんでした") from None
+
+    name = info.get("display_name") or info.get("filename") or ""
+    if not is_slide_name(name):
+        raise HTTPException(status_code=415, detail="スライド（パワーポイント）ではありません")
+    url = info.get("url")
+    if not url or info.get("locked_for_user"):
+        raise HTTPException(status_code=403, detail="この資料は先生がロックしているため取り出せません")
+    size = info.get("size")
+    if isinstance(size, int) and size > MAX_FILE_BYTES:
+        raise HTTPException(status_code=413, detail="資料が大きすぎます（50MBまで）")
+
+    root = settings.slides_path
+    version = slide_version(info.get("modified_at") or info.get("updated_at"), size if isinstance(size, int) else None)
+    dest = slide_pdf_path(root, file_id, version)
+    if not dest.is_file():
+        try:
+            with tempfile.TemporaryDirectory(prefix="slide-src-") as tmp:
+                src = Path(tmp) / f"slide-{int(file_id)}{Path(name).suffix.lower()}"
+                with src.open("wb") as fh:
+                    async for chunk in _stream(url):
+                        fh.write(chunk)
+                await convert_to_pdf(src, dest)
+        except (CanvasError, httpx.HTTPError):
+            raise HTTPException(status_code=502, detail="Canvasから資料を読めませんでした") from None
+        except SlideConvertError as e:
+            raise HTTPException(status_code=502, detail=str(e)) from None
+        prune_old_versions(root, file_id, dest)
+        logger.info("スライドをPDFにした: user_id=%s file=%s", user.id, file_id)
+    return FileResponse(
+        dest,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": _disposition(Path(name).stem + ".pdf", "inline"),
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "private, no-cache",
+        },
     )
