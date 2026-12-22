@@ -24,6 +24,13 @@ extension URLSessionKadaiAPI {
         return try decode(CourseMaterialsResponse.self, from: data)
     }
 
+    /// サーバーに保存済みのコピーだけを見る（Canvas には問い合わせない）。
+    public func fetchLatestMaterials() async throws -> [LatestMaterial] {
+        let (data, http) = try await perform(makeRequest(path: "api/materials/latest"))
+        try check(http)
+        return try decode([LatestMaterial].self, from: data)
+    }
+
     public func fetchTextbooks() async throws -> [TextbookInfo] {
         let (data, http) = try await perform(makeRequest(path: "api/textbooks"))
         try check(http)

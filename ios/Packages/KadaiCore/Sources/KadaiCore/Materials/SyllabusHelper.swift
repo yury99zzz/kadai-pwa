@@ -103,6 +103,15 @@ public enum SyllabusHelper {
         dept.replacingOccurrences(of: #"^生産工学部\s*"#, with: "", options: .regularExpression)
     }
 
+    /// 週のはじめの授業から並べるための番号（月1→1、火3→23）。時限が分からないコースは最後（999）。
+    public static func slotOrder(_ slots: [CourseTimetableSlot]) -> Int {
+        let days = Array("月火水木金土日")
+        return slots.compactMap { s -> Int? in
+            guard let first = s.slot.first, let day = days.firstIndex(of: first) else { return nil }
+            return day * 20 + (Int(s.slot.dropFirst().prefix(while: { $0.isNumber })) ?? 0)
+        }.min() ?? 999
+    }
+
     /// 同じ教室のコマを「月3・月4・木3：39号館302」の形でまとめる。
     public static func groupTimetableSlots(_ slots: [CourseTimetableSlot]) -> [GroupedCourseSlot] {
         var order: [String] = []

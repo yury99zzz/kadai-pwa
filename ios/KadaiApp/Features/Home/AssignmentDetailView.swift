@@ -18,20 +18,22 @@ struct AssignmentDetailView: View {
     var body: some View {
         ScrollView {
             if let a = assignment {
-                VStack(alignment: .leading, spacing: 12) {
+                // いちばん知りたい「あとどれくらいか」を先に大きく出し、すぐ下に提出の操作を置く
+                VStack(alignment: .leading, spacing: 16) {
                     header(a)
-                    actions(a)
-                    if let subKind = SubmissionNaming.parseSubmission(courseName: a.courseName, title: a.title, type: a.type) {
-                        SubmissionStudioCard(assignment: a, kind: subKind) {
+                    if let subKind = submissionKind(a) {
+                        SubmissionStudioCard(assignment: a, kind: subKind, submitsDirectly: canSubmitDirectly) {
                             Task {
                                 await model.sync()
                                 await loadSubmission()
                             }
                         }
                     }
-                    if !a.formUrls.isEmpty { forms(a) }
-                    if model.canvasLinked || model.me?.isAdmin == true { submissionCard }
+                    actions(a)
+                    // 提出したあとは「何を出したか」を説明より先に、まだの時は説明を先に出す
+                    if a.status == .done && canSubmitDirectly { submissionCard }
                     description(a)
+                    if a.status != .done && canSubmitDirectly { submissionCard }
                 }
                 .padding(16)
             } else {
@@ -51,85 +53,104 @@ struct AssignmentDetailView: View {
 
     // MARK: - 部品
 
+    private var canSubmitDirectly: Bool { model.canvasLinked || model.me?.isAdmin == true }
+
+    private func submissionKind(_ a: LocalAssignment) -> SubmissionKind? {
+        SubmissionNaming.parseSubmission(courseName: a.courseName, title: a.title, type: a.type)
+    }
+
     private func header(_ a: LocalAssignment) -> some View {
         let now = Date()
         return VStack(alignment: .leading, spacing: 8) {
-            Text(a.title).font(.title3.weight(.bold))
-            Text(a.courseName).font(.subheadline).foregroundStyle(.secondary)
-            Divider()
+            Text(a.title).font(.title3.weight(.semibold))
+            Text(headline(a, now: now))
+                .font(.title.weight(.bold))
+                .monospacedDigit()
+                .foregroundStyle(headlineColor(a, now: now))
             if let due = a.dueAt {
-                let p = JSTFormat.dueParts(due)
-                Text("締切 \(p.date)(\(p.weekday)) \(p.time)").font(.headline).monospacedDigit()
-                Text(JSTFormat.remainingText(due, now: now))
-                    .font(.subheadline)
-                    .foregroundStyle(Theme.color(for: Urgency.of(dueAt: due, now: now)))
-            } else {
-                Text("締切なし").font(.headline)
+                Text("\(Self.dateText(due)) 締切").font(.body).monospacedDigit()
             }
-            if let u = a.unlockAt, u > now {
-                let p = JSTFormat.dueParts(u)
-                Text("公開 \(p.date)(\(p.weekday)) \(p.time)").font(.subheadline).foregroundStyle(.secondary)
-            }
-            if a.doneSource == "canvas" {
-                Label("Canvasで提出済み", systemImage: "checkmark.seal.fill").foregroundStyle(.green).font(.subheadline)
+            Text(a.courseName).font(.subheadline).foregroundStyle(.secondary)
+            if a.type == "quiz" || a.quizKind != nil || a.status == .muted || a.mismatch {
+                HStack(spacing: 4) {
+                    if a.type == "quiz" || a.quizKind != nil { TagLabel("小テスト") }
+                    if a.status == .muted { TagLabel("ミュート中") }
+                    if a.mismatch { TagLabel("Canvasでは未提出", color: Theme.warningAmber) }
+                }
             }
             if a.mismatch {
-                Label("手で提出済みにしましたが、Canvasでは未提出のままです", systemImage: "exclamationmark.triangle.fill")
-                    .foregroundStyle(Theme.warningAmber).font(.subheadline)
+                Text("提出済みにしていますが、Canvasでは未提出のままです。提出できているか確認してください。")
+                    .font(.subheadline)
+            }
+            if let u = a.unlockAt, u > now {
+                Text("\(Self.dateText(u)) に公開").font(.subheadline).monospacedDigit()
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .card()
     }
 
-    private func actions(_ a: LocalAssignment) -> some View {
-        VStack(spacing: 10) {
-            Button {
-                Task { await model.perform(a.status == .done ? .undone : .done, assignmentId: a.id) }
-            } label: {
-                Label(a.status == .done ? "未提出に戻す" : "提出済みにする",
-                      systemImage: a.status == .done ? "arrow.uturn.backward" : "checkmark.circle.fill")
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.large)
+    private func headline(_ a: LocalAssignment, now: Date) -> String {
+        if a.status == .done { return a.doneSource == "canvas" ? "Canvasで提出済み" : "提出済み" }
+        return a.dueAt == nil ? "締切なし" : JSTFormat.remainingText(a.dueAt, now: now)
+    }
 
-            HStack(spacing: 10) {
-                Button {
-                    Task { await openInCanvas(a) }
-                } label: {
-                    Label(opening ? "開いています…" : "Canvasで開く", systemImage: "safari").frame(maxWidth: .infinity)
+    private func headlineColor(_ a: LocalAssignment, now: Date) -> Color {
+        if a.status == .done { return Theme.accent }
+        switch Urgency.of(dueAt: a.dueAt, now: now) {
+        case .overdue, .soon: return Theme.dangerRed
+        case .near: return Theme.warningAmber
+        case .normal, .none: return .primary
+        }
+    }
+
+    private static func dateText(_ date: Date) -> String {
+        let p = JSTFormat.dueParts(date)
+        return "\(p.date)(\(p.weekday)) \(p.time)"
+    }
+
+    /// フォーム → Canvas → 「提出済みにする／ミュートする」。塗りのボタンは、その課題でいちばん使う 1 つだけ
+    private func actions(_ a: LocalAssignment) -> some View {
+        let isQuiz = a.type == "quiz" || a.quizKind != nil
+        let isPending = a.status != .done
+        let hasForm = !a.formUrls.isEmpty
+        // 提出のカードに主ボタンがある時は、こちらは塗らない
+        let submitsHere = submissionKind(a) != nil && canSubmitDirectly
+        return VStack(spacing: 8) {
+            ForEach(Array(a.formUrls.enumerated()), id: \.offset) { i, s in
+                if let url = URL(string: s) {
+                    Link(destination: url) {
+                        Label(a.formUrls.count > 1 ? "\(Self.formLabel(s))（\(i + 1)）" : Self.formLabel(s), systemImage: "square.and.pencil")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .prominent(isPending && !submitsHere && i == 0)
                 }
-                .buttonStyle(.bordered)
-                .disabled(opening || (a.htmlUrl == nil && !model.canvasLinked))
+            }
+
+            Button {
+                Task { await openInCanvas(a) }
+            } label: {
+                Label(opening ? "開いています…" : "Canvasで開く", systemImage: "safari").frame(maxWidth: .infinity)
+            }
+            .prominent(isPending && isQuiz && !hasForm)
+            .disabled(opening || (a.htmlUrl == nil && !model.canvasLinked))
+
+            HStack(spacing: 8) {
+                Button {
+                    Task { await model.perform(a.status == .done ? .undone : .done, assignmentId: a.id) }
+                } label: {
+                    Text(a.status == .done ? "未提出に戻す" : "提出済みにする").frame(maxWidth: .infinity)
+                }
+                .prominent(isPending && !isQuiz && !hasForm && !submitsHere)
 
                 Button {
                     Task { await model.perform(a.status == .muted ? .unmute : .mute, assignmentId: a.id) }
                 } label: {
-                    Label(a.status == .muted ? "ミュート解除" : "ミュート", systemImage: a.status == .muted ? "bell" : "bell.slash")
-                        .frame(maxWidth: .infinity)
+                    Text(a.status == .muted ? "ミュートを外す" : "ミュートする").frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.bordered)
             }
-            .controlSize(.regular)
         }
-    }
-
-    private func forms(_ a: LocalAssignment) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("提出フォーム").font(.headline)
-            ForEach(a.formUrls, id: \.self) { s in
-                if let url = URL(string: s) {
-                    Link(destination: url) {
-                        Label(Self.formLabel(s), systemImage: "square.and.pencil").frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .tint(Theme.accent)
-                }
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .card()
+        .controlSize(.large)
     }
 
     private static func formLabel(_ s: String) -> String {
@@ -152,10 +173,9 @@ struct AssignmentDetailView: View {
                     Text("まだ提出がないか、Canvasから見られません").font(.subheadline).foregroundStyle(.secondary)
                 } else {
                     if let at = s.submittedAt {
-                        let p = JSTFormat.dueParts(at)
-                        Text("提出日時 \(p.date)(\(p.weekday)) \(p.time)").font(.subheadline).monospacedDigit()
+                        Text("提出日時 \(Self.dateText(at))").font(.subheadline).monospacedDigit()
                     }
-                    if let n = s.attempt { Text("試行 \(n) 回目").font(.subheadline).foregroundStyle(.secondary) }
+                    if let n = s.attempt { Text("\(n)回目の提出").font(.subheadline).foregroundStyle(.secondary) }
                     ForEach(s.files, id: \.name) { f in
                         Text(f.name).font(.system(.footnote, design: .monospaced)).textSelection(.enabled)
                     }
@@ -182,19 +202,19 @@ struct AssignmentDetailView: View {
         v == v.rounded() ? String(Int(v)) : String(v)
     }
 
-    @ViewBuilder
     private func description(_ a: LocalAssignment) -> some View {
         let blocks = HTMLText.parse(a.descriptionHtml ?? "")
-        if !blocks.isEmpty {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("説明").font(.headline)
-                ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
-                    blockView(block)
-                }
+        return VStack(alignment: .leading, spacing: 8) {
+            Text("説明").font(.headline)
+            if blocks.isEmpty {
+                Text("説明はありません。").font(.subheadline).foregroundStyle(.secondary)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .card()
+            ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
+                blockView(block)
+            }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .card()
     }
 
     @ViewBuilder

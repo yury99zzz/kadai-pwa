@@ -4,6 +4,9 @@ import KadaiCore
 struct SettingsView: View {
     @EnvironmentObject private var model: AppModel
     @State private var mode: NotifMode = DeviceSettings.notifMode
+    /// 保存中だけ使う、変えたあとの設定（返事を待つ間にスイッチが戻って見えないようにする）
+    @State private var draft: MeInfo?
+    @State private var meError: String?
     @State private var confirmLogout = false
     @State private var confirmClearPinned = false
     @State private var cachedCount = 0
@@ -14,16 +17,36 @@ struct SettingsView: View {
 
     var body: some View {
         List {
-            Section("アカウント") {
-                if let me = model.me { LabeledContent("表示名", value: me.displayName) }
-                if let url = model.services.session.serverURL { LabeledContent("サーバー", value: url.host ?? url.absoluteString) }
-                if let at = model.lastSyncedAt {
-                    let p = JSTFormat.dueParts(at)
-                    LabeledContent("最終同期", value: "\(p.date) \(p.time)")
+            if let meError {
+                Section {
+                    Text(meError).font(.footnote).foregroundStyle(Theme.dangerRed)
                 }
-                if model.pendingCount > 0 {
-                    LabeledContent("未送信の操作", value: "\(model.pendingCount)件")
-                }
+            }
+
+            Section("締切の前の通知") {
+                notifyToggle("締切の24時間前", \.notify24h) { MePatch(notify24h: $0) }
+                notifyToggle("締切の3時間前", \.notify3h) { MePatch(notify3h: $0) }
+                notifyToggle("締切の1時間前", \.notify1h) { MePatch(notify1h: $0) }
+            }
+
+            Section {
+                notifyToggle("新しい課題が出た時", \.notifyNew) { MePatch(notifyNew: $0) }
+                notifyToggle("採点・コメント・再提出の依頼", \.notifyFeedback) { MePatch(notifyFeedback: $0) }
+                notifyToggle("カレンダーの予定に入れられた時", \.notifyCalendar) { MePatch(notifyCalendar: $0) }
+                notifyToggle("アプリの更新のお知らせ", \.notifyPatch) { MePatch(notifyPatch: $0) }
+            } header: {
+                Text("そのほかのお知らせ")
+            } footer: {
+                Text("採点などのお知らせは、Canvasと連携している時だけ届きます。")
+            }
+
+            Section {
+                hourPicker("開始", \.quietStart) { MePatch(quietStart: $0) }
+                hourPicker("終了", \.quietEnd) { MePatch(quietEnd: $0) }
+            } header: {
+                Text("深夜は通知を止める")
+            } footer: {
+                Text("止めた分は、終わりの時刻にまとめて届きます。待つと締切に間に合わない通知だけは、すぐ送ります。")
             }
 
             Section {
@@ -36,9 +59,9 @@ struct SettingsView: View {
                 .labelsHidden()
                 NavigationLink("Bark の連携") { BarkPairingView() }
             } header: {
-                Text("通知")
+                Text("通知の受け取り方")
             } footer: {
-                Text("Bark が届かない圏外でも、端末のローカル通知が締切を知らせます。Bark を中心にすると、端末の通知は圏外時の安全網だけになります。")
+                Text("電波がない所でも、締切は端末の通知で知らせます。")
             }
 
             #if DEBUG
@@ -71,7 +94,19 @@ struct SettingsView: View {
             } header: {
                 Text("オフライン保存")
             } footer: {
-                Text("教科書や資料でピン留めしたファイルは、一時キャッシュ消去でも残ります。")
+                Text("ピン留めしたファイルは、一時キャッシュを消去しても残ります。")
+            }
+
+            Section("アカウント") {
+                if let me = model.me { LabeledContent("表示名", value: me.displayName) }
+                if let url = model.services.session.serverURL { LabeledContent("サーバー", value: url.host ?? url.absoluteString) }
+                if let at = model.lastSyncedAt {
+                    let p = JSTFormat.dueParts(at)
+                    LabeledContent("最終同期", value: "\(p.date) \(p.time)")
+                }
+                if model.pendingCount > 0 {
+                    LabeledContent("未送信の操作", value: "\(model.pendingCount)件")
+                }
             }
 
             Section {
@@ -101,6 +136,40 @@ struct SettingsView: View {
             Button("ログアウト", role: .destructive) { model.logout() }
         } message: {
             Text("この端末の通知予約を消します。再ログインするまで通知は届きません。")
+        }
+    }
+
+    private func notifyToggle(
+        _ label: String, _ key: WritableKeyPath<MeInfo, Bool>, _ patch: @escaping (Bool) -> MePatch
+    ) -> some View {
+        Toggle(label, isOn: Binding(
+            get: { (draft ?? model.me)?[keyPath: key] ?? false },
+            set: { on in save(patch(on)) { $0[keyPath: key] = on } }
+        ))
+        .disabled(draft != nil || model.me == nil)
+    }
+
+    private func hourPicker(
+        _ label: String, _ key: WritableKeyPath<MeInfo, Int>, _ patch: @escaping (Int) -> MePatch
+    ) -> some View {
+        Picker(label, selection: Binding(
+            get: { (draft ?? model.me)?[keyPath: key] ?? 0 },
+            set: { hour in save(patch(hour)) { $0[keyPath: key] = hour } }
+        )) {
+            ForEach(0..<24, id: \.self) { Text("\($0):00").tag($0) }
+        }
+        .disabled(draft != nil || model.me == nil)
+    }
+
+    private func save(_ patch: MePatch, change: (inout MeInfo) -> Void) {
+        guard var next = model.me else { return }
+        change(&next)
+        draft = next
+        meError = nil
+        Task {
+            let ok = await model.updateMe(patch)
+            draft = nil
+            if !ok { meError = "通知の設定を変更できませんでした。通信状態を確認してください。" }
         }
     }
 

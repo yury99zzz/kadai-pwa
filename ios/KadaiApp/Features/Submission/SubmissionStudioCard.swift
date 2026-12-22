@@ -6,6 +6,8 @@ import KadaiCore
 struct SubmissionStudioCard: View {
     let assignment: LocalAssignment
     let kind: SubmissionKind
+    /// Canvas に直接出せる人か（連携済み・運用者）。閉じている時の主ボタンの文言と強さに使う
+    let submitsDirectly: Bool
     let onSubmitted: () -> Void
 
     @EnvironmentObject private var model: AppModel
@@ -43,34 +45,48 @@ struct SubmissionStudioCard: View {
         guard let u = assignment.unlockAt else { return false }
         return u > now
     }
+    private var entryTitle: String {
+        if !submitsDirectly { return "提出用PDFを作る" }
+        if locked { return "公開されたら提出する" }
+        return assignment.status == .done ? "もう一度提出する" : "提出する"
+    }
     private var fileNames: [String] {
         guard validNumber, !images.isEmpty else { return [] }
         return SubmissionNaming.buildPDFFileNames(studentNumber: studentNumber, kind: kind, count: images.count)
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Button {
-                withAnimation(.snappy) { open.toggle() }
-            } label: {
-                HStack {
-                    Label("提出用 PDF を作る", systemImage: "doc.viewfinder")
-                        .font(.headline)
-                    Spacer()
-                    Image(systemName: open ? "chevron.up" : "chevron.down")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                }
-                .contentShape(Rectangle())
+        VStack(alignment: .leading, spacing: 12) {
+            // 予約中・失敗などの状態は、開かなくても見えるようにする
+            if let sched = schedule, sched.status != .none, sched.status != .cancelled {
+                scheduleStatusBox(sched)
             }
-            .buttonStyle(.plain)
-
             if open {
-                studioContent
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack {
+                        Text(entryTitle).font(.headline)
+                        Spacer()
+                        Button("閉じる") { withAnimation(.snappy) { open = false } }
+                            .font(.subheadline)
+                    }
+                    studioContent
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .card()
+            } else {
+                Button {
+                    withAnimation(.snappy) { open = true }
+                } label: {
+                    Text(entryTitle).frame(maxWidth: .infinity)
+                }
+                .prominent(submitsDirectly && assignment.status != .done && schedule?.status.isActive != true)
+                .controlSize(.large)
+                Text("写真を選ぶと、決められたファイル名のPDFにします。")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .card()
         .task(id: assignment.id) {
             await loadSchedule()
         }
@@ -137,10 +153,6 @@ struct SubmissionStudioCard: View {
             Text("写真・PDF・学生番号は端末内だけで扱い、提出時以外はサーバーに送りません。")
                 .font(.caption)
                 .foregroundStyle(.secondary)
-
-            if let sched = schedule, sched.status != .none {
-                scheduleStatusBox(sched)
-            }
 
             VStack(alignment: .leading, spacing: 4) {
                 Text("学生番号（下5桁・半角数字）")
@@ -341,10 +353,8 @@ struct SubmissionStudioCard: View {
                 .disabled(scheduling)
             }
         }
-        .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.bg)
-        .clipShape(RoundedRectangle(cornerRadius: Theme.controlRadius, style: .continuous))
+        .card()
     }
 
     @ViewBuilder

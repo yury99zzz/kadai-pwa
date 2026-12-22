@@ -348,6 +348,11 @@ public final class LocalDatabase: @unchecked Sendable {
         return try? KadaiJSON.decoder.decode(MeInfo.self, from: Data(json.utf8))
     }
 
+    /// 設定を変えた返事を、次の同期を待たずに端末内へ反映する。
+    public func updateMe(_ me: MeInfo) throws {
+        try setMeta("me_json", String(decoding: try KadaiJSON.encoder.encode(me), as: UTF8.self))
+    }
+
     public func courses() throws -> [CourseInfo] {
         try writer.read { db in
             try Row.fetchAll(db, sql: "SELECT * FROM courses ORDER BY id").map { row in

@@ -57,30 +57,121 @@ extension View {
     func card() -> some View { modifier(CardModifier()) }
 }
 
-/// 「時刻の柱」。日付・時刻・残り時間を固定幅の左端カラムに置いて、視線が縦に真っ直ぐ通るようにする。
+/// 「時刻の柱」。日付と時刻を固定幅の左端カラムに置いて、視線が縦に真っ直ぐ通るようにする。
+/// 日ごとの一覧では見出しに日付があるので、`timeOnly` で時刻だけにする。
 struct WhenColumn: View {
-    let due: Date?
-    let now: Date
+    let date: String?
+    let time: String
+    var urgency: Urgency = .normal
+    var isBold = true
+
+    // 文字を大きくしている人でも、時刻が途中で折れないようにする
+    @ScaledMetric(relativeTo: .subheadline) private var timeWidth: CGFloat = 48
+    @ScaledMetric(relativeTo: .subheadline) private var dateWidth: CGFloat = 76
+
+    init(due: Date?, urgency: Urgency, timeOnly: Bool) {
+        self.urgency = urgency
+        if let due {
+            let p = JSTFormat.dueParts(due)
+            date = timeOnly ? nil : "\(p.date)(\(p.weekday))"
+            time = p.time
+        } else {
+            date = nil
+            time = timeOnly ? "" : "締切なし"
+        }
+    }
+
+    /// 授業・予定用（「13:25」の形の文字列）
+    init(time: String) {
+        date = nil
+        self.time = time
+        isBold = false
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            if let due {
-                let p = JSTFormat.dueParts(due)
-                let urgency = Urgency.of(dueAt: due, now: now)
-                Text("\(p.date)(\(p.weekday))")
-                    .font(.caption.weight(.semibold))
-                Text(p.time)
-                    .font(.subheadline.weight(.bold))
-                Text(JSTFormat.daysLeftText(due, now: now))
-                    .font(.caption2)
-                    .foregroundStyle(Theme.color(for: urgency))
+            if let date {
+                Text(date).font(.subheadline.weight(.semibold))
+                Text(time).font(.caption)
             } else {
-                Text("締切なし")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                Text(time).font(.subheadline.weight(isBold ? .semibold : .regular))
             }
         }
         .monospacedDigit()
-        .frame(width: 76, alignment: .leading)
+        .foregroundStyle(color)
+        .frame(width: isWide ? dateWidth : timeWidth, alignment: .leading)
     }
+
+    /// 日付が付く時と「締切なし」は、時刻だけの幅に入らない
+    private var isWide: Bool { date != nil || time == "締切なし" }
+
+    private var color: Color {
+        switch urgency {
+        case .soon: return Theme.dangerRed
+        case .near: return Theme.warningAmber
+        case .overdue, .normal, .none: return .primary
+        }
+    }
+}
+
+/// 小さな札（小テスト・教室変更など）。色は、注意（黄）・済み（緑）・取りやめ（赤）だけに使う。
+struct TagLabel: View {
+    let text: String
+    var color: Color = .secondary
+
+    init(_ text: String, color: Color = .secondary) {
+        self.text = text
+        self.color = color
+    }
+
+    var body: some View {
+        Text(text)
+            .font(.caption2.weight(.semibold))
+            .lineLimit(1)
+            .foregroundStyle(color)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(color.opacity(0.12))
+            .clipShape(RoundedRectangle(cornerRadius: Theme.tagRadius, style: .continuous))
+    }
+}
+
+/// コース名の下に出す、曜日時限と教室（「月3・木3  39号館302」）。
+struct ClassroomLines: View {
+    let slots: [CourseTimetableSlot]
+
+    var body: some View {
+        let groups = SyllabusHelper.groupTimetableSlots(slots)
+        VStack(alignment: .leading, spacing: 2) {
+            ForEach(Array(groups.enumerated()), id: \.offset) { _, g in
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(g.slots.joined(separator: "・")).foregroundStyle(.secondary)
+                    Text(roomText(g)).foregroundStyle(.primary)
+                }
+            }
+        }
+        .font(.subheadline)
+        .monospacedDigit()
+    }
+
+    private func roomText(_ g: GroupedCourseSlot) -> String {
+        !g.certain && g.rooms.contains("または") ? "\(g.rooms)（班などで分かれます）" : g.rooms
+    }
+}
+
+/// 1 画面に主ボタン（塗り）は 1 つ。どれを主にするかが場合で変わるボタンに使う。
+private struct ProminentModifier: ViewModifier {
+    let isOn: Bool
+
+    func body(content: Content) -> some View {
+        if isOn {
+            content.buttonStyle(.borderedProminent)
+        } else {
+            content.buttonStyle(.bordered)
+        }
+    }
+}
+
+extension View {
+    func prominent(_ isOn: Bool) -> some View { modifier(ProminentModifier(isOn: isOn)) }
 }

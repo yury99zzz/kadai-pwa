@@ -26,6 +26,12 @@ extension URLSessionKadaiAPI {
         return try decode(IosAuth.self, from: data)
     }
 
+    /// 通知の設定を変える。入れた項目だけがサーバーで更新される。
+    public func updateMe(_ patch: MePatch) async throws -> MeInfo {
+        let data = try await sendJSON(path: "api/me", method: "PATCH", body: patch)
+        return try decode(MeInfo.self, from: data)
+    }
+
     public func updateDevice(_ update: DeviceUpdate) async throws -> IosDeviceInfo {
         let data = try await sendJSON(path: "api/ios/devices/me", method: "PUT", body: update)
         return try decode(IosDeviceInfo.self, from: data)

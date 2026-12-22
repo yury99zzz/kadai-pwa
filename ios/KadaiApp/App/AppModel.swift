@@ -19,6 +19,8 @@ final class AppModel: ObservableObject {
 
     @Published var assignments: [LocalAssignment] = []
     @Published var courses: [CourseInfo] = []
+    /// 日付（「2026-12-22」）ごとの授業と予定。課題の一覧の「今日」に混ぜて出す
+    @Published var agendaDays: [String: AgendaDay] = [:]
     @Published var me: MeInfo?
     @Published var loggedIn: Bool
     @Published var canvasLinked = false
@@ -46,6 +48,8 @@ final class AppModel: ObservableObject {
         let db = services.db
         assignments = (try? db.assignments()) ?? []
         courses = (try? db.courses()) ?? []
+        let days = ((try? db.calendarDays()) ?? []).compactMap { AgendaDay(json: $0) }
+        agendaDays = Dictionary(days.map { ($0.date, $0) }, uniquingKeysWith: { _, new in new })
         me = try? db.me()
         canvasLinked = ((try? db.meta("canvas_linked")) ?? "0") == "1"
         pendingCount = (try? db.pendingMutations().count) ?? 0
@@ -124,6 +128,25 @@ final class AppModel: ObservableObject {
             localStateHash: hash ?? "",
             localHorizonAt: hash == nil ? nil : horizon
         ))
+    }
+
+    /// 通知の設定を変える。圏外などで変えられなければ false（端末の表示も元のまま）。
+    func updateMe(_ patch: MePatch) async -> Bool {
+        guard let api = services.api() else { return false }
+        do {
+            let fresh = try await api.updateMe(patch)
+            try? services.db.updateMe(fresh)
+            me = fresh
+            // 端末に予約してある締切の通知も、新しい設定で組み直す
+            await NotificationScheduler.reschedule(assignments: assignments, db: services.db)
+            await reportLocalState()
+            return true
+        } catch let e as KadaiAPIError where e == .unauthorized {
+            handleUnauthorized()
+            return false
+        } catch {
+            return false
+        }
     }
 
     /// 提出済み・ミュートなどの操作。まず端末内を更新して表示に反映し、可能ならサーバーへ送る。

@@ -84,3 +84,44 @@ public struct MySubmission: Codable, Sendable, Equatable {
 
 struct CanvasOpenResponse: Codable { var url: String }
 struct CanvasRefreshResponse: Codable { var refreshed: Bool }
+
+/// `PATCH /api/me` で送る通知の設定（backend の MePatch）。nil の項目は送らない。
+public struct MePatch: Encodable, Sendable, Equatable {
+    public var notify24h: Bool?
+    public var notify3h: Bool?
+    public var notify1h: Bool?
+    public var notifyNew: Bool?
+    public var notifyFeedback: Bool?
+    public var notifyPatch: Bool?
+    public var notifyCalendar: Bool?
+    public var quietStart: Int?
+    public var quietEnd: Int?
+
+    enum CodingKeys: String, CodingKey {
+        case notify24h = "notify_24h"
+        case notify3h = "notify_3h"
+        case notify1h = "notify_1h"
+        case notifyNew = "notify_new"
+        case notifyFeedback = "notify_feedback"
+        case notifyPatch = "notify_patch"
+        case notifyCalendar = "notify_calendar"
+        case quietStart = "quiet_start"
+        case quietEnd = "quiet_end"
+    }
+
+    public init(
+        notify24h: Bool? = nil, notify3h: Bool? = nil, notify1h: Bool? = nil, notifyNew: Bool? = nil,
+        notifyFeedback: Bool? = nil, notifyPatch: Bool? = nil, notifyCalendar: Bool? = nil,
+        quietStart: Int? = nil, quietEnd: Int? = nil
+    ) {
+        self.notify24h = notify24h
+        self.notify3h = notify3h
+        self.notify1h = notify1h
+        self.notifyNew = notifyNew
+        self.notifyFeedback = notifyFeedback
+        self.notifyPatch = notifyPatch
+        self.notifyCalendar = notifyCalendar
+        self.quietStart = quietStart
+        self.quietEnd = quietEnd
+    }
+}

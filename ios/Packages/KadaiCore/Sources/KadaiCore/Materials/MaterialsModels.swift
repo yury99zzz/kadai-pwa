@@ -180,6 +180,19 @@ public struct BackupMaterial: Codable, Sendable, Equatable, Identifiable {
     }
 }
 
+/// コースごとの、いちばん新しく保存した資料（授業の一覧からすぐ開ける 1 件）。
+public struct LatestMaterial: Codable, Sendable, Equatable {
+    public var courseId: Int
+    public var id: Int
+    public var name: String
+    public var backedUpAt: Date
+
+    /// サーバーは PDF だけを返す。大きさは分からないので付けない
+    public func toDocumentRef() -> MaterialDocumentRef {
+        MaterialDocumentRef(kind: .backup, remoteId: id, name: name, contentType: "application/pdf")
+    }
+}
+
 public struct CourseMaterialsResponse: Codable, Sendable, Equatable {
     public var available: Bool
     public var reason: String?

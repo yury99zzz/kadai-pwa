@@ -7,7 +7,12 @@ struct CoursesView: View {
     @State private var loading = false
     @State private var saving = false
     @State private var errorMessage: String?
-    @State private var savedBanner = false
+    @State private var saveFailed = false
+    @State private var savedOnce = false
+    /// まだ送っていない、選んだコースの一覧。続けて切り替えた時は最後の状態だけを送る
+    @State private var wanted: [Int]?
+    /// 切り替えた回数。読み込みの間に操作があったかを見分ける
+    @State private var edits = 0
     @State private var pastExpanded = false
 
     let onOpenSyllabus: (Int, String) -> Void
@@ -15,7 +20,7 @@ struct CoursesView: View {
     var body: some View {
         List {
             Section {
-                Text("チェックしたコースの課題だけが一覧と通知に出ます。Qが変わると、新しいQのコースに自動でチェックが入ります（外したものはそのまま）。")
+                Text("オンのコースの課題だけが、一覧と通知に出ます。Qが変わると、新しいQのコースは自動でオンになります。")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .listRowBackground(Color.clear)
@@ -29,11 +34,12 @@ struct CoursesView: View {
                 }
             }
 
-            if savedBanner {
+            if saveFailed {
                 Section {
-                    Label("保存しました。", systemImage: "checkmark.circle.fill")
+                    Text("保存できませんでした。通信状態を確認してください。")
                         .font(.footnote)
-                        .foregroundStyle(.green)
+                        .foregroundStyle(Theme.dangerRed)
+                    Button("もう一度保存する") { Task { await flush() } }
                 }
             }
 
@@ -85,16 +91,11 @@ struct CoursesView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    Task { await save() }
-                } label: {
-                    if saving {
-                        ProgressView()
-                    } else {
-                        Text("保存").fontWeight(.semibold)
-                    }
+                if saving || (savedOnce && !saveFailed) {
+                    Text(saving ? "保存中…" : "保存しました")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
                 }
-                .disabled(saving || courses.isEmpty)
             }
         }
         .task {
@@ -105,69 +106,44 @@ struct CoursesView: View {
         }
     }
 
-    @ViewBuilder
     private func courseRow(_ c: CourseInfo) -> some View {
-        let grouped = SyllabusHelper.groupTimetableSlots(c.timetable)
-        HStack(alignment: .top, spacing: 12) {
-            Button {
-                toggle(c.id)
-            } label: {
-                HStack(alignment: .top, spacing: 10) {
-                    Image(systemName: c.selected ? "checkmark.circle.fill" : "circle")
-                        .font(.title3)
-                        .foregroundStyle(c.selected ? Theme.accent : .secondary)
-                        .padding(.top, 1)
-
-                    VStack(alignment: .leading, spacing: 3) {
-                        HStack(spacing: 4) {
-                            Text(c.name)
-                                .font(.body)
-                                .foregroundStyle(.primary)
-                                .multilineTextAlignment(.leading)
-                            if !c.termLabel.isEmpty {
-                                Text("(\(c.termLabel))")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-
-                        ForEach(Array(grouped.enumerated()), id: \.offset) { _, g in
-                            Text("\(g.slots.joined(separator: "・"))：\(g.rooms)\(!g.certain && g.rooms.contains("または") ? "（班などで分かれます）" : "")")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
+        VStack(alignment: .leading, spacing: 4) {
+            Toggle(isOn: Binding(get: { c.selected }, set: { setSelected(c.id, $0) })) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(c.name).font(.body)
+                    if !c.timetable.isEmpty {
+                        ClassroomLines(slots: c.timetable)
+                    } else if !c.termLabel.isEmpty {
+                        Text(c.termLabel).font(.subheadline).foregroundStyle(.secondary)
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
             }
-            .buttonStyle(.borderless)
-
             if let year = c.syllabusYear, let code = c.syllabusCode, !code.isEmpty {
-                Button("シラバス") {
-                    onOpenSyllabus(year, code)
-                }
-                .font(.caption.weight(.medium))
-                .buttonStyle(.bordered)
-                .controlSize(.small)
+                Button("シラバス") { onOpenSyllabus(year, code) }
+                    .font(.subheadline)
+                    .buttonStyle(.borderless)
+                    .frame(minHeight: 32)
             }
         }
-        .padding(.vertical, 2)
     }
 
-    private func toggle(_ id: Int) {
-        if let idx = courses.firstIndex(where: { $0.id == id }) {
-            courses[idx].selected.toggle()
-            savedBanner = false
-        }
+    private func setSelected(_ id: Int, _ on: Bool) {
+        guard let idx = courses.firstIndex(where: { $0.id == id }) else { return }
+        courses[idx].selected = on
+        edits += 1
+        wanted = courses.filter { $0.selected }.map { $0.id }
+        Task { await flush() }
     }
 
     private func refresh() async {
         guard let api = model.services.api() else { return }
         loading = true
         defer { loading = false }
+        let before = edits
         do {
             let fresh = try await api.fetchCourses()
+            // 読み込みの間に切り替えていたら、その操作を古い内容で消さない
+            guard edits == before else { return }
             courses = fresh
             try? model.services.db.updateCourses(fresh)
             model.reload()
@@ -181,23 +157,32 @@ struct CoursesView: View {
         }
     }
 
-    private func save() async {
-        guard let api = model.services.api() else { return }
+    /// 切り替えたらすぐ保存する。送っている間の切り替えは、終わってから最後の状態を 1 回で送る
+    private func flush() async {
+        guard !saving, let api = model.services.api() else { return }
         saving = true
-        errorMessage = nil
-        defer { saving = false }
-        do {
-            let selectedIds = courses.filter { $0.selected }.map { $0.id }
-            let updated = try await api.updateMyCourses(courseIds: selectedIds)
-            courses = updated
-            try? model.services.db.updateCourses(updated)
-            model.reload()
-            savedBanner = true
-            await model.sync()
-        } catch let e as KadaiAPIError where e == .unauthorized {
-            model.handleUnauthorized()
-        } catch {
-            errorMessage = "保存できませんでした。通信状態を確認してください。"
+        saveFailed = false
+        while let ids = wanted {
+            wanted = nil
+            do {
+                let updated = try await api.updateMyCourses(courseIds: ids)
+                try? model.services.db.updateCourses(updated)
+                if wanted == nil { courses = updated }
+            } catch let e as KadaiAPIError where e == .unauthorized {
+                saving = false
+                model.handleUnauthorized()
+                return
+            } catch {
+                if wanted == nil { wanted = ids }
+                saving = false
+                saveFailed = true
+                return
+            }
         }
+        // 同期を待つ間の切り替えも送れるように、先に「保存中」を終える
+        saving = false
+        savedOnce = true
+        model.reload()
+        await model.sync()
     }
 }
