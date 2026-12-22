@@ -15,6 +15,12 @@ const PATHS = {
       <path d="M3 10h18M8 3v4M16 3v4" />
     </>
   ),
+  quiz: (
+    <>
+      <rect x="4" y="3" width="16" height="18" rx="2" />
+      <path d="M9.5 9a2.5 2.5 0 1 1 3.7 2.2c-.8.4-1.2 1-1.2 1.8v.3M12 16.5v.01" />
+    </>
+  ),
   courses: (
     <>
       <path d="M2 9l10-5 10 5-10 5z" />

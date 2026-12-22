@@ -19,6 +19,7 @@ import RegisterPage from './pages/RegisterPage'
 import AccountSettingsPage from './pages/AccountSettingsPage'
 import CanvasSettingsPage from './pages/CanvasSettingsPage'
 import NotifySettingsPage from './pages/NotifySettingsPage'
+import QuizSettingsPage from './pages/QuizSettingsPage'
 import SyllabusPage, { SyllabusDetailPage } from './pages/SyllabusPage'
 
 // 管理と小テストの画面は、使う人・使う時が限られるので、開いた時に読み込む
@@ -202,7 +203,8 @@ export default function App() {
           <Route path="/calendar" element={<CalendarPage />} />
           <Route path="/notices" element={<NoticesPage me={me} />} />
           <Route path="/settings/notify" element={<NotifySettingsPage me={me} onChange={setMe} />} />
-          <Route path="/settings/canvas" element={<CanvasSettingsPage me={me} onChange={setMe} />} />
+          <Route path="/settings/canvas" element={<CanvasSettingsPage />} />
+          <Route path="/settings/quiz" element={<QuizSettingsPage me={me} onChange={setMe} />} />
           <Route path="/settings/account" element={<AccountSettingsPage me={me} onChange={setMe} />} />
           {/* 前の版の1枚の設定画面。前に届いた通知などから開いた時は、メニューから選んでもらう */}
           <Route path="/settings" element={<Navigate to="/menu" replace />} />

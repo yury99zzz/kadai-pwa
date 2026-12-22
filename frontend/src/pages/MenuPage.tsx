@@ -29,6 +29,13 @@ function canvasDesc(link: CanvasLink | null): ReactNode {
   return link.linked ? '連携中' : '未連携（つなぐと、提出済みが自動で付きます）'
 }
 
+// 小テストの設定の今の状態。自動提出は提出を取り消せないので、オンかオフかを必ず先に見せる
+function quizDesc(me: Me): string {
+  const auto = `自動提出：${me.quiz_auto_submit ? 'オン' : 'オフ'}`
+  if (!me.quiz_share_available) return auto
+  return `${auto}・自分の回答：${me.quiz_share_answers ? '見せる' : '見せない'}`
+}
+
 export default function MenuPage({ me }: { me: Me }) {
   const [link, setLink] = useState<CanvasLink | null>(null)
   useEffect(() => {
@@ -56,6 +63,9 @@ export default function MenuPage({ me }: { me: Me }) {
         </Link>
         <Link to="/settings/canvas" className="menu-row">
           <RowBody icon="link" title="Canvas連携" desc={canvasDesc(link)} />
+        </Link>
+        <Link to="/settings/quiz" className="menu-row">
+          <RowBody icon="quiz" title="小テスト" desc={quizDesc(me)} />
         </Link>
         <Link to="/settings/account" className="menu-row">
           <RowBody icon="user" title="アカウント" desc={`${me.display_name}・ログインしている端末`} />
