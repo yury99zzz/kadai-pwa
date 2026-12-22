@@ -10,7 +10,7 @@ import SubmissionPdfCard, { type SubmitMode } from './SubmissionPdfCard'
 import { parseSubmission } from './../submission'
 import { formatDue, remainingText, urgency } from './../time'
 import Icon from '../Icon'
-import { CardTitle, LoadError, Loading, PageHeader, useBack } from '../ui'
+import { LoadError, Loading, PageHeader, useBack } from '../ui'
 
 export default function AssignmentDetailPage() {
   const { id = '' } = useParams()
@@ -68,6 +68,8 @@ export default function AssignmentDetailPage() {
     mode === 'direct' &&
     (item.accepts_upload === true || parseSubmission(item.course_name, item.title, item.type) !== null)
   const markIsPrimary = !!item && !item.done && item.type !== 'quiz' && mode !== 'checking' && !canSubmitHere
+  // 提出したあとは「何を出したか」を説明より先に、まだの時は説明を先に出す
+  const submission = item && <MySubmissionCard key={`sub-${item.id}-${item.done}`} item={item} />
   const unlockLater = !!item?.unlock_at && new Date(item.unlock_at).getTime() > Date.now()
 
   return (
@@ -82,15 +84,18 @@ export default function AssignmentDetailPage() {
         error ? <LoadError message={error} onRetry={() => void load()} /> : <Loading />
       ) : (
         <>
-          <div className={`card detail-head ${item.done ? '' : urgency(item.due_at)}`}>
-            <p className="detail-due">
-              <b>{item.due_at ? `${formatDue(item.due_at)} 締切` : '締切なし'}</b>
-              {item.done ? (
-                <span className="badge ok">{item.done_by_canvas ? 'Canvasで提出済み' : '提出済み'}</span>
-              ) : (
-                item.due_at && <span className={`due ${urgency(item.due_at)}`}>{remainingText(item.due_at)}</span>
-              )}
+          {/* いちばん知りたい「あとどれくらいか」を先に大きく出し、すぐ下に提出の操作を置く */}
+          <div className="detail-head">
+            <p className={`detail-left ${item.done ? 'done' : urgency(item.due_at)}`}>
+              {item.done
+                ? item.done_by_canvas
+                  ? 'Canvasで提出済み'
+                  : '提出済み'
+                : item.due_at
+                  ? remainingText(item.due_at)
+                  : '締切なし'}
             </p>
+            {item.due_at && <p className="detail-due">{formatDue(item.due_at)} 締切</p>}
             <div className="meta">
               <span>{item.course_name}</span>
               {item.type === 'quiz' && <span className="badge">小テスト</span>}
@@ -98,11 +103,11 @@ export default function AssignmentDetailPage() {
               {item.canvas_unsubmitted && <span className="badge warn">Canvasでは未提出</span>}
             </div>
             {item.canvas_unsubmitted && (
-              <p className="muted">
+              <p className="detail-note">
                 提出済みにしていますが、Canvasでは未提出のままです。提出できているか確認してください。
               </p>
             )}
-            {unlockLater && <p className="muted">{formatDue(item.unlock_at)} に公開</p>}
+            {unlockLater && <p className="detail-note">{formatDue(item.unlock_at)} に公開</p>}
           </div>
 
           <QuizCard key={`quiz-${item.id}`} item={item} />
@@ -115,46 +120,36 @@ export default function AssignmentDetailPage() {
             onSubmitted={() => void load()}
           />
 
-          <MySubmissionCard key={`sub-${item.id}-${item.done}`} item={item} />
-
-          {item.form_urls.length > 0 && (
-            <div className="card">
-              <CardTitle icon="link">説明文にあったフォーム</CardTitle>
-              <div className="btn-row">
-                {item.form_urls.map((url, i) => (
-                  <a key={url} className="btn" href={url} target="_blank" rel="noreferrer noopener">
-                    <Icon name="external" />
-                    フォームを開く{item.form_urls.length > 1 ? ` (${i + 1})` : ''}
-                  </a>
-                ))}
-              </div>
-            </div>
-          )}
-
-          <div className="btn-row">
+          <div className="actions">
+            {item.form_urls.map((url, i) => (
+              <a key={url} className="btn wide" href={url} target="_blank" rel="noreferrer noopener">
+                <Icon name="external" />
+                フォームを開く{item.form_urls.length > 1 ? `（${i + 1}）` : ''}
+              </a>
+            ))}
+            {/* 小テストは、上の欄に「Canvasで開く」がある */}
+            {item.html_url && !item.quiz_kind && (
+              <CanvasOpenButton id={item.id} url={item.html_url} className="btn wide" />
+            )}
             <button className={markIsPrimary ? 'primary' : ''} disabled={busy} onClick={() => void toggle('done')}>
-              <Icon name={item.done ? 'refresh' : 'check'} />
               {item.done ? '未提出に戻す' : '提出済みにする'}
             </button>
             <button disabled={busy} onClick={() => void toggle('muted')}>
-              <Icon name={item.muted ? 'bell' : 'mute'} />
               {item.muted ? 'ミュートを外す' : 'ミュートする'}
             </button>
-            {/* 小テストは、上の欄に「Canvasで開く」がある */}
-            {item.html_url && !item.quiz_kind && (
-              <CanvasOpenButton id={item.id} url={item.html_url} label="Canvas で開く" />
-            )}
           </div>
 
-          <div className="card">
-            <CardTitle icon="materials">説明</CardTitle>
-            {item.description ? (
-              // Canvas の HTML は sanitizeHtml で script や on* を落としてから出す
-              <div className="desc" dangerouslySetInnerHTML={{ __html: sanitizeHtml(item.description) }} />
-            ) : (
-              <p className="muted">説明はありません。</p>
-            )}
-          </div>
+          {item.done && submission}
+
+          <h2 className="section">説明</h2>
+          {item.description ? (
+            // Canvas の HTML は sanitizeHtml で script や on* を落としてから出す
+            <div className="desc" dangerouslySetInnerHTML={{ __html: sanitizeHtml(item.description) }} />
+          ) : (
+            <p className="muted">説明はありません。</p>
+          )}
+
+          {!item.done && submission}
         </>
       )}
     </>

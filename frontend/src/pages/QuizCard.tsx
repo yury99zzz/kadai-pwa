@@ -57,20 +57,20 @@ export default function QuizCard({ item }: { item: AssignmentDetail }) {
       {info && !info.available && <p className="muted">{unavailableText(info)}</p>}
 
       {info && info.in_app === false && info.in_app_reason && <p className="muted">{info.in_app_reason}</p>}
-      <div className="btn-row" style={{ marginBottom: 0 }}>
-        {(item.quiz_kind === 'new' || item.quiz_kind === 'classic') && (
-          <button onClick={() => navigate(`/a/${encodeURIComponent(item.id)}/take?shared=1`, { state: returnState })}>共有された正答を見る</button>
-        )}
+      <div className="actions">
         {info?.in_app && (
-          <button className="primary" onClick={() => navigate(`/a/${encodeURIComponent(item.id)}/take`, { state: returnState })}>
+          <button className="primary wide" onClick={() => navigate(`/a/${encodeURIComponent(item.id)}/take`, { state: returnState })}>
             アプリで受ける
           </button>
         )}
-        <CanvasOpenButton id={item.id} url={item.html_url} className={info?.in_app ? '' : 'primary'} label="小テストをCanvasで開く（ログイン不要）" />
+        <CanvasOpenButton id={item.id} url={item.html_url} className={info?.in_app ? 'wide' : 'primary wide'} label="小テストをCanvasで開く" />
+        {(item.quiz_kind === 'new' || item.quiz_kind === 'classic') && (
+          <button className="wide" onClick={() => navigate(`/a/${encodeURIComponent(item.id)}/take?shared=1`, { state: returnState })}>
+            共有された正答を見る
+          </button>
+        )}
       </div>
-      <p className="muted" style={{ fontSize: 13 }}>
-        ログイン画面を通らずに開けます。開き直す時は、もう一度ボタンを押してください。
-      </p>
+      <p className="muted">ログインなしで開けます。開き直す時も、このボタンを押してください。</p>
     </div>
   )
 }

@@ -13,7 +13,6 @@ import {
   plainFileNames,
   saveStudentNumber,
 } from './../submission'
-import Icon from '../Icon'
 import { CardTitle } from '../ui'
 import { formatFull } from './../time'
 
@@ -269,18 +268,16 @@ export default function SubmissionPdfCard({
 
   if (!open) {
     return (
-      <div className="card">
-        <CardTitle icon="materials">提出</CardTitle>
-        <p className="muted">
-          {sub
-            ? `PDFか写真を選ぶと、ルールどおりの名前（${sub.kind === 'exercise' ? '1枚ごとに1ファイル' : '1ファイル'}）にします。`
-            : 'PDFか写真を選んで、ここからCanvasに提出できます。'}
-        </p>
+      <div className="submit-entry">
         {scheduleBox}
         <button className={direct && !item.done && !scheduleActive ? 'primary' : ''} onClick={() => setOpen(true)}>
-          <Icon name="plus" />
           {mode === 'share' ? '提出用PDFを作る' : locked ? '公開されたら提出する' : item.done ? 'もう一度提出する' : '提出する'}
         </button>
+        {sub && (
+          <p className="muted">
+            PDFか写真を選ぶと、決められたファイル名（{sub.kind === 'exercise' ? '1枚ごとに1ファイル' : '1ファイル'}）にします。
+          </p>
+        )}
       </div>
     )
   }
@@ -288,7 +285,7 @@ export default function SubmissionPdfCard({
   return (
     <div className="card" id="submission-pdf">
       <CardTitle icon="materials">{direct ? '提出' : '提出用PDF'}</CardTitle>
-      <p className="muted">写真は1枚ずつPDFにします。提出のボタンを押すまで、どこにも送りません。</p>
+      <p className="muted">写真は1枚ずつPDFにします。提出のボタンを押すまで送りません。</p>
 
       {error && <div className="error">{error}</div>}
       {notice && <div className="notice">{notice}</div>}
@@ -370,7 +367,7 @@ export default function SubmissionPdfCard({
           disabled={busy || !validNumber || photos.length === 0}
           onClick={() => void makePdfs()}
         >
-          {busy ? 'PDFを用意中…' : `① 提出するファイルを用意する（${photos.length}つ）`}
+          {busy ? 'PDFを用意中…' : `① 提出するファイルを用意する${photos.length > 0 ? `（${photos.length}つ）` : ''}`}
         </button>
         {pdfs && mode === 'checking' && <button disabled>確認中…</button>}
         {pdfs && mode === 'direct' && !submitted && !locked && (

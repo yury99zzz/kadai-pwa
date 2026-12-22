@@ -1,14 +1,16 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 
-import { api, type Assignment } from './../api'
+import { dayHeading, groupByDay, todayRows } from './../agenda'
+import { api, type Assignment, type CalendarClass, type CalendarEvent } from './../api'
 import { readCache, writeCache } from './../cache'
+import { todayJst } from './../calendarDates'
 import Icon from './../Icon'
 import NotifyCard from './../NotifyCard'
 import SetupCard, { inSetup } from './../SetupCard'
-import { dueParts, remainingText, urgency } from './../time'
+import { dueParts, nowMinutesJst, remainingText, urgency } from './../time'
 import { Empty, LoadError, Loading, PageHeader } from './../ui'
-import TodayCard from './TodayCard'
+import { useToday } from './../useToday'
 
 type Tab = 'pending' | 'done' | 'muted'
 
@@ -239,6 +241,38 @@ export default function HomePage({ pushOff, onPushEnabled }: { pushOff: boolean;
   }
   const onDone = tab === 'pending' ? (a: Assignment) => void mark(a, true) : undefined
 
+  // 未提出のタブは日ごとにまとめる。今日だけは、これからの授業と予定も時刻順に混ぜて1本で出す
+  const today = todayJst()
+  const todayInfo = useToday()
+  const groups = tab === 'pending' ? groupByDay(upcoming) : []
+  const todayList = tab === 'pending' ? todayRows(todayInfo, groups.find((g) => g.day === today)?.items ?? [], nowMinutesJst()) : []
+  const days = (
+    <>
+      {todayList.length > 0 && (
+        <DaySection day={today} today={today}>
+          {todayList.map((r) =>
+            r.kind === 'task' ? (
+              <TaskRow key={r.item.id} a={r.item} onDone={onDone} timeOnly />
+            ) : r.kind === 'class' ? (
+              <ClassRow key={`c${r.item.period_no}-${r.item.course_id}-${r.item.status}`} c={r.item} />
+            ) : (
+              <EventRow key={`e${r.item.id}`} e={r.item} />
+            ),
+          )}
+        </DaySection>
+      )}
+      {groups
+        .filter((g) => g.day !== today)
+        .map((g) => (
+          <DaySection key={g.day ?? 'none'} day={g.day} today={today}>
+            {g.items.map((a) => (
+              <TaskRow key={a.id} a={a} onDone={onDone} timeOnly />
+            ))}
+          </DaySection>
+        ))}
+    </>
+  )
+
   return (
     <>
       {justDone && (
@@ -274,7 +308,6 @@ export default function HomePage({ pushOff, onPushEnabled }: { pushOff: boolean;
       ) : (
         pushOff && <NotifyCard onEnabled={onPushEnabled} />
       )}
-      <TodayCard />
 
       <div className="tabs" role="tablist">
         {(['pending', 'done', 'muted'] as Tab[]).map((t) => (
@@ -290,6 +323,8 @@ export default function HomePage({ pushOff, onPushEnabled }: { pushOff: boolean;
           onRetry={() => void load(tab)}
         />
       )}
+
+      {days}
 
       {items === null ? (
         !error && <Loading />
@@ -312,9 +347,13 @@ export default function HomePage({ pushOff, onPushEnabled }: { pushOff: boolean;
         </Empty>
       ) : (
         <>
-          {upcoming.map((a) => (
-            <AssignmentCard key={a.id} a={a} onDone={onDone} />
-          ))}
+          {tab !== 'pending' && upcoming.length > 0 && (
+            <ul className="card list">
+              {upcoming.map((a) => (
+                <TaskRow key={a.id} a={a} />
+              ))}
+            </ul>
+          )}
           {upcoming.length === 0 && (overdue.length > 0 || past.length > 0) && (
             <Empty icon={tab === 'muted' ? 'mute' : 'tasks'}>
               {tab === 'pending'
@@ -332,9 +371,11 @@ export default function HomePage({ pushOff, onPushEnabled }: { pushOff: boolean;
               onToggle={(e) => setOverdueOpen((e.target as HTMLDetailsElement).open)}
             >
               <summary>締切を過ぎた未提出（{overdue.length}件）</summary>
-              {overdue.map((a) => (
-                <AssignmentCard key={a.id} a={a} onDone={onDone} />
-              ))}
+              <ul className="card list">
+                {overdue.map((a) => (
+                  <TaskRow key={a.id} a={a} onDone={onDone} />
+                ))}
+              </ul>
             </details>
           )}
           {past.length > 0 && (
@@ -347,9 +388,11 @@ export default function HomePage({ pushOff, onPushEnabled }: { pushOff: boolean;
               <summary>
                 {pastLabel}（{past.length}件）
               </summary>
-              {past.map((a) => (
-                <AssignmentCard key={a.id} a={a} onDone={onDone} />
-              ))}
+              <ul className="card list">
+                {past.map((a) => (
+                  <TaskRow key={a.id} a={a} onDone={onDone} />
+                ))}
+              </ul>
             </details>
           )}
         </>
@@ -358,39 +401,55 @@ export default function HomePage({ pushOff, onPushEnabled }: { pushOff: boolean;
   )
 }
 
-// 課題のカード。左に締切の「時刻の柱」（日付・曜日と時刻）、中に題名・残り・コース・タグ、右に提出済みの丸いボタン
-function AssignmentCard({ a, onDone }: { a: Assignment; onDone?: (a: Assignment) => void }) {
+function DaySection({ day, today, children }: { day: string | null; today: string; children: ReactNode }) {
+  const { label, after } = dayHeading(day, today)
+  return (
+    <section className="day">
+      <h2 className="day-head">
+        {label}
+        {after && <small>{after}</small>}
+      </h2>
+      <ul className="card list">{children}</ul>
+    </section>
+  )
+}
+
+// 課題の1行。左に締切の「時刻の柱」、中に題名・コース・タグ・残り時間、右に提出済みの丸いボタン。
+// 日ごとの一覧では日付が見出しにあるので、柱は時刻だけ。残り時間は24時間以内だけ出す
+function TaskRow({ a, onDone, timeOnly }: { a: Assignment; onDone?: (a: Assignment) => void; timeOnly?: boolean }) {
   // 提出済みのものは、締切が近くても急がせる色を付けない
   const u = a.done ? 'done' : urgency(a.due_at)
   const d = a.due_at ? dueParts(a.due_at) : null
+  const showLeft = !a.done && !!a.due_at && (u === 'soon' || (!timeOnly && u !== 'overdue'))
   return (
-    <div className={`card task ${u}`}>
+    <li className={`task ${u}`}>
       <Link to={`/a/${encodeURIComponent(a.id)}`} className="task-link">
-        <span className="when">
-          {d ? (
-            <>
-              <b>{d.date}</b>
-              <small>
-                {d.weekday} {d.time}
-              </small>
-            </>
-          ) : (
-            <small>締切なし</small>
-          )}
-        </span>
+        {(d || !timeOnly) && (
+          <span className="when">
+            {!d ? (
+              <small>締切なし</small>
+            ) : timeOnly ? (
+              <b>{d.time}</b>
+            ) : (
+              <>
+                <b>{d.date}</b>
+                <small>
+                  {d.weekday} {d.time}
+                </small>
+              </>
+            )}
+          </span>
+        )}
         <span className="task-body">
           <span className="title">{a.title}</span>
           <span className="meta">
-            {a.done ? (
-              <span className="badge ok">{a.done_by_canvas ? 'Canvasで提出済み' : '提出済み'}</span>
-            ) : (
-              a.due_at && <span className={`due ${u}`}>{remainingText(a.due_at)}</span>
-            )}
             <span>{a.course_name}</span>
+            {a.done && <span className="badge ok">{a.done_by_canvas ? 'Canvasで提出済み' : '提出済み'}</span>}
             {a.quiz_kind && <span className="badge">小テスト</span>}
             {a.form_urls.length > 0 && <span className="badge">フォームあり</span>}
             {a.canvas_unsubmitted && <span className="badge warn">Canvasでは未提出</span>}
           </span>
+          {showLeft && <span className={`task-left due ${u}`}>{remainingText(a.due_at)}</span>}
         </span>
       </Link>
       {onDone && (
@@ -400,6 +459,49 @@ function AssignmentCard({ a, onDone }: { a: Assignment; onDone?: (a: Assignment)
           </span>
         </button>
       )}
-    </div>
+    </li>
+  )
+}
+
+function ClassRow({ c }: { c: CalendarClass }) {
+  return (
+    <li className={`task plan ${c.status}`}>
+      <Link to="/calendar?view=day" className="task-link">
+        <span className="when">{c.start && <b>{c.start}</b>}</span>
+        <span className="task-body">
+          <span className="title">{c.name.replace(/\([1-4]Q\)$/, '')}</span>
+          <span className="meta">
+            {c.status === 'cancelled' ? (
+              <span className="cal-tag cancel">休講</span>
+            ) : (
+              <>
+                {c.status === 'makeup' && <span className="cal-tag makeup">補講</span>}
+                {c.room_changed && <span className="cal-tag change">教室変更</span>}
+              </>
+            )}
+            {c.period_no > 0 && <span>{c.period_no}限</span>}
+            {c.status !== 'cancelled' && c.rooms && <span className="room">{c.rooms}</span>}
+          </span>
+        </span>
+      </Link>
+    </li>
+  )
+}
+
+function EventRow({ e }: { e: CalendarEvent }) {
+  return (
+    <li className="task plan">
+      <Link to="/calendar?view=day" className="task-link">
+        <span className="when">{e.start_time ? <b>{e.start_time}</b> : <small>終日</small>}</span>
+        <span className="task-body">
+          <span className="title">{e.title}</span>
+          {e.place && (
+            <span className="meta">
+              <span>{e.place}</span>
+            </span>
+          )}
+        </span>
+      </Link>
+    </li>
   )
 }
