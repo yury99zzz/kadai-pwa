@@ -15,6 +15,8 @@ import logging
 import os
 import shutil
 import tempfile
+import time
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 
 from .slide_align import align_answers
@@ -23,11 +25,52 @@ logger = logging.getLogger(__name__)
 
 SLIDE_SUFFIXES = (".pptx", ".ppt", ".pptm", ".ppsx")
 CONVERT_TIMEOUT_SEC = 180
+# 1回の要求で待つ長さ。これを過ぎたら「変換中」と返し、画面がもう一度聞きに来る。
+# スマホのブラウザは、返事のない通信を1分ほどで切ってしまう
+WAIT_SEC = 20
+# 失敗を覚えておく長さ。聞き直しの間に失敗した時、同じ変換を何度も始めないため
+FAILED_KEEP_SEC = 60
 _convert_lock = asyncio.Lock()
+# 変換中の仕事（置き場所ごとに1つ）。同じ資料を続けて開いても、変換は1回で済ませる
+_jobs: dict[Path, asyncio.Task[None]] = {}
+_failed: dict[Path, tuple[float, Exception]] = {}
 
 
 class SlideConvertError(Exception):
     pass
+
+
+async def ensure_slides(dest: Path, make: Callable[[], Awaitable[None]], wait: float | None = None) -> bool:
+    """dest ができていれば True。まだ変換中なら False（しばらくして、もう一度呼ぶ）。
+
+    make は dest を作る処理。すでに同じ dest を作っている最中なら、それに相乗りする。
+    呼んだ人が画面を閉じても、変換は最後まで続ける（次に開いた時にすぐ出る）。
+    """
+    if dest.is_file():
+        return True
+    failed = _failed.pop(dest, None)
+    if failed is not None and time.monotonic() - failed[0] < FAILED_KEEP_SEC:
+        raise failed[1]
+    task = _jobs.get(dest)
+    if task is None:
+        task = asyncio.ensure_future(make())
+        _jobs[dest] = task
+        task.add_done_callback(lambda t: _finish(dest, t))
+    done, _ = await asyncio.wait({task}, timeout=WAIT_SEC if wait is None else wait)
+    if not done:
+        return False
+    _failed.pop(dest, None)  # この場で伝えるので、覚えておかない
+    task.result()
+    return True
+
+
+def _finish(dest: Path, task: asyncio.Task[None]) -> None:
+    _jobs.pop(dest, None)
+    if task.cancelled():
+        return
+    error = task.exception()
+    if isinstance(error, Exception):
+        _failed[dest] = (time.monotonic(), error)
 
 
 def is_slide_name(name: str) -> bool:
@@ -58,17 +101,23 @@ async def convert_to_pdf(src: Path, dest: Path) -> None:
 
     穴埋めスライドは、変換後の空欄に答えの箱を合わせ直して、もう一度変換する（slide_align）。
     合わせ直しに失敗しても、最初の変換結果をそのまま使う。
+    dest に置くのは最後の1回だけ（合わせ直す前の版を、ほかの人に配らない）。
     """
-    await _soffice_convert(src, dest)
-    try:
-        with tempfile.TemporaryDirectory(prefix="slides-align-") as tmp:
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="slides-align-") as tmp:
+        made = Path(tmp) / "made.pdf"
+        await _soffice_convert(src, made)
+        try:
             aligned = Path(tmp) / (src.stem + "-aligned" + src.suffix)
-            moved = await asyncio.to_thread(align_answers, src, dest, aligned)
+            moved = await asyncio.to_thread(align_answers, src, made, aligned)
             if moved:
-                await _soffice_convert(aligned, dest)
+                await _soffice_convert(aligned, made)
                 logger.info("穴埋めの答え %s 個を空欄に合わせ直した", moved)
-    except Exception:  # noqa: BLE001 - 合わせ直しは、あくまで見た目の補正。失敗しても表示は続ける
-        logger.warning("答えの位置の合わせ直しに失敗（最初の変換結果を使う）", exc_info=True)
+        except Exception:  # noqa: BLE001 - 合わせ直しは、あくまで見た目の補正。失敗しても表示は続ける
+            logger.warning("答えの位置の合わせ直しに失敗（最初の変換結果を使う）", exc_info=True)
+        tmp_dest = dest.with_name(dest.name + ".part")
+        await asyncio.to_thread(shutil.move, str(made), tmp_dest)
+        os.replace(tmp_dest, dest)
 
 
 def _convert_env(home: str) -> dict[str, str]:
@@ -108,9 +157,12 @@ async def _soffice_convert(src: Path, dest: Path) -> None:
             try:
                 _, err = await asyncio.wait_for(proc.communicate(), CONVERT_TIMEOUT_SEC)
             except TimeoutError:
-                proc.kill()
-                await proc.wait()
                 raise SlideConvertError("変換に時間がかかりすぎました") from None
+            finally:
+                # 時間切れでも、サーバーの停止で打ち切られた時でも、変換の道具を残さない
+                if proc.returncode is None:
+                    proc.kill()
+                    await proc.wait()
             made = out / (src.stem + ".pdf")
             if proc.returncode != 0 or not made.is_file() or made.stat().st_size == 0:
                 logger.warning("スライドの変換に失敗: rc=%s err=%s", proc.returncode, err[-300:].decode(errors="replace"))

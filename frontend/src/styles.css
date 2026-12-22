@@ -2637,7 +2637,7 @@ header.top h1.one-line {
   white-space: nowrap;
 }
 
-/* 教科書の上に重ねる授業スライド（隠しても中身と枚数は残す） */
+/* 教科書の上に重ねる授業スライド（隠しても中身と枚数は残す）。高さはスライドに合わせて縮み、教科書を広く見せる */
 .slide-overlay {
   position: fixed;
   z-index: 10;
@@ -2645,80 +2645,153 @@ header.top h1.one-line {
   transform: translateX(-50%);
   bottom: calc(64px + var(--safe-bottom));
   width: min(688px, calc(100% - 32px));
-  height: min(46vh, 420px);
-  height: min(46dvh, 420px);
   background: var(--card);
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-float);
-  overflow: hidden;
+  overflow: clip;
 }
 
 .slide-overlay[hidden] {
   display: none;
 }
 
+/* 枠の高さ（--slide-h）は SlideOverlay が測って入れる */
 .slide-space {
-  height: min(46vh, 420px);
-  height: min(46dvh, 420px);
+  height: var(--slide-h, 0);
 }
 
 .slide-body {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  height: 100%;
-  padding: 8px 12px;
-  box-sizing: border-box;
-  overflow-y: auto;
-  overscroll-behavior: contain;
+  padding: 8px 12px 12px;
+}
+
+.slide-body .error {
+  margin: 0 0 8px;
 }
 
 .slide-bar {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-height: 44px;
+}
+
+.slide-bar .page-jump .muted {
+  white-space: nowrap;
 }
 
 .slide-bar strong {
   flex: 1;
   min-width: 0;
-  font-size: 14px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
-.slide-nav {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.slide-nav input {
-  width: 56px;
-  text-align: center;
-}
-
-.slide-stage {
+/* 資料の名前。押すと、ほかの資料を選べる */
+.slide-name {
   flex: 1;
-  min-height: 0;
-  overflow: auto;
-  touch-action: pan-x pan-y pinch-zoom;
-}
-
-.slide-canvas-box canvas {
-  display: block;
-  max-width: 100%;
-}
-
-.slide-pick {
+  min-width: 0;
+  justify-content: flex-start;
+  gap: 4px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 13px;
+  line-height: 1.35;
   text-align: left;
+}
+
+.slide-name span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
   overflow-wrap: anywhere;
 }
 
-.slide-pick[aria-current='true'] {
-  font-weight: 700;
+.slide-stage {
+  display: flex;
+  max-width: 100%;
+  min-height: 80px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.slide-stage canvas {
+  flex: none;
+  margin: auto;
+}
+
+/* 資料を選ぶ画面 */
+.slide-picker {
+  max-height: min(56vh, 480px);
+  max-height: min(56dvh, 480px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.slide-group h3 {
+  margin: 8px 0 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.slide-pick {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 48px;
+  padding: 8px 0;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: none;
+  text-align: left;
+}
+
+.slide-pick:disabled {
+  background: none;
+}
+
+.slide-pick span {
+  overflow-wrap: anywhere;
+}
+
+.slide-pick small {
+  flex: none;
+  color: var(--muted);
+}
+
+.slide-pick[aria-current='true'] span {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+/* 横向きのスマホ：高さが足りないので、操作を左の列に置く */
+@media (max-height: 500px) and (orientation: landscape) {
+  .slide-body:not(.slide-picker) {
+    flex-direction: row;
+  }
+  .slide-body:not(.slide-picker) .slide-bar {
+    flex: 0 0 172px;
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .slide-body:not(.slide-picker) .slide-name {
+    flex: none;
+  }
+  .slide-stage {
+    flex: 1;
+    min-width: 0;
+  }
+  /* もう画面いっぱいなので、大きくする余地がない */
+  .slide-body .slide-bar > .icon-btn {
+    display: none;
+  }
 }
 
 /* 授業タブ：コースの行。名前・時限・教室、閉じている時は最新の資料を1件だけ下に出す */
@@ -2816,6 +2889,10 @@ header.top h1.one-line {
 @media (max-width: 380px) {
   .pdf-bar {
     gap: 4px;
+  }
+  .slide-bar .page-jump button,
+  .slide-bar .page-jump input {
+    width: 40px;
   }
   .pdf-bar button.small {
     padding-inline: 8px;

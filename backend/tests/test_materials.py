@@ -290,3 +290,26 @@ def test_変換に失敗したら502で_壊れた物は残さない(
     res = client.get("/api/materials/7/slides")
     assert res.status_code == 502 and "変換" in res.json()["detail"]
     assert not list((tmp_path / "slides").glob("*.pdf")) if (tmp_path / "slides").exists() else True  # type: ignore[operator]
+
+
+def test_長い変換は202を返し_聞き直すと1回の変換で返る(
+    client: TestClient, db: Session, canvas: FakeCanvas, monkeypatch: pytest.MonkeyPatch, tmp_path: object
+) -> None:
+    from pathlib import Path
+
+    _slides_settings(monkeypatch, tmp_path)
+    _link(db, client.uid)  # type: ignore[attr-defined]
+    canvas.file = {"id": 7, "display_name": "a.pptx", "size": 10, "url": "https://x/7"}
+    answers = iter([False, True])
+
+    async def fake_ensure(dest: Path, make: object, wait: float | None = None) -> bool:
+        ready = next(answers)
+        if ready:
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(b"%PDF-1.7 slides")
+        return ready
+
+    monkeypatch.setattr(materials_api, "ensure_slides", fake_ensure)
+    first = client.get("/api/materials/7/slides")
+    assert first.status_code == 202 and first.json() == {"status": "converting"}
+    assert client.get("/api/materials/7/slides").content == b"%PDF-1.7 slides"

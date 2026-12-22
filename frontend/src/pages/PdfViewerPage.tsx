@@ -4,8 +4,9 @@ import type { PDFDocumentProxy, RenderTask } from 'pdfjs-dist'
 
 import { api, type TextbookAnswers } from './../api'
 import Icon from '../Icon'
-import SlideOverlay, { SlideToggleButton, useSlideState } from '../SlideOverlay'
+import SlideOverlay, { SlideToggleButton, isInSlides, useSlideState } from '../SlideOverlay'
 import { openPdf } from '../pdfLib'
+import { canvasResolution, usePdfPixelRatio } from '../pdfPixelRatio'
 import { loadPdfPage, pdfPositionKey, savePdfPage } from '../pdfPosition'
 import { LoadError, Loading, usePageTitle } from '../ui'
 
@@ -39,7 +40,7 @@ function PdfViewer({ id, name, kind }: { id: string | undefined; name: string; k
   const [answerData, setAnswerData] = useState<{ labels: string[]; answers: TextbookAnswers } | null>(null)
   const [showAnswers, setShowAnswers] = useState(false)
   const width = useViewWidth()
-  const [slides, updateSlides] = useSlideState()
+  const [slides, updateSlides] = useSlideState(positionKey)
 
   useEffect(() => {
     let cancelled = false
@@ -103,11 +104,14 @@ function PdfViewer({ id, name, kind }: { id: string | undefined; name: string; k
 
   useEffect(() => {
     if (restored.current) return
-    const arm = () => {
-      restored.current = true
-    }
     const events = ['wheel', 'touchmove', 'keydown', 'pointerdown'] as const
-    for (const e of events) window.addEventListener(e, arm, { once: true, passive: true })
+    // スライドだけを触った時は、教科書のページはまだ動いていない
+    const arm = (e: Event) => {
+      if (isInSlides(e)) return
+      restored.current = true
+      for (const name of events) window.removeEventListener(name, arm)
+    }
+    for (const e of events) window.addEventListener(e, arm, { passive: true })
     return () => {
       for (const e of events) window.removeEventListener(e, arm)
     }
@@ -144,7 +148,7 @@ function PdfViewer({ id, name, kind }: { id: string | undefined; name: string; k
       {error && <LoadError message={error} onRetry={() => setAttempt((n) => n + 1)} />}
       {!pdf && !error && <Loading />}
       {pdf && <Pages pdf={pdf} width={width} onReady={markSizeReady} />}
-      <SlideOverlay state={slides} update={updateSlides} />
+      <SlideOverlay bookName={name} state={slides} update={updateSlides} />
       {showAnswers && answerData && (
         <AnswerPanel page={answerData.labels[current - 1]} answers={answerData.answers} />
       )}
@@ -245,18 +249,19 @@ function PageJump({ total, current, setCurrent, startAt }: {
     if (started.current || !startAt || startAt <= 1) return
     started.current = true
     let active = true
-    const stop = () => {
+    const stop = (e?: Event) => {
+      if (e && isInSlides(e)) return
       active = false
     }
     const events = ['wheel', 'touchstart', 'keydown', 'pointerdown'] as const
-    for (const e of events) window.addEventListener(e, stop, { once: true, passive: true })
+    for (const e of events) window.addEventListener(e, stop, { passive: true })
     const raf = requestAnimationFrame(() => go(startAt))
     const first = document.querySelector<HTMLElement>('[data-pdf-page="1"]')
     const ro = new ResizeObserver(() => {
       if (active) go(startAt)
     })
     if (first?.parentElement) ro.observe(first.parentElement)
-    const timer = window.setTimeout(stop, 2500)
+    const timer = window.setTimeout(() => stop(), 2500)
     return () => {
       cancelAnimationFrame(raf)
       window.clearTimeout(timer)
@@ -386,28 +391,6 @@ function SaveButton({ file }: { file: File }) {
   )
 }
 
-// ピンチ操作が落ち着いたら、拡大率と端末の画素密度に合わせて描き直す。
-function usePdfPixelRatio(): number {
-  const measure = () => (window.devicePixelRatio || 1) * (window.visualViewport?.scale || 1)
-  const [pixelRatio, setPixelRatio] = useState(measure)
-  useEffect(() => {
-    const viewport = window.visualViewport
-    let timer: number
-    const update = () => {
-      window.clearTimeout(timer)
-      timer = window.setTimeout(() => setPixelRatio(measure()), 150)
-    }
-    viewport?.addEventListener('resize', update)
-    window.addEventListener('resize', update)
-    return () => {
-      window.clearTimeout(timer)
-      viewport?.removeEventListener('resize', update)
-      window.removeEventListener('resize', update)
-    }
-  }, [])
-  return pixelRatio
-}
-
 function Pages({ pdf, width, onReady }: { pdf: PDFDocumentProxy; width: number; onReady: () => void }) {
   const [ratio, setRatio] = useState(0.75)
   const pixelRatio = usePdfPixelRatio()
@@ -463,7 +446,7 @@ function PdfPage({ pdf, n, width, ratio, pixelRatio }: {
       const base = page.getViewport({ scale: 1 })
       const layoutHeight = width * base.height / base.width
       // 端末の画素密度を使い、拡大時も1ページあたりのメモリ使用量を抑える。
-      const resolution = Math.min(pixelRatio, Math.sqrt(4_000_000 / (width * layoutHeight)), 4096 / Math.max(width, layoutHeight))
+      const resolution = canvasResolution(pixelRatio, width, layoutHeight)
       const viewport = page.getViewport({ scale: (width / base.width) * resolution })
       c.width = Math.floor(viewport.width)
       c.height = Math.floor(viewport.height)

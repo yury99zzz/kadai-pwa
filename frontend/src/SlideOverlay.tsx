@@ -1,34 +1,41 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import type { PDFDocumentProxy, RenderTask } from 'pdfjs-dist'
 
+import { api, type Course, type Material } from './api'
 import Icon from './Icon'
 import { openPdf } from './pdfLib'
-
-import { api, type Course, type Material } from './api'
+import { canvasResolution, usePdfPixelRatio } from './pdfPixelRatio'
 import {
   clampPage,
+  guessCourse,
   isSlideFileName,
   loadSlideState,
+  parsePageInput,
   pickDeck,
   saveSlideState,
   setSlidePage,
+  slideScale,
   type SlideDeck,
   type SlideState,
 } from './slideState'
-import { Loading } from './ui'
+import { LoadError, Loading } from './ui'
 
 // 教科書を見ながら、授業のスライド（パワーポイント）を重ねて見る枠。
-// - 「スライド」ボタンで出す・隠す。隠しても中身は消さず、前の枚数を覚えている（再読み込み後も）
-// - 最初に、コースと資料（パワーポイント）を選ぶ。選び直すことも、別の資料へ切り替えることもできる
-export function useSlideState(): [SlideState, (update: (s: SlideState) => SlideState) => void] {
-  const [state, setState] = useState<SlideState>(() => loadSlideState())
-  const update = useCallback((fn: (s: SlideState) => SlideState) => {
-    setState((prev) => {
-      const next = fn(prev)
-      if (next !== prev) saveSlideState(next)
-      return next
-    })
-  }, [])
+// - 下の帯の「授業スライド」で出す・隠す。隠しても中身は消さず、前の枚数を覚えている（再読み込み後も）
+// - 最初に、コースと資料（パワーポイント）を選ぶ。資料の名前を押すと、いつでも選び直せる
+// - どの資料を出していたかは、教科書ごとに覚える
+export function useSlideState(book: string): [SlideState, (update: (s: SlideState) => SlideState) => void] {
+  const [state, setState] = useState<SlideState>(() => loadSlideState(book))
+  const update = useCallback(
+    (fn: (s: SlideState) => SlideState) => {
+      setState((prev) => {
+        const next = fn(prev)
+        if (next !== prev) saveSlideState(book, next)
+        return next
+      })
+    },
+    [book],
+  )
   return [state, update]
 }
 
@@ -50,66 +57,83 @@ export function SlideToggleButton({ state, update }: Props) {
   )
 }
 
-// 画面の下に重ねる高さ（教科書の本文がその分だけ下に隠れないよう、呼び出し側が余白を取る）
-export const SLIDE_PANEL_VH = 46
+// スライドの枠の中の操作か（教科書を動かした操作と区別する）
+export function isInSlides(e: Event): boolean {
+  return e.target instanceof Element && e.target.closest('.slide-overlay') !== null
+}
 
-export default function SlideOverlay({ state, update }: Props) {
+export default function SlideOverlay({ bookName, state, update }: Props & { bookName: string }) {
   // 一度も開いていない間は、何も読み込まない（教科書を開くだけの時に通信しない）
   const [everOpened, setEverOpened] = useState(state.open)
   const [choosing, setChoosing] = useState(false)
+  const panel = useRef<HTMLElement>(null)
   useEffect(() => {
     if (state.open) setEverOpened(true)
   }, [state.open])
 
-  useEffect(() => {
-    document.documentElement.style.setProperty('--slide-h', state.open ? `min(${SLIDE_PANEL_VH}vh, 420px)` : '0px')
+  // 枠の高さは中身で変わる。教科書の最後まで読めるように、同じ高さの余白を取る（解答の枠もその上に置く）
+  useLayoutEffect(() => {
+    const el = panel.current
+    if (!el) return
+    const root = document.documentElement.style
+    const ro = new ResizeObserver(() => root.setProperty('--slide-h', el.offsetHeight ? `${el.offsetHeight + 8}px` : '0px'))
+    ro.observe(el)
     return () => {
-      document.documentElement.style.removeProperty('--slide-h')
+      ro.disconnect()
+      root.removeProperty('--slide-h')
     }
-  }, [state.open])
+  }, [everOpened])
 
   if (!everOpened) return null
-  const showPicker = choosing || !state.deck
+  const deck = state.deck
   return (
     <>
-      {state.open && <div className="slide-space" aria-hidden="true" />}
-      <section className="slide-overlay" hidden={!state.open} aria-label="授業のスライド">
-        {showPicker ? (
+      <div className="slide-space" aria-hidden="true" />
+      <section ref={panel} className="slide-overlay" hidden={!state.open} aria-label="授業のスライド">
+        {(choosing || !deck) && (
           <DeckPicker
-            current={state.deck}
-            onPick={(deck) => {
-              update((s) => pickDeck(s, deck))
+            bookName={bookName}
+            current={deck}
+            pages={state.pages}
+            onPick={(picked) => {
+              update((s) => pickDeck(s, picked))
               setChoosing(false)
             }}
-            onCancel={state.deck ? () => setChoosing(false) : undefined}
-            onHide={() => update((s) => ({ ...s, open: false }))}
+            onCancel={deck ? () => setChoosing(false) : undefined}
           />
-        ) : (
-          <SlideViewer
-            key={state.deck!.fileId}
-            deck={state.deck!}
-            savedPage={state.pages[String(state.deck!.fileId)]}
-            onPage={(page) => update((s) => setSlidePage(s, state.deck!.fileId, page))}
-            onChange={() => setChoosing(true)}
-            onHide={() => update((s) => ({ ...s, open: false }))}
-          />
+        )}
+        {/* 選んでいる間も消さない（「やめる」で戻った時に、取り直さない） */}
+        {deck && (
+          <div hidden={choosing}>
+            <SlideViewer
+              key={deck.fileId}
+              deck={deck}
+              savedPage={state.pages[String(deck.fileId)]}
+              onPage={(page) => update((s) => setSlidePage(s, deck.fileId, page))}
+              onChange={() => setChoosing(true)}
+            />
+          </div>
         )}
       </section>
     </>
   )
 }
 
-function DeckPicker({ current, onPick, onCancel, onHide }: {
+const messageOf = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback)
+
+function DeckPicker({ bookName, current, pages, onPick, onCancel }: {
+  bookName: string
   current: SlideDeck | null
+  pages: Record<string, number>
   onPick: (deck: SlideDeck) => void
   onCancel?: () => void
-  onHide: () => void
 }) {
   const [courses, setCourses] = useState<Course[] | null>(null)
   const [courseId, setCourseId] = useState<number | null>(current?.courseId ?? null)
-  const [files, setFiles] = useState<Material[] | null>(null)
+  const [groups, setGroups] = useState<{ name: string; files: Material[] }[] | null>(null)
   const [reason, setReason] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
     let cancelled = false
@@ -119,19 +143,21 @@ function DeckPicker({ current, onPick, onCancel, onHide }: {
         if (cancelled) return
         const mine = cs.filter((c) => c.selected).sort((a, b) => Number(b.is_current) - Number(a.is_current))
         setCourses(mine)
-        setCourseId((id) => id ?? mine[0]?.id ?? null)
+        // 前に選んだコースを外していたら、選び直す
+        setCourseId((id) => (mine.some((c) => c.id === id) ? id : (guessCourse(bookName, mine)?.id ?? null)))
       })
-      .catch((e) => !cancelled && setError(e instanceof Error ? e.message : '読み込めませんでした'))
+      .catch((e) => !cancelled && setError(messageOf(e, '読み込めませんでした')))
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [attempt, bookName])
 
   useEffect(() => {
     if (courseId === null) return
     let cancelled = false
-    setFiles(null)
+    setGroups(null)
     setReason(null)
+    setError(null)
     api
       .materials(courseId)
       .then((m) => {
@@ -139,76 +165,77 @@ function DeckPicker({ current, onPick, onCancel, onHide }: {
         if (!m.available) setReason(m.reason ?? '資料を読めませんでした')
         // モジュール（講義ごと、新しい順）の並びのまま、パワーポイントだけ
         const seen = new Set<number>()
-        const list: Material[] = []
-        for (const g of m.groups) {
-          for (const f of g.files) {
-            if (isSlideFileName(f.name) && !f.locked && !seen.has(f.id)) {
-              seen.add(f.id)
-              list.push(f)
-            }
-          }
-        }
-        setFiles(list)
+        setGroups(
+          m.groups
+            .map((g) => ({
+              name: g.name,
+              files: g.files.filter((f) => isSlideFileName(f.name) && !seen.has(f.id) && seen.add(f.id)),
+            }))
+            .filter((g) => g.files.length > 0),
+        )
       })
-      .catch((e) => !cancelled && setError(e instanceof Error ? e.message : '資料を読めませんでした'))
+      .catch((e) => !cancelled && setError(messageOf(e, '資料を読めませんでした')))
     return () => {
       cancelled = true
     }
-  }, [courseId])
+  }, [courseId, attempt])
 
   return (
-    <div className="slide-body">
+    <div className="slide-body slide-picker">
       <div className="slide-bar">
         <strong className="one-line">開くスライドを選ぶ</strong>
-        {onCancel && <button type="button" onClick={onCancel}>戻る</button>}
-        <button type="button" onClick={onHide}>隠す</button>
+        {onCancel && <button type="button" className="small" onClick={onCancel}>やめる</button>}
       </div>
-      {error && <div className="error">{error}</div>}
-      {courses === null && !error && <Loading />}
       {courses !== null && courses.length === 0 && <p className="muted">受講するコースを選ぶと、ここに出ます。</p>}
       {courses !== null && courses.length > 0 && (
-        <select
-          aria-label="コース"
-          value={courseId ?? ''}
-          onChange={(e) => setCourseId(Number(e.target.value))}
-        >
+        <select aria-label="コース" value={courseId ?? ''} onChange={(e) => setCourseId(Number(e.target.value))}>
           {courses.map((c) => (
             <option key={c.id} value={c.id}>{c.name}</option>
           ))}
         </select>
       )}
+      {error && <LoadError message={error} onRetry={() => { setError(null); setAttempt((n) => n + 1) }} />}
       {reason && <p className="muted">{reason}</p>}
-      {courseId !== null && files === null && !reason && !error && <Loading />}
-      {files !== null && files.length === 0 && !reason && (
-        <p className="muted">このコースに、開けるパワーポイントはまだありません。</p>
+      {!error && !reason && (courses === null || (courseId !== null && groups === null)) && <Loading />}
+      {groups !== null && groups.length === 0 && !reason && (
+        <p className="muted">このコースに、パワーポイントはまだありません。</p>
       )}
-      {files?.map((f) => (
-        <button
-          key={f.id}
-          type="button"
-          className="slide-pick"
-          aria-current={current?.fileId === f.id}
-          onClick={() => onPick({ courseId: courseId!, fileId: f.id, name: f.name })}
-        >
-          {f.name}
-        </button>
+      {groups?.map((g, i) => (
+        <section key={i} className="slide-group">
+          <h3>{g.name}</h3>
+          {g.files.map((f) => {
+            const page = pages[String(f.id)]
+            return (
+              <button
+                key={f.id}
+                type="button"
+                className="slide-pick"
+                aria-current={current?.fileId === f.id}
+                disabled={f.locked}
+                onClick={() => onPick({ courseId: courseId!, fileId: f.id, name: f.name })}
+              >
+                <span>{f.name}</span>
+                {f.locked ? <small>先生がロック中</small> : page ? <small>前回 {page}枚目</small> : null}
+              </button>
+            )
+          })}
+        </section>
       ))}
     </div>
   )
 }
 
-function SlideViewer({ deck, savedPage, onPage, onChange, onHide }: {
+function SlideViewer({ deck, savedPage, onPage, onChange }: {
   deck: SlideDeck
   savedPage: number | undefined
   onPage: (page: number) => void
   onChange: () => void
-  onHide: () => void
 }) {
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [converting, setConverting] = useState(false)
   const [page, setPage] = useState(() => savedPage ?? 1)
-  const [text, setText] = useState(String(savedPage ?? 1))
-  const [editing, setEditing] = useState(false)
+  const [large, setLarge] = useState(false)
   const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
@@ -216,9 +243,10 @@ function SlideViewer({ deck, savedPage, onPage, onChange, onHide }: {
     let doc: PDFDocumentProxy | null = null
     setPdf(null)
     setError(null)
+    setConverting(false)
     void (async () => {
       try {
-        const file = await api.downloadSlides(deck.fileId, deck.name, controller.signal)
+        const file = await api.downloadSlides(deck.fileId, deck.name, controller.signal, () => setConverting(true))
         doc = await openPdf({ data: new Uint8Array(await file.arrayBuffer()) }).promise
         if (controller.signal.aborted) {
           void doc.destroy()
@@ -227,7 +255,7 @@ function SlideViewer({ deck, savedPage, onPage, onChange, onHide }: {
         setPdf(doc)
         setPage((p) => clampPage(p, doc!.numPages))
       } catch (e) {
-        if (!controller.signal.aborted) setError(e instanceof Error ? e.message : 'スライドを開けませんでした')
+        if (!controller.signal.aborted) setError(messageOf(e, 'スライドを開けませんでした'))
       }
     })()
     return () => {
@@ -237,142 +265,219 @@ function SlideViewer({ deck, savedPage, onPage, onChange, onHide }: {
   }, [deck.fileId, deck.name, attempt])
 
   const total = pdf?.numPages ?? 0
-  const go = useCallback(
-    (n: number) => {
-      if (!total) return
-      const next = clampPage(n, total)
-      setPage(next)
-      onPage(next)
-    },
-    [total, onPage],
-  )
+  function go(n: number) {
+    if (!total) return
+    const next = clampPage(n, total)
+    setPage(next)
+    onPage(next)
+  }
+
+  const stage = useRef<HTMLDivElement>(null)
+  // 前のスライドで下や右へ動かしていても、次のスライドは左上から見せる
   useEffect(() => {
-    if (!editing) setText(String(page))
-  }, [page, editing])
+    stage.current?.scrollTo(0, 0)
+  }, [page])
 
   const touch = useRef<{ x: number; y: number } | null>(null)
 
   return (
-    <div className="slide-body">
+    <div
+      className="slide-body"
+      onKeyDown={(e) => {
+        if (e.target instanceof HTMLInputElement) return
+        if (e.key === 'ArrowLeft') go(page - 1)
+        else if (e.key === 'ArrowRight') go(page + 1)
+      }}
+    >
       <div className="slide-bar">
-        <strong className="one-line" title={deck.name}>{deck.name}</strong>
-        <button type="button" onClick={onChange}>資料を変える</button>
-        <button type="button" onClick={onHide}>隠す</button>
+        <button type="button" className="slide-name" title={deck.name} aria-label={`資料を変える（今は ${deck.name}）`} onClick={onChange}>
+          <span>{deck.name}</span>
+          <Icon name="chevronDown" size={16} />
+        </button>
+        {pdf && (
+          <>
+            <SlideJump page={page} total={total} go={go} />
+            <button
+              type="button"
+              className="icon-btn"
+              aria-pressed={large}
+              aria-label="スライドを大きくする"
+              onClick={() => setLarge((v) => !v)}
+            >
+              <Icon name={large ? 'shrink' : 'expand'} size={20} />
+            </button>
+          </>
+        )}
       </div>
-      {error && (
-        <div className="error" role="alert">
-          {error}
-          <button type="button" onClick={() => setAttempt((a) => a + 1)}>もう一度</button>
-        </div>
-      )}
+      {error && <LoadError message={error} onRetry={() => setAttempt((a) => a + 1)} />}
       {!pdf && !error && (
         <>
           <Loading />
-          <p className="muted">初めて開く資料は、変換に少し時間がかかります。</p>
+          {converting && (
+            <p className="muted" role="status">
+              初めて開く資料なので、変換しています。数分かかることがあります。教科書を見ながら待てます。
+            </p>
+          )}
         </>
       )}
       {pdf && (
-        <>
-          <form
-            className="slide-nav"
-            onSubmit={(e) => {
-              e.preventDefault()
-              const n = Number(text.replace(/[０-９]/g, (c) => String(c.charCodeAt(0) - 0xfee0)))
-              if (Number.isFinite(n)) go(n)
-              setEditing(false)
-              ;(document.activeElement as HTMLElement | null)?.blur()
-            }}
-          >
-            <button type="button" onClick={() => go(page - 1)} disabled={page <= 1} aria-label="前のスライド">
-              <Icon name="chevronLeft" size={20} />
-            </button>
-            <input
-              type="text"
-              inputMode="numeric"
-              value={text}
-              aria-label="スライドの番号"
-              onFocus={(e) => {
-                setEditing(true)
-                e.currentTarget.select()
-              }}
-              onBlur={() => setEditing(false)}
-              onChange={(e) => setText(e.target.value)}
-            />
-            <span className="muted">/ {total} 枚</span>
-            <button type="submit">移動</button>
-            <button type="button" onClick={() => go(page + 1)} disabled={page >= total} aria-label="次のスライド">
-              <Icon name="chevronRight" size={20} />
-            </button>
-          </form>
-          <div
-            className="slide-stage"
-            onTouchStart={(e) => {
-              const t = e.touches[0]
-              touch.current = { x: t.clientX, y: t.clientY }
-            }}
-            onTouchEnd={(e) => {
-              const start = touch.current
-              touch.current = null
-              if (!start) return
-              const t = e.changedTouches[0]
-              const dx = t.clientX - start.x
-              const dy = t.clientY - start.y
-              // 横にはっきり動かした時だけめくる（縦のスクロールや拡大は邪魔しない）
-              if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) go(page + (dx < 0 ? 1 : -1))
-            }}
-          >
-            <SlideCanvas pdf={pdf} page={page} />
-          </div>
-        </>
+        <div
+          ref={stage}
+          className="slide-stage"
+          tabIndex={0}
+          role="group"
+          aria-label="スライド"
+          onTouchStart={(e) => {
+            // 2本指（拡大）は、めくる操作にしない
+            touch.current = e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null
+          }}
+          onTouchCancel={() => {
+            touch.current = null
+          }}
+          onTouchEnd={(e) => {
+            const start = touch.current
+            touch.current = null
+            const el = e.currentTarget
+            // 広げて見ている間の横の動きは、見る場所をずらす操作
+            if (!start || el.scrollWidth > el.clientWidth + 1 || (window.visualViewport?.scale ?? 1) > 1.05) return
+            const dx = e.changedTouches[0].clientX - start.x
+            const dy = e.changedTouches[0].clientY - start.y
+            // 横にはっきり動かした時だけめくる（縦のスクロールは邪魔しない）
+            if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.5) go(page + (dx < 0 ? 1 : -1))
+          }}
+        >
+          <SlideCanvas pdf={pdf} page={page} large={large} />
+        </div>
       )}
     </div>
   )
 }
 
-function SlideCanvas({ pdf, page }: { pdf: PDFDocumentProxy; page: number }) {
-  const box = useRef<HTMLDivElement>(null)
-  const canvas = useRef<HTMLCanvasElement>(null)
-  const [width, setWidth] = useState(0)
+// 前・次と、枚数を打って移る欄。入力を終えたら（キーボードを閉じたら）移る
+function SlideJump({ page, total, go }: { page: number; total: number; go: (n: number) => void }) {
+  const [draft, setDraft] = useState<string | null>(null)
+  return (
+    <form
+      className="page-jump"
+      onSubmit={(e) => {
+        e.preventDefault()
+        const n = parsePageInput(draft ?? '')
+        setDraft(null)
+        if (n !== null && n !== page) go(n)
+        ;(document.activeElement as HTMLElement | null)?.blur()
+      }}
+    >
+      <button type="button" onClick={() => go(page - 1)} disabled={page <= 1} aria-label="前のスライド">
+        <Icon name="chevronLeft" size={20} />
+      </button>
+      <input
+        type="text"
+        inputMode="numeric"
+        enterKeyHint="go"
+        value={draft ?? String(page)}
+        aria-label={`スライドの番号（全${total}枚）`}
+        onFocus={(e) => e.currentTarget.select()}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={(e) => {
+          if (draft !== null) e.currentTarget.form?.requestSubmit()
+        }}
+      />
+      <span className="muted">/ {total}</span>
+      <button type="button" onClick={() => go(page + 1)} disabled={page >= total} aria-label="次のスライド">
+        <Icon name="chevronRight" size={20} />
+      </button>
+    </form>
+  )
+}
 
-  useEffect(() => {
-    const el = box.current
+// スライドを置ける広さ。横は枠の幅、縦は画面の高さから決める（枠の高さは、スライドに合わせて縮む）
+function useStageBox(canvas: RefObject<HTMLElement>, large: boolean): { w: number; h: number } | null {
+  const [box, setBox] = useState<{ w: number; h: number } | null>(null)
+  useLayoutEffect(() => {
+    // 親（.slide-stage）の ref は、この時点ではまだ入っていないので、中の canvas からたどる
+    const el = canvas.current?.parentElement
     if (!el) return
-    const ro = new ResizeObserver(([entry]) => setWidth(Math.floor(entry.contentRect.width)))
+    const measure = () => {
+      const w = el.clientWidth
+      if (w < 50) return // 隠している間
+      const screen = window.innerHeight
+      const header = document.querySelector('header.top')?.getBoundingClientRect().height ?? 0
+      const bar = document.querySelector('.pdf-bar')?.getBoundingClientRect().height ?? 0
+      const panel = el.closest('.slide-overlay')
+      // 枠の中で、スライド以外が使う高さ（操作の段・余白・枠線）
+      const other = panel ? panel.getBoundingClientRect().height - el.getBoundingClientRect().height : 0
+      const most = screen - header - bar - 16
+      const share = screen < 500 ? 0.62 : 0.46
+      const h = Math.floor((large ? most : Math.min(most, screen * share, 420)) - other)
+      setBox((b) => (b && b.w === w && b.h === h ? b : { w, h: Math.max(80, h) }))
+    }
+    measure()
+    const ro = new ResizeObserver(measure)
     ro.observe(el)
-    return () => ro.disconnect()
-  }, [])
+    window.addEventListener('resize', measure)
+    return () => {
+      ro.disconnect()
+      window.removeEventListener('resize', measure)
+    }
+  }, [canvas, large])
+  return box
+}
+
+function SlideCanvas({ pdf, page, large }: {
+  pdf: PDFDocumentProxy
+  page: number
+  large: boolean
+}) {
+  const canvas = useRef<HTMLCanvasElement>(null)
+  const box = useStageBox(canvas, large)
+  const pixelRatio = usePdfPixelRatio()
+  const [failed, setFailed] = useState(false)
 
   useEffect(() => {
     const c = canvas.current
-    if (!c || width < 50) return
+    if (!c || !box) return
     let cancelled = false
     let task: RenderTask | null = null
+    setFailed(false)
     void (async () => {
       const p = await pdf.getPage(page)
       if (cancelled) return
       const base = p.getViewport({ scale: 1 })
-      const ratio = Math.min(window.devicePixelRatio || 1, 2.5)
-      const viewport = p.getViewport({ scale: (width / base.width) * ratio })
-      c.width = Math.floor(viewport.width)
-      c.height = Math.floor(viewport.height)
-      c.style.width = `${width}px`
-      c.style.height = `${Math.floor((width * base.height) / base.width)}px`
-      const ctx = c.getContext('2d')
+      const scale = slideScale({ w: base.width, h: base.height }, box, large)
+      const width = Math.floor(base.width * scale)
+      const height = Math.floor(base.height * scale)
+      const viewport = p.getViewport({ scale: scale * canvasResolution(pixelRatio, width, height) })
+      // 裏で描き終えてから差し替える（めくるたびに白く光らないように）
+      const next = document.createElement('canvas')
+      next.width = Math.floor(viewport.width)
+      next.height = Math.floor(viewport.height)
+      const ctx = next.getContext('2d')
       if (!ctx) return
       task = p.render({ canvasContext: ctx, viewport })
       await task.promise
+      if (cancelled) return
+      c.width = next.width
+      c.height = next.height
+      c.style.width = `${width}px`
+      c.style.height = `${height}px`
+      c.getContext('2d')?.drawImage(next, 0, 0)
+      next.width = 0
+      next.height = 0
     })().catch((e) => {
-      if (!cancelled) console.error(e)
+      if (cancelled) return
+      console.error(e)
+      setFailed(true)
     })
     return () => {
       cancelled = true
       task?.cancel()
     }
-  }, [pdf, page, width])
+  }, [pdf, page, box, large, pixelRatio])
 
   return (
-    <div ref={box} className="slide-canvas-box">
-      <canvas ref={canvas} aria-label={`スライド ${page} 枚目`} />
-    </div>
+    <>
+      {failed && <p className="muted" role="alert">このスライドを表示できませんでした。前後のスライドへは移れます。</p>}
+      <canvas ref={canvas} role="img" aria-label={`スライド ${page} 枚目`} />
+    </>
   )
 }

@@ -412,13 +412,30 @@ async function downloadBackup(id: number, name: string): Promise<File> {
 }
 
 // スライド（パワーポイント）を PDF にしたもの。サーバーで変換する（初回は数十秒かかることがある）
-async function downloadSlides(id: number, name: string, signal?: AbortSignal): Promise<File> {
-  return downloadFile(`/api/materials/${id}/slides`, name.replace(/\.[^.]+$/, '') + '.pdf', signal)
+// 初めて開く資料は、サーバーでの変換に時間がかかる。変換中は 202 が返るので、できるまで聞き直す
+async function downloadSlides(id: number, name: string, signal: AbortSignal, onConverting: () => void): Promise<File> {
+  const limit = Date.now() + 8 * 60_000
+  let dropped = 0
+  while (true) {
+    try {
+      const res = await send(`/api/materials/${id}/slides`, { credentials: 'include', signal })
+      if (res.status !== 202) return await toFile(res, name.replace(/\.[^.]+$/, '') + '.pdf')
+      onConverting()
+    } catch (e) {
+      // 待っている間に通信が切れても（画面を消した時など）、変換は続いているので聞き直す
+      if (!(e instanceof ApiError) || e.status !== 0 || ++dropped > 3) throw e
+    }
+    if (Date.now() > limit) throw new ApiError(0, '変換に時間がかかっています。しばらくしてから、もう一度お試しください。')
+    await new Promise((r) => window.setTimeout(r, 1000))
+    signal.throwIfAborted()
+  }
 }
 
 function textbookUrl(name: string): string {
   return `/api/textbooks/file?name=${encodeURIComponent(name)}`
 }
+
+const OFFLINE_MESSAGE = '通信できませんでした。電波の状態を確かめて、もう一度お試しください。'
 
 // 圏外・サーバーに届かない時、ブラウザは英語の「Failed to fetch」を投げる。日本語の理由に直す
 async function send(url: string, init?: RequestInit): Promise<Response> {
@@ -426,12 +443,15 @@ async function send(url: string, init?: RequestInit): Promise<Response> {
     return await fetch(url, init)
   } catch (e) {
     if (e instanceof DOMException && e.name === 'AbortError') throw e
-    throw new ApiError(0, '通信できませんでした。電波の状態を確かめて、もう一度お試しください。')
+    throw new ApiError(0, OFFLINE_MESSAGE)
   }
 }
 
 async function downloadFile(url: string, name: string, signal?: AbortSignal): Promise<File> {
-  const res = await send(url, { credentials: 'include', signal })
+  return toFile(await send(url, { credentials: 'include', signal }), name)
+}
+
+async function toFile(res: Response, name: string): Promise<File> {
   if (!res.ok) {
     notifyUnauthorized(res.status)
     let detail = `取り出せませんでした（${res.status}）`
@@ -443,7 +463,10 @@ async function downloadFile(url: string, name: string, signal?: AbortSignal): Pr
     }
     throw new ApiError(res.status, detail)
   }
-  const blob = await res.blob()
+  const blob = await res.blob().catch((e: unknown) => {
+    if (e instanceof DOMException && e.name === 'AbortError') throw e
+    throw new ApiError(0, OFFLINE_MESSAGE)
+  })
   // モジュールの項目名は拡張子がないことがあるので、サーバーが付けた本当のファイル名を使う
   const cd = res.headers.get('Content-Disposition') ?? ''
   const m = /filename\*=UTF-8''([^;]+)/i.exec(cd)

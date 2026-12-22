@@ -20,7 +20,7 @@ from urllib.parse import quote
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -35,6 +35,7 @@ from ..security import RateLimiter
 from ..slides import (
     SlideConvertError,
     convert_to_pdf,
+    ensure_slides,
     is_slide_name,
     prune_old_versions,
     slide_pdf_path,
@@ -400,11 +401,11 @@ async def get_material_slides(
     request: Request,
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
-) -> FileResponse:
+) -> Response:
     """スライド（pptx）を PDF にして返す。教科書の上に重ねて見るための表示用。
 
     本人が Canvas で見られるファイルだけ（取り出しと同じ確認）。変換した PDF はサーバーに置き、
-    先生が差し替えるまで使い回す。
+    先生が差し替えるまで使い回す。変換が長い時は 202 を返すので、画面がもう一度聞きに来る。
     """
     materials_limiter.check(f"user:{user.id}")
     settings = get_settings()
@@ -436,20 +437,26 @@ async def get_material_slides(
     root = settings.slides_path
     version = slide_version(info.get("modified_at") or info.get("updated_at"), size if isinstance(size, int) else None)
     dest = slide_pdf_path(root, file_id, version)
-    if not dest.is_file():
-        try:
-            with tempfile.TemporaryDirectory(prefix="slide-src-") as tmp:
-                src = Path(tmp) / f"slide-{int(file_id)}{Path(name).suffix.lower()}"
-                with src.open("wb") as fh:
-                    async for chunk in _stream(url):
-                        fh.write(chunk)
-                await convert_to_pdf(src, dest)
-        except (CanvasError, httpx.HTTPError):
-            raise HTTPException(status_code=502, detail="Canvasから資料を読めませんでした") from None
-        except SlideConvertError as e:
-            raise HTTPException(status_code=502, detail=str(e)) from None
+    user_id = user.id
+
+    async def make() -> None:
+        with tempfile.TemporaryDirectory(prefix="slide-src-") as tmp:
+            src = Path(tmp) / f"slide-{int(file_id)}{Path(name).suffix.lower()}"
+            with src.open("wb") as fh:
+                async for chunk in _stream(url):
+                    fh.write(chunk)
+            await convert_to_pdf(src, dest)
         prune_old_versions(root, file_id, dest)
-        logger.info("スライドをPDFにした: user_id=%s file=%s", user.id, file_id)
+        logger.info("スライドをPDFにした: user_id=%s file=%s", user_id, file_id)
+
+    try:
+        ready = await ensure_slides(dest, make)
+    except (CanvasError, httpx.HTTPError):
+        raise HTTPException(status_code=502, detail="Canvasから資料を読めませんでした") from None
+    except SlideConvertError as e:
+        raise HTTPException(status_code=502, detail=str(e)) from None
+    if not ready:
+        return JSONResponse({"status": "converting"}, status_code=202, headers={"Cache-Control": "no-store"})
     return FileResponse(
         dest,
         media_type="application/pdf",
