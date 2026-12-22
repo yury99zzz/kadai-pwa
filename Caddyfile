@@ -3,14 +3,18 @@
 	encode gzip
 
 	# 基本的なセキュリティヘッダ（既存ヘッダと重複しないよう上書き設定）
-	# CSP は PWA（Service Worker・PDF.js ワーカー・blob:/data:・インラインスタイル・
-	# New Quizzes の *.instructure.com 直接通信）への影響を実機で確認できるよう Report-Only で導入する
 	header {
 		X-Content-Type-Options "nosniff"
 		X-Frame-Options "DENY"
 		Referrer-Policy "strict-origin-when-cross-origin"
-		Content-Security-Policy-Report-Only "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self' blob: data: https://*.instructure.com; worker-src 'self' blob:; font-src 'self' data:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'"
 	}
+
+	# CSP：このサイトのファイル以外の JavaScript を動かさない（2026-12-22 に記録だけから有効に変更）。
+	# PWA が使うもの（Service Worker・PDF.js のワーカー・blob:/data:・インラインスタイル・
+	# New Quizzes の *.instructure.com への直接通信）は許す。
+	# /api には付けない：その場で表示する PDF に付けると、ブラウザの PDF 表示が止まることがある
+	@page not path /api/* /bark/* /healthz
+	header @page Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self' blob: data: https://*.instructure.com; worker-src 'self' blob:; font-src 'self' data:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'"
 
 	handle /api/* {
 		reverse_proxy backend:8000

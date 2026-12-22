@@ -195,14 +195,14 @@ def _get_visible(db: Session, user: User, event_id: int) -> CalendarEvent:
 
 def _check_targets(db: Session, user: User, body: EventIn) -> None:
     if body.kind == "course" and body.course_id not in my_course_ids(db, user):
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "選んでいるコースから選んでください")
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "選んでいるコースから選んでください")
     if body.kind == "members":
         ids = [i for i in body.member_ids if i != user.id]
         if not ids:
-            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "自分以外のメンバーを選んでください")
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "自分以外のメンバーを選んでください")
         found = set(db.execute(select(User.id).where(User.id.in_(ids))).scalars())
         if found != set(ids):
-            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "選んだメンバーが見つかりません")
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "選んだメンバーが見つかりません")
         body.member_ids = ids
 
 
@@ -231,7 +231,7 @@ def list_events(
     start: date, end: date, db: Session = Depends(get_db), user: User = Depends(get_current_user)
 ) -> list[EventOut]:
     if end < start or (end - start).days > 400:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "期間が正しくありません")
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "期間が正しくありません")
     return events_out(db, user, visible_events(db, user, start, end))
 
 
@@ -257,7 +257,7 @@ def update_event(
     if e.creator_id != user.id:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "変えられるのは作った人だけです")
     if body.kind != e.kind:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "予定の種類は変えられません")
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "予定の種類は変えられません")
     _check_targets(db, user, body)
     now = datetime.now(timezone.utc)
     _apply(e, body)
@@ -295,7 +295,7 @@ def leave_event(event_id: int, db: Session = Depends(get_db), user: User = Depen
     e = _get_visible(db, user, event_id)
     row = db.get(CalendarEventMember, (e.id, user.id))
     if row is None:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "抜けられるのは選ばれた予定だけです")
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "抜けられるのは選ばれた予定だけです")
     db.delete(row)
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)

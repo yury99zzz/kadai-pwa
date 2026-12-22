@@ -13,7 +13,9 @@ export function openPdf(source: DocumentInitParameters): ReturnType<typeof pdfjs
   return pdfjsLib.getDocument({
     cMapUrl: `${location.origin}${DATA}cmaps/`,
     cMapPacked: true,
+    // 細工した PDF の書体から JavaScript を動かされる弱点（CVE-2024-4367）を塞ぐ。source からも外せないよう下で固定する
     standardFontDataUrl: `${location.origin}${DATA}standard_fonts/`,
     ...source,
+    isEvalSupported: false,
   })
 }

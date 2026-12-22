@@ -134,6 +134,7 @@ ios/
   2. **CI 購入署名済み IPA の生成（GitHub Secrets に `IOS_P12_BASE64`, `IOS_P12_PASSWORD`, `IOS_PROVISION_BASE64` が登録されている場合に自動実行）**：
      - 一時キーチェーンを作成して `.p12` をインポート。
      - `.mobileprovision` から `TeamIdentifier` と許可済み Entitlements（`keychain-access-groups` および `com.apple.security.application-groups` の有無）を Python ワンライナーで読み取り、プロファイルが許可していない Entitlement キーを自動除去した上で、**内側から外側へ順番に（① Frameworks / dylib → ② `KadaiWidgets.appex` / `KadaiShareExtension.appex` → ③ `KadaiApp.app` 本体）** `codesign --force --sign` で署名し、**`Kadai-Signed.ipa`** を出力する。
+     - 公開リポジトリの成果物は誰でも取れるので、署名済み IPA は手元の鍵で暗号化して置く（`Kadai-Signed-IPA-Encrypted`）。`sh scripts/fetch_ipa.sh` で取り出す（2026-12-22）。
      - 注意：Wildcard プロファイル（`*`）の `.mobileprovision` は1枚で Main App と両 Extension のすべてに埋め込み（`embedded.mobileprovision` コピー）可能である。Explicit プロファイルの場合は拡張用のプロファイルが無ければ `--strip-extensions` オプションも選択できるようにする。
 
 ### 1.5 GBox ソフトウェアソース（`repo.json`）および OTA 自己更新仕様

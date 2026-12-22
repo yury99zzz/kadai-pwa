@@ -155,43 +155,37 @@ ls -lh backups/
 ( crontab -l 2>/dev/null; echo "30 4 * * * cd ~/kadai-pwa && sudo ./scripts/backup.sh >> ~/kadai-backup.log 2>&1" ) | crontab -
 ```
 
-**VM の外にも必ず残す。** 上の設定だけでは、バックアップは VM の中（`backups/`）にしかなく、VM が壊れると
-DB と `.env`（メンバーのトークンを暗号化する鍵・VAPID 鍵）を同時に失う。外に送っていない時は、
-`backup.sh` がログに「注意: バックアップは VM の中にしかありません」と出す。どちらかを行う：
+**暗号化する。** 合言葉を `/root/.kadai-backup-pass`（`chmod 600`）に置くと、`backup.sh` は DB も `.env` も暗号化したもの
+（`app-*.db.gz.enc`・`env-*.bak.enc`）だけを残す。置かないと平文で残る。合言葉は復元に必ず要るので、**手元の PC にも控える**
+（バックアップとは別のフォルダ。2026-12-22 から `~/.ssh/kadai-backup-pass`）。
 
-- Object Storage に送る：`oci` CLI を設定してから `OCI_BUCKET` を渡す（cron の行にも同じように書く。
+```sh
+sudo sh -c 'umask 077; [ -s /root/.kadai-backup-pass ] || openssl rand -base64 33 > /root/.kadai-backup-pass'
+```
+
+**VM の外にも必ず残す。** VM が壊れると、中のバックアップも同時に失う。
+
+- 手元の PC に写す（2026-12-22 から毎日）：`scripts/pull_backup.ps1` を Windows のタスク スケジューラで動かす。暗号化済みのものだけを
+  `%USERPROFILE%\kadai-backup` に写し、中身を照合して30日分を残す。結果は同じフォルダの `pull.log`
+- Object Storage に送る（任意）：`oci` CLI を設定してから `OCI_BUCKET` を渡す（cron の行にも同じように書く。
   `sudo` で動かす時は、root から `oci` が使える設定になっているかを手で1回確かめる）。
   **DB と平文の `.env` を同じバケットに置くと `CANVAS_TOKEN_KEY` の暗号化の意味がなくなるため、`.env` は平文では送らない。**
-  `.env` も Object Storage に送りたい場合は、パスフレーズを書いたファイル（`chmod 600`、VM 外にも控える）を
-  `ENV_BACKUP_PASSPHRASE_FILE`（または `ENV_BACKUP_PASSPHRASE`）で渡すと `openssl` で暗号化（`env/env-*.bak.enc`）してから送る。
-  渡さない場合は DB だけ送り、`.env` は手元の PC に別に控える
-
-  ```sh
-  OCI_BUCKET=kadai-backup ./scripts/backup.sh
-  # .env も暗号化して送る場合
-  OCI_BUCKET=kadai-backup ENV_BACKUP_PASSPHRASE_FILE=/root/.env-backup-pass ./scripts/backup.sh
-  ```
-
-- VM の中に残す `.env` も、`ENV_BACKUP_PASSPHRASE_FILE` を渡すと暗号化した `env-*.bak.enc` だけになる（渡さないと平文の `env-*.bak`）。cron の行にも同じように書く
-
-- 手元の PC に写す：週に1回など、`scp` で `backups/` の最新の `app-*.db.gz` と `env-*.bak`（または `.bak.enc`）を取ってくる。平文の `.env` と DB は別の場所に置く
 
 ### 復元
 
 ```sh
+# 暗号化したものを元に戻す（合言葉は /root/.kadai-backup-pass か、手元の PC の控え）
+openssl enc -d -aes-256-cbc -pbkdf2 -pass file:/root/.kadai-backup-pass -in app-20260928-043000.db.gz.enc | gunzip > /tmp/app.db
+openssl enc -d -aes-256-cbc -pbkdf2 -pass file:/root/.kadai-backup-pass -in env-20260928-043000.bak.enc -out .env && chmod 600 .env
+
 docker compose down
-gunzip -c backups/app-20260928-043000.db.gz > /tmp/app.db
 docker run --rm -v kadai-pwa_db_data:/data -v /tmp:/restore alpine \
-  sh -c "cp /restore/app.db /data/app.db && rm -f /data/app.db-wal /data/app.db-shm"
+  sh -c "cp /restore/app.db /data/app.db && rm -f /data/app.db-wal /data/app.db-shm && chown 10001:10001 /data/app.db"
 docker compose up -d
+rm -f /tmp/app.db
 ```
 
-`.env`（VAPID 鍵・`CANVAS_TOKEN_KEY`）も `backups/env-*.bak`（または手元の控え）から戻す。これがないと全員が通知を登録し直し・Canvas 再連携になる。暗号化して Object Storage に送った `env-*.bak.enc` を戻す時は次で復号する：
-
-```sh
-openssl enc -d -aes-256-cbc -pbkdf2 -in env-20260928-043000.bak.enc -out .env
-chmod 600 .env
-```
+`.env`（VAPID 鍵・`CANVAS_TOKEN_KEY`）も必ず戻す。これがないと全員が通知を登録し直し・Canvas 再連携になる。
 
 ## 10. 更新のしかた
 
@@ -204,6 +198,9 @@ docker compose up -d --build
 マイグレーションは起動時に自動で当たる。画面も frontend コンテナが作り直す。
 
 - **Caddyfile を変えた時は `docker compose restart caddy` も行う。** Caddyfile はファイル1つだけをコンテナに渡しているので、`git pull` でファイルが置き換わるとコンテナは古い中身を見たままになる（`caddy reload` だけでは反映されない。2026-09-29 に発生）
+- **`/data` の持ち主は 10001**（2026-12-22 から、backend は管理者ではない利用者で動く）。手で `/data` にファイルを置いた時や、
+  2026-12-22 より前の版から上げる時は、backend を止めて持ち主を直す：
+  `docker compose run --rm --no-deps --user root --cap-add CHOWN --entrypoint chown backend -R 10001:10001 /data`
 - 手元からの push は `GIT_SSH_COMMAND="ssh -i ~/.ssh/oracle_kadai_pwa" git push oracle master`
 - 画面の古い版のファイル（assets）は14日残る。デプロイ前から開いている画面が、PDF を作る部品などを読み込めるように
 - 大きな変更の前は `sudo ./scripts/backup.sh` でバックアップを取る（backups/ は root 所有なので sudo が必要）
@@ -240,7 +237,7 @@ DuckDNS の名前（URL）は変わらないので、**メンバーの通知の�
    sudo tar -C /var/lib/docker/volumes/kadai-pwa_caddy_data/_data -czf backups/migrate-caddy.tgz .
    ```
 5. **新しい VM に戻す**：2つの tgz を新しい VM に写し、`sudo docker compose create`（ボリュームを作るだけで起動しない）→
-   `kadai-pwa_db_data` に展開して `migrate.db` を `app.db` に改名、`kadai-pwa_caddy_data` にも展開する
+   `kadai-pwa_db_data` に展開して `migrate.db` を `app.db` に改名、持ち主を 10001 に直し（「10. 更新のしかた」）、`kadai-pwa_caddy_data` にも展開する
 6. **DuckDNS を新しい VM に向ける**：古い VM の crontab から `duck.sh` の行を外す → `duck.sh` を新しい VM に置いて cron に登録し、1回手で実行する
    （`ip=` を空にしているので、実行した VM の IP に向く）
 7. **新しい VM で起動する**：`sudo docker compose up -d --build`。Caddy が新しく証明書を取る（DNS が向いてから数十秒）

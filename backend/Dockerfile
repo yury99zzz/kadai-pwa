@@ -23,8 +23,13 @@ COPY alembic.ini entrypoint.sh ./
 COPY alembic ./alembic
 COPY app ./app
 
+# 管理者（root）では動かさない。先生のファイルを変換する LibreOffice も、この利用者で動く。
+# 番号は固定：ボリューム /data の持ち主をこれに合わせる（docs/deploy.md「10. 更新のしかた」）
 RUN chmod +x entrypoint.sh \
-    && mkdir -p /data
+    && useradd --uid 10001 --create-home --shell /usr/sbin/nologin app \
+    && mkdir -p /data \
+    && chown app:app /data
+USER app
 
 EXPOSE 8000
 CMD ["./entrypoint.sh"]

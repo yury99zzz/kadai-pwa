@@ -259,7 +259,7 @@ class ExamHintIn(BaseModel):
 def dismiss_exam_hint(body: ExamHintIn, db: Session = Depends(get_db), user: User = Depends(get_current_user)) -> Response:
     """シラバスの試験の目安を「試験はない」として消す。そのコースを選んでいる全員に効く。"""
     if body.course_id not in my_course_ids(db, user):
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "選んでいるコースから選んでください")
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "選んでいるコースから選んでください")
     if db.get(ExamHintDismissal, (body.course_id, body.lesson)) is None:
         db.add(
             ExamHintDismissal(
@@ -276,7 +276,7 @@ def restore_exam_hint(
 ) -> Response:
     """消した目安を元に戻す。そのコースを選んでいる人なら誰でも。"""
     if course_id not in my_course_ids(db, user):
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "選んでいるコースから選んでください")
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "選んでいるコースから選んでください")
     row = db.get(ExamHintDismissal, (course_id, lesson))
     if row is not None:
         db.delete(row)
@@ -292,7 +292,7 @@ def calendar(
     user: User = Depends(get_current_user),
 ) -> list[CalendarDayOut]:
     if end < start or (end - start).days >= MAX_DAYS:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, f"期間は{MAX_DAYS}日までです")
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"期間は{MAX_DAYS}日までです")
 
     periods = load_periods(db)
     # 授業の回を数えるため、その期間を含む学期の頭から読む

@@ -156,10 +156,20 @@ jobs:
           rm -rf .ci_certs
           security delete-keychain "$RUNNER_TEMP/kadai_signing.keychain-db" >/dev/null 2>&1 || true
 
-      - name: Upload Kadai-Signed.ipa
+      # 公開リポジトリの成果物は、GitHub にログインした人なら誰でも取れる。署名済みの IPA には端末の識別番号と
+      # 購入した証明書が入るので、手元の鍵（.certs/ipa-key/private.pem）でしか開けない形にしてから置く。
+      # 取り出しは scripts/fetch_ipa.sh
+      - name: Encrypt Kadai-Signed.ipa
+        if: steps.sign_cert.outputs.signed == 'true'
+        run: |
+          openssl smime -encrypt -binary -aes256 -outform DER \
+            -in Kadai-Signed.ipa -out Kadai-Signed.ipa.enc ios/Config/ipa-recipient.pem
+          rm -f Kadai-Signed.ipa
+
+      - name: Upload Kadai-Signed.ipa (encrypted)
         if: steps.sign_cert.outputs.signed == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: Kadai-Signed-IPA
-          path: Kadai-Signed.ipa
+          name: Kadai-Signed-IPA-Encrypted
+          path: Kadai-Signed.ipa.enc
           retention-days: 30

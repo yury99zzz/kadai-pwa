@@ -12,6 +12,8 @@ KEEP_DAYS="${KEEP_DAYS:-7}"
 STAMP="$(date +%Y%m%d-%H%M%S)"
 OUT="$BACKUP_DIR/app-$STAMP.db"
 
+# 書いている途中のものも、ほかの利用者に読ませない
+umask 077
 mkdir -p "$BACKUP_DIR"
 
 echo "[$(date -Is)] バックアップ開始"
@@ -34,40 +36,55 @@ if [ ! -s "$OUT" ]; then
   exit 1
 fi
 
-chmod 600 "$OUT"
-gzip -f "$OUT"
-echo "[$(date -Is)] 作成: $OUT.gz ($(du -h "$OUT.gz" | cut -f1))"
-
-# 7日より古いものを消す
-find "$BACKUP_DIR" -name 'app-*.db.gz' -mtime "+$KEEP_DAYS" -delete
-
-# .env（VAPID 鍵を含む）も一緒に残す。VM が壊れた時にこれがないと復元できない
-# DB と一緒に写されると CANVAS_TOKEN_KEY の暗号化の意味がなくなるので、パスフレーズがあれば暗号化して残す
-umask 077
+# 合言葉（VM の中だけに置く。復元に要るので、手元の PC にも控える）があれば、DB も .env も暗号化したものだけを残す。
+# そのまま置くと、このフォルダが漏れた時に CANVAS_TOKEN_KEY とトークンが揃ってしまう
+PASS_FILE="${ENV_BACKUP_PASSPHRASE_FILE:-/root/.kadai-backup-pass}"
 PASS_ARG=""
-if [ -n "${ENV_BACKUP_PASSPHRASE_FILE:-}" ] && [ -r "$ENV_BACKUP_PASSPHRASE_FILE" ]; then
-  PASS_ARG="file:$ENV_BACKUP_PASSPHRASE_FILE"
+if [ -r "$PASS_FILE" ] && [ -s "$PASS_FILE" ]; then
+  PASS_ARG="file:$PASS_FILE"
 elif [ -n "${ENV_BACKUP_PASSPHRASE:-}" ]; then
   PASS_ARG="env:ENV_BACKUP_PASSPHRASE"
 fi
+
+# $1 を暗号化して $2 に書き、元に戻せることを確かめる
+encrypt() {
+  openssl enc -aes-256-cbc -pbkdf2 -salt -in "$1" -out "$2" -pass "$PASS_ARG"
+  openssl enc -d -aes-256-cbc -pbkdf2 -in "$2" -pass "$PASS_ARG" | cmp -s - "$1" || {
+    echo "暗号化したファイルを元に戻せない。失敗として扱う" >&2
+    rm -f "$2"
+    exit 1
+  }
+  # 中身は暗号化済み。手元の PC が scp で取れるように読めるようにする
+  chmod 644 "$2"
+}
+
+gzip -f "$OUT"
+DB_FILE="$OUT.gz"
 ENC_ENV=""
-if [ -n "$PASS_ARG" ] && command -v openssl > /dev/null 2>&1; then
+if [ -n "$PASS_ARG" ]; then
+  encrypt "$OUT.gz" "$OUT.gz.enc"
+  rm -f "$OUT.gz"
+  DB_FILE="$OUT.gz.enc"
   ENC_ENV="$BACKUP_DIR/env-$STAMP.bak.enc"
-  openssl enc -aes-256-cbc -pbkdf2 -salt -in "$PROJECT_DIR/.env" -out "$ENC_ENV" -pass "$PASS_ARG"
+  encrypt "$PROJECT_DIR/.env" "$ENC_ENV"
 else
   cp "$PROJECT_DIR/.env" "$BACKUP_DIR/env-$STAMP.bak"
-  echo "[$(date -Is)] 注意: .env を平文で $BACKUP_DIR に置きました。DB のバックアップと同じ場所に写さないでください。" \
-    "ENV_BACKUP_PASSPHRASE_FILE を渡すと暗号化して残します" >&2
+  echo "[$(date -Is)] 注意: DB と .env を暗号化せずに $BACKUP_DIR に置きました。" \
+    "$PASS_FILE に合言葉を置くと暗号化して残します" >&2
 fi
-find "$BACKUP_DIR" \( -name 'env-*.bak' -o -name 'env-*.bak.enc' \) -mtime "+$KEEP_DAYS" -delete
+echo "[$(date -Is)] 作成: $DB_FILE ($(du -h "$DB_FILE" | cut -f1))"
+
+# 古いものを消す
+find "$BACKUP_DIR" \( -name 'app-*.db.gz' -o -name 'app-*.db.gz.enc' -o -name 'env-*.bak' -o -name 'env-*.bak.enc' \) \
+  -mtime "+$KEEP_DAYS" -delete
 
 # Oracle Object Storage にも送る（oci CLI を設定済みで、バケット名を渡した時だけ）
 # DB と平文の .env を同じバケットに置くと CANVAS_TOKEN_KEY の暗号化の意味がなくなる（spec「セキュリティ・プライバシー」）。
 # そのため .env は平文では送らず、ENV_BACKUP_PASSPHRASE_FILE（または ENV_BACKUP_PASSPHRASE）が
 # 指定されている時だけ openssl で暗号化してから送る。
 if [ -n "${OCI_BUCKET:-}" ] && command -v oci > /dev/null 2>&1; then
-  oci os object put --bucket-name "$OCI_BUCKET" --file "$OUT.gz" \
-    --name "db/app-$STAMP.db.gz" --force > /dev/null
+  oci os object put --bucket-name "$OCI_BUCKET" --file "$DB_FILE" \
+    --name "db/$(basename "$DB_FILE")" --force > /dev/null
   echo "[$(date -Is)] Object Storage に DB を送信: $OCI_BUCKET"
 
   if [ -n "$ENC_ENV" ]; then
@@ -80,8 +97,8 @@ if [ -n "${OCI_BUCKET:-}" ] && command -v oci > /dev/null 2>&1; then
   fi
 else
   # VM の中にしか残っていない。VM が壊れると DB と .env（暗号化の鍵・VAPID 鍵）を同時に失う
-  echo "[$(date -Is)] 注意: バックアップは VM の中にしかありません。OCI_BUCKET を渡して外にも送るか、" \
-    "手元の PC に定期的に写してください（docs/deploy.md「9. バックアップ」）" >&2
+  # （手元の PC は scripts/pull_backup.ps1 で毎日取りに来る。来たかどうかは、ここからは分からない）
+  echo "[$(date -Is)] このスクリプトは VM の中にだけ残します。外への写しは docs/deploy.md「9. バックアップ」" >&2
 fi
 
 echo "[$(date -Is)] バックアップ完了"
