@@ -165,7 +165,15 @@ sudo sh -c 'umask 077; [ -s /root/.kadai-backup-pass ] || openssl rand -base64 3
 
 **VM の外にも必ず残す。** VM が壊れると、中のバックアップも同時に失う。
 
-- 手元の PC に写す（2026-12-22 から毎日）：`scripts/pull_backup.ps1` を Windows のタスク スケジューラで動かす。暗号化済みのものだけを
+- **非公開の GitHub リポジトリ（`<owner>/kadai-pwa-backup`）に、VM から直接送る（正の置き場。2026-12-22 合意）**。
+  送るのは暗号化済みのものだけ。Git の履歴ではなく Releases に置く（1ファイル 2GB まで・合計の上限なし・古いものを消せる）
+  - `data`：DB と `.env`。毎日（`backup.sh`）。30日分
+  - `materials`：授業資料の全部（スライドの変換結果を除く）。**アップデートのたび（`backup.sh --full`）** と日曜日。新しい3回分
+  - 置き場所が公開になっていたら送らずに失敗する。送った後に中身を照合し、全部届いてから古いものを消す
+  - 設定は VM の root だけが読める `/root/.kadai-github-repo`（owner/name）と `/root/.kadai-github-token`。
+    トークンは GitHub の「Fine-grained personal access token」で、**このリポジトリの Contents: Read and write だけ**にする。
+    運用者が自分で作り、`scripts/set_backup_token.sh` で VM に置く。期限が切れると送れなくなる（`~/kadai-backup.log` に「失敗」と出る）
+- 手元の PC に写す（予備。2026-12-22 から毎日 14:00）：`scripts/pull_backup.ps1` を Windows のタスク スケジューラで動かす。DB と `.env` だけを
   `%USERPROFILE%\kadai-backup` に写し、中身を照合して30日分を残す。結果は同じフォルダの `pull.log`
 - Object Storage に送る（任意）：`oci` CLI を設定してから `OCI_BUCKET` を渡す（cron の行にも同じように書く。
   `sudo` で動かす時は、root から `oci` が使える設定になっているかを手で1回確かめる）。
@@ -185,6 +193,15 @@ docker compose up -d
 rm -f /tmp/app.db
 ```
 
+授業資料は、GitHub の Releases `materials` から同じ日時のもの（`.00`・`.01`…）を全部取って戻す：
+
+```sh
+M=/var/lib/docker/volumes/kadai-pwa_db_data/_data/materials
+sudo mkdir -p $M
+cat materials-20261222-071111.tar.enc.* | sudo openssl enc -d -aes-256-cbc -pbkdf2 -pass file:/root/.kadai-backup-pass | sudo tar -xf - -C $M
+sudo chown -R 10001:10001 $M
+```
+
 `.env`（VAPID 鍵・`CANVAS_TOKEN_KEY`）も必ず戻す。これがないと全員が通知を登録し直し・Canvas 再連携になる。
 
 ## 10. 更新のしかた
@@ -192,6 +209,7 @@ rm -f /tmp/app.db
 ```sh
 cd ~/kadai-pwa
 git pull
+sudo ./scripts/backup.sh --full   # 先に全部バックアップする（GitHub まで届いてから進む。1〜2分）
 docker compose up -d --build
 ```
 
@@ -203,7 +221,6 @@ docker compose up -d --build
   `docker compose run --rm --no-deps --user root --cap-add CHOWN --entrypoint chown backend -R 10001:10001 /data`
 - 手元からの push は `GIT_SSH_COMMAND="ssh -i ~/.ssh/oracle_kadai_pwa" git push oracle master`
 - 画面の古い版のファイル（assets）は14日残る。デプロイ前から開いている画面が、PDF を作る部品などを読み込めるように
-- 大きな変更の前は `sudo ./scripts/backup.sh` でバックアップを取る（backups/ は root 所有なので sudo が必要）
 
 ## 11. 別の VM へ引っ越す（AMD → ARM など）
 

@@ -2,6 +2,9 @@
 # SQLite のバックアップ（spec「運用・監視」）。
 # 毎日1回 cron から呼び、7日分を残す。DB は WAL なので cp ではなく .backup を使う。
 #
+#   backup.sh           DB と .env（毎日）
+#   backup.sh --full    授業資料も全部（アップデートのたび。日曜日は付けなくても全部）
+#
 #   crontab -e
 #   30 4 * * * /home/ubuntu/kadai-pwa/scripts/backup.sh >> /var/log/kadai-backup.log 2>&1
 set -eu
@@ -95,10 +98,19 @@ if [ -n "${OCI_BUCKET:-}" ] && command -v oci > /dev/null 2>&1; then
     echo "[$(date -Is)] 注意: .env は平文では Object Storage に送りません（DB と同じ場所に置くと暗号化の意味がなくなるため）。" \
       "外にも残す場合は ENV_BACKUP_PASSPHRASE_FILE で暗号化して送るか、手元の PC に別に控えてください" >&2
   fi
+fi
+
+# 非公開の GitHub リポジトリにも置く。暗号化したものだけを送る（docs/deploy.md「9. バックアップ」）
+if [ -n "$ENC_ENV" ] && [ -s /root/.kadai-github-token ] && [ -s /root/.kadai-github-repo ]; then
+  SEND="$PROJECT_DIR/scripts/backup_to_github.py"
+  python3 "$SEND" data "$DB_FILE" "$ENC_ENV"
+  if [ "${1:-}" = "--full" ] || [ "$(date +%u)" = 7 ]; then
+    MATERIALS="$(docker volume inspect -f '{{.Mountpoint}}' kadai-pwa_db_data)/materials"
+    BACKUP_DIR="$BACKUP_DIR" python3 "$SEND" materials "$MATERIALS"
+  fi
 else
   # VM の中にしか残っていない。VM が壊れると DB と .env（暗号化の鍵・VAPID 鍵）を同時に失う
-  # （手元の PC は scripts/pull_backup.ps1 で毎日取りに来る。来たかどうかは、ここからは分からない）
-  echo "[$(date -Is)] このスクリプトは VM の中にだけ残します。外への写しは docs/deploy.md「9. バックアップ」" >&2
+  echo "[$(date -Is)] 注意: GitHub へ送る設定がないので、バックアップは VM の中だけです（docs/deploy.md「9. バックアップ」）" >&2
 fi
 
 echo "[$(date -Is)] バックアップ完了"

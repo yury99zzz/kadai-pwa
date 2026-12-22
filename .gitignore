@@ -73,3 +73,6 @@ ios/DerivedData/
 ios/.build/
 ios/Packages/*/.build/
 ios/Packages/*/.swiftpm/
+
+# サーバーのバックアップ
+backups/
