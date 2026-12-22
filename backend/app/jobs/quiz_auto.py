@@ -1,13 +1,15 @@
 """未受験の New Quizzes だけを対象にする。開始以降の通信は再試行しない。"""
 import asyncio
+import json
 import logging
+import re
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from urllib.parse import quote
 from uuid import uuid4
 
 import httpx
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from ..api.submit import _own_token
 from ..canvas import new_quizzes as nq
@@ -19,6 +21,40 @@ from ..push import send_to_user
 from ..quiz_answers import identity, shared_catalog
 
 log = logging.getLogger(__name__)
+
+
+# Canvasが取得ごとに発行する画像の署名だけを比較から外す。
+# ホスト・パス・画像名・追加パラメーターが異なる場合は一致させない。
+_IMAGE = re.compile(
+    r'(<img\b[^<>]*?\ssrc="https://inst-fs-sin-prod\.inscloudgate\.net/files/'
+    r'[a-zA-Z0-9._/-]+\.png\?token=)[^"&\s<>]+(?=")'
+)
+
+
+def stable_body(body):
+    return _IMAGE.sub(r'\1', body)
+
+
+def verified(catalog):
+    if not catalog or not catalog["all_correct_detected"] or catalog["conflicts"]:
+        return []
+    unique = {}
+    for answer in catalog["answers"]:
+        if answer["response"] is None:
+            continue
+        ident = answer["identity"]
+        ident = dict(ident, body=stable_body(ident["body"]))
+        key = json.dumps(ident, sort_keys=True)
+        value = json.dumps(answer["response"], sort_keys=True)
+        if key in unique and unique[key] != value:
+            return []  # 署名の違いで隠れていた正答の競合
+        unique[key] = value
+    return [dict(identity=json.loads(k), response=json.loads(unique[k])) for k in sorted(unique)]
+
+
+def stable_items(items):
+    return [dict(row, item=dict(row["item"], item_body=stable_body(row["item"].get("item_body") or "")))
+            for row in items]
 
 
 def active(info):
@@ -56,12 +92,10 @@ def context(factory, settings, key, *, claimed=False):
         if (attempt is not None) != claimed or (attempt and attempt.status != "starting"):
             return
         catalog = shared_catalog(db, aid, datetime.now(timezone.utc))
-        if not catalog["all_correct_detected"] or catalog["conflicts"]:
-            return
-        answers = [a for a in catalog["answers"] if a["response"] is not None]
+        answers = verified(catalog)
         token, _ = _own_token(db, user, settings)
         if token and answers:
-            return token, db.get(Assignment, aid).course_id, sorted(answers, key=lambda a: a["identity"]["id"])
+            return token, db.get(Assignment, aid).course_id, answers
 
 
 def match(items, count, answers):
@@ -138,9 +172,7 @@ async def execute(factory, settings, key, http, client, initial):
         return
     # 保存された過去の正答だけでは開始しない。今回読み直せた回答だけを使う。
     fresh = await run_quiz_results_job(factory, settings=settings, assignment_id=aid)
-    if not fresh or not fresh["all_correct_detected"] or fresh["conflicts"]:
-        return
-    answers = [a for a in fresh["answers"] if a["response"] is not None and a in answers]
+    answers = [a for a in verified(fresh) if a in answers]
     if not answers or not active(info):
         return
     latest = await get(url, auth)
@@ -167,12 +199,12 @@ async def execute(factory, settings, key, http, client, initial):
             await asyncio.sleep(2)
         else:
             return
-        items = await questions(http, base, headers)
+        items = stable_items(await questions(http, base, headers))
         try:
             entries = match(items, info["question_count"], answers)
         except ValueError:
             return
-        if items != await questions(http, base, headers):
+        if items != stable_items(await questions(http, base, headers)):
             return
         resume = await get(base + "/session_item_responses/resume_data", headers)
         if not isinstance(resume, list) or any(r.get("user_response") for r in resume):
@@ -186,32 +218,87 @@ async def execute(factory, settings, key, http, client, initial):
         stamp = int(time.time() * 1000)
         for entry in entries:
             entry.update(clientTimestamp=stamp, quizSessionId=qid, id=f"{qid}_{entry['position']}")
-        status = "unknown"
+        # POST直前に永続化。通信切断・再起動後も、以降は提出状況のGETだけを行う。
+        with factory() as db:
+            attempt = db.get(QuizAutoAttempt, key)
+            if not attempt or attempt.status != "starting":
+                return
+            attempt.status = "verifying"
+            db.commit()
+        status = "verifying"
         res = await http.post(base + "/submit", headers=headers, json={
             "session_item_responses": entries, "submission_source": f"browser_session_id:{uuid4()}"})
         if res.status_code in (200, 204):
             (await http.patch(url, headers=auth)).raise_for_status()
-            status = "submitted"
     finally:
-        await asyncio.to_thread(record, factory, key, status)
+        if status == "verifying":
+            await confirm(factory, key, client, cid)
+        else:
+            await asyncio.to_thread(record, factory, key, status)
+
+
+async def confirm(factory, key, client, cid, *, now=None):
+    """提出時刻と状態の両方が揃うまで待つ。結果不明でも再送しない。"""
+    now = now or datetime.now(timezone.utc)
+    with factory() as db:
+        attempt = db.get(QuizAutoAttempt, key)
+        if not attempt or attempt.status != "verifying":
+            return
+        warn_at = attempt.created_at + timedelta(minutes=4)
+        due = db.get(Assignment, key[1]).due_at
+        if due:
+            warn_at = min(warn_at, max(attempt.created_at + timedelta(seconds=60),
+                                       due - timedelta(minutes=2)))
+    try:
+        sub = await client.fetch_my_submission(cid, int(key[1].split(":")[1])) if client else {}
+    except Exception as exc:
+        log.warning("提出確認待ち user=%s assignment=%s error=%s", *key, type(exc).__name__)
+        sub = {}
+    if sub.get("submitted_at") and sub.get("workflow_state") in ("submitted", "graded", "pending_review"):
+        await asyncio.to_thread(record, factory, key, "submitted")
+    elif now >= warn_at:
+        await asyncio.to_thread(record, factory, key, "unknown")
+
+
+async def reconcile(factory, settings):
+    # 締切後、受験設定の変更後、正答共有データの失効後も送信済みの結果を確認する。
+    with factory() as db:
+        keys = db.execute(select(QuizAutoAttempt.user_id, QuizAutoAttempt.assignment_id)
+                          .where(QuizAutoAttempt.status == "verifying")).all()
+    for uid, aid in keys:
+        try:
+            with factory() as db:
+                user = db.get(User, uid)
+                cid = db.get(Assignment, aid).course_id
+                token, _ = _own_token(db, user, settings)
+            if token:
+                async with CanvasClient(settings.canvas_base_url_clean, token) as client:
+                    await confirm(factory, (uid, aid), client, cid)
+            else:
+                await confirm(factory, (uid, aid), None, cid)
+        except Exception as exc:
+            log.warning("提出確認エラー user=%s assignment=%s error=%s", uid, aid, type(exc).__name__)
 
 
 def record(factory, key, status):
     uid, aid = key
     with factory() as db:
-        attempt = db.get(QuizAutoAttempt, key)
-        if not attempt:
+        previous = "starting" if status == "stopped" else "verifying"
+        changed = db.execute(update(QuizAutoAttempt).where(
+            QuizAutoAttempt.user_id == uid, QuizAutoAttempt.assignment_id == aid,
+            QuizAutoAttempt.status == previous).values(status=status))
+        if changed.rowcount != 1:
             return
-        attempt.status = status
         title = db.get(Assignment, aid).title
         db.commit()
-        message = {"submitted": "小テストを自動提出しました", "unknown": "提出結果をCanvasで確認してください",
+        message = {"submitted": "小テストを自動提出しました", "unknown": "提出の反映を確認できません。Canvasで確認してください",
                    "stopped": "自動提出を停止しました。受験状況を確認してください"}[status]
         send_to_user(db, uid, title=message, body=title, url=f"/a/{quote(aid, safe='')}/take", tag=f"auto-{aid}")
         db.commit()
 
 
 async def run_auto(factory, settings):
+    await reconcile(factory, settings)
     if not settings.quiz_sharing_enabled or not settings.quiz_in_app_enabled:
         return
     with factory() as db:
