@@ -11,7 +11,7 @@ from app.jobs import quiz_auto as auto
 from app.models import Assignment, Course, QuizAutoAttempt, QuizResultSnapshot, User, UserCourse
 
 
-@pytest.mark.parametrize("case", ["ok", "stale", "submitted", "started", "changed", "disabled", "saved", "unknown", "timed", "conflict"])
+@pytest.mark.parametrize("case", ["ok", "delayed", "stale", "submitted", "started", "changed", "disabled", "saved", "unknown", "timed", "conflict"])
 def test_auto(db, session_factory, monkeypatch, case):
     now = datetime.now(timezone.utc)
     key = (1, "assignment:8")
@@ -35,11 +35,16 @@ def test_auto(db, session_factory, monkeypatch, case):
     monkeypatch.setattr(auto, "run_quiz_results_job", AsyncMock(return_value={
         "answers": [ans], "all_correct_detected": case != "stale", "conflicts": 0}))
     monkeypatch.setattr(auto, "_own_token", lambda *_: ("token", None))
-    monkeypatch.setattr(auto, "send_to_user", lambda *a, **kw: None)
+    notices = []
+    monkeypatch.setattr(auto, "send_to_user", lambda *a, **kw: notices.append(kw["title"]))
     monkeypatch.setattr(auto.nq, "launch_new_quizzes", AsyncMock(return_value=dict(
         lti_origin="https://lti.instructure.com", participant_session_id="1", access_token="x", account_uuid="xx")))
-    client = SimpleNamespace(fetch_my_submission=AsyncMock(return_value={
-        "workflow_state": "submitted" if case == "submitted" else "unsubmitted"}))
+    pending = {"workflow_state": "unsubmitted"}
+    graded = {"workflow_state": "graded", "submitted_at": now.isoformat()}
+    client = SimpleNamespace(fetch_my_submission=AsyncMock(side_effect=[
+        graded if case == "submitted" else pending,
+        graded if case in ("ok", "submitted") else pending,
+        TimeoutError(), graded if case == "delayed" else pending]))
     calls = []
 
     def handle(req):
@@ -74,10 +79,45 @@ def test_auto(db, session_factory, monkeypatch, case):
                 if initial:
                     await auto.execute(session_factory, settings, key, http, client, initial)
 
+        if case in ("delayed", "unknown"):
+            assert not notices
+            assert db.get(QuizAutoAttempt, key).status == "verifying"
+            assert not auto.context(session_factory, settings, key)
+            await auto.confirm(session_factory, key, client, 7, now=now + timedelta(minutes=1))
+            assert not notices
+            await auto.confirm(session_factory, key, client, 7, now=now + timedelta(minutes=5))
+            auto.record(session_factory, key, "unknown")
+            db.expire_all()
+            assert len(notices) == 1
+            assert ("自動提出しました" in notices[0]) == (case == "delayed")
+
     asyncio.run(run())
     attempt = db.get(QuizAutoAttempt, key)
     if case in ("stale", "submitted", "started", "timed", "conflict"):
         assert not attempt and all(method == "GET" for method, _ in calls)
     else:
-        assert attempt.status == {"ok": "submitted", "unknown": "unknown"}.get(case, "stopped")
-    assert sum(path.endswith("/submit") for _, path in calls) == int(case in ("ok", "unknown"))
+        assert attempt.status == {"ok": "submitted", "delayed": "submitted", "unknown": "unknown"}.get(case, "stopped")
+    assert sum(path.endswith("/submit") for _, path in calls) == int(case in ("ok", "delayed", "unknown"))
+
+
+def test_signed_images():
+    src = 'https://inst-fs-sin-prod.inscloudgate.net/files/abc/image-7.png?token='
+    def item(url):
+        return {"position": 1, "item": {"id": "3", "interaction_type": {"slug": "true-false"},
+                                       "item_body": f'<p><img src="{url}"></p>'}}
+
+    def answer(url, response=False):
+        row = item(url)
+        return {"identity": auto.identity(row["item"], row), "response": response}
+
+    data = {"all_correct_detected": True, "conflicts": 0, "answers": [answer(src+"a"), answer(src+"b")]}
+    answers = auto.verified(data)
+    assert len(answers) == 1
+    assert auto.match(auto.stable_items([item(src+"c")]), 1, answers)[0]["userResponse"]["value"] is False
+    assert auto.stable_items([item(src+"d")]) == auto.stable_items([item(src+"e")])
+    for other in [src.replace("abc", "def"), src.replace("image-7", "image-8"),
+                  src.replace("inscloudgate", "another"), src+"b&version=1"]:
+        with pytest.raises(ValueError):
+            auto.match(auto.stable_items([item(other+"x")]), 1, answers)
+    data["answers"].append(answer(src+"c", True))
+    assert auto.verified(data) == []
