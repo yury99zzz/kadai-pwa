@@ -129,7 +129,7 @@ export default function NoticesPage({ me }: { me: Me }) {
                       )}
                     </span>
                     <small>
-                      {m.sender} ・ {dateText(m.received_at)}
+                      {m.sender}
                     </small>
                     {me.is_admin && (
                       <small>

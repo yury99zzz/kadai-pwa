@@ -138,7 +138,14 @@ export default function CalendarPage() {
 
   return (
     <>
-      <PageHeader title="カレンダー" />
+      <PageHeader
+        title="カレンダー"
+        action={
+          <button className="icon-btn primary" aria-label="予定を追加" title="予定を追加" onClick={() => setEditing({ day: selected })}>
+            <Icon name="plus" size={20} />
+          </button>
+        }
+      />
 
       <div className="seg" role="tablist" aria-label="表示">
         {VIEWS.map(([v, label]) => (
@@ -240,9 +247,6 @@ export default function CalendarPage() {
         </>
       )}
 
-      <button className="fab primary" aria-label="予定を追加" onClick={() => setEditing({ day: selected })}>
-        <Icon name="plus" size={24} />
-      </button>
       {editing && (
         <Sheet label="予定の入力" onClose={() => setEditing(null)}>
           <EventForm
@@ -616,7 +620,7 @@ function Deadlines({ day, withDate }: { day: CalendarDay; withDate?: boolean }) 
             {a.title}
             <small>
               {shortName(a.course_name)}
-              {a.done && ' ・ 提出済み'}
+              {a.done && '（提出済み）'}
             </small>
           </span>
         </Link>
@@ -765,7 +769,7 @@ function WeekList({
     <section className="card cal-detail">
       <h2>この週の予定</h2>
       {items.length === 0 ? (
-        <p className="muted">予定はありません。右下の「＋」で足せます。</p>
+        <p className="muted">予定はありません。右上の「＋」で足せます。</p>
       ) : (
         <EventItems items={items} withDate onEdit={onEdit} onChanged={onChanged} />
       )}

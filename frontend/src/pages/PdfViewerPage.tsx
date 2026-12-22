@@ -160,7 +160,7 @@ function PdfViewer({ id, name, kind }: { id: string | undefined; name: string; k
         <span className="pdf-bar-gap" />
         {answerData && (
           <button type="button" className="small" aria-pressed={showAnswers} onClick={() => setShowAnswers((shown) => !shown)}>
-            {showAnswers ? '解答を隠す' : '解答'}
+            解答
           </button>
         )}
         <SlideToggleButton state={slides} update={updateSlides} />

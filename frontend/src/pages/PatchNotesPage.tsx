@@ -32,8 +32,10 @@ export default function PatchNotesPage() {
       {notes?.map((n, i) => (
         <details key={n.id} id={`patch-${n.id}`} className="card" open={n.id === target || (!target && i === 0)} data-testid="patch-note">
           <summary className="fold-title">
-            {n.title}
-            <small className="patch-date">{formatPatchDate(n.date)}</small>
+            <span>
+              {n.title}
+              <small className="patch-date">{formatPatchDate(n.date)}</small>
+            </span>
           </summary>
           <p className="patch-summary">{n.summary}</p>
           <ul className="patch-items">

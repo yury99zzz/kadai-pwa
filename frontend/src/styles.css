@@ -26,13 +26,16 @@
   --safe-bottom: env(safe-area-inset-bottom, 0px);
 
   /*
-   * デザインのルール（2026-12-11 そろえた）
+   * デザインのルール（2026-12-11 そろえた。2026-12-22 一覧・スイッチ・赤の使い方を足した）
    * - 色：--accent＝主ボタン・選択中・リンク・補講、--red＝締切が近い・休講・危険、--yellow＝教室変更・試験の目安（点線）
    * - 文字：画面の見出し 20 / 区切りの見出し 15 太字 / 本文 16 / 補足 13 灰色 / タグ 12 太字 / カレンダーのマスの中だけ 11
-   * - 余白は 4 の倍数（4/8/12/16/24）。カードの内側 16・カードの間 12・区切りの見出しの上 24
+   * - 余白は 4 の倍数（4/8/12/16/24。カレンダーのマスの中とタグだけ、詰めるために 3 や 6 を使う）。カードの内側 16・カードの間 12・区切りの見出しの上 24
    * - 角の丸み：カード 14 / ボタン・入力欄・中の枠 10 / マス・タグ 6
    * - 影はカードに付けない（線で区切る）。浮いている物だけ --shadow-float
-   * - アイコンは Icon.tsx（線 1.75）。大きさ 24 タブ / 20 メニューの行・入口 / 18 ボタン・カードの見出し / 16 行の中
+   * - アイコンは Icon.tsx（線 1.75）。押せる所と状態だけに付け、見出しの飾りには使わない。大きさ 24 タブ / 20 メニューの行・見出しの横 / 18 ボタン / 16 行の中
+   * - 赤い文字は24時間以内の締切、黄は3日以内。背景は塗らない
+   * - 並ぶものは .card.list（1枚のカードの中を線で区切る）。1件ごとにカードにしない
+   * - 押すとすぐ変わる設定は SwitchRow（スイッチ）。あとで送る選択・同意はチェック欄
    * - ボタン：主（青で塗る・1画面に1つ）/ 副（白地に線）/ 危険（赤い線）/ 文字ボタン。高さ 44・小 36
    * - 切り替え（.tabs と .seg）は灰色の溝の中で選ばれた所だけ浮く形。青で塗るのは押すと何かが起きるボタンだけ
    * - 時刻のある一覧は、左に決まった幅の「時刻の柱」（.when）を置く
@@ -44,6 +47,9 @@
   --on-red: #fff;
   --track: rgba(127, 127, 127, 0.13);
   --raised: #fff;
+  --backdrop: rgba(0, 0, 0, 0.45);
+  --hotspot: rgba(255, 255, 255, 0.55);
+  --green: #2e7d32;
   --shadow-float: 0 6px 20px rgba(0, 0, 0, 0.14), 0 1px 3px rgba(0, 0, 0, 0.08);
 }
 
@@ -75,6 +81,7 @@
     --line-strong: #46505b;
     --track: rgba(127, 127, 127, 0.16);
     --raised: #2c333a;
+    --green: #7bc67f;
     --shadow-float: 0 6px 24px rgba(0, 0, 0, 0.55), 0 1px 3px rgba(0, 0, 0, 0.4);
   }
 }
@@ -87,6 +94,7 @@ html,
 body {
   margin: 0;
   padding: 0;
+  overflow-x: clip;
 }
 
 body {
@@ -140,8 +148,8 @@ header.top .back {
   width: fit-content;
   max-width: 100%;
   /* 見た目の高さは27px、押せる範囲は44px */
-  margin: -8px 0 -8px -6px;
-  padding: 10px 6px;
+  margin: -8px 0 -8px -8px;
+  padding: 8px;
   min-height: 44px;
   border: 0;
   background: none;
@@ -164,7 +172,7 @@ header.top .back {
   display: flex;
   gap: 2px;
   margin: 4px 0 16px;
-  padding: 3px;
+  padding: 4px;
   border-radius: var(--radius);
   background: var(--track);
 }
@@ -259,7 +267,7 @@ a.card {
 }
 
 .pdf-answers h3 {
-  margin: 12px 0 3px;
+  margin: 12px 0 4px;
   font-size: 14px;
 }
 
@@ -274,7 +282,7 @@ a.card {
 }
 
 .pdf-answers p {
-  margin: 6px 0 0;
+  margin: 8px 0 0;
 }
 
 .title {
@@ -303,7 +311,7 @@ a.card {
 .row {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   padding: 12px 0;
   border-bottom: 1px solid var(--line);
 }
@@ -340,11 +348,12 @@ button,
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 8px;
   font-family: inherit;
   font-size: 15px;
   line-height: 1.5;
-  padding: 10px 16px;
+  min-height: 44px;
+  padding: 8px 16px;
   border-radius: var(--radius);
   border: 1px solid var(--line-strong);
   background: var(--card);
@@ -370,7 +379,8 @@ button.danger,
 
 button.small,
 .btn.small {
-  padding: 6px 12px;
+  min-height: 36px;
+  padding: 4px 12px;
   font-size: 14px;
   /* 見た目は小さいまま、押せる範囲を上下に広げる（指で押す最小の44px） */
   position: relative;
@@ -438,12 +448,12 @@ input[type='date'],
 select {
   font-family: inherit;
   font-size: 16px;
-  padding: 11px 12px;
-  min-height: 44px;
+  padding: 8px 12px;
+  min-height: 48px;
   width: 100%;
   border: 1px solid var(--field-border);
-  border-radius: 10px;
-  background: var(--surface-2);
+  border-radius: var(--radius);
+  background: var(--card);
   color: var(--text);
 }
 
@@ -585,7 +595,7 @@ label.field span {
   background: var(--red-bg);
   border: 1px solid var(--red);
   border-radius: var(--radius);
-  padding: 10px 12px 10px 38px;
+  padding: 8px 12px 8px 40px;
   margin: 12px 0;
   font-size: 14px;
 }
@@ -608,7 +618,7 @@ label.field span {
   background: var(--card);
   border: 1px solid var(--line);
   border-radius: var(--radius);
-  padding: 10px 12px;
+  padding: 12px;
   margin: 12px 0;
   font-size: 14px;
 }
@@ -933,7 +943,7 @@ details.fold > summary {
   align-items: center;
   gap: 12px;
   min-height: 52px;
-  padding: 6px 0;
+  padding: 4px 0;
   color: var(--text);
   text-decoration: none;
 }
@@ -1137,7 +1147,7 @@ details.fold > summary {
 .filters {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 8px;
   margin-bottom: 12px;
 }
 .filters select,
@@ -1147,7 +1157,7 @@ details.fold > summary {
   flex: 1 1 120px;
   min-width: 0;
   max-width: 100%;
-  padding: 7px 10px;
+  padding: 8px 12px;
   border-radius: var(--radius);
 }
 .syllabus-list {
@@ -1201,7 +1211,7 @@ details.fold > summary {
 }
 .syllabus-link {
   display: inline-block;
-  padding: 10px 12px 10px 0;
+  padding: 12px 12px 12px 0;
   display: inline-flex;
   align-items: center;
   margin-top: 2px;
@@ -1237,8 +1247,8 @@ details.fold > summary {
   border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--card);
-  padding: 14px;
-  margin: 0 0 14px;
+  padding: 16px;
+  margin: 0 0 16px;
 }
 
 .quiz-q-head {
@@ -1295,8 +1305,8 @@ details.fold > summary {
   background: var(--surface-2);
   border-left: 3px solid var(--accent-line);
   border-radius: 6px;
-  padding: 10px 12px;
-  margin-bottom: 10px;
+  padding: 12px 12px;
+  margin-bottom: 12px;
 }
 
 .quiz-hint {
@@ -1315,8 +1325,8 @@ details.fold > summary {
 .quiz-choice {
   display: flex;
   align-items: flex-start;
-  gap: 10px;
-  padding: 11px 12px;
+  gap: 12px;
+  padding: 12px 12px;
   margin-bottom: 8px;
   border: 1px solid var(--field-border);
   border-radius: 10px;
@@ -1331,7 +1341,7 @@ details.fold > summary {
 
 .quiz-choice input {
   flex: 0 0 auto;
-  margin-top: 3px;
+  margin-top: 4px;
   width: 20px;
   height: 20px;
   accent-color: var(--accent);
@@ -1355,7 +1365,7 @@ select.quiz-blank,
   min-width: 9em;
   max-width: 100%;
   margin: 2px 4px;
-  padding: 5px 8px;
+  padding: 4px 8px;
   font-size: 16px;
   vertical-align: baseline;
 }
@@ -1368,10 +1378,10 @@ select.quiz-blank,
   width: 100%;
   font: inherit;
   font-size: 16px;
-  padding: 10px 12px;
+  padding: 12px 12px;
   border: 1px solid var(--field-border);
   border-radius: 10px;
-  background: var(--surface-2);
+  background: var(--card);
   color: var(--text);
   resize: vertical;
 }
@@ -1385,8 +1395,8 @@ select.quiz-blank,
 .quiz-ordering li {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 8px 10px;
+  gap: 12px;
+  padding: 8px 12px;
   margin-bottom: 8px;
   border: 1px solid var(--field-border);
   border-radius: 10px;
@@ -1407,13 +1417,13 @@ select.quiz-blank,
 .quiz-order-btns {
   margin-left: auto;
   display: flex;
-  gap: 6px;
+  gap: 8px;
 }
 
 .quiz-order-btns button {
   min-width: 44px;
   min-height: 40px;
-  padding: 0 10px;
+  padding: 0 12px;
 }
 
 .quiz-matching {
@@ -1459,7 +1469,7 @@ select.quiz-blank,
   margin: -9px 0 0 -9px;
   border-radius: 50%;
   border: 3px solid var(--red);
-  background: rgba(255, 255, 255, 0.55);
+  background: var(--hotspot);
   pointer-events: none;
 }
 
@@ -1830,7 +1840,7 @@ h2.section {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 6px;
+  gap: 4px 8px;
   font-size: 12px;
   margin: 8px 0 12px;
 }
@@ -1981,19 +1991,6 @@ h2.section {
   font-weight: 700;
 }
 /* 予定を足す丸いボタン。下のタブのすぐ上に浮かせる */
-.fab {
-  position: fixed;
-  right: max(16px, calc((100vw - 640px) / 2 + 16px));
-  bottom: calc(env(safe-area-inset-bottom) + 78px);
-  z-index: 5;
-  display: grid;
-  place-items: center;
-  width: 56px;
-  height: 56px;
-  padding: 0;
-  border-radius: 50%;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
-}
 /* 下から出る入力画面 */
 .sheet {
   position: fixed;
@@ -2011,10 +2008,10 @@ h2.section {
   color: var(--text);
 }
 .sheet::backdrop {
-  background: rgba(0, 0, 0, 0.45);
+  background: var(--backdrop);
 }
 body:has(dialog[open]) {
-  overflow: hidden;
+  overflow: clip;
 }
 .cal-closed {
   background: repeating-linear-gradient(135deg, var(--surface-2) 0 6px, transparent 6px 12px);
@@ -2201,12 +2198,12 @@ body:has(dialog[open]) {
 .pn-files li {
   display: flex;
   align-items: flex-start;
-  gap: 6px;
-  margin: 6px 0;
+  gap: 8px;
+  margin: 8px 0;
   overflow-wrap: anywhere;
 }
 .pn-files .icon {
-  margin-top: 3px;
+  margin-top: 4px;
   color: var(--muted);
 }
 .pn-vis {
@@ -2250,7 +2247,7 @@ body:has(dialog[open]) {
 .ev-item {
   border-bottom: 1px solid var(--line);
   border-left: 3px solid var(--accent);
-  padding-left: 10px;
+  padding-left: 12px;
 }
 .ev-item.members {
   border-left-color: var(--yellow);
@@ -2310,7 +2307,7 @@ body:has(dialog[open]) {
   margin: 0;
 }
 .ev-form .seg button {
-  padding: 7px 2px;
+  padding: 8px 2px;
   font-size: 13px;
 }
 .ev-field {
@@ -2327,7 +2324,7 @@ body:has(dialog[open]) {
 .ev-times input {
   font-family: inherit;
   font-size: 16px;
-  padding: 9px 11px;
+  padding: 8px 12px;
   width: 100%;
   border: 1px solid var(--field-border);
   border-radius: var(--radius);
@@ -2357,7 +2354,7 @@ body:has(dialog[open]) {
 }
 .ev-members {
   margin: 0;
-  padding: 6px 12px;
+  padding: 8px 12px;
   border: 1px solid var(--line);
   border-radius: var(--radius);
 }
@@ -2553,7 +2550,7 @@ span.file-thumb {
 }
 
 .answer-bar > .ok {
-  background: #2e7d32;
+  background: var(--green);
 }
 
 .answer-bar > .ng {
@@ -2593,7 +2590,7 @@ span.file-thumb {
   font-weight: 600;
 }
 .fold-title .badge {
-  margin-left: 6px;
+  margin-left: 8px;
 }
 .name-en {
   margin-top: 0;
@@ -2614,7 +2611,7 @@ span.file-thumb {
 
 /* パッチノート */
 .patch-date {
-  margin-left: 8px;
+  display: block;
   color: var(--muted);
   font-size: 13px;
   font-weight: 400;
@@ -2669,9 +2666,9 @@ header.top h1.one-line {
 .slide-body {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
   height: 100%;
-  padding: 8px 10px;
+  padding: 8px 12px;
   box-sizing: border-box;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -2807,6 +2804,26 @@ header.top h1.one-line {
 .pdf-bar-gap {
   flex: 1;
 }
+.pdf-bar button {
+  white-space: nowrap;
+}
+/* 出している間は、押した状態に見せる（もう一度押すと隠れる） */
+.pdf-bar button[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+@media (max-width: 380px) {
+  .pdf-bar {
+    gap: 4px;
+  }
+  .pdf-bar button.small {
+    padding-inline: 8px;
+  }
+  .page-jump .muted {
+    display: none;
+  }
+}
 .page-jump {
   display: flex;
   align-items: center;
@@ -2823,10 +2840,6 @@ header.top h1.one-line {
   text-align: center;
 }
 
-/* 丸いボタンが、最後の行に重ならないように */
-.app:has(.fab) {
-  padding-bottom: calc(152px + var(--safe-bottom));
-}
 /* マスの中では、印と教室を別の行にする（教室名が途中で切れない） */
 .class-room .class-badge {
   display: block;

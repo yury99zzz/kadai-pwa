@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { PDFDocumentProxy, RenderTask } from 'pdfjs-dist'
 
+import Icon from './Icon'
 import { openPdf } from './pdfLib'
 
 import { api, type Course, type Material } from './api'
@@ -44,7 +45,7 @@ export function SlideToggleButton({ state, update }: Props) {
       aria-pressed={state.open}
       onClick={() => update((s) => ({ ...s, open: !s.open }))}
     >
-      {state.open ? 'スライドを隠す' : '授業スライドを重ねる'}
+      授業スライド
     </button>
   )
 }
@@ -282,7 +283,9 @@ function SlideViewer({ deck, savedPage, onPage, onChange, onHide }: {
               ;(document.activeElement as HTMLElement | null)?.blur()
             }}
           >
-            <button type="button" onClick={() => go(page - 1)} disabled={page <= 1} aria-label="前のスライド">‹</button>
+            <button type="button" onClick={() => go(page - 1)} disabled={page <= 1} aria-label="前のスライド">
+              <Icon name="chevronLeft" size={20} />
+            </button>
             <input
               type="text"
               inputMode="numeric"
@@ -297,7 +300,9 @@ function SlideViewer({ deck, savedPage, onPage, onChange, onHide }: {
             />
             <span className="muted">/ {total} 枚</span>
             <button type="submit">移動</button>
-            <button type="button" onClick={() => go(page + 1)} disabled={page >= total} aria-label="次のスライド">›</button>
+            <button type="button" onClick={() => go(page + 1)} disabled={page >= total} aria-label="次のスライド">
+              <Icon name="chevronRight" size={20} />
+            </button>
           </form>
           <div
             className="slide-stage"
