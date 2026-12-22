@@ -23,7 +23,7 @@ Canvas LMS の課題を取得し、各メンバーに「自分が未提出の課
 - uvicorn は **ワーカー 1 つ**。APScheduler のジョブは `max_instances=1`, `coalesce=True`
 - 時刻は DB ではすべて UTC、画面と通知文では日本時間（Asia/Tokyo）
 - 通知判定は「1 回の判定で同じ人への通知は 1 つにまとめる」。現在時刻を引数で渡せるようにし、単体テストを書く
-- Canvas へのリクエストは同時に送らず 1 つずつ。制限・エラー時は間隔を 2 倍ずつ延長（運用者の取得は最大 10 分、メンバーの取得は人ごとに最大 2 時間）。錠はアプリ全体で 1 つ
+- Canvas への同時リクエストはアプリ全体で最大 4 本（`CANVAS_REQUEST_CONCURRENCY`。うち 1 本は優先操作用に空け、通常の取得は 3 本まで）。制限・エラー時は間隔を 2 倍ずつ延長（運用者の取得は最大 10 分、メンバーの取得は人ごとに最大 2 時間）。取得ジョブどうしは、アプリ全体で 1 つの錠で重ねない。詳細は `docs/spec.md`
 - 秘密情報（CANVAS_TOKEN, CANVAS_TOKEN_KEY, VAPID 鍵など）は `.env` のみ。`.env` は絶対にコミットしない。`.env.example` を最新に保つ
 - 他のメンバーの提出状況や名前は、本人以外の画面・通知に出さない。**ただし運用者（このアプリを管理する本人）は例外とし、運用目的で他メンバーの提出状況・名前・学籍番号などを確認できる**
 - 例外：小テストの「みんなの回答」（`QUIZ_ANSWER_SHARING_ENABLED`）に限り、連携済みメンバー同士で氏名（表示名）・得点・各設問の回答を見られる。通知には出さない。保存するのは提出済みの人の回答と得点だけで、トークンは含めない。詳細は `docs/spec.md`
@@ -35,6 +35,10 @@ Canvas LMS の課題を取得し、各メンバーに「自分が未提出の課
 - 教室は講義コード（Canvas の course_code の末尾）で引く。複数の教室が並ぶ行は「班などで分かれる候補」なので、決め打ちせず「A または B」と出す
 - UI の文言は日本語
 
+## バックアップ（デプロイのたびに必ず）
+- 本番の `docker compose up -d --build` の前に、VM で `sudo ./scripts/backup.sh --full` を動かし、GitHub の非公開リポジトリまで届いたことを確かめる（授業資料も含めて全部。5分ほど）。失敗したらデプロイしない。詳細は `docs/deploy.md`「9. バックアップ」
+- バックアップの置き場には暗号化したものだけを送る。合言葉（VM の `/root` と運用者の控え）と GitHub の鍵（VM の `/root` だけ）は、リポジトリや `.env` に書かない
+
 ## パッチノート（デプロイのたびに必ず）
 - デプロイの前に、`backend/app/patch_notes.json` の先頭へ最新の1件（利用者向けの言葉・日本語）を足す。`notify: true` は最新の1件だけ、古い件は `false`
 - パッチノートの通知は全員宛てで取り消せない。**ユーザーが明示的に指示するまで `PATCH_NOTIFY_ID` を設定しない**。先に `POST /api/patch-notes/test-push` で運用者だけに試し送りして内容を確認する。詳細は `docs/spec.md`「パッチノート」
@@ -42,6 +46,7 @@ Canvas LMS の課題を取得し、各メンバーに「自分が未提出の課
 ## 環境変数（.env）
 - `CANVAS_BASE_URL`, `CANVAS_TOKEN`
 - `SYNC_INTERVAL_SEC`（初期値 60）
+- `CANVAS_REQUEST_CONCURRENCY`（初期値 4。Canvas への同時通信の上限）, `QUIZ_MONITOR_CONCURRENCY`（初期値 3。小テスト監視で同時に見る人数）
 - `CANVAS_TOKEN_KEY`（メンバーのトークンを暗号化する Fernet 鍵。空なら連携機能は無効）, `MEMBER_SYNC_INTERVAL_SEC`（初期値 900）, `UNDATED_CHECK_ALL`（初期値 true）
 - `UNBLOCK_COURSE_IDS`（解答表示版を作るコースID、カンマ区切り。空なら無効）, `UNBLOCK_NAME_CONTAINS`（初期値 学生配布。ファイル名に含まれる資料だけ処理）
 - `MATERIAL_BACKUP_ENABLED`（初期値 true。全コースの授業資料をロック前にコピーするジョブの止め弁）, `MATERIAL_BACKUP_MAX_MB`（初期値 10240。保存の合計の上限）

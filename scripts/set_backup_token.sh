@@ -22,7 +22,7 @@ OLD=""
 [ -s "$FILE" ] && OLD="$(cat "$FILE")"
 printf '%s\n' "$TOKEN" > "$FILE"
 chmod 600 "$FILE"
-echo "確かめるため、全部を1回送ります（1〜2分）"
+echo "確かめるため、全部を1回送ります（5分ほど）"
 if "$DIR/backup.sh" --full; then
   echo "成功：これから毎日、自動で GitHub に送ります"
 else

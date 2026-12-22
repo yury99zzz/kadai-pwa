@@ -172,7 +172,8 @@ sudo sh -c 'umask 077; [ -s /root/.kadai-backup-pass ] || openssl rand -base64 3
   - 置き場所が公開になっていたら送らずに失敗する。送った後に中身を照合し、全部届いてから古いものを消す
   - 設定は VM の root だけが読める `/root/.kadai-github-repo`（owner/name）と `/root/.kadai-github-token`。
     トークンは GitHub の「Fine-grained personal access token」で、**このリポジトリの Contents: Read and write だけ**にする。
-    運用者が自分で作り、`scripts/set_backup_token.sh` で VM に置く。期限が切れると送れなくなる（`~/kadai-backup.log` に「失敗」と出る）
+    運用者が自分で作り、`scripts/set_backup_token.sh` で VM に置く。2026-12-22 に設定し、VM から全部送れることを確認した。
+    期限を付けた場合は、切れると送れなくなる。失敗は `~/kadai-backup.log` に出るだけで、通知はしない
 - 手元の PC に写す（予備。2026-12-22 から毎日 14:00）：`scripts/pull_backup.ps1` を Windows のタスク スケジューラで動かす。DB と `.env` だけを
   `%USERPROFILE%\kadai-backup` に写し、中身を照合して30日分を残す。結果は同じフォルダの `pull.log`
 - Object Storage に送る（任意）：`oci` CLI を設定してから `OCI_BUCKET` を渡す（cron の行にも同じように書く。
@@ -209,7 +210,7 @@ sudo chown -R 10001:10001 $M
 ```sh
 cd ~/kadai-pwa
 git pull
-sudo ./scripts/backup.sh --full   # 先に全部バックアップする（GitHub まで届いてから進む。1〜2分）
+sudo ./scripts/backup.sh --full   # 先に全部バックアップする（「バックアップ完了」が出てから進む。5分ほど。アプリは動いたまま）
 docker compose up -d --build
 ```
 
@@ -259,7 +260,9 @@ DuckDNS の名前（URL）は変わらないので、**メンバーの通知の�
    （`ip=` を空にしているので、実行した VM の IP に向く）
 7. **新しい VM で起動する**：`sudo docker compose up -d --build`。Caddy が新しく証明書を取る（DNS が向いてから数十秒）
 8. **確認**：`/healthz` が ok、管理画面に入れる（ログインが続いている）、テスト通知が届く、1分ごとの取得が動いている、Canvas 連携の人の取得が動いている
-9. **新しい VM の cron**：DuckDNS（5分おき）と毎日のバックアップ（`sudo` 付き）を登録する
+9. **新しい VM の cron とバックアップ**：DuckDNS（5分おき）と毎日のバックアップ（`sudo` 付き）を登録する。
+   合言葉 `/root/.kadai-backup-pass`（手元の控えと同じもの）と `/root/.kadai-github-repo` を root だけが読める形で置き、
+   `scripts/set_backup_token.sh` で GitHub の鍵を置き直す。授業資料は「9. バックアップ」の「復元」で戻す（手順4の写しには入らない）
 10. **手元の PC**：`git remote set-url oracle ubuntu@<新しいIP>:/home/ubuntu/kadai-pwa.git`（手順2でまだなら）
 11. **後片付け**：数日様子を見てから古い VM を終了（起動ボリュームも削除）。ARM の自動取得（`~/arm-retry`）を使った場合は、
     cron の行を消し、コンソールの「API キー」からその鍵を削除する

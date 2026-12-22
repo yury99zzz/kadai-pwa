@@ -620,7 +620,7 @@ kadai-pwa/
   - 解除・登録の削除で即座に消す
   - 提出用PDF（本人の答案）は、アプリから直接提出する時だけサーバーを中継する。保存・ログ出力はしない
   - **この暗号化で守れるのはDBファイルだけが漏れた場合**で、VMそのものを乗っ取られた場合は守れない。SSHできる運用者は技術的には復号できるので、画面の文言は「トークン自体は運用者にも表示しない」に留める
-  - バックアップでDBと`.env`を同じ場所に置くと暗号化の意味がなくなる。`scripts/backup.sh`は、合言葉（VM の`/root/.kadai-backup-pass`）があればDBも`.env`も暗号化したものだけを残す（2026-12-22 から）。ない時は平文で残し、注意をログに出す。暗号化したものは毎日手元のPCにも写す（`scripts/pull_backup.ps1`）。Object Storageへは平文の`.env`を送らない
+  - バックアップでDBと`.env`を同じ場所に置くと暗号化の意味がなくなる。`scripts/backup.sh`は、合言葉（VM の`/root/.kadai-backup-pass`）があればDBも`.env`も暗号化したものだけを残す（2026-12-22 から）。ない時は平文で残し、注意をログに出す。暗号化したものは非公開のGitHubリポジトリにも送り（下の「バックアップ」）、予備として手元のPCにも毎日写す（`scripts/pull_backup.ps1`）。Object Storageへは平文の`.env`を送らない
 
 **サーバーの守り（2026-12-22）**
 
@@ -652,7 +652,7 @@ Oracle Cloudの設定：
 
 デプロイ：
 
-- VM上でGitリポジトリをpullし、`docker compose up -d --build`で更新する（scpでファイルを送らない）
+- VM上でGitリポジトリをpullし、`sudo ./scripts/backup.sh --full`で全部バックアップしてから、`docker compose up -d --build`で更新する（scpでファイルを送らない）
 - DBのマイグレーションはコンテナ起動時に`alembic upgrade head`を自動で実行する
 - 自動テスト：GitHubへのpush・PRのたびに`.github/workflows/test.yml`がサーバーのテスト・画面の型とテスト・ビルドを別の環境（Linux）で行う（2026-12-22追加）。iPhoneアプリは`ios-build.yml`
 - `bark`のイメージは版を固定する（`latest`にしない）。上げる時は手で書き替えて確かめる
@@ -681,7 +681,7 @@ Oracle Cloudの設定：
 | 5 | Oracleに仮デプロイ：VM作成、IP予約、ポート開放、Caddy、DuckDNS | **完了（2026-09-28）**：https://kadai-nu.duckdns.org で公開。Let's Encrypt の証明書も自動取得 |
 | 6 | PWA化とプッシュ通知：manifest、Service Worker、VAPID、テスト通知 | **完了（2026-09-28）**：ホーム画面に追加したiPhoneにテスト通知と実際のリマインドが届いた |
 | 7 | 通知の判定ジョブ：段階の選択、まとめ送信、深夜の保留、無効な通知先の削除 | **完了（2026-09-28）**：単体テスト37件で全ルールを確認（指定の3ケースを含む） |
-| 8 | 監視とバックアップ：UptimeRobot、運用者への警告、DBのObject Storageへのコピー | **ほぼ完了（2026-09-28）**：UptimeRobot で /healthz を5分ごと監視、毎日4:30にDBと.envをバックアップ（7日分）。Object Storage への転送は未 |
+| 8 | 監視とバックアップ：UptimeRobot、運用者への警告、DBのObject Storageへのコピー | **ほぼ完了（2026-09-28）**：UptimeRobot で /healthz を5分ごと監視、毎日4:30（UTC）にDBと.envをバックアップ（7日分）。**VMの外への保存も完了（2026-12-22）**：Object Storageの代わりに、非公開のGitHubリポジトリへ暗号化して送る（授業資料も含む） |
 提出用PDFの作成は次の順で作った。
 
 | # | やること | 完了条件 |
