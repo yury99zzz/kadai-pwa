@@ -3,8 +3,9 @@ import { Link } from 'react-router-dom'
 
 import { api, type Course, type LatestMaterial, type Material, type Materials, type Textbook, type UnblockedMaterial } from './../api'
 import { formatFull } from './../time'
+import ClassroomLines, { slotOrder } from '../ClassroomLines'
 import Icon from '../Icon'
-import { CardTitle, Empty, LoadError, Loading, PageHeader } from '../ui'
+import { Empty, LoadError, Loading, PageHeader } from '../ui'
 
 const biologyTitle = 'やさしい基礎生物学'
 const biologyLessonName = /^やさしい基礎生物学 第\d+回（\d+月\d+日）$/
@@ -32,14 +33,14 @@ export default function MaterialsPage() {
   }, [])
   useEffect(load, [load])
 
-  const now = courses?.filter((c) => !c.is_past) ?? []
+  // 今のQの授業を、週のはじめの時限から並べる
+  const now = (courses?.filter((c) => !c.is_past) ?? []).sort((a, b) => slotOrder(a.timetable) - slotOrder(b.timetable))
   const past = courses?.filter((c) => c.is_past) ?? []
 
   return (
     <>
       {/* 下のタブ「授業」の最初の画面。今の授業の資料を先に出し、たまに使うシラバスと受講するコースは下に */}
       <PageHeader title="授業" />
-      <h2 className="section">授業資料</h2>
       {error ? (
         <LoadError message={error} onRetry={load} />
       ) : courses === null ? (
@@ -50,9 +51,14 @@ export default function MaterialsPage() {
         </Empty>
       ) : (
         <>
-          {now.map((c) => (
-            <CourseMaterials key={c.id} course={c} latest={latest[c.id]} />
-          ))}
+          <h2 className="section">今のQの授業</h2>
+          {now.length > 0 && (
+            <ul className="card list">
+              {now.map((c) => (
+                <CourseMaterials key={c.id} course={c} latest={latest[c.id]} />
+              ))}
+            </ul>
+          )}
           {now.length === 0 && <p className="muted">今のQの授業はありません。</p>}
         </>
       )}
@@ -60,9 +66,11 @@ export default function MaterialsPage() {
       {past.length > 0 && (
         <details className="fold">
           <summary>終わったQ・前年度の資料（{past.length}件）</summary>
-          {past.map((c) => (
-            <CourseMaterials key={c.id} course={c} latest={latest[c.id]} />
-          ))}
+          <ul className="card list">
+            {past.map((c) => (
+              <CourseMaterials key={c.id} course={c} latest={latest[c.id]} />
+            ))}
+          </ul>
         </details>
       )}
       <nav className="card menu" aria-label="授業の情報">
@@ -84,8 +92,7 @@ export default function MaterialsPage() {
         </Link>
       </nav>
       <p className="muted cal-foot">
-        資料は、共有メニューからファイルに保存したり、ほかのアプリに渡せます。学校のプリンターで印刷する時は、
-        学校のパソコンを使ってください（スマホからの印刷は、学校の印刷サーバーの設定で、今は通りません）。
+        学校のプリンターで印刷する時は、学校のパソコンを使ってください（スマホからは印刷できません）。
       </p>
     </>
   )
@@ -100,14 +107,16 @@ function Textbooks() {
   const biologyLessons = books.filter(({ name }) => biologyLessonName.test(name))
   const firstBiologyLesson = biologyLessons[0]
   return (
-    <div className="card">
-      <CardTitle icon="book">教科書</CardTitle>
-      {books.map((book) => {
-        if (book === firstBiologyLesson) return <BiologyLessons key={biologyTitle} lessons={biologyLessons} />
-        if (biologyLessonName.test(book.name)) return null
-        return <TextbookRow key={book.name} book={book} />
-      })}
-    </div>
+    <section>
+      <h2 className="section">教科書</h2>
+      <div className="card rows">
+        {books.map((book) => {
+          if (book === firstBiologyLesson) return <BiologyLessons key={biologyTitle} lessons={biologyLessons} />
+          if (biologyLessonName.test(book.name)) return null
+          return <TextbookRow key={book.name} book={book} />
+        })}
+      </div>
+    </section>
   )
 }
 
@@ -188,7 +197,7 @@ function CourseMaterials({ course, latest }: { course: Course; latest?: LatestMa
   }, [open, course.id, attempt])
 
   return (
-    <section className="card course-card">
+    <li className="course">
       <details
         open={open}
         onToggle={(e) => {
@@ -201,56 +210,60 @@ function CourseMaterials({ course, latest }: { course: Course; latest?: LatestMa
           }
         }}
       >
-        <summary className="fold-title">
-          {course.name}
+        <summary>
+          <span className="course-name">
+            {course.name}
+            <ClassroomLines slots={course.timetable} />
+          </span>
         </summary>
-        {error && <LoadError message={error} onRetry={() => setAttempt((n) => n + 1)} />}
-        {open && data === null && !error && <Loading />}
-        {data && data.unblocked.length > 0 && (
-          <div>
-            <p className="section-label">解答表示版（空欄の目隠しを外した資料）</p>
-            {data.unblocked.map((u) => (
-              <UnblockedRow key={u.id} file={u} />
-            ))}
-          </div>
-        )}
-        {data && data.backups.length > 0 && (
-          <details>
-            <summary className="section-label fold-sub">
-              バックアップ（先生がロックしても見られます・{data.backups.length}件）
-            </summary>
-            {data.backups.map((b) => (
-              <MaterialRow
-                key={b.id}
-                file={{ id: b.id, name: b.name, size: b.size, content_type: null, updated_at: b.backed_up_at, locked: false }}
-                fetcher={api.downloadBackup}
-                kind="backup"
-              />
-            ))}
-          </details>
-        )}
-        {data && !data.available && <p className="muted">{data.reason}</p>}
-        {data && data.available && data.groups.length === 0 && data.unblocked.length === 0 && (
-          <p className="muted">資料はありません。</p>
-        )}
-        {data?.available &&
-          data.groups.map((g) => (
-            <div key={g.name}>
-              <p className="section-label">{g.name}</p>
-              {g.files.map((f) => (
-                <MaterialRow key={`${g.name}-${f.id}`} file={f} />
+        <div className="course-body">
+          {error && <LoadError message={error} onRetry={() => setAttempt((n) => n + 1)} />}
+          {open && data === null && !error && <Loading />}
+          {data && data.unblocked.length > 0 && (
+            <div>
+              <p className="section-label">解答表示版（目隠しを外した資料）</p>
+              {data.unblocked.map((u) => (
+                <UnblockedRow key={u.id} file={u} />
               ))}
             </div>
-          ))}
+          )}
+          {data && data.backups.length > 0 && (
+            <details>
+              <summary className="section-label">
+                バックアップ（{data.backups.length}件。先生がロックしても見られます）
+              </summary>
+              {data.backups.map((b) => (
+                <MaterialRow
+                  key={b.id}
+                  file={{ id: b.id, name: b.name, size: b.size, content_type: null, updated_at: b.backed_up_at, locked: false }}
+                  fetcher={api.downloadBackup}
+                  kind="backup"
+                />
+              ))}
+            </details>
+          )}
+          {data && !data.available && <p className="muted">{data.reason}</p>}
+          {data && data.available && data.groups.length === 0 && data.unblocked.length === 0 && (
+            <p className="muted">資料はありません。</p>
+          )}
+          {data?.available &&
+            data.groups.map((g) => (
+              <div key={g.name}>
+                <p className="section-label">{g.name}</p>
+                {g.files.map((f) => (
+                  <MaterialRow key={`${g.name}-${f.id}`} file={f} />
+                ))}
+              </div>
+            ))}
+        </div>
       </details>
       {!open && latest && (
         <Link className="course-latest" to={`/materials/view/${latest.id}?k=backup&n=${encodeURIComponent(latest.name)}`}>
-          <span className="badge">最新</span>
-          <span className="one-line">{latest.name}</span>
+          <span className="one-line">最新の資料：{latest.name}</span>
           <Icon name="chevronRight" className="chev" />
         </Link>
       )}
-    </section>
+    </li>
   )
 }
 
@@ -265,7 +278,7 @@ function UnblockedRow({ file }: { file: UnblockedMaterial }) {
         <small className="file-meta">
           {' '}
           {sizeText(file.size)}
-          {`・${formatFull(file.updated_at)}`}
+          {` ${formatFull(file.updated_at)}`}
         </small>
       </span>
       <Link className="btn small" to={`/materials/view/${file.id}?n=${encodeURIComponent(file.name)}`}>
@@ -332,7 +345,7 @@ function MaterialRow({
         <small className="file-meta">
           {' '}
           {sizeText(file.size)}
-          {file.updated_at ? `・${formatFull(file.updated_at)}` : ''}
+          {file.updated_at ? ` ${formatFull(file.updated_at)}` : ''}
         </small>
       </span>
       {file.locked && !file.backup_id ? (
@@ -361,9 +374,17 @@ function MaterialRow({
               開く
             </Link>
           )}
-          <button className="small" disabled={busy} onClick={() => void fetchFile()}>
-            <Icon name="download" />
-            {busy ? '取り出し中…' : '取り出す'}
+          {/* PDF は「開く」が主なので、取り出す（共有・保存する）ほうはアイコンだけにして1行に収める */}
+          <button
+            className={isPdf ? 'small icon-only' : 'small'}
+            disabled={busy}
+            aria-label={`${file.name}を取り出す`}
+            title="取り出す（共有・保存）"
+            aria-busy={busy}
+            onClick={() => void fetchFile()}
+          >
+            <Icon name={busy ? 'refresh' : 'download'} />
+            {!isPdf && (busy ? '取り出し中…' : '取り出す')}
           </button>
         </>
       )}

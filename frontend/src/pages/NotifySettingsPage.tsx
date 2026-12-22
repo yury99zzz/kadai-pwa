@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { api, type Me } from './../api'
 import { currentPushState, disablePush, enablePush, type PushState } from './../push'
 import Icon from '../Icon'
-import { CardTitle, PageHeader } from '../ui'
+import { CardTitle, PageHeader, SwitchRow } from '../ui'
 import { useSaver } from './settingsShared'
 
 const HOURS = Array.from({ length: 24 }, (_, i) => i)
@@ -16,7 +16,7 @@ const TIMINGS = [
 
 const OTHERS = [
   ['notify_new', '新しい課題が出た時'],
-  ['notify_feedback', '採点・コメント・再提出の依頼（Canvasと連携している時）'],
+  ['notify_feedback', '採点・コメント・再提出の依頼'],
   ['notify_calendar', 'カレンダーの予定に入れられた時'],
   ['notify_patch', 'アプリの更新のお知らせ'],
 ] as const
@@ -47,16 +47,14 @@ export default function NotifySettingsPage({ me, onChange }: { me: Me; onChange:
 
   const switches = (rows: readonly (readonly [keyof Me, string])[]) =>
     rows.map(([key, label]) => (
-      <div className="row" key={key}>
-        <input
-          id={key}
-          type="checkbox"
-          checked={!!me[key]}
-          disabled={busy}
-          onChange={(e) => void patch({ [key]: e.target.checked } as Partial<Me>)}
-        />
-        <label htmlFor={key}>{label}</label>
-      </div>
+      <SwitchRow
+        key={key}
+        id={key}
+        label={label}
+        checked={!!me[key]}
+        disabled={busy}
+        onChange={(on) => void patch({ [key]: on } as Partial<Me>)}
+      />
     ))
 
   const hourSelect = (label: string, key: 'quiet_start' | 'quiet_end') => (
@@ -78,7 +76,7 @@ export default function NotifySettingsPage({ me, onChange }: { me: Me; onChange:
       {toast}
 
       <div className="card" id="this-device">
-        <CardTitle icon="device">この端末の通知</CardTitle>
+        <CardTitle>この端末の通知</CardTitle>
         {pushState === 'granted' && (
           <p>
             <span className="badge ok">オン</span>
@@ -102,44 +100,42 @@ export default function NotifySettingsPage({ me, onChange }: { me: Me; onChange:
           <p>通知が拒否されています。端末の設定（iPhone：設定 → 通知 → 課題）から許可してください。</p>
         )}
 
-        <div className="btn-row">
-          {pushState === 'granted' ? (
-            <>
-              <button
-                disabled={busy}
-                onClick={() => void run(async () => { await api.testPush() }, 'テスト通知を送りました。', 'テスト通知を送れませんでした')}
-              >
-                テスト通知を送る
-              </button>
-              <button disabled={busy} onClick={() => void togglePush(false)}>
-                この端末の通知を止める
-              </button>
-            </>
-          ) : (
-            pushState === 'default' && (
-              <button className="primary" disabled={busy} onClick={() => void togglePush(true)}>
-                <Icon name="bell" />
-                通知を許可する
-              </button>
-            )
-          )}
-        </div>
+        {pushState === 'granted' && (
+          <div className="btn-row">
+            <button
+              disabled={busy}
+              onClick={() => void run(async () => { await api.testPush() }, 'テスト通知を送りました。', 'テスト通知を送れませんでした')}
+            >
+              テスト通知を送る
+            </button>
+            <button disabled={busy} onClick={() => void togglePush(false)}>
+              この端末の通知を止める
+            </button>
+          </div>
+        )}
+        {pushState === 'default' && (
+          <button className="primary" disabled={busy} onClick={() => void togglePush(true)}>
+            <Icon name="bell" />
+            通知を許可する
+          </button>
+        )}
       </div>
 
       <div className="card">
-        <CardTitle icon="clock">締切の前</CardTitle>
-        {switches(TIMINGS)}
+        <CardTitle>締切の前</CardTitle>
+        <div className="switches">{switches(TIMINGS)}</div>
       </div>
 
       <div className="card">
-        <CardTitle icon="bell">そのほかのお知らせ</CardTitle>
-        {switches(OTHERS)}
+        <CardTitle>そのほかのお知らせ</CardTitle>
+        <div className="switches">{switches(OTHERS)}</div>
+        <p className="muted">採点などのお知らせは、Canvasと連携している時だけ届きます。</p>
       </div>
 
       <div className="card">
-        <CardTitle icon="mute">深夜は通知を止める</CardTitle>
+        <CardTitle>深夜は通知を止める</CardTitle>
         <p className="muted">
-          日本時間です。止めた分は終了時刻にまとめて届きます。締切が間に合わない通知だけはそのまま送ります。
+          止めた分は、終わりの時刻にまとめて届きます。待つと締切に間に合わない通知だけは、すぐ送ります。
         </p>
         <div className="field-pair">
           {hourSelect('開始', 'quiet_start')}

@@ -54,7 +54,7 @@ export default function AcademicDaysCard({ onError }: { onError: (m: string) => 
 
   return (
     <div className="card">
-      <CardTitle icon="calendar">授業がない日・祝日の授業・行事（カレンダーに出ます）</CardTitle>
+      <CardTitle>授業がない日・祝日の授業・行事（カレンダーに出ます）</CardTitle>
       <p className="muted">
         祝日は自動で「授業なし」になります。祝日でも授業がある日は「授業あり」で入れてください。別の曜日の授業をする日（振替）は、授業ありで曜日を選びます。
       </p>

@@ -61,7 +61,7 @@ export default function MemberResponsesPanel({ assignmentId, state }: { assignme
   if (error || detailError) return <div className="card"><p className="muted" style={{ margin: 0 }}>{error || detailError}</p></div>
   if (!summary || summary.respondents === 0) return null
   return <div className="card" data-testid="member-responses">
-    <CardTitle icon="users">みんなの回答</CardTitle>
+    <CardTitle>みんなの回答</CardTitle>
     <p className="muted" style={{ marginTop: 0 }}>{summary.respondents} 人の回答です（Canvasと連携しているメンバーのみ）。<strong>正解が確認できていない回答は、正解かどうか分かりません。</strong>参考として見てください。</p>
     {summary.questions.map((q, i) => <div key={`${q.id}-${q.label}`} style={{ marginBottom: 14 }}>
       <p style={{ margin: '0 0 4px', fontWeight: 600 }}>{i + 1}. {plainText(questionTitle(q, i))}</p>

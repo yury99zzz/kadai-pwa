@@ -213,19 +213,12 @@ header.top .back {
   margin-bottom: 0;
 }
 
-/* カードの見出し（アイコン＋名前） */
+/* カードの見出し */
 .card-title {
-  display: flex;
-  align-items: center;
-  gap: 8px;
   margin: 0 0 8px;
   font-size: 15px;
   font-weight: 700;
   line-height: 1.4;
-}
-
-.card-title .icon {
-  color: var(--accent);
 }
 
 a.card {
@@ -324,9 +317,8 @@ a.card {
 }
 
 .textbook-group > summary {
-  padding: 12px 0;
+  min-height: 52px;
   font-weight: 600;
-  cursor: pointer;
 }
 
 .textbook-group > .row {
@@ -394,6 +386,18 @@ button.small::after,
 button > .icon,
 .btn > .icon {
   flex: none;
+}
+
+/* 行の中の、アイコンだけの小さいボタン */
+button.icon-only {
+  flex: none;
+  width: 44px;
+  min-height: 36px;
+  padding: 0;
+}
+
+button[aria-busy='true'] > .icon {
+  animation: spin 0.9s linear infinite;
 }
 
 button:disabled,
@@ -471,9 +475,90 @@ label.field,
 }
 
 input[type='checkbox'] {
+  flex: none;
   width: 22px;
   height: 22px;
   accent-color: var(--accent);
+}
+
+/* スイッチ：押すとすぐ変わる設定。「あとで送信する」選択や同意はチェック欄のまま */
+input[type='checkbox'].switch {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 48px;
+  height: 28px;
+  margin: 0;
+  border-radius: 14px;
+  background: var(--field-border);
+  cursor: pointer;
+  transition: background-color 0.15s ease-out;
+}
+
+input[type='checkbox'].switch::before {
+  content: '';
+  display: block;
+  width: 24px;
+  height: 24px;
+  margin: 2px;
+  border-radius: 50%;
+  background: var(--paper);
+  transition: transform 0.15s ease-out;
+}
+
+input[type='checkbox'].switch:checked {
+  background: var(--accent);
+}
+
+input[type='checkbox'].switch:checked::before {
+  transform: translateX(20px);
+}
+
+input[type='checkbox'].switch:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  input[type='checkbox'].switch,
+  input[type='checkbox'].switch::before {
+    transition: none;
+  }
+}
+
+/* 続けて並べる時だけ、間に線を引く */
+.switches > .switch-row:not(:last-child) {
+  border-bottom: 1px solid var(--line);
+}
+
+.switch-row > label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 52px;
+  padding: 8px 0;
+  cursor: pointer;
+}
+
+.switch-row > label > span {
+  min-width: 0;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.switch-row small {
+  display: block;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.switch-row .syllabus-link {
+  margin-top: -12px;
+}
+
+.card.switches,
+.card.rows {
+  padding-block: 4px;
 }
 
 label.field {
@@ -785,11 +870,47 @@ table.admin td {
   margin-bottom: 8px;
 }
 
-details.fold > summary {
+/* 折りたたみの見出し：ブラウザの三角の代わりに、右端の山形で開閉を示す */
+summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+  list-style: none;
   cursor: pointer;
+}
+
+summary::-webkit-details-marker {
+  display: none;
+}
+
+summary::after {
+  content: '';
+  flex: none;
+  width: 18px;
+  height: 18px;
+  background: var(--muted);
+  transition: transform 0.15s ease-out;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+}
+
+details[open] > summary::after {
+  transform: rotate(180deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  summary::after {
+    transition: none;
+  }
+}
+
+details.fold > summary {
   color: var(--muted);
   margin: 4px 0;
-  padding: 10px 0;
 }
 
 /* カードの中の小見出し（13px 灰色）。カードの外の区切りは h2.section */
@@ -916,8 +1037,14 @@ details.fold > summary {
 /* コースの教室（曜日時限と教室を、コース名の下に小さく出す） */
 .classroom {
   display: block;
+  color: var(--muted);
   font-size: 13px;
+  font-weight: 400;
   line-height: 1.5;
+}
+.classroom b {
+  color: var(--text);
+  font-weight: 600;
 }
 .classroom-line {
   display: block;
@@ -1563,7 +1690,8 @@ h2.section {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .spinning .icon {
+  .spinning .icon,
+  button[aria-busy='true'] > .icon {
     animation: none;
   }
 }
@@ -2452,6 +2580,7 @@ span.file-thumb {
   overflow-wrap: anywhere;
 }
 .file-meta {
+  display: block;
   color: var(--muted);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
@@ -2461,14 +2590,10 @@ span.file-thumb {
 }
 /* 折りたたみのカードの見出し（授業資料のコース） */
 .fold-title {
-  cursor: pointer;
   font-weight: 600;
 }
 .fold-title .badge {
   margin-left: 6px;
-}
-.fold-sub {
-  cursor: pointer;
 }
 .name-en {
   margin-top: 0;
@@ -2494,12 +2619,6 @@ span.file-thumb {
   font-size: 13px;
   font-weight: 400;
   font-variant-numeric: tabular-nums;
-}
-/* 折りたたみの見出しだけのカード（パッチノート・登録画面）も、行全体を押しやすくする */
-.card > details > summary,
-details.card > summary {
-  padding: 9px 0;
-  cursor: pointer;
 }
 
 .patch-summary {
@@ -2605,29 +2724,58 @@ header.top h1.one-line {
   font-weight: 700;
 }
 
-/* 授業タブ：コースのカード。閉じている時は、最新の資料を1件だけ下に出す */
-.course-card .fold-title {
-  cursor: pointer;
-  margin: -12px -16px;
+/* 授業タブ：コースの行。名前・時限・教室、閉じている時は最新の資料を1件だけ下に出す */
+.course {
+  border-bottom: 1px solid var(--line);
+}
+
+.course:last-child {
+  border-bottom: 0;
+}
+
+.course > details > summary {
   padding: 12px 16px;
+  border-radius: var(--radius-lg);
 }
-.course-card details[open] .fold-title {
-  margin-bottom: 0;
+
+.course > details > summary:focus-visible,
+.course-latest:focus-visible {
+  outline-offset: -2px;
 }
+
+.course-name {
+  min-width: 0;
+  font-weight: 600;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.course-body {
+  padding: 0 16px 12px;
+}
+
+.course-body > :first-child {
+  margin-top: 0;
+}
+
 .course-latest {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 12px;
   min-height: 44px;
-  margin: 12px 0 -12px;
-  border-top: 1px solid var(--line);
+  margin-top: -8px;
+  padding: 0 16px 4px;
   color: var(--accent);
-  font-size: 13px;
+  font-size: 14px;
   text-decoration: none;
 }
+
 .course-latest .one-line {
   flex: 1;
   min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* PDF の閲覧：見出しは1段、操作は下の帯（タブの代わり） */

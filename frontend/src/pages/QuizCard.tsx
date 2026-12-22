@@ -33,7 +33,7 @@ export default function QuizCard({ item }: { item: AssignmentDetail }) {
 
   return (
     <div className="card" id="quiz-card">
-      <CardTitle icon="tasks">小テスト（{kindLabel}）</CardTitle>
+      <CardTitle>小テスト（{kindLabel}）</CardTitle>
 
       {info === null && !loadFailed && <p className="muted">条件を確認中…</p>}
       {loadFailed && <p className="muted">条件を読み込めませんでした。受ける前に、Canvasの画面で回数と制限時間を確認してください。</p>}

@@ -62,7 +62,7 @@ export default function AccountSettingsPage({ me, onChange }: { me: Me; onChange
       {toast}
 
       <div className="card">
-        <CardTitle icon="user">表示名</CardTitle>
+        <CardTitle>表示名</CardTitle>
         <label className="field">
           <input type="text" aria-label="表示名" value={name} maxLength={32} onChange={(e) => setName(e.target.value)} />
         </label>
@@ -75,7 +75,7 @@ export default function AccountSettingsPage({ me, onChange }: { me: Me; onChange
       </div>
 
       <div className="card" id="devices">
-        <CardTitle icon="device">ログインしている端末</CardTitle>
+        <CardTitle>ログインしている端末</CardTitle>
         <p className="muted">失くした端末や使わなくなった端末は、ここからログアウトさせられます。</p>
         {loadError && <LoadError message={loadError} onRetry={() => void load()} />}
         {sessions?.map((s) => (
@@ -93,7 +93,7 @@ export default function AccountSettingsPage({ me, onChange }: { me: Me; onChange
       </div>
 
       <div className="card">
-        <CardTitle icon="plus">別の端末でも使う</CardTitle>
+        <CardTitle>別の端末でも使う</CardTitle>
         <button
           disabled={busy}
           onClick={() =>
@@ -111,7 +111,7 @@ export default function AccountSettingsPage({ me, onChange }: { me: Me; onChange
       </div>
 
       <div className="card">
-        <CardTitle icon="trash">登録の削除</CardTitle>
+        <CardTitle>登録の削除</CardTitle>
         <p className="muted">
           自分のデータ（表示名、選んだコース、提出済み・ミュート、小テストの回答、通知の送り先、Canvas連携のトークン）をすべて消します。
         </p>

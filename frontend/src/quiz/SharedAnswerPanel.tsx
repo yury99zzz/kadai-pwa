@@ -21,7 +21,7 @@ export function hasSharedAnswers(shared: SharedAnswers | null): shared is Shared
 export default function SharedAnswersPanel({ shared }: { shared: SharedAnswers | null }) {
   if (!hasSharedAnswers(shared)) return null
   return <div className="card" data-testid="shared-answers">
-    <CardTitle icon="check">共有された正答</CardTitle>
+    <CardTitle>共有された正答</CardTitle>
     {shared.all_correct_detected && <p>全問正解の結果が確認されています。</p>}
     {shared.conflicts > 0 && <p className="notice">採点結果が一致しない問題があるため、自動提出はできません。</p>}
     {displayAnswers(shared.answers).map((a, i) => <div key={i}>

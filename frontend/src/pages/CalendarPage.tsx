@@ -716,7 +716,7 @@ function NoticeList({ notices, onPick }: { notices: ClassNotice[]; onPick: (d: s
   const shown = all ? notices : notices.slice(0, 3)
   return (
     <section className="card cal-notices" aria-label="休講・補講・教室変更">
-      <CardTitle icon="portal">休講・補講・教室変更</CardTitle>
+      <CardTitle>休講・補講・教室変更</CardTitle>
       {shown.map((n) => (
         <button key={`${n.id}-${n.course_id}`} className={`cal-notice ${n.kind}`} onClick={() => n.date_from && onPick(n.date_from)}>
           <span className={`cal-tag ${n.kind === 'cancel' ? 'cancel' : n.kind === 'makeup' ? 'makeup' : 'change'}`}>{n.kind_label}</span>

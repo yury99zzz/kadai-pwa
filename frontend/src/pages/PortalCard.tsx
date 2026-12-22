@@ -38,7 +38,7 @@ export default function PortalCard({ onError }: { onError: (m: string) => void }
   return (
     <>
       <div className="card">
-        <CardTitle icon="portal">大学ポータル（休講・補講・教室変更、お知らせ）</CardTitle>
+        <CardTitle>大学ポータル（休講・補講・教室変更、お知らせ）</CardTitle>
         {!st.enabled ? (
           <p className="muted">
             無効です。サーバーの .env に PORTAL_USER_ID と PORTAL_PASSWORD を書くと、毎日 {st.sync_times.join('・')} に取り込みます。

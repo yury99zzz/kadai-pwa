@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, type CanvasLink } from './../api'
 import { formatFull } from './../time'
 import { expiryNote, lastExtendedText } from './../tokenExtend'
-import { CardTitle } from '../ui'
+import { CardTitle, SwitchRow } from '../ui'
 
 // 設定「Canvas連携」の本体。預かるのはアクセストークンだけで、画面にもAPIにも二度と出さない。
 export default function CanvasLinkCard() {
@@ -107,7 +107,7 @@ export default function CanvasLinkCard() {
 
   return (
     <div className="card" id="canvas-link">
-      <CardTitle icon="link">Canvasと連携（任意）</CardTitle>
+      <CardTitle>Canvasと連携（任意）</CardTitle>
 
       {error && <div className="error">{error}</div>}
       {notice && <div className="notice">{notice}</div>}
@@ -127,24 +127,20 @@ export default function CanvasLinkCard() {
               {note.text}
             </p>
           )}
-          <div className="row" style={{ marginTop: 0 }}>
-            <input
-              id="auto-extend"
-              type="checkbox"
-              checked={link.auto_extend}
-              disabled={busy}
-              onChange={(e) => void toggleAutoExtend(e.target.checked)}
-            />
-            <label htmlFor="auto-extend">期限を自動で延ばす</label>
-          </div>
-          <p className="muted" style={{ marginTop: 0 }}>
-            期限が近づくと、このアプリがトークンの期限を自動で延ばします（学校が決めた30日の上限の範囲内）。
-            トークンの文字列は変わりません。{lastExtended && <span data-testid="last-extended"> {lastExtended}</span>}
-          </p>
-          <p className="muted">
-            Canvasで提出した課題は自動で「提出済み」になり、リマインドが止まります。
-            あなたが受講していて運用者が受講していないコースも、1分ごとに取得されます。
-          </p>
+          <SwitchRow
+            id="auto-extend"
+            label="期限を自動で延ばす"
+            note="期限が近づくと、最長30日先まで延ばします。"
+            checked={link.auto_extend}
+            disabled={busy}
+            onChange={(on) => void toggleAutoExtend(on)}
+          />
+          {lastExtended && (
+            <p className="muted" data-testid="last-extended">
+              {lastExtended}
+            </p>
+          )}
+          <p className="muted">Canvasで提出した課題は、自動で「提出済み」になり、締切のお知らせが止まります。</p>
           <div className="btn-row" style={{ marginBottom: 0 }}>
             <button className="danger" disabled={busy} onClick={() => void disconnect()}>
               連携を解除する
@@ -214,7 +210,7 @@ export default function CanvasLinkCard() {
             <li>表示されたトークンをコピーして、このアプリに戻って下に貼り付ける</li>
           </ol>
           <details style={{ margin: '4px 0 12px' }}>
-            <summary style={{ cursor: 'pointer' }}>ログインで「403」「app_not_configured_for_user」と出る時</summary>
+            <summary>ログインで「403」「app_not_configured_for_user」と出る時</summary>
             <p className="muted" style={{ marginTop: 6 }}>
               大学のものではないGoogleアカウント（個人のGmailなど）でログインしようとしているのが原因です。
               CanvasのログインはGoogleを通る作りで、大学のGoogleアカウント（学校のメールアドレス）でないと通れません。

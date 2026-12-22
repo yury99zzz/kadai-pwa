@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 
-import { api, type Course, type CourseSlot } from './../api'
-import { Empty, LoadError, Loading, PageHeader } from '../ui'
+import { api, type Course } from './../api'
+import ClassroomLines from '../ClassroomLines'
+import { Empty, LoadError, Loading, PageHeader, SwitchRow } from '../ui'
 
 export default function CoursesPage() {
   const [courses, setCourses] = useState<Course[] | null>(null)
@@ -65,7 +66,7 @@ export default function CoursesPage() {
         }
       />
       <p className="muted">
-        チェックしたコースの課題だけが一覧と通知に出ます（押すとすぐ保存されます）。Qが変わると、新しいQのコースに自動でチェックが入ります（外したものはそのまま）。
+        オンのコースの課題だけが、一覧と通知に出ます。Qが変わると、新しいQのコースは自動でオンになります。
       </p>
       {state === 'failed' && <LoadError message="保存できませんでした。" retryLabel="もう一度保存する" onRetry={() => void flush()} />}
 
@@ -102,56 +103,26 @@ function CourseGroup({
 }) {
   if (courses.length === 0) return null
   return (
-    <>
-      <div className="card">
-        {label && <p className="section-label">{label}</p>}
+    <section>
+      {label && <h2 className="section">{label}</h2>}
+      <div className="card switches">
         {courses.map((c) => (
-          <div className="row" key={c.id}>
-            <input
-              id={`course-${c.id}`}
-              type="checkbox"
-              checked={c.selected}
-              onChange={() => onToggle(c.id)}
-            />
-            <label htmlFor={`course-${c.id}`}>
-              {c.name}
-              {c.term_label && <span className="muted"> （{c.term_label}）</span>}
-              <ClassroomLines slots={c.timetable} />
-              {c.syllabus_code && c.syllabus_year && (
-                <Link className="syllabus-link" to={`/syllabus/${c.syllabus_year}/${c.syllabus_code}`}>
-                  シラバス
-                </Link>
-              )}
-            </label>
-          </div>
+          <SwitchRow
+            key={c.id}
+            id={`course-${c.id}`}
+            label={c.name}
+            note={c.timetable.length > 0 ? <ClassroomLines slots={c.timetable} /> : c.term_label}
+            checked={c.selected}
+            onChange={() => onToggle(c.id)}
+          >
+            {c.syllabus_code && c.syllabus_year && (
+              <Link className="syllabus-link" to={`/syllabus/${c.syllabus_year}/${c.syllabus_code}`}>
+                シラバス
+              </Link>
+            )}
+          </SwitchRow>
         ))}
       </div>
-    </>
-  )
-}
-
-/** 同じ教室のコマを「月3・月4・木3：39号館302」の形でまとめる。複数の候補・未定は注意書きをつける。 */
-export function groupSlots(slots: CourseSlot[]): { slots: string[]; rooms: string; certain: boolean }[] {
-  const groups = new Map<string, { slots: string[]; rooms: string; certain: boolean }>()
-  for (const s of slots) {
-    const key = `${s.rooms}|${s.certain}`
-    const g = groups.get(key) ?? { slots: [], rooms: s.rooms, certain: s.certain }
-    if (!g.slots.includes(s.slot)) g.slots.push(s.slot)
-    groups.set(key, g)
-  }
-  return [...groups.values()]
-}
-
-function ClassroomLines({ slots }: { slots: CourseSlot[] }) {
-  if (slots.length === 0) return null
-  return (
-    <span className="classroom muted">
-      {groupSlots(slots).map((g) => (
-        <span key={`${g.rooms}|${g.certain}`} className="classroom-line">
-          {g.slots.join('・')}：{g.rooms}
-          {!g.certain && g.rooms.includes('または') && '（班などで分かれます）'}
-        </span>
-      ))}
-    </span>
+    </section>
   )
 }

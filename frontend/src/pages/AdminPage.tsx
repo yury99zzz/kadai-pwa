@@ -399,7 +399,7 @@ export default function AdminPage() {
                   </div>
                 )}
                 <div className="card">
-                  <CardTitle icon="calendar">学部時間割（教室）</CardTitle>
+                  <CardTitle>学部時間割（教室）</CardTitle>
                   {!timetable.enabled ? (
                     <div className="row">
                       <span className="muted">取り込みは設定されていません（.env の GOOGLE_*）。</span>
@@ -460,7 +460,7 @@ export default function AdminPage() {
               )}
             {status.last_error && (
               <div className="card">
-                <CardTitle icon="alert">直近のエラー（{formatFull(status.last_error_at)}）</CardTitle>
+                <CardTitle>直近のエラー（{formatFull(status.last_error_at)}）</CardTitle>
                 <p className="wrap-any">{status.last_error}</p>
               </div>
             )}

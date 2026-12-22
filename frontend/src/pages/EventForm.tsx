@@ -122,7 +122,7 @@ export default function EventForm(props: {
         void save()
       }}
     >
-      <CardTitle icon={ev || pre ? 'edit' : 'plus'}>{ev ? '予定を変える' : pre ? '試験の日を直す' : '予定を追加'}</CardTitle>
+      <CardTitle>{ev ? '予定を変える' : pre ? '試験の日を直す' : '予定を追加'}</CardTitle>
       {pre && <p className="muted ev-hint">シラバスの目安：{pre.hint}。正しい日・時刻にして保存すると、目安の代わりにこの予定が出ます。</p>}
       {!ev && !pre && (
         <div className="seg" role="group" aria-label="予定の種類">

@@ -284,7 +284,7 @@ export default function SubmissionPdfCard({
 
   return (
     <div className="card" id="submission-pdf">
-      <CardTitle icon="materials">{direct ? '提出' : '提出用PDF'}</CardTitle>
+      <CardTitle>{direct ? '提出' : '提出用PDF'}</CardTitle>
       <p className="muted">写真は1枚ずつPDFにします。提出のボタンを押すまで送りません。</p>
 
       {error && <div className="error">{error}</div>}

@@ -1,9 +1,15 @@
 import { describe, expect, it } from 'vitest'
 
 import type { CourseSlot } from './api'
-import { groupSlots } from './pages/CoursesPage'
+import { groupSlots, slotOrder } from './ClassroomLines'
 
 const s = (slot: string, rooms: string, certain = true): CourseSlot => ({ slot, rooms, certain })
+
+it('週のはじめの授業から並べ、時限が分からないコースは最後にする', () => {
+  expect(slotOrder([s('金3', 'A'), s('火4', 'A'), s('火3', 'A')])).toBe(slotOrder([s('火3', 'A')]))
+  expect(slotOrder([s('月2', 'A')])).toBeLessThan(slotOrder([s('火1', 'A')]))
+  expect(slotOrder([s('日7', 'A')])).toBeLessThan(slotOrder([]))
+})
 
 describe('groupSlots', () => {
   it('同じ教室のコマをまとめる', () => {

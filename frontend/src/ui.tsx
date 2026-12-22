@@ -126,12 +126,50 @@ export function Sheet({ label, onClose, children }: { label: string; onClose: ()
   )
 }
 
-/** カードの見出し（アイコン＋名前） */
-export function CardTitle({ icon, children }: { icon: IconName; children: ReactNode }) {
+/** カードの見出し */
+export function CardTitle({ children }: { children: ReactNode }) {
+  return <h2 className="card-title">{children}</h2>
+}
+
+/**
+ * 押すとすぐ変わる設定の1行。左に名前（と補足）、右にスイッチ。行のどこを押しても切り替わる。
+ * children は名前の下に出す、別に押せるもの（リンクなど）
+ */
+export function SwitchRow({
+  id,
+  label,
+  note,
+  checked,
+  disabled,
+  onChange,
+  children,
+}: {
+  id: string
+  label: ReactNode
+  note?: ReactNode
+  checked: boolean
+  disabled?: boolean
+  onChange: (on: boolean) => void
+  children?: ReactNode
+}) {
   return (
-    <h2 className="card-title">
-      <Icon name={icon} />
+    <div className="switch-row">
+      <label htmlFor={id}>
+        <span>
+          {label}
+          {note && <small>{note}</small>}
+        </span>
+        <input
+          id={id}
+          type="checkbox"
+          role="switch"
+          className="switch"
+          checked={checked}
+          disabled={disabled}
+          onChange={(e) => onChange(e.target.checked)}
+        />
+      </label>
       {children}
-    </h2>
+    </div>
   )
 }
