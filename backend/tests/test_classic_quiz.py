@@ -294,3 +294,64 @@ def test_explicit_subjective_types_are_excluded_without_submission_reads(types):
 def test_empty_correct_answer_does_not_imply_permanent_exclusion():
     result = classic.extract_result([Q], '<div class="question" id="question_7"></div>')
     assert result["status"] == "no_answers" and result["monitor_reason"] == "no_visible_answers"
+
+
+def _numeric(world, answer=None):
+    c, w, _ = world
+    w.rows = [{'id': 6, 'question_type': 'text_only_question', 'question_text': '説明'},
+              {**Q, 'question_type': 'numerical_question', 'answers': None, 'answer': answer},
+              {**Q, 'id': 9}]
+    w.detail['question_count'] = 2
+    fp = c.post('/api/assignments/quiz:5/classic-start').json()['fingerprint']
+
+    def send(value):
+        w.calls.clear()
+        r = c.post('/api/assignments/quiz:5/classic-submit', json={'submission_id': 8, 'attempt': 1, 'fingerprint': fp,
+            'answers': [{'id': 7, 'answer': value}, {'id': 9, 'answer': 11}]})
+        posts = [x for x in w.calls if x[0] == 'POST']
+        return r, posts
+    return send
+
+
+@pytest.mark.parametrize('value,sent', [('1,000', '1000'), (' 12 ', '12'), ('１２．５', '12.5'), ('−3', '-3'), ('1,234,567.5', '1234567.5')])
+def test_number_written_loosely_is_cleaned(world, value, sent):
+    r, posts = _numeric(world)(value)
+    assert r.status_code == 200
+    assert posts[0][2]['json']['quiz_questions'][0] == {'id': 7, 'answer': sent}
+
+
+def test_cleared_number_is_sent_as_unanswered(world):
+    r, posts = _numeric(world)('')
+    assert r.status_code == 200
+    assert [a['id'] for a in posts[0][2]['json']['quiz_questions']] == [9]
+
+
+@pytest.mark.parametrize('value', ['1/2', 'abc', '1,00', '1,5'])
+def test_bad_number_says_which_question_and_writes_nothing(world, value):
+    r, posts = _numeric(world)(value)
+    assert r.status_code == 400 and '問1に数値を入力してください' in r.json()['detail'] and '提出していません' in r.json()['detail']
+    assert not posts
+
+
+def test_clearing_a_number_saved_in_canvas_stops_instead_of_submitting_the_old_value(world):
+    r, posts = _numeric(world, answer=5.0)('')
+    assert r.status_code == 400 and '保存済み' in r.json()['detail'] and not posts
+
+
+def test_short_answer_from_canvas_has_the_same_shape_as_the_draft():
+    q = {**Q, 'question_type': 'short_answer_question', 'answers': None}
+    assert classic.response_value({**q, 'answer': 'x<y & z'}) == '<p>x&lt;y &amp; z</p>'
+    assert classic.response_value({**q, 'answer': ''}) == '' and classic.response_value({**q, 'answer': None}) is None
+    assert classic.validate_answers([q], [{'id': 7, 'answer': '<p>x&lt;y &amp; z</p>'}])[0]['answer'] == 'x<y & z'
+
+
+def test_start_and_submit_forget_the_remembered_attempts(world):
+    from app.api import quiz
+    c, _, user = world
+    key = (user.id, 'quiz:5')
+    quiz._info_cache[key] = (float('inf'), {})
+    fp = c.post('/api/assignments/quiz:5/classic-start').json()['fingerprint']
+    assert key not in quiz._info_cache
+    quiz._info_cache[key] = (float('inf'), {})
+    c.post('/api/assignments/quiz:5/classic-submit', json={'submission_id': 8, 'attempt': 1, 'fingerprint': fp, 'answers': [{'id': 7, 'answer': 11}]})
+    assert key not in quiz._info_cache

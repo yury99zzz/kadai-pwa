@@ -6,10 +6,10 @@ import { NqClient, type ItemResult, type ParticipantInfo, type QuizSessionJson }
 import ClassicQuizTakePage from './ClassicQuizTakePage'
 import { openCanvas } from '../canvasNavigation'
 import QuestionView from './../quiz/QuestionView'
-import { buildSubmitBody, makeEntry, unansweredNumbers } from './../quiz/response'
+import { buildSubmitBody, makeEntry, slugOf, unansweredNumbers } from './../quiz/response'
 import { resultDetail, summarizeCorrectAnswers } from './../quiz/resultDetail'
 import { clearDraft, draftConflicts, initialEntries, loadDraft, saveDraft, unsupportedItems } from './../quiz/takeSupport'
-import type { ResponseEntry, ResponseValue, SessionItem } from './../quiz/types'
+import { SLUG, type ResponseEntry, type ResponseValue, type SessionItem } from './../quiz/types'
 import { attemptsText, infoRows } from './../quizInfo'
 import { SharedAnswerLines } from './../quiz/SharedAnswerPanel'
 import SharedSection from './../quiz/SharedSection'
@@ -76,6 +76,8 @@ export default function QuizTakePage() {
   const [sharedChecking, setSharedChecking] = useState(false)
   const [preparedShared, setPreparedShared] = useState<string | null>(null)
   const actionBusy = useRef(false)
+  // 提出前の確認中。確認した回答と画面の回答がずれないように、入力を止める
+  const [checkingSubmit, setCheckingSubmit] = useState(false)
   const [restoreChoice, setRestoreChoice] = useState<{ items: SessionItem[]; resume: Map<number, unknown>; draft: Record<number, ResponseValue> } | null>(null)
 
   useEffect(() => {
@@ -212,7 +214,7 @@ export default function QuizTakePage() {
       }
       const [items, resume] = await Promise.all([
         c.sessionItems(tk.host, tk.token, tk.quizSessionId),
-        c.resumeData(tk.host, tk.token, tk.quizSessionId).catch(() => new Map<number, unknown>()),
+        c.savedAnswers(tk.host, tk.token, tk.quizSessionId),
       ])
       take.current = { host: tk.host, token: tk.token, qid: tk.quizSessionId }
       itemsRef.current = items
@@ -247,9 +249,10 @@ export default function QuizTakePage() {
     const tk = take.current
     if (!c || !tk || phase.t !== 'taking' || actionBusy.current) return
     actionBusy.current = true
+    setCheckingSubmit(true)
     try { await submitEntries(phase.items, Object.values(entries)) }
     catch (e) { setNotice(messageOf(e, '提出前の確認に失敗しました。回答は保持しています。')) }
-    finally { actionBusy.current = false }
+    finally { actionBusy.current = false; setCheckingSubmit(false) }
   }
 
   async function submitShared() {
@@ -500,6 +503,8 @@ export default function QuizTakePage() {
 
   if (phase.t === 'taking') {
     const items = phase.items
+    const locked = checkingSubmit || sharedChecking
+    const questionCount = items.filter((s) => slugOf(s.item) !== SLUG.noInteraction).length
     const list = Object.values(entries)
     const missing = unansweredNumbers(items, list)
     const unsupported = unsupportedItems(items)
@@ -513,13 +518,13 @@ export default function QuizTakePage() {
           <div className="card">
             <p>共有正答を全問題と照合し、入力済みの回答を置き換えます。一括入力だけでは提出しません。</p>
             <div className="btn-row">
-              <button className="primary" disabled={sharedChecking || !!restoreChoice} onClick={() => void fillShared()}>共有正答を一括入力する</button>
-              {!confirmShared && <button disabled={sharedChecking || !!restoreChoice} onClick={() => void previewShared()}>共有正答と全問題の対応を確認する</button>}
+              <button className="primary" disabled={locked || !!restoreChoice} onClick={() => void fillShared()}>共有正答を一括入力する</button>
+              {!confirmShared && <button disabled={locked || !!restoreChoice} onClick={() => void previewShared()}>共有正答と全問題の対応を確認する</button>}
             </div>
             {confirmShared && (
               <div role="alertdialog" aria-label="共有正答で提出の確認">
                 <p>全問題と共有正答の対応を確認しました。各問題の下に表示した回答で、入力済みの回答を置き換えて提出しますか？ 提出後は取り消せません。</p>
-                <button className="primary" onClick={() => void submitShared()}>はい、選択して提出する</button>
+                <button className="primary" disabled={locked} onClick={() => void submitShared()}>はい、選択して提出する</button>
                 <button onClick={() => { setConfirmShared(false); setPreparedShared(null) }}>いいえ</button>
               </div>
             )}
@@ -540,6 +545,7 @@ export default function QuizTakePage() {
             sessionItem={si}
             value={entries[si.position]?.userResponse.value}
             canvasBase={canvasBase}
+            readOnly={locked}
             onChange={(v) => onChange(si, v)}
             onOpenInCanvas={() => void openInCanvas()}
           />
@@ -549,25 +555,26 @@ export default function QuizTakePage() {
         ))}
         <div className="card" data-testid="quiz-summary">
           <p style={{ marginTop: 0 }}>
-            回答済み：{items.length - missing.length} / {items.length}
+            回答済み：{questionCount - missing.length} / {questionCount}
             {missing.length > 0 && <span className="muted">（未回答：問{missing.join('、')}）</span>}
           </p>
           <p className="muted" style={{ fontSize: 13 }}>
             答えはこの端末に自動で保存されます（閉じても、同じ端末で再開すれば戻ります）。提出するまでサーバーには送られません。
           </p>
           {!confirmSubmit ? (
-            <button className="primary" disabled={unsupported.length > 0 || body.session_item_responses.length === 0} onClick={() => setConfirmSubmit(true)}>
+            <button className="primary" disabled={locked || unsupported.length > 0 || body.session_item_responses.length === 0} onClick={() => setConfirmSubmit(true)}>
               提出する…
             </button>
           ) : (
             <div className="error" role="alertdialog" aria-label="提出の確認">
               <p style={{ margin: 0 }}>提出すると、答えは変えられません。提出しますか？</p>
+              {notice && <p style={{ margin: '6px 0 0' }}>{notice}</p>}
               {missing.length > 0 && <p style={{ margin: '6px 0 0' }}>未回答の問題があります：問{missing.join('、')}</p>}
               <div className="btn-row" style={{ marginBottom: 0 }}>
-                <button className="primary" onClick={() => void submit()}>
-                  提出する（取り消せません）
+                <button className="primary" disabled={locked} onClick={() => void submit()}>
+                  {checkingSubmit ? '確認しています…' : '提出する（取り消せません）'}
                 </button>
-                <button onClick={() => setConfirmSubmit(false)}>戻る</button>
+                <button disabled={locked} onClick={() => setConfirmSubmit(false)}>戻る</button>
               </div>
             </div>
           )}

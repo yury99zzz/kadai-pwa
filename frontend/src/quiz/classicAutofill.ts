@@ -1,7 +1,8 @@
 // Classic の「正解が確認できた回答」の一括入力（spec「クラシックの一括入力」）。純粋な関数。通信はしない。
 // 材料は「みんなの回答」と同じ種類のデータで、設問全体が正解と採点された回答だけをサーバーが返す。
 // 全問題について材料がそろい、選択肢・空欄が現在の問題と一意に対応した時だけ入力する（1問でも欠ければ何も入力しない）。
-import { blanksOf, choicesOf, makeEntry, slugOf } from './response'
+import { decodeEntities } from './html'
+import { blanksOf, choicesOf, htmlToText, makeEntry, slugOf, textToHtml } from './response'
 import { SLUG, type BlankValue, type Choice, type ResponseEntry, type ResponseValue, type SessionItem } from './types'
 
 export type VerifiedRow = { label: string; values: string[] }
@@ -14,19 +15,9 @@ const FILLABLE = new Set([
   'fill_in_multiple_blanks_question', 'multiple_dropdowns_question',
 ])
 
-const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' }
-
 /** サーバー（quiz_responses._text）と同じ作り方：タグを外し、文字参照を戻し、空白を1つにそろえる */
 export function plainText(html: string): string {
-  return html.replace(/<[^>]*>/g, '')
-    .replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e: string) => {
-      if (e[0] === '#') {
-        const code = e[1].toLowerCase() === 'x' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10)
-        return Number.isFinite(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : m
-      }
-      return ENTITIES[e.toLowerCase()] ?? m
-    })
-    .replace(/\s+/g, ' ').trim()
+  return decodeEntities(html.replace(/<[^>]*>/g, '')).replace(/\s+/g, ' ').trim()
 }
 
 export type AutofillResult =
@@ -50,7 +41,8 @@ function valueFor(si: SessionItem, q: VerifiedQuestion): ResponseValue | null {
     case 'true_false_question':
       return single === null ? null : uniqueChoice(choicesOf(data), single)
     case 'short_answer_question':
-      return single !== null && single.trim() !== '' ? single : null
+      // 入力欄の回答は HTML の段落で持つ（手で入力した時と同じ形）
+      return single !== null && single.trim() !== '' ? textToHtml(single) : null
     case 'numerical_question':
       return single !== null && NUMBER.test(single.trim()) ? single.trim() : null
     case 'fill_in_multiple_blanks_question':
@@ -113,6 +105,8 @@ export function describeEntries(items: SessionItem[], entries: ResponseEntry[]):
       }).join('、')
     } else if (slugOf(si.item) === SLUG.choice) {
       text = label(choicesOf(data), String(value))
+    } else if (slugOf(si.item) === SLUG.essay) {
+      text = htmlToText(String(value ?? ''))
     } else {
       text = String(value ?? '')
     }

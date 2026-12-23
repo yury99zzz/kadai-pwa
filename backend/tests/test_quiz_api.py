@@ -560,3 +560,20 @@ def test_別の利用者の提出物URLは課題共通URLで開く(client,db,wor
     assert world.return_to==[BASE+'/courses/1/assignments/10']
     detail=client.get('/api/assignments/assignment:10')
     assert detail.status_code==200 and detail.json()['html_url']==BASE+'/courses/1/assignments/10'
+
+
+def test_公開前の条件は短く覚え_公開後はすぐ受けられるようになる(client: TestClient, db: Session, world: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    uid = register(client)
+    setup(db, uid, aid="quiz:5", kind="classic")
+    clock = [1000.0]
+    monkeypatch.setattr(quiz.time, "monotonic", lambda: clock[0])
+    world.classic["locked_for_user"] = True
+    url = "/api/assignments/quiz:5/quiz-info"
+    assert client.get(url).json()["reason"] == "locked"
+    world.classic["locked_for_user"] = False
+    clock[0] += quiz.INFO_FAIL_TTL_SEC + 1
+    assert client.get(url).json()["reason"] is None
+    # 公開後の条件は、これまでどおり5分覚える
+    n = len(world.calls)
+    clock[0] += quiz.INFO_TTL_SEC - 1
+    assert client.get(url).status_code == 200 and len(world.calls) == n

@@ -1,6 +1,7 @@
 // 問題の種類ごとの回答の作り方・判定・送信本文（純粋な関数。通信はしない）。
 // 回答の形の根拠: docs/reference/new-quizzes-api/taking-flow.md §4（SDK の getDefaultUserResponse / hasResponse）。
 
+import { decodeEntities } from './html'
 import {
   SLUG,
   type Blank,
@@ -187,15 +188,27 @@ export function textToHtml(text: string): string {
     .join('')
 }
 
-/** HTML の回答を、入力欄に戻す文章にする（再開時） */
+const TAG = /<\/?[a-z][^>]*>/i
+const BLOCK = 'p|div|li|h[1-6]|tr|blockquote|pre'
+
+/** HTML の回答を、入力欄に戻す文章にする（再開時）。段落と <br> は改行にし、太字などの印は外して文字だけ残す */
 export function htmlToText(html: string): string {
-  return html
-    .replace(/<br\s*\/?>/gi, '')
-    .replace(/<\/p>\s*<p>/gi, '\n')
-    .replace(/<\/?p>/gi, '')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&amp;/g, '&')
+  if (!TAG.test(html)) return decodeEntities(html)
+  const lines = html
+    .replace(/>\s*\n\s*</g, '><')
+    .replace(/\s*\n\s*/g, ' ')
+    // 段落の最後の <br> は、画面では改行にならない（空の段落 <p><br></p> は1つの空行）
+    .replace(new RegExp(`<br\\s*/?>(?=</(?:${BLOCK})>)`, 'gi'), '')
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(new RegExp(`(?:</(?:${BLOCK})>)+`, 'gi'), '\n')
+    .replace(new RegExp(`([^\\n>])(?=<(?:${BLOCK})\\b[^>]*>)`, 'gi'), '$1\n')
+    .replace(/<\/?[a-z][^>]*>/gi, '')
+  return decodeEntities(lines.replace(/\n$/, ''))
+}
+
+/** 入力欄に出せない書式（太字・画像・リンクなど）が入っているか。書き直すと消えることを伝えるために使う */
+export function hasFormatting(html: string): boolean {
+  return TAG.test(html.replace(/<\/?(?:p|div|br)\b[^>]*>/gi, ''))
 }
 
 export function makeEntry(

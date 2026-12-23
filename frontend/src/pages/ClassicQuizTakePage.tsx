@@ -12,6 +12,7 @@ import { classicAnswer, type ClassicSession } from '../quiz/classic'
 import { clearDraft, draftConflicts, initialEntries, loadDraft, saveDraft, unsupportedItems } from '../quiz/takeSupport'
 import { makeEntry, unansweredNumbers } from '../quiz/response'
 import type { ResponseEntry, ResponseValue } from '../quiz/types'
+import { attemptsText } from '../quizInfo'
 import { PageHeader } from '../ui'
 
 export default function ClassicQuizTakePage({ item, info, responses }: { item: AssignmentDetail; info: QuizInfo; responses: { summary: ResponseSummary | null; error: string } }) {
@@ -24,6 +25,8 @@ export default function ClassicQuizTakePage({ item, info, responses }: { item: A
   const [busy, setBusy] = useState(false), [error, setError] = useState('')
   const [conflict, setConflict] = useState<{ draft: Record<number, ResponseValue>; resume: Map<number, unknown> } | null>(null)
   const [auto, setAuto] = useState<{ fingerprint: string; supporters: number; list: { number: number; text: string }[] } | null>(null)
+  // 提出すると残り回数が変わるので、取り直すまでは null（もう一度受験するボタンを出さない）
+  const [current, setCurrent] = useState<QuizInfo | null>(info)
   const action = useRef(false)
   const fingerprintOf = (list: ResponseEntry[]) => canonical(list.map(e => [e.position, e.itemId, e.userResponse.value]).sort((a, b) => Number(a[0]) - Number(b[0])))
   const base = new URL(item.html_url || 'https://nu.instructure.com').origin
@@ -58,13 +61,15 @@ export default function ClassicQuizTakePage({ item, info, responses }: { item: A
   async function start() {
     if(action.current || !understood) return
     action.current = true; setBusy(true); setError('')
-    try { accept(await api.classicStart(item.id)) } catch(e) { setError((e as Error).message) }
+    try { accept(await api.classicStart(item.id)); setUnderstood(false) } catch(e) { setError((e as Error).message) }
     finally { action.current = false; setBusy(false) }
   }
   async function send(session: ClassicSession, answers: Record<number, ResponseEntry>) {
     const result = await api.classicSubmit(item.id, { submission_id: session.submission!.id, attempt: session.submission!.attempt,
       fingerprint: session.fingerprint, answers: session.items.filter(i => answers[i.position]).map(i => ({ id: Number(i.item.id), answer: classicAnswer(i,answers[i.position].userResponse.value) })) })
-    clearDraft(localStorage,key(session)); setSession(result); setConfirm(false); setAuto(null)
+    clearDraft(localStorage,key(session)); setSession(result); setConfirm(false); setAuto(null); setUnderstood(false)
+    setCurrent(null)
+    api.quizInfo(item.id).then(setCurrent).catch(() => setCurrent({ ...info, attempts: null }))
   }
   async function submit() {
     if(!session?.submission || !confirm || action.current || conflict) return
@@ -99,17 +104,21 @@ export default function ClassicQuizTakePage({ item, info, responses }: { item: A
     } catch(e) { setError((e as Error).message + ' 入力はこの画面に保持しています。') }
     finally { action.current = false; setBusy(false) }
   }
+  // 提出した後は、残り回数があると確かめられた時だけ、もう一度受けられるようにする
+  const attempts = current?.attempts
+  const canRetake = !!attempts && (attempts.unlimited || (attempts.remaining ?? 0) > 0)
   const autoActive = !!auto && fingerprintOf(Object.values(entries)) === auto.fingerprint
   const back = () => location.state?.quizReturnTo === `/a/${encodeURIComponent(item.id)}` ? navigate(-1) : navigate(`/a/${encodeURIComponent(item.id)}`, { replace:true, state:{quizDirectReturn:true} })
   const missing = taking && session ? unansweredNumbers(session.items, Object.values(entries)) : []
   const sharedPanels = <SharedSection shared={shared} assignmentId={item.id} responses={responses} explicit={sharedFirst} />
   return <><PageHeader title={item.title} back={{ label: '戻る', onClick: back }} />
     {sharedFirst && sharedPanels}
-    {error && <p className="error" role="alert">{error}</p>}
+    {error && !taking && <p className="error" role="alert">{error}</p>}
     {!session && !error && <p>受験状態を確認しています…</p>}
     {completed && <div className="card" data-testid="classic-result"><p>提出済みです。採点結果の詳細はCanvasで確認してください。</p></div>}
-    {!taking && session && info.in_app && <div className="card">
-      <p>クラシッククイズをアプリで受けます。開始すると受験回数を1回使い、提出は取り消せません。</p>
+    {completed && info.in_app && current && !canRetake && <p className="muted">{attempts?.remaining === 0 ? '受験できる回数を使い切っています。' : '残りの受験回数を確認できません。もう一度受ける時は、Canvasで確認してください。'}</p>}
+    {!taking && session && info.in_app && (!completed || canRetake) && <div className="card">
+      <p>クラシッククイズをアプリで受けます。開始すると受験回数を1回使い、提出は取り消せません。{completed && attempts && `受験回数：${attemptsText(attempts)}`}</p>
       <label><input type="checkbox" checked={understood} onChange={e=>setUnderstood(e.target.checked)} />説明を理解して開始します</label>
       <button className="primary" disabled={!understood || busy} onClick={() => void start()}>{completed ? 'もう一度受験する' : '受験を開始する'}</button>
     </div>}
@@ -131,6 +140,8 @@ export default function ClassicQuizTakePage({ item, info, responses }: { item: A
           <button disabled={busy} onClick={()=>setAuto(null)}>いいえ（入力だけ残す）</button>
         </div>}
       </div>}
+      {/* 押したボタンの近くに出す（画面の上に出すと、長い小テストでは気づけない） */}
+      {error && <p className="error" role="alert">{error}</p>}
       <div className="card"><p>回答はこの端末に下書き保存されます。提出時にCanvasへ回答保存と提出を行います。</p>
       {unsupportedItems(session.items).length > 0 && <p className="error">未対応の問題形式があります。Canvasで続きを受けてください。</p>}
       {!confirm ? <button disabled={busy || !Object.keys(entries).length || unsupportedItems(session.items).length>0} onClick={()=>setConfirm(true)}>提出する…</button> : <div role="alertdialog" aria-label="提出の確認"><p>提出すると取り消せません。提出しますか？</p>

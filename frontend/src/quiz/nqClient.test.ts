@@ -142,6 +142,16 @@ describe('受験の通信', () => {
     expect(m.get(3)).toEqual([{ id: 'b', value: 'c', type: 'Text' }])
   })
 
+  it('保存済みの答えは1回だけ取り直し、読めなければ空で始めずに止める', async () => {
+    let n = 0
+    const retry = setup(() => (++n === 1 ? new Response(null, { status: 500 }) : json([{ position: 1, user_response: { value: 'a' } }])))
+    expect((await retry.client.savedAnswers(QAPI, 'T', '1')).get(1)).toBe('a')
+    const down = setup(() => new Response(null, { status: 500 }))
+    await expect(down.client.savedAnswers(QAPI, 'T', '1')).rejects.toThrow('保存済みの答えがあるか確認できない')
+    expect(down.calls).toHaveLength(2)
+    expect((await setup(() => json([])).client.savedAnswers(QAPI, 'T', '1')).size).toBe(0)
+  })
+
   it('提出は実測の本文で送る。422 だけでは提出済みと判断しない', async () => {
     const si: SessionItem = {
       position: 1,

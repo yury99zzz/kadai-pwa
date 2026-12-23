@@ -1,8 +1,10 @@
 """Classic Quizzes: own submission API and publicly rendered result extraction."""
 from __future__ import annotations
 
+import html as html_lib
 import re
 import hashlib
+import unicodedata
 from urllib.parse import urlsplit, urljoin
 from bs4 import BeautifulSoup
 
@@ -14,6 +16,21 @@ SUPPORTED = {"multiple_choice_question", "true_false_question", "multiple_answer
              "numerical_question", "short_answer_question", "essay_question",
              "fill_in_multiple_blanks_question", "multiple_dropdowns_question", "text_only_question"}
 COMPLETED = {"complete", "pending_review"}
+
+class InvalidAnswer(CanvasError):
+    """本人が入力を直せる誤り。文言は画面にそのまま出す。"""
+
+
+NUMBER = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?")
+GROUPED = re.compile(r"[+-]?[0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]*)?")
+
+
+def clean_number(value):
+    """全角・前後の空白・3桁区切りのカンマを直す。数値でなければ None。"""
+    text = unicodedata.normalize("NFKC", value).replace("\u2212", "-").strip()
+    if GROUPED.fullmatch(text): text = text.replace(",", "")
+    return text if NUMBER.fullmatch(text) else None
+
 
 async def quiz_id(client, course_id, assignment_id):
     prefix, _, number = assignment_id.partition(":")
@@ -102,6 +119,9 @@ def response_value(q):
         return [str(v) for v in value] if isinstance(value, list) else None
     if q.get("question_type") in ("fill_in_multiple_blanks_question", "multiple_dropdowns_question"):
         return [{"id": k, "value": str(v) if v is not None else None, "type": "Text"} for k,v in value.items()] if isinstance(value, dict) else None
+    if q.get("question_type") == "short_answer_question" and isinstance(value, str):
+        # Canvas はただの文字で持つ。画面と下書きは記述と同じ HTML の段落なので、そろえて返す
+        return f"<p>{html_lib.escape(value, quote=False)}</p>" if value.strip() else ""
     return str(value) if isinstance(value, (str, int, float)) else None
 
 def question_count(rows):
@@ -115,6 +135,10 @@ def validate_answers(rows, incoming):
     out = []
     if any(q.get("question_type") not in SUPPORTED or normalize(q, pos)["item"]["interaction_type"]["slug"] == "unsupported" for pos, q in enumerate(rows)):
         raise CanvasError("未対応の問題形式があります。Canvasで受けてください")
+    numbers, count = {}, 0
+    for q in rows:
+        count += q.get("question_type") != "text_only_question"
+        numbers[str(q["id"])] = count
     for a in incoming:
         q = by_id.get(str(a["id"]))
         if q is None: raise CanvasError("回答の問題が一致しません")
@@ -135,9 +159,18 @@ def validate_answers(rows, incoming):
                 value = {k: int(v) for k,v in value.items()}
             elif any(not isinstance(v, str) or len(v) > 16384 for v in value.values()): raise CanvasError("空欄の回答が不正です")
         elif kind == "numerical_question":
-            if not isinstance(value, str) or not re.fullmatch(r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?", value): raise CanvasError("数値を入力してください")
+            if not isinstance(value, str): raise CanvasError("数値の回答が不正です")
+            where = f"問{numbers[str(q['id'])]}"
+            if not value.strip():
+                # 空欄は未回答として送らない。保存済みの値があると、送らないだけでは消えないので止める
+                if q.get("answer") not in (None, ""):
+                    raise InvalidAnswer(f"{where}はCanvasに保存済みの回答があり、アプリでは空に戻せません。数値を入れるか、Canvasで続きを受けてください")
+                continue
+            value = clean_number(value)
+            if value is None: raise InvalidAnswer(f"{where}に数値を入力してください（例：12、-3.5）")
         elif kind in ("short_answer_question", "essay_question"):
-            if not isinstance(value, str) or len(value) > 16384: raise CanvasError("回答が長すぎるか不正です")
+            if not isinstance(value, str): raise CanvasError("回答が不正です")
+            if len(value) > 16384: raise InvalidAnswer(f"問{numbers[str(q['id'])]}の回答が長すぎます")
             if kind == "short_answer_question": value = BeautifulSoup(value, "html.parser").get_text()
         else: continue
         out.append({"id": int(q["id"]), "answer": value})

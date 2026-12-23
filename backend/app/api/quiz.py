@@ -207,6 +207,11 @@ def _remember(key: tuple[int, str], info: dict[str, Any], ttl: int) -> None:
     _info_cache[key] = (time.monotonic() + ttl, info)
 
 
+def forget_info(user_id: int, assignment_id: str) -> None:
+    """受験の開始・提出で残り回数が変わった時に、覚えていた条件を捨てる。"""
+    _info_cache.pop((user_id, assignment_id), None)
+
+
 @router.get("/{assignment_id}/quiz-info", response_model=QuizInfoOut)
 async def quiz_info(
     assignment_id: str,
@@ -264,7 +269,9 @@ async def quiz_info(
         _remember(key, info, INFO_FAIL_TTL_SEC)
         return _with_in_app(info, user)
 
-    _remember(key, info, INFO_TTL_SEC if info.get("available") else INFO_FAIL_TTL_SEC)
+    # 公開前（locked）は短く。長く覚えると、公開時刻を過ぎても「まだ受けられない」と出続ける
+    settled = info.get("available") and info.get("reason") != "locked"
+    _remember(key, info, INFO_TTL_SEC if settled else INFO_FAIL_TTL_SEC)
     return _with_in_app(info, user)
 
 

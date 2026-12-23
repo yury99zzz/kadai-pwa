@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from .deps import get_current_user
-from .quiz import _own_assignment, _no_token, in_app_allowed
+from .quiz import _own_assignment, _no_token, forget_info, in_app_allowed
 from .submit import _own_token, _client_factory
 from ..canvas import classic_quizzes as classic
 from ..canvas.client import CanvasError
@@ -64,6 +64,9 @@ async def connection(aid, request, response, db, user, *, writing=False):
             detail = await client.fetch_quiz_detail(a.course_id,qid)
             if writing and not classic.supported(detail): raise HTTPException(409,"この設定の小テストはCanvasで受けてください")
             yield client, a.course_id, qid, detail
+    except classic.InvalidAnswer as e:
+        # 入力の直し方が分かるように、理由をそのまま出す（Canvasへの書き込みはまだしていない）
+        raise HTTPException(400, f"{e}。提出していません。") from None
     except CanvasError:
         raise HTTPException(502,"Canvasの処理を確認できませんでした。回答を保持し、Canvasで受験・提出状況を確認してください") from None
 
@@ -82,6 +85,7 @@ async def start(aid: str, request: Request, response: Response, db: Session=Depe
         async with connection(aid,request,response,db,user,writing=True) as (client,cid,qid,detail):
             sub = await client.fetch_classic_quiz_submission(cid,qid)
             if not sub or sub.get("workflow_state") in classic.COMPLETED:
+                forget_info(user.id, aid)
                 result = (await client._request("POST",f"/api/v1/courses/{cid}/quizzes/{qid}/submissions",json={})).json()
                 sub = result["quiz_submissions"][0]
             if sub.get("workflow_state") != "untaken": raise HTTPException(409,"受験中の状態を確認できません。Canvasで確認してください")
@@ -101,6 +105,7 @@ async def submit(aid: str, body: Submit, request: Request, response: Response, d
                 raise HTTPException(409,"問題数または問題内容が変わりました。提出していません")
             answers = classic.validate_answers(rows,[a.model_dump() for a in body.answers])
             if not answers: raise HTTPException(400,"回答を入力してください")
+            forget_info(user.id, aid)
             credentials = {"attempt": sub["attempt"], "validation_token": sub["validation_token"]}
             await client._request("POST",f"/api/v1/quiz_submissions/{sub['id']}/questions",json={**credentials,"quiz_questions":answers})
             await client._request("POST",f"/api/v1/courses/{cid}/quizzes/{qid}/submissions/{sub['id']}/complete",json=credentials)

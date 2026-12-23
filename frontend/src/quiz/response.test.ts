@@ -10,6 +10,7 @@ import {
   defaultValue,
   hasResponse,
   hotspotPoints,
+  hasFormatting,
   htmlToText,
   makeEntry,
   moveOrdering,
@@ -174,6 +175,28 @@ describe('回答の更新', () => {
     expect(textToHtml('  ')).toBe('')
     expect(htmlToText('<p>一行目</p><p>二行目</p>')).toBe('一行目\n二行目')
     expect(htmlToText(textToHtml('a < b & c'))).toBe('a < b & c')
+  })
+
+  it('入力した文章は、空行・空白・記号を含めて元に戻る', () => {
+    for (const t of ['a', 'a\nb', 'a\n\nb', '\na', 'a\n', '  字下げ', '<b>そのまま</b> &amp; &nbsp;', 'x<y']) {
+      expect(htmlToText(textToHtml(t))).toBe(t)
+    }
+  })
+
+  it('Canvasで書いた答えの改行を残し、太字などの印や文字参照を文字として出さない', () => {
+    expect(htmlToText('<p>1行目<br>2行目</p>')).toBe('1行目\n2行目')
+    expect(htmlToText('<p>A&nbsp;と <strong>B</strong></p>')).toBe('A と B')
+    expect(htmlToText('<p style="x">C &quot;D&quot; &#39;E&#39;</p>\n<p>F</p>')).toBe('C "D" \'E\'\nF')
+    expect(htmlToText('<ul>\n<li>一</li>\n<li>二</li>\n</ul>')).toBe('一\n二')
+    expect(htmlToText('<div><p>a</p></div><p>b</p>')).toBe('a\nb')
+    expect(htmlToText('前<p>後</p>')).toBe('前\n後')
+    expect(htmlToText('a &lt; b')).toBe('a < b')
+  })
+
+  it('書き直すと消える書式があるかを見分ける', () => {
+    expect(hasFormatting('<p>a</p><p><br></p>')).toBe(false)
+    expect(hasFormatting('<p>a <strong>b</strong></p>')).toBe(true)
+    expect(hasFormatting('<p><img src="x"></p>')).toBe(true)
   })
 })
 

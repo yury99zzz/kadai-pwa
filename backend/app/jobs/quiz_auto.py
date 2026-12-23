@@ -22,6 +22,23 @@ from ..quiz_answers import identity, shared_catalog
 
 log = logging.getLogger(__name__)
 
+# 受験開始の途中（starting）でサーバーが止まった記録を、中断とみなすまでの時間。
+# 開始から送信直前までの待ちは最長でも約90秒と通信分なので、動いている処理とは重ならない
+ABANDONED_AFTER = timedelta(minutes=3)
+
+# 対象外の設定（時間制限など）・通信の失敗が続く小テストは、次に確かめるまでの間隔を2倍ずつ延ばす。
+# {(利用者, 課題): (次に確かめる時刻, 続いた回数)}。メモリだけなので、再起動すれば最初から数え直す
+RETRY_MAX = timedelta(minutes=30)
+_retry: dict[tuple[int, str], tuple[datetime, int]] = {}
+
+
+def retry_delay(count, now, due_at):
+    """1分から2倍ずつ、最大30分。締切が近い時は残り時間の半分までにして、直前の変更を見落とさない。"""
+    delay = min(timedelta(minutes=2 ** min(count, 10)), RETRY_MAX)
+    if due_at is not None:
+        delay = min(delay, (due_at - now) / 2)
+    return max(delay, timedelta(0))
+
 
 # Canvasが取得ごとに発行する画像の署名だけを比較から外す。
 # ホスト・パス・画像名・追加パラメーターが異なる場合は一致させない。
@@ -144,12 +161,13 @@ async def questions(http, base, headers):
 
 
 async def execute(factory, settings, key, http, client, initial):
+    """対象外と分かって何もしなかった時は False を返す（呼び出し側が次に確かめる間隔を延ばす）。"""
     uid, aid = key
     _, cid, answers = initial
     number = int(aid.removeprefix("assignment:"))
     sub = await client.fetch_my_submission(cid, number)
     if sub.get("workflow_state") != "unsubmitted" or sub.get("attempt") or sub.get("submitted_at") or sub.get("excused"):
-        return
+        return False
     launch = await nq.launch_new_quizzes(client, cid, number, http=http)
     url = launch["lti_origin"] + "/api/participant_sessions/" + quote(launch["participant_session_id"], safe="")
     auth = {"Authorization": "Bearer " + launch["access_token"], "X-Domain": launch["account_uuid"]}
@@ -163,12 +181,14 @@ async def execute(factory, settings, key, http, client, initial):
         return data["participant_session"]["status"] == "pending" and type(count) is int and count == 0
 
     if not pending(ps):
-        return
+        return False
     base, headers, qid = quiz_access(ps)
     session = await get(base, headers)
     info = nq.normalize_new(ps, session, launch.get("participant_params"))
     if (not nq.in_app_support(info)[0] or session["quiz"].get("has_time_limit") is not False
-            or info["attempts"]["remaining"] == 0 or not info["question_count"] or not active(info)):
+            or info["attempts"]["remaining"] == 0 or not info["question_count"]):
+        return False
+    if not active(info):
         return
     # 保存された過去の正答だけでは開始しない。今回読み直せた回答だけを使う。
     fresh = await run_quiz_results_job(factory, settings=settings, assignment_id=aid)
@@ -297,17 +317,47 @@ def record(factory, key, status):
         db.commit()
 
 
+def stop_abandoned(factory, *, now=None):
+    """受験開始の途中でサーバーが止まり、残ったままの記録を「停止」にして本人に知らせる。
+
+    提出の送信は verifying にしてから行うので、starting の間は提出していない。やり直しもしない。
+    """
+    now = now or datetime.now(timezone.utc)
+    with factory() as db:
+        keys = db.execute(select(QuizAutoAttempt.user_id, QuizAutoAttempt.assignment_id).where(
+            QuizAutoAttempt.status == "starting", QuizAutoAttempt.created_at <= now - ABANDONED_AFTER)).all()
+    for key in keys:
+        try:
+            log.warning("途中で止まった自動提出を停止にした user=%s assignment=%s", *key)
+            record(factory, tuple(key), "stopped")
+        except Exception as exc:
+            log.warning("途中で止まった自動提出の記録に失敗 user=%s assignment=%s error=%s", *key, type(exc).__name__)
+
+
 async def run_auto(factory, settings):
+    await asyncio.to_thread(stop_abandoned, factory)
     await reconcile(factory, settings)
     if not settings.quiz_sharing_enabled or not settings.quiz_in_app_enabled:
         return
     with factory() as db:
-        keys = [tuple(row) for row in db.execute(candidates())]
-    for key in keys:
+        due = {(uid, aid): at for uid, aid, at in db.execute(candidates().add_columns(Assignment.due_at))}
+    for key in [k for k in _retry if k not in due]:
+        del _retry[key]
+    for key in due:
+        until, count = _retry.get(key, (None, 0))
+        if until and datetime.now(timezone.utc) < until:
+            continue
+        result = None
         try:
             initial = context(factory, settings, key)
             if initial:
                 async with CanvasClient(settings.canvas_base_url_clean, initial[0]) as client, httpx.AsyncClient(timeout=nq.TIMEOUT) as http:
-                    await execute(factory, settings, key, http, client, initial)
+                    result = await execute(factory, settings, key, http, client, initial)
         except Exception as exc:
+            result = False
             log.warning("小テスト自動提出停止 user=%s assignment=%s error=%s", *key, type(exc).__name__)
+        if result is False:
+            now = datetime.now(timezone.utc)
+            _retry[key] = (now + retry_delay(count, now, due[key]), count + 1)
+        else:
+            _retry.pop(key, None)

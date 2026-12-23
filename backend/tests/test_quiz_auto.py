@@ -121,3 +121,75 @@ def test_signed_images():
             auto.match(auto.stable_items([item(other+"x")]), 1, answers)
     data["answers"].append(answer(src+"c", True))
     assert auto.verified(data) == []
+
+
+SETTINGS = SimpleNamespace(quiz_in_app_admin_only=False, quiz_sharing_enabled=True, quiz_in_app_enabled=True,
+                           canvas_base_url_clean="https://nu.instructure.com")
+
+
+def seed(db, now):
+    db.add_all([User(id=1, display_name="me", quiz_auto_submit=True), User(id=2, display_name="source", is_admin=True),
+                Course(id=7, name="course")])
+    db.commit()
+    db.add(UserCourse(user_id=1, course_id=7))
+    db.add(Assignment(id="assignment:8", course_id=7, title="test", type="assignment", quiz_kind="new",
+                      due_at=now + timedelta(days=5)))
+    db.commit()
+    row = {"position": 1, "item": {"id": "3", "interaction_type": {"slug": "true-false"}}}
+    db.add(QuizResultSnapshot(user_id=2, assignment_id="assignment:8", checked_at=now, all_correct=True, status="available",
+                              payload=json.dumps([{"identity": auto.identity(row["item"], row), "response": False, "lines": []}])))
+    db.commit()
+
+
+def test_restart_during_start_is_stopped_and_told_once(db, session_factory, monkeypatch):
+    now = datetime.now(timezone.utc)
+    seed(db, now)
+    key = (1, "assignment:8")
+    db.add(QuizAutoAttempt(user_id=1, assignment_id=key[1], status="starting", created_at=now))
+    db.commit()
+    notices = []
+    monkeypatch.setattr(auto, "send_to_user", lambda *a, **kw: notices.append(kw["title"]))
+    auto.stop_abandoned(session_factory, now=now + timedelta(minutes=2))  # まだ動いているかもしれない
+    db.expire_all()
+    assert db.get(QuizAutoAttempt, key).status == "starting" and not notices
+    for _ in range(2):
+        auto.stop_abandoned(session_factory, now=now + timedelta(minutes=4))
+    db.expire_all()
+    assert db.get(QuizAutoAttempt, key).status == "stopped"
+    assert notices == ["自動提出を停止しました。受験状況を確認してください"]
+
+
+def test_abandoned_check_leaves_submissions_being_confirmed(db, session_factory, monkeypatch):
+    now = datetime.now(timezone.utc)
+    seed(db, now)
+    db.add(QuizAutoAttempt(user_id=1, assignment_id="assignment:8", status="verifying", created_at=now - timedelta(hours=1)))
+    db.commit()
+    monkeypatch.setattr(auto, "send_to_user", lambda *a, **kw: pytest.fail("通知しない"))
+    auto.stop_abandoned(session_factory, now=now)
+    db.expire_all()
+    assert db.get(QuizAutoAttempt, (1, "assignment:8")).status == "verifying"
+
+
+@pytest.mark.parametrize("result,calls", [(False, 1), (None, 3), (RuntimeError(), 1)])
+def test_out_of_scope_and_errors_wait_longer_but_others_do_not(db, session_factory, monkeypatch, result, calls):
+    seed(db, datetime.now(timezone.utc))
+    monkeypatch.setattr(auto, "_retry", {})
+    monkeypatch.setattr(auto, "_own_token", lambda *_: ("token", None))
+    execute = AsyncMock(side_effect=result) if isinstance(result, Exception) else AsyncMock(return_value=result)
+    monkeypatch.setattr(auto, "execute", execute)
+    for _ in range(3):
+        asyncio.run(auto.run_auto(session_factory, SETTINGS))
+    assert execute.await_count == calls
+    if result is not None:  # 待ち時間が過ぎれば、もう一度確かめて、次はもっと空ける
+        key = (1, "assignment:8")
+        auto._retry[key] = (datetime.now(timezone.utc), 1)
+        asyncio.run(auto.run_auto(session_factory, SETTINGS))
+        assert execute.await_count == calls + 1 and auto._retry[key][1] == 2
+
+
+def test_retry_delay_doubles_and_shrinks_near_the_deadline():
+    now = datetime.now(timezone.utc)
+    far = now + timedelta(days=5)
+    assert [auto.retry_delay(n, now, far) // timedelta(minutes=1) for n in (0, 1, 2, 4, 5, 99)] == [1, 2, 4, 16, 30, 30]
+    assert auto.retry_delay(99, now, now + timedelta(minutes=10)) == timedelta(minutes=5)
+    assert auto.retry_delay(99, now, now - timedelta(minutes=1)) == timedelta(0)

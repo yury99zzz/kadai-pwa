@@ -86,6 +86,19 @@ export function sanitizeQuizHtml(html: string, canvasBase: string): string {
   return doc.body.innerHTML
 }
 
+const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' }
+
+/** 文字参照（&amp; や &#39; など）を文字に戻す。知らないものはそのまま残す */
+export function decodeEntities(text: string): string {
+  return text.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e: string) => {
+    if (e[0] === '#') {
+      const code = e[1].toLowerCase() === 'x' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10)
+      return Number.isFinite(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : m
+    }
+    return ENTITIES[e.toLowerCase()] ?? m
+  })
+}
+
 /** HTML から文字だけ取り出す（選択肢の見出しや要約に使う。表示用ではない） */
 export function plainText(html: string): string {
   return html

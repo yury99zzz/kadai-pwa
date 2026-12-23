@@ -37,7 +37,8 @@ describe('autofillEntries', () => {
     if (!result.ok) return
     expect(result.supporters).toBe(2)
     const values = Object.fromEntries(result.entries.map((e) => [e.itemId, e.userResponse.value]))
-    expect(values['1']).toBe('proportional')
+    // 短答は、手で入力した時と同じ HTML の段落で持つ。確認の一覧には文字で出す
+    expect(values['1']).toBe('<p>proportional</p>')
     expect(values['2']).toBe('10')
     expect(values['3']).toEqual([{ id: 'a', value: 'x1', type: 'Text' }, { id: 'b', value: 'x2', type: 'Text' }])
     expect(values['4']).toEqual([{ id: 'c', value: '21', type: 'Text' }])
@@ -69,5 +70,15 @@ describe('autofillEntries', () => {
     expect(autofillEntries([item('1', 'essay_question', 'essay')], verified(q('1', one('long text'))))).toMatchObject({ ok: false })
     expect(autofillEntries([item('1', 'numerical_question', 'numeric')], verified(q('1', one('abc'))))).toMatchObject({ ok: false })
     expect(autofillEntries([item('1', 'numerical_question', 'numeric')], verified(q('1', one(' 87.50 '))))).toMatchObject({ ok: true })
+  })
+})
+
+describe('短答の一括入力', () => {
+  it('記号を含む答えも、欄・一覧・送信で崩れない', () => {
+    const items = [item('1', 'short_answer_question', 'essay', {}, 0)]
+    const result = autofillEntries(items, verified(q('1', one('x<y & z'))))
+    if (!result.ok) throw new Error(result.reason)
+    expect(result.entries[0].userResponse.value).toBe('<p>x&lt;y &amp; z</p>')
+    expect(describeEntries(items, result.entries)).toEqual([{ number: 1, text: 'x<y & z' }])
   })
 })

@@ -224,6 +224,23 @@ export class NqClient {
     return m
   }
 
+  /**
+   * 受験を始める・再開する時の、保存済みの答え。1回だけ取り直し、それでも読めなければ止める。
+   * 空のまま始めると、Canvas に保存した答えがあることに気づかずに提出してしまうため
+   */
+  async savedAnswers(host: string, token: string, qid: string): Promise<Map<number, unknown>> {
+    try {
+      return await this.resumeData(host, token, qid)
+    } catch {
+      await this.sleep(1000)
+    }
+    try {
+      return await this.resumeData(host, token, qid)
+    } catch (e) {
+      throw new NqError('Canvasに保存済みの答えがあるか確認できないため、問題を開いていません。少し待ってから、もう一度開いてください。', e instanceof NqError ? e.kind : 'other')
+    }
+  }
+
   /** 提出（取り消せない）。成功（200/204）で正常。422（すでに提出済み）は kind=already_submitted の例外 */
   async submit(host: string, token: string, qid: string, entries: ResponseEntry[], browserSessionId: string, now = Date.now()): Promise<void> {
     const body = buildSubmitBody(entries, browserSessionId, { quizSessionId: qid, now })

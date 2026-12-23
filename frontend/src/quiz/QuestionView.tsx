@@ -1,4 +1,4 @@
-import { useCallback, useId, useRef, type MouseEvent } from 'react'
+import { useCallback, useId, useRef, useState, type MouseEvent } from 'react'
 
 import { plainText, resolveImageSrc, splitBlanks } from './html'
 import RichHtml from './RichHtml'
@@ -10,6 +10,7 @@ import {
   choicesOf,
   clamp01,
   defaultValue,
+  hasFormatting,
   hotspotPoints,
   htmlToText,
   moveOrdering,
@@ -44,7 +45,8 @@ export default function QuestionView({ sessionItem, value, onChange, canvasBase,
   const data = item.interaction_data ?? {}
   const groupName = useId()
   const current = value === undefined ? defaultValue(item) : value
-  const heading = `問${sessionItem.question_number}`
+  // 説明文だけの欄は問題ではないので、番号を付けない
+  const heading = slug === SLUG.noInteraction ? '説明' : `問${sessionItem.question_number}`
 
   const renderBlankControl = useCallback(
     (blank: Blank | undefined) => {
@@ -167,6 +169,12 @@ export default function QuestionView({ sessionItem, value, onChange, canvasBase,
               </li>
             ))}
           </ol>
+          {value === undefined && (
+            // 最初の並びが正しいこともある。動かさなくても答えられるようにする
+            <button type="button" disabled={readOnly} onClick={() => onChange(ids)}>
+              この並びで回答する
+            </button>
+          )}
         </>
       )
       break
@@ -276,15 +284,7 @@ export default function QuestionView({ sessionItem, value, onChange, canvasBase,
       body = (
         <>
           {stem()}
-          <textarea
-            className="quiz-essay"
-            rows={6}
-            aria-label={`${heading}の答え`}
-            // 回答は HTML で持つ（SDK のエディタの出力に合わせる）。入力欄には文字に戻して出す
-            defaultValue={typeof current === 'string' ? htmlToText(current) : ''}
-            disabled={readOnly}
-            onChange={(e) => onChange(textToHtml(e.target.value))}
-          />
+          <EssayInput label={`${heading}の答え`} html={typeof current === 'string' ? current : ''} readOnly={readOnly} onChange={onChange} />
         </>
       )
       break
@@ -347,6 +347,36 @@ export default function QuestionView({ sessionItem, value, onChange, canvasBase,
       )}
       {body}
     </section>
+  )
+}
+
+// 記述・短答の入力欄。回答は HTML で持ち（SDK のエディタの出力に合わせる）、欄には文字に戻して出す。
+// 打っている間は文字をそのまま持つ（HTML から戻すと末尾の空白などが変わるため）。
+// 一括入力などで回答が外から変わった時は、欄の文字もそれに合わせる（画面と提出内容を食い違わせない）
+function EssayInput({ label, html, readOnly, onChange }: { label: string; html: string; readOnly: boolean; onChange: (v: ResponseValue) => void }) {
+  const [text, setText] = useState(() => htmlToText(html))
+  const [seen, setSeen] = useState(html)
+  if (html !== seen) {
+    setSeen(html)
+    setText(htmlToText(html))
+  }
+  return (
+    <>
+      <textarea
+        className="quiz-essay"
+        rows={6}
+        aria-label={label}
+        value={text}
+        disabled={readOnly}
+        onChange={(e) => {
+          const next = textToHtml(e.target.value)
+          setText(e.target.value)
+          setSeen(next)
+          onChange(next)
+        }}
+      />
+      {hasFormatting(html) && <p className="muted quiz-hint">Canvasで付けた太字・画像などは、ここには出ません。書き直すと消えます。</p>}
+    </>
   )
 }
 
