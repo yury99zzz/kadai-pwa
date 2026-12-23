@@ -62,3 +62,9 @@
 :8080 {
 	import app
 }
+
+# 単語アプリ（本人専用。別プロジェクト ~/tango）。止まっていても、上の課題PWAには影響しない
+toeic-word.duckdns.org {
+	encode gzip
+	reverse_proxy tango:8010
+}
