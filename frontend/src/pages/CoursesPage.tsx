@@ -116,7 +116,7 @@ function CourseGroup({
             onChange={() => onToggle(c.id)}
           >
             {c.syllabus_code && c.syllabus_year && (
-              <Link className="syllabus-link" to={`/syllabus/${c.syllabus_year}/${c.syllabus_code}`}>
+              <Link className="syllabus-link" aria-label={`${c.name}のシラバス`} to={`/syllabus/${c.syllabus_year}/${c.syllabus_code}`}>
                 シラバス
               </Link>
             )}

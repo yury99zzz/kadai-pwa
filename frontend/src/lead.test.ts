@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 
 import type { Assignment, CalendarDay, LatestMaterial, Me } from './api'
-import { beforeDue, calendarLead, homeLead, materialsLead, nextNotices, roomKey } from './lead'
+import { countParts } from './Countdown'
+import { beforeDue, calendarLead, homeLead, materialsLead, nextNotices, quarterLead, roomKey, roomLines } from './lead'
 import { navKind } from './motion'
 
 const task = (id: string, due: string | null, x: Partial<Assignment> = {}) =>
@@ -88,4 +89,24 @@ describe('画面の移り方', () => {
     ['/calendar', '/calendar', 'REPLACE', 'same'],
     ['/calendar', '/', 'POP', 'tab'],
   ])('%s → %s（%s）は %s', (a, b, t, k) => expect(navKind(a, b, t)).toBe(k))
+})
+
+describe('週のマスとクォーターの見出し', () => {
+  it('教室は建物と部屋番号に分け、同じ建物の候補はまとめる', () => {
+    expect(roomLines('39号館301')).toEqual(['39号館', '301'])
+    expect(roomLines('14号館110 または 14号館111')).toEqual(['14号館', '110か111'])
+    expect(roomLines('14号館110 または 24号館105')).toEqual(['14号館', '110か', '24号館', '105'])
+    expect(roomLines('体育館')).toEqual(['体育館'])
+    expect(roomLines('14号館110 または 体育館')).toEqual(['14号館', '110か', '体育館'])
+  })
+  it('クォーターの見出しは、読み込む前・授業なしでも2行分の文になる', () => {
+    expect(quarterLead(4, 14)).toEqual(['4Qの時間割。', '授業は14コマ。'])
+    expect(quarterLead(null, null)).toEqual(['クォーターの時間割。', ''])
+    expect(quarterLead(1, 0)).toEqual(['1Qの時間割。', '授業はありません。'])
+  })
+  it('残り1時間を切ったら「0時間」を出さない', () => {
+    expect(countParts(3600_000)).toEqual([['1', '時間'], ['00', '分'], ['00', '秒']])
+    expect(countParts(3599_000)).toEqual([['59', '分'], ['59', '秒']])
+    expect(countParts(9_000)).toEqual([['0', '分'], ['09', '秒']])
+  })
 })

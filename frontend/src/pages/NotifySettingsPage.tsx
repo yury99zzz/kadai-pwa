@@ -88,7 +88,7 @@ export default function NotifySettingsPage({ me, onChange }: { me: Me; onChange:
         )}
         {pushState === 'default' && (
           <p>
-            <span className="badge warn">オフ</span>
+            <span className="badge">オフ</span>
             <span className="muted"> この端末には、締切の前のお知らせが届きません。</span>
           </p>
         )}

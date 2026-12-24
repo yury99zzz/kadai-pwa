@@ -10,7 +10,7 @@ export type Glyph = { c: string; x: number; y: number; w: number; h: number; use
 export type Run = { gs: Glyph[]; keys: string[]; look: Look; size: number }
 export type Link = { to: Run; i: number; from: Run; j: number; n: number }
 
-const COPY = ['fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'fontVariantNumeric', 'fontFeatureSettings', 'letterSpacing', 'color']
+const COPY = ['fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'fontVariantNumeric', 'fontFeatureSettings', 'letterSpacing', 'color', 'textDecorationLine', 'textUnderlineOffset']
 const MOVE = 'cubic-bezier(.4,.1,.12,1)'
 const MAX = 150
 const px = (n: number) => `${n.toFixed(2)}px`

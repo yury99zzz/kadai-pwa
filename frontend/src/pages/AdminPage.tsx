@@ -528,7 +528,7 @@ export default function AdminPage() {
               <div className="meta">
                 <span>登録 {formatFull(u.created_at)}</span>
                 {u.push_count === 0 ? (
-                  <span className="badge warn">通知オフ</span>
+                  <span className="badge">通知オフ</span>
                 ) : (
                   <span>通知先 {u.push_count}件</span>
                 )}

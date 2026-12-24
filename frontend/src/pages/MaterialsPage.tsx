@@ -169,7 +169,7 @@ function TextbookRow({ book, label = book.name }: { book: Textbook; label?: stri
         {label}
         <small className="file-meta"> {sizeText(book.size)}</small>
       </span>
-      <Link className="btn small" to={`/materials/view/0?k=textbook&n=${encodeURIComponent(book.name)}`}>
+      <Link className="btn small" aria-label={`${label}を開く`} to={`/materials/view/0?k=textbook&n=${encodeURIComponent(book.name)}`}>
         開く
       </Link>
     </div>
@@ -304,7 +304,7 @@ function UnblockedRow({ file }: { file: UnblockedMaterial }) {
           {` ${formatFull(file.updated_at)}`}
         </small>
       </span>
-      <Link className="btn small" to={`/materials/view/${file.id}?n=${encodeURIComponent(file.name)}`}>
+      <Link className="btn small" aria-label={`${file.name}を開く`} to={`/materials/view/${file.id}?n=${encodeURIComponent(file.name)}`}>
         開く
       </Link>
     </div>
@@ -392,6 +392,7 @@ function MaterialRow({
           {isPdf && (
             <Link
               className="btn small"
+              aria-label={`${file.name}を開く`}
               to={`/materials/view/${file.backup_id ?? file.id}?k=${file.backup_id ? 'backup' : kind}&n=${encodeURIComponent(file.name)}`}
             >
               開く

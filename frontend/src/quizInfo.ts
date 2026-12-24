@@ -26,7 +26,7 @@ export function attemptsText(a: QuizInfo['attempts']): string {
 export function infoRows(info: QuizInfo): InfoRow[] {
   const rows: InfoRow[] = []
   rows.push({ label: '受験回数', value: attemptsText(info.attempts) })
-  rows.push({ label: '制限時間', value: info.time_limit_seconds ? formatSeconds(info.time_limit_seconds) : '制限時間なし' })
+  rows.push({ label: '制限時間', value: info.time_limit_seconds ? formatSeconds(info.time_limit_seconds) : 'なし' })
   if (info.question_count !== null) rows.push({ label: '問題数', value: `${info.question_count}問` })
   if (info.points_possible !== null) rows.push({ label: '配点', value: `${info.points_possible}点` })
   if (info.one_at_a_time) {
@@ -36,6 +36,11 @@ export function infoRows(info: QuizInfo): InfoRow[] {
   }
   if (info.attempts?.cooling_seconds) rows.push({ label: '再受験まで', value: `${formatSeconds(info.attempts.cooling_seconds)}あける` })
   return rows
+}
+
+/** 3列の升目で、値が何列分を使うか。長い値は途中で折らず、列をまたいで1行に収める */
+export function factSpan(value: string): 1 | 2 | 3 {
+  return value.length <= 6 ? 1 : value.length <= 13 ? 2 : 3
 }
 
 /** 受ける前に知っておきたい注意。1回のみ・残り1回・戻れない・アクセスコード・IP制限・複数セッション検出 */

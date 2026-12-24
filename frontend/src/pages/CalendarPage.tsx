@@ -19,7 +19,7 @@ import {
 } from '../calendarDates'
 import EventForm, { TAG_LABELS, type ExamPreset } from './EventForm'
 import Icon from '../Icon'
-import { calendarLead, roomKey } from '../lead'
+import { calendarLead, quarterLead, roomKey, roomLines } from '../lead'
 import { useMark } from '../motion'
 import { urgency } from '../time'
 import Pager from '../Pager'
@@ -77,6 +77,7 @@ export default function CalendarPage() {
   const view: View = VIEWS.find(([v]) => v === params.get('view'))?.[0] ?? (params.has('d') ? 'day' : 'week')
   // 週の中の「クォーターの時間割」。?q=now は今のQ
   const quarter = view === 'week' ? params.get('q') : null
+  const [qWeek, setQWeek] = useState<{ quarter: number | null; count: number } | null>(null)
   const selected = isDate(params.get('d')) ? (params.get('d') as string) : today
 
   const range = useMemo(() => rangeOf(view, selected), [view, selected])
@@ -234,7 +235,7 @@ export default function CalendarPage() {
     <>
       <PageHeader
         title="カレンダー"
-        lead={quarter ? undefined : days ? calendarLead(view, shown, today) : [title.split('（')[0], '']}
+        lead={quarter ? quarterLead(Number(quarter) || qWeek?.quarter || null, qWeek && (!Number(quarter) || qWeek.quarter === Number(quarter)) ? qWeek.count : null) : days ? calendarLead(view, shown, today) : [title.split('（')[0], '']}
         action={
           <button className="icon-btn primary" aria-label="予定を追加" title="予定を追加" onClick={() => setEditing({ day: selected })}>
             <Icon name="plus" size={20} />
@@ -256,6 +257,7 @@ export default function CalendarPage() {
           quarter={/^[1-4]$/.test(quarter) ? Number(quarter) : undefined}
           onQuarter={(q) => go({ q: String(q) })}
           onClose={() => go({})}
+          onWeek={setQWeek}
         />
       ) : (
         <>
@@ -386,11 +388,6 @@ function Squares({ items, max, dim }: { items: CalendarDeadline[]; max: number; 
   )
 }
 
-function timeText(e: CalendarEvent): string {
-  if (!e.start_time) return '終日'
-  return e.end_time ? `${e.start_time}〜${e.end_time}` : e.start_time
-}
-
 function whoText(e: CalendarEvent): string | null {
   if (e.kind === 'course') return `${e.course_name ?? '授業'}・${TAG_LABELS[e.tag ?? 'other']}${e.period_no ? `（${e.period_no}限）` : ''}`
   if (e.kind === 'members') {
@@ -425,11 +422,14 @@ function EventItems(props: { items: CalendarEvent[]; withDate?: boolean; onEdit?
           <div key={e.id} className={`ev-item ${e.kind}${e.tag === 'cancel' ? ' cancel' : ''}`}>
             <button className="ev-head" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : e.id)}>
               <span className="cal-when">
-                <b>{props.withDate ? sd.date : timeText(e)}</b>
-                {props.withDate && (
+                <b>{props.withDate ? sd.date : e.start_time ?? '終日'}</b>
+                {props.withDate ? (
                   <small>
-                    {sd.weekday} {timeText(e)}
+                    {sd.weekday} {e.start_time ?? '終日'}
+                    {e.start_time && e.end_time && <span className="to">〜{e.end_time}</span>}
                   </small>
+                ) : (
+                  e.start_time && e.end_time && <small>〜{e.end_time}</small>
                 )}
               </span>
               <span className="cal-what">
@@ -773,7 +773,9 @@ function WeekGrid(props: {
                     {c.status !== 'cancelled' && (
                       <span className="class-room">
                         {c.room_changed && <span className="class-badge">変更</span>}
-                        {c.rooms}
+                        {roomLines(c.rooms).map((r) => (
+                          <span key={r}>{r}</span>
+                        ))}
                       </span>
                     )}
                     {hasHint(c) && <span className="class-badge hint">試験?</span>}

@@ -10,13 +10,14 @@ import { buildSubmitBody, makeEntry, slugOf, unansweredNumbers } from './../quiz
 import { resultDetail, summarizeCorrectAnswers } from './../quiz/resultDetail'
 import { clearDraft, draftConflicts, initialEntries, loadDraft, saveDraft, unsupportedItems } from './../quiz/takeSupport'
 import { SLUG, type ResponseEntry, type ResponseValue, type SessionItem } from './../quiz/types'
-import { attemptsText, infoRows } from './../quizInfo'
+import { attemptsText } from './../quizInfo'
 import { SharedAnswerLines, shownAnswers } from './../quiz/SharedAnswerPanel'
 import SharedSection from './../quiz/SharedSection'
 import { QuestionHint, useResponseSummary } from '../quiz/MemberResponsesPanel'
 import { bulkFill, unconfirmed, type BulkFill } from '../quiz/bulkFill'
 import BulkFillReport, { UnconfirmedNote, questionAnchor, useReveal } from '../quiz/BulkFillReport'
 import { completeItems, findSharedAnswer, retainMatchingEntries, sharedEntries, submissionFingerprint, questionKey, withoutAnswer, type SharedAnswers } from './../quiz/sharedAnswers'
+import { QuizFacts, useHideTabs } from '../quiz/QuizFacts'
 import { PageHeader } from '../ui'
 
 // 小テスト（New Quizzes）をアプリで受ける画面。spec「将来の拡張7」。
@@ -182,6 +183,7 @@ export default function QuizTakePage() {
     }
   }, [id, showResult])
 
+  useHideTabs(phase.t === 'taking' || phase.t === 'submitting')
   // 受験中にページを離れようとしたら確認（下書きはこの端末に残る）
   useEffect(() => {
     if (phase.t !== 'taking' && phase.t !== 'submitting') return
@@ -466,12 +468,7 @@ export default function QuizTakePage() {
           <p className="muted" style={{ marginTop: 0 }}>
             小テスト（New Quizzes）をこのアプリで受けます
           </p>
-          {infoRows(info).map((r) => (
-            <div className="row" key={r.label}>
-              <label>{r.label}</label>
-              <span>{r.value}</span>
-            </div>
-          ))}
+          <QuizFacts info={info} />
           {noAttemptsLeft ? (
             <p className="notice">受験できる回数を使い切っています。</p>
           ) : (

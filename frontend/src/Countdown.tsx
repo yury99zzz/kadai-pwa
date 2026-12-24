@@ -4,12 +4,13 @@ import { remainingText } from './time'
 
 const p2 = (n: number) => String(n).padStart(2, '0')
 
-/** 残り時間を [数字, 単位] に分ける。1日を切ったら秒まで出す */
+/** 残り時間を [数字, 単位] に分ける。1日を切ったら秒まで出し、1時間を切ったら「0時間」は出さない */
 export function countParts(ms: number): [string, string][] {
   const s = Math.max(0, Math.floor(ms / 1000))
   const h = Math.floor(s / 3600)
   const m = Math.floor(s / 60) % 60
   if (h >= 24) return [[String(Math.floor(h / 24)), '日'], [String(h % 24), '時間'], [p2(m), '分']]
+  if (h === 0) return [[String(m), '分'], [p2(s % 60), '秒']]
   return [[String(h), '時間'], [p2(m), '分'], [p2(s % 60), '秒']]
 }
 

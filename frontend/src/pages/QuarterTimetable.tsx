@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 
 import { api, type WeekTimetable } from './../api'
+import { roomLines } from '../lead'
 import { useMark } from '../motion'
 import { Empty, LoadError, Loading } from '../ui'
 
@@ -12,11 +13,14 @@ export default function QuarterTimetable({
   quarter,
   onQuarter,
   onClose,
+  onWeek,
 }: {
   // 未指定なら今のQ（サーバーが決める）
   quarter: number | undefined
   onQuarter: (q: number) => void
   onClose: () => void
+  // 見出しの文を作るために、出しているQとコマ数を渡す
+  onWeek: (w: { quarter: number | null; count: number }) => void
 }) {
   const [week, setWeek] = useState<WeekTimetable | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -29,6 +33,7 @@ export default function QuarterTimetable({
       .then((w) => {
         if (alive) {
           setWeek(w)
+          onWeek({ quarter: w.quarter, count: w.cells.flat(2).length })
           setError(null)
         }
       })
@@ -36,7 +41,7 @@ export default function QuarterTimetable({
     return () => {
       alive = false
     }
-  }, [quarter, attempt])
+  }, [quarter, attempt, onWeek])
 
   const selected = week?.quarter ?? quarter
   const mark = useRef<HTMLElement>(null)
@@ -110,7 +115,9 @@ export default function QuarterTimetable({
                         <span className="class-name">{c.name.replace(/\([1-4]Q\)$/, '')}</span>
                         <span className="class-room">
                           {c.room_changed && <span className="class-badge">変更</span>}
-                          {c.rooms}
+                          {roomLines(c.rooms).map((r) => (
+                            <span key={r}>{r}</span>
+                          ))}
                         </span>
                         {c.notes.map((n) => (
                           <span className="class-note" key={n}>

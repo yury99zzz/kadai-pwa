@@ -70,7 +70,7 @@ export default function MenuPage({ me }: { me: Me }) {
           <RowBody
             icon="bell"
             title="通知"
-            desc={me.push_count > 0 ? `オン（${me.push_count}台）` : <span className="menu-alert">オフ：締切のお知らせが届きません</span>}
+            desc={me.push_count > 0 ? `オン（${me.push_count}台）` : <span className="menu-alert">オフ</span>}
           />
         </Link>
         <Link to="/settings/canvas" className="menu-row">

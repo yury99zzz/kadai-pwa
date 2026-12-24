@@ -15,6 +15,7 @@ import { clearDraft, draftConflicts, initialEntries, loadDraft, saveDraft, unsup
 import { makeEntry, unansweredNumbers } from '../quiz/response'
 import type { ResponseEntry, ResponseValue } from '../quiz/types'
 import { attemptsText } from '../quizInfo'
+import { useHideTabs } from '../quiz/QuizFacts'
 import { PageHeader } from '../ui'
 
 export default function ClassicQuizTakePage({ item, info, responses }: { item: AssignmentDetail; info: QuizInfo; responses: { summary: ResponseSummary | null; error: string } }) {
@@ -56,6 +57,7 @@ export default function ClassicQuizTakePage({ item, info, responses }: { item: A
     api.classicSession(item.id).then(s => { if(alive) accept(s) }).catch(e => { if(alive) setError(e.message) })
     return () => { alive = false; clearTimeout(timer) }
   }, [item.id])
+  useHideTabs(taking)
   useEffect(() => {
     if(!taking) return
     const handler = (e: BeforeUnloadEvent) => e.preventDefault()

@@ -59,6 +59,23 @@ export function calendarLead(view: 'day' | 'week' | 'month', days: CalendarDay[]
   ]
 }
 
+/** クォーターごとの時間割の見出し。読み込む前は1行目だけ出し、2行分の高さは変えない */
+export function quarterLead(quarter: number | null, count: number | null): Lead {
+  return [`${quarter ? `${quarter}Q` : 'クォーター'}の時間割。`, count === null ? '' : count ? `授業は${count}コマ。` : '授業はありません。']
+}
+
+/** 週のマスに出す教室。同じ建物の候補は「14号館」「110か111」にまとめ、建物と部屋番号の間で折る */
+export function roomLines(rooms: string): string[] {
+  const parts = rooms.split(/\s*または\s*/).filter(Boolean)
+  const cut = parts.map((r) => /^(.*?号館)\s*(\S+)$/.exec(r))
+  if (parts.length > 1 && cut.every((m) => m && m[1] === cut[0]?.[1])) return [cut[0]![1], cut.map((m) => m![2]).join('か')]
+  return parts.flatMap((r, i) => {
+    const m = cut[i]
+    const tail = i < parts.length - 1 ? 'か' : ''
+    return m ? [m[1], m[2] + tail] : [r + tail]
+  })
+}
+
 /** 同じコマの教室を、画面をまたいでつなぐための鍵 */
 export function roomKey(name: string, day: string, period: number): string {
   const w = day.length > 1 ? WEEKDAY_LABELS[weekdayOf(day)] : day

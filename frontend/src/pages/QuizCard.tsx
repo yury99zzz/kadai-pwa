@@ -3,7 +3,8 @@ import { useEffect, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 
 import { api, type AssignmentDetail, type QuizInfo } from './../api'
-import { infoRows, unavailableText, warnings } from './../quizInfo'
+import { QuizFacts } from '../quiz/QuizFacts'
+import { unavailableText, warnings } from './../quizInfo'
 import { CardTitle } from '../ui'
 
 // 課題の詳細の「小テスト」欄：受験前の条件（回数・制限時間など）と、Canvasをログイン済みで開くボタン。
@@ -40,12 +41,7 @@ export default function QuizCard({ item }: { item: AssignmentDetail }) {
 
       {info && info.available && (
         <>
-          {infoRows(info).map((r) => (
-            <div className="row" key={r.label}>
-              <label>{r.label}</label>
-              <span data-testid={`quiz-row-${r.label}`}>{r.value}</span>
-            </div>
-          ))}
+          <QuizFacts info={info} />
           {info.reason === 'locked' && <p className="notice">いまは受けられない時期（または期間外）の可能性があります。</p>}
           {warnings(info).map((w, i) => (
             <p key={i} className={w.level === 'danger' ? 'error' : w.level === 'warn' ? 'notice' : 'muted'} data-testid="quiz-warning">

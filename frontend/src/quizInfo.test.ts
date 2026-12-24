@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import type { QuizInfo } from './api'
-import { attemptsText, formatSeconds, infoRows, unavailableText, warnings } from './quizInfo'
+import { attemptsText, factSpan, formatSeconds, infoRows, unavailableText, warnings } from './quizInfo'
 
 const base: QuizInfo = {
   kind: 'new',
@@ -43,11 +43,17 @@ describe('attemptsText', () => {
   })
 })
 
+describe('factSpan', () => {
+  it('短い値は1列、長い値は列をまたぐ', () => {
+    expect(['1回のみ', '回数制限なし', '全問を1画面で表示', 'あと2回（全3回・1回受験済み）'].map(factSpan)).toEqual([1, 1, 2, 3])
+  })
+})
+
 describe('infoRows', () => {
   it('分かる項目だけを出す', () => {
     const rows = infoRows(base)
     expect(rows.map((r) => r.label)).toEqual(['受験回数', '制限時間', '問題数', '出題'])
-    expect(rows.find((r) => r.label === '制限時間')?.value).toBe('制限時間なし')
+    expect(rows.find((r) => r.label === '制限時間')?.value).toBe('なし')
     expect(infoRows(with_({ question_count: null, one_at_a_time: null })).map((r) => r.label)).toEqual(['受験回数', '制限時間'])
   })
 

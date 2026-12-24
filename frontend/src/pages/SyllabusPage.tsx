@@ -117,7 +117,7 @@ export default function SyllabusPage() {
           type="search"
           value={text}
           onChange={(e) => setText(e.target.value)}
-          placeholder="科目名・教員名・授業内容など"
+          placeholder="科目・教員・内容"
           aria-label="検索語"
         />
         <button className="primary" type="submit">
@@ -275,7 +275,7 @@ export function SyllabusDetailPage() {
             value={d.classrooms
               .filter((c, i, a) => a.findIndex((x) => x.rooms === c.rooms && x.slot === c.slot) === i)
               .map((c) => `${c.slot}：${c.rooms}`)
-              .join(' / ')}
+              .join('\n')}
           />
         )}
         <Row label="担当者" value={d.teachers} />
@@ -316,9 +316,9 @@ function Row({ label, value }: { label: string; value: string }) {
   if (!value) return null
   // 長い値（時間割・担当者）は、見出しの下に回す。横に並べると見出しが 1 文字ずつ縦に割れる
   return (
-    <div className={value.length > 24 ? 'row stack' : 'row'}>
+    <div className={value.split('\n').some((v) => v.length > 24) ? 'row stack' : 'row'}>
       <label>{label}</label>
-      <span>{value}</span>
+      <span className="lines">{value}</span>
     </div>
   )
 }
