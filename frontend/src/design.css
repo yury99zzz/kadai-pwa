@@ -175,6 +175,26 @@ header.lead h1 em {
   font-size: 16px;
   font-weight: 400;
 }
+/* 「日」「月」のような短い名前でも、押せる幅を44以上にする（見た目はそのまま、間の余白まで押せる） */
+.tabs button,
+.seg button {
+  position: relative;
+}
+.tabs button::before,
+.seg button::before {
+  content: '';
+  position: absolute;
+  inset: 0 -12px;
+}
+.seg[role='tablist'] button {
+  margin-right: 28px;
+}
+.seg[role='tablist'] button::before {
+  inset: 0 -14px;
+}
+.ev-form .seg button::before {
+  inset: 0 -7px;
+}
 .tabs button[aria-selected='true'],
 .seg button.on {
   color: var(--text);
@@ -182,7 +202,8 @@ header.lead h1 em {
   background: none;
   box-shadow: none;
 }
-.seg:not(:has(.tab-mark)) button.on {
+.seg:not(:has(.tab-mark)) button.on,
+.tabs:not(:has(.tab-mark)) button[aria-selected='true'] {
   box-shadow: inset 0 -3px var(--text);
 }
 .tab-mark {
@@ -603,6 +624,10 @@ details.fold > .card {
 .home-list {
   min-height: 60vh;
 }
+/* 上に貼り付いた日付の帯に隠れないように */
+.home-list .fold {
+  scroll-margin-top: 84px;
+}
 
 /* ---- 案内の枠 ---- */
 .notify-card {
@@ -779,7 +804,8 @@ nav.bottom .icon {
   background: none;
   font-size: 14px;
 }
-.cal-wk-day .sqs {
+.cal-week .week-head .cal-wk-day .sqs {
+  width: 100%;
   flex-direction: row;
   justify-content: center;
   margin-top: 2px;
@@ -845,9 +871,30 @@ nav.bottom .icon {
 .cal-chip.cancel {
   border-color: var(--red);
 }
-.cal-key {
-  border-radius: 0;
-  border-color: var(--accent-line);
+.cal-legend {
+  gap: 4px 14px;
+}
+.cal-day-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.cal-day-key b,
+.cal-day-key i {
+  min-width: 18px;
+  font: 600 14px/18px var(--mono);
+  color: var(--text);
+  text-align: center;
+}
+.cal-day-key i {
+  font-weight: 400;
+  color: var(--muted);
+}
+.cal-day-key i.no_class {
+  background: repeating-linear-gradient(135deg, var(--divider) 0 3px, transparent 3px 6px);
+}
+.cal-day.other {
+  opacity: 0.82;
 }
 .cal-item,
 .cal-notice,
@@ -885,6 +932,11 @@ nav.bottom .icon {
 .ev-item.course {
   border-left: 0;
   padding-left: 0;
+}
+.ev-form input:not([type='checkbox']),
+.ev-form select,
+.ev-check {
+  min-height: 44px;
 }
 .sheet {
   padding: 20px 20px calc(env(safe-area-inset-bottom) + 20px);
@@ -931,6 +983,10 @@ nav.bottom .icon {
   margin: 0;
   padding: 0;
   border: 0;
+  /* 親と同じクラスを付けるので、.app の高さと地の色まで引き継がないように消す */
+  min-height: 0;
+  max-width: none;
+  background: none;
   overflow: hidden;
   pointer-events: none;
 }
@@ -1037,6 +1093,9 @@ nav.bottom .icon {
 .dg {
   display: inline-block;
   overflow: hidden;
+  /* 字間を詰めた分だけ枠が狭く、数字の右端が欠けるので、見える範囲だけ広げる */
+  padding-right: 0.08em;
+  margin-right: -0.08em;
   vertical-align: bottom;
 }
 .dg b {
@@ -1222,11 +1281,11 @@ header.pdf-top h1 {
   background: var(--text);
 }
 .slide-overlay {
-  bottom: calc(84px + var(--safe-bottom));
+  bottom: var(--pdf-bar-h, calc(84px + var(--safe-bottom)));
   border-color: var(--text);
 }
 .pdf-answers {
-  bottom: calc(84px + var(--safe-bottom) + var(--slide-h, 0px));
+  bottom: calc(var(--pdf-bar-h, calc(84px + var(--safe-bottom))) + var(--slide-h, 0px));
   padding: 14px;
   border: 1px solid var(--text);
   background: var(--bg);
@@ -1290,6 +1349,12 @@ html[data-nav='open'] .app:not(.copy) {
   display: block;
   width: 100%;
   height: 100%;
+}
+/* 暗い画面では、白い文字が通り過ぎるまで紙を暗くしておく */
+.fly.leaf i {
+  position: absolute;
+  inset: 0;
+  background: var(--bg);
 }
 .leaf-on .app:not(.copy) :is([data-paper], [data-pdf-page='1']) {
   visibility: hidden;

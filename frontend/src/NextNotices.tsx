@@ -2,7 +2,7 @@ import { Link } from 'react-router-dom'
 
 import type { Assignment, Me } from './api'
 import { todayJst } from './calendarDates'
-import { nearDay, nextNotices, type Lead } from './lead'
+import { beforeDue, nearDay, nextNotices, type Lead } from './lead'
 import { dueParts } from './time'
 
 const when = (at: Date) => ({ day: nearDay(todayJst(at), todayJst()), time: dueParts(at.toISOString()).time })
@@ -13,7 +13,8 @@ export function noticeLead(items: Assignment[], me: Me): Lead {
   const n = nextNotices(items, me, new Date(), 1)[0]
   if (!n) return ['届く予定の', '通知はありません。']
   const w = when(n.at)
-  return [`次の通知は${w.day} ${w.time}。`, `締切の${n.hours}時間前です。`]
+  const due = when(new Date(n.a.due_at!))
+  return [`次の通知は${w.day} ${w.time}。`, `締切は${due.day} ${due.time}。`]
 }
 
 /** 次に届く締切の通知（3件まで）。設定を変えると、その場で変わる */
@@ -23,7 +24,8 @@ export default function NextNotices({ items, me }: { items: Assignment[]; me: Me
   return (
     <section className={`card next-notices${me.push_count === 0 ? ' off' : ''}`}>
       <h2 className="card-title">{me.push_count === 0 ? '通知を許可すると、次に届くもの' : '次に届く通知'}</h2>
-      {list.map(({ a, hours, at }) => {
+      {list.map((n) => {
+        const { a, hours, at } = n
         const w = when(at)
         return (
           <Link key={`${a.id}-${hours}`} className="notice-row" to={`/a/${encodeURIComponent(a.id)}`}>
@@ -35,7 +37,7 @@ export default function NextNotices({ items, me }: { items: Assignment[]; me: Me
               <span data-title data-m={`name:${a.id}`}>
                 {a.title}
               </span>
-              <small>締切の{hours}時間前</small>
+              <small>{beforeDue(n)}</small>
             </span>
           </Link>
         )

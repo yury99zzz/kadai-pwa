@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import type { Assignment, CalendarDay, LatestMaterial, Me } from './api'
-import { calendarLead, homeLead, materialsLead, nextNotices, roomKey } from './lead'
+import { beforeDue, calendarLead, homeLead, materialsLead, nextNotices, roomKey } from './lead'
 import { navKind } from './motion'
 
 const task = (id: string, due: string | null, x: Partial<Assignment> = {}) =>
@@ -53,6 +53,12 @@ describe('次に届く通知', () => {
   it('深夜に当たる分は朝まで待つ。同じ時刻に重なったら締切に近いほうだけ', () => {
     // 締切 7:30 → 3時間前の 4:30 も 1時間前の 6:30 も、7:00 にまとまる
     expect(at(nextNotices([task('a', '2026-12-25T07:30:00+09:00')], me({ notify_24h: false }), now))).toEqual([[1, utc('2026-12-25T07:00:00+09:00')]])
+  })
+  it('深夜に待った分は、実際に届く時刻から締切までを言う', () => {
+    const text = (due: string) => nextNotices([task('a', due)], me({ notify_24h: false }), now).map(beforeDue)
+    expect(text('2026-12-25T09:00:00+09:00')).toEqual(['締切の2時間前', '締切の1時間前'])
+    expect(text('2026-12-25T07:30:00+09:00')).toEqual(['締切の30分前'])
+    expect(text('2026-12-25T18:00:00+09:00')).toEqual(['締切の3時間前', '締切の1時間前'])
   })
   it('待つと間に合わない分は、深夜でも送る', () => {
     expect(at(nextNotices([task('a', '2026-12-25T05:00:00+09:00')], me({ notify_24h: false, notify_3h: false }), now))).toEqual([[1, utc('2026-12-25T04:00:00+09:00')]])

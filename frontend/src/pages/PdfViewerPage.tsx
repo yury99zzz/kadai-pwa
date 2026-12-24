@@ -34,6 +34,19 @@ function PdfViewer({ id, name, kind }: { id: string | undefined; name: string; k
   // 前回見ていたページ（開き直したらそこから）。最初の位置に戻り終えるまでは保存しない
   const positionKey = useMemo(() => pdfPositionKey(kind, id, name), [kind, id, name])
   const ratioKey = `ratio.${positionKey}`
+  // 下の帯の高さ（ボタンが増えて2段になっても、解答とスライドがその上に出るように）
+  const bar = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const el = bar.current
+    if (!el) return
+    const root = document.documentElement.style
+    const ro = new ResizeObserver(() => root.setProperty('--pdf-bar-h', `${el.offsetHeight}px`))
+    ro.observe(el)
+    return () => {
+      ro.disconnect()
+      root.removeProperty('--pdf-bar-h')
+    }
+  }, [])
   const savedPage = useMemo(() => loadPdfPage(positionKey), [positionKey])
   const restored = useRef(savedPage === undefined)
   // 1ページ目の縦横比が分かるまで、各ページの高さは仮の値。その間に移動すると、後で伸びて違うページに着地する
@@ -163,7 +176,7 @@ function PdfViewer({ id, name, kind }: { id: string | undefined; name: string; k
       {showAnswers && answerData && (
         <AnswerPanel page={answerData.labels[current - 1]} answers={answerData.answers} />
       )}
-      <div className="pdf-bar" role="toolbar" aria-label="PDFの操作">
+      <div className="pdf-bar" ref={bar} role="toolbar" aria-label="PDFの操作">
         {pdf && pdf.numPages > 1 && (
           <PageJump
             total={pdf.numPages}
@@ -211,12 +224,15 @@ function PageJump({ total, current, setCurrent, startAt }: {
 }) {
   const [text, setText] = useState('1')
   const [editing, setEditing] = useState(false)
+  // ボタンや番号で選んだページ。最後のほうの低いページは上まで届かないので、利用者が自分で送るまでは選んだほうを出す
+  const chosen = useRef(false)
 
   // スクロールに合わせて「今見ているページ」を更新（入力中は触らない）
   useEffect(() => {
     let raf = 0
     const update = () => {
       raf = 0
+      if (chosen.current) return
       const header = document.querySelector('header.top')
       const top = (header?.getBoundingClientRect().bottom ?? 0) + 8
       // 一番下まで来たら最後のページ（低いページが並ぶと、最後のページは上まで届かない）
@@ -235,9 +251,15 @@ function PageJump({ total, current, setCurrent, startAt }: {
     const onScroll = () => {
       if (!raf) raf = requestAnimationFrame(update)
     }
+    const release = (e: Event) => {
+      if (!(e.target instanceof Element && e.target.closest('.pdf-bar'))) chosen.current = false
+    }
+    const moves = ['wheel', 'touchmove', 'keydown', 'mousedown'] as const
+    for (const m of moves) window.addEventListener(m, release, { passive: true })
     window.addEventListener('scroll', onScroll, { passive: true })
     update()
     return () => {
+      for (const m of moves) window.removeEventListener(m, release)
       window.removeEventListener('scroll', onScroll)
       if (raf) cancelAnimationFrame(raf)
     }
@@ -253,6 +275,7 @@ function PageJump({ total, current, setCurrent, startAt }: {
     if (!el) return
     const header = document.querySelector('header.top')
     const offset = (header?.getBoundingClientRect().height ?? 0) + 4
+    chosen.current = true
     window.scrollTo({ top: window.scrollY + el.getBoundingClientRect().top - offset })
     setCurrent(page)
     setText(String(page))

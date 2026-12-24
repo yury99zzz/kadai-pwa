@@ -198,7 +198,7 @@ export default function App() {
         <ErrorBoundary resetKey={pathname}>
         <Suspense fallback={<Loading />}>
         <Routes>
-          <Route path="/" element={<HomePage pushOff={pushOff && me.push_count === 0} onPushEnabled={() => void api.me().then(setMe).catch(() => undefined)} />} />
+          <Route path="/" element={<HomePage key={me.id} pushOff={pushOff && me.push_count === 0} onPushEnabled={() => void api.me().then(setMe).catch(() => undefined)} />} />
           <Route path="/a/:id" element={<AssignmentDetailPage />} />
           <Route path="/a/:id/take" element={<QuizTakePage />} />
           <Route path="/courses" element={<CoursesPage />} />

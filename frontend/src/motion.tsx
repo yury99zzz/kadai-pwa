@@ -280,6 +280,15 @@ function paper(row: Box, page: Box, opening: boolean, art: HTMLCanvasElement | n
   g.style.height = px(page.height)
   if (art) g.append(art)
   const duration = opening ? OPEN : CLOSE
+  // 暗い画面では文字が白い。白い紙の上を通る間に読めなくならないよう、紙に地の色をかぶせておく
+  if (matchMedia('(prefers-color-scheme: dark)').matches) {
+    const shade = document.createElement('i')
+    g.append(shade)
+    shade.animate(
+      opening ? [{ opacity: 0.82 }, { opacity: 0.82, offset: 0.7 }, { opacity: 0 }] : [{ opacity: 0 }, { opacity: 0.82, offset: 0.2 }, { opacity: 0.82 }],
+      { duration, fill: 'both' },
+    ).currentTime = late
+  }
   const go = g.animate([{ transform: opening ? small : big }, { transform: opening ? big : small }], { duration, easing: MOVE, fill: 'both' })
   if (opening) {
     // 着くまで本物の1ページ目は隠し、着いたら紙を薄くして入れ替わる
@@ -400,6 +409,21 @@ export function useMark(mark: RefObject<HTMLElement>, on: string, dep: string): 
       { duration: 460 },
     )
   }, [mark, on, dep])
+  // 画面を回した時など、並びの幅が変わったら置き直す
+  useLayoutEffect(() => {
+    const m = mark.current
+    const row = m?.parentElement
+    if (!m || !row || typeof ResizeObserver !== 'function') return
+    const ro = new ResizeObserver(() => {
+      const a = row.querySelector<HTMLElement>(on)
+      if (!a || (was.current?.[0] === a.offsetLeft && was.current[1] === a.offsetWidth)) return
+      was.current = [a.offsetLeft, a.offsetWidth]
+      m.style.transform = `translateX(${a.offsetLeft}px)`
+      m.style.width = `${a.offsetWidth}px`
+    })
+    ro.observe(row)
+    return () => ro.disconnect()
+  }, [mark, on, dep])
 }
 
 let watch: MutationObserver | null = null
@@ -428,12 +452,16 @@ function play(s: Snap | null): void {
   window.setTimeout((w: MutationObserver) => w.disconnect(), 700, watch)
 }
 
+/** 履歴の1つごとの、離れた時のスクロールの位置 */
+const places = new Map<string, number>()
+
 /** URL が変わる直前の画面を覚え、変わった直後につなぐ。.app より前に置く */
 export class Bridge extends Component<{ location: Location; type: string }> {
   getSnapshotBeforeUpdate(prev: Readonly<{ location: Location }>): Snap | null {
     const a = prev.location
     const b = this.props.location
     if (a.pathname === b.pathname && a.search === b.search) return null
+    if (this.props.type !== 'POP') places.set(a.key, scrollY)
     const kind = navKind(a.pathname, b.pathname, this.props.type)
     const s = take(kind, a.pathname + a.search)
     nativeMove = false
@@ -445,7 +473,9 @@ export class Bridge extends Component<{ location: Location; type: string }> {
   }
   componentDidUpdate(prev: Readonly<{ location: Location }>, _: unknown, s: Snap | null) {
     // 別の画面は上から始める（課題の一覧と資料は、各画面が前の位置に戻す）
-    if (prev.location.pathname !== this.props.location.pathname) window.scrollTo(0, 0)
+    // 戻った時は、離れた時の位置へ。端末に任せると、画面を描く前に位置が決まって上に飛ぶことがある
+    const { key, pathname } = this.props.location
+    if (prev.location.pathname !== pathname) window.scrollTo(0, (this.props.type === 'POP' && places.get(key)) || 0)
     // 各画面がスクロール位置を戻し終えてから、描く前に測る
     if (s) queueMicrotask(() => play(s))
   }

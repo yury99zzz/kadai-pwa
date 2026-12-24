@@ -29,8 +29,13 @@ const kept = new Map<string, unknown>()
 export const recall = <T>(key: string): T | null => (kept.get(key) as T | undefined) ?? null
 export const remember = (key: string, data: unknown): void => void kept.set(key, data)
 
+/** 各画面が自分で持っている控えも、一緒に消すための登録 */
+const cleaners: (() => void)[] = []
+export const onClear = (f: () => void): void => void cleaners.push(f)
+
 export function clearCache(): void {
   kept.clear()
+  for (const f of cleaners) f()
   try {
     for (const k of Object.keys(localStorage)) if (k.startsWith(PREFIX)) localStorage.removeItem(k)
   } catch {

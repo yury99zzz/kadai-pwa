@@ -76,6 +76,12 @@ export function materialsLead(latest: LatestMaterial[], now = new Date()): Lead 
 
 export type NextNotice = { a: Assignment; hours: 24 | 3 | 1; at: Date }
 
+/** 「締切の2時間前」。深夜に待った分は、設定の時間ではなく、実際に届く時刻から数える */
+export function beforeDue(n: NextNotice): string {
+  const m = Math.round((Date.parse(n.a.due_at!) - n.at.getTime()) / 60_000)
+  return `締切の${m >= 60 ? `${Math.floor(m / 60)}時間` : ''}${m % 60 ? `${m % 60}分` : ''}前`
+}
+
 const jstHour = (t: number) => new Date(t + 9 * H).getUTCHours()
 
 /** 次に届く締切の通知。決まりは backend/app/jobs/notify.py と同じ：

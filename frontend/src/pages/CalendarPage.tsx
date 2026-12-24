@@ -23,6 +23,7 @@ import { calendarLead, roomKey } from '../lead'
 import { useMark } from '../motion'
 import { urgency } from '../time'
 import Pager from '../Pager'
+import { useClock } from '../useClock'
 import QuarterTimetable from './QuarterTimetable'
 import { CardTitle, LoadError, Loading, PageHeader, Sheet } from '../ui'
 
@@ -70,6 +71,7 @@ const shift = (view: View, d: string, n: number) => (n === 0 ? d : view === 'mon
 
 export default function CalendarPage() {
   const [params, setParams] = useSearchParams()
+  useClock()
   const today = todayJst()
   // 開いた時は週表示（利用者の希望）。日を指したリンク（?d= だけ。プッシュ通知など）は、その日を開く
   const view: View = VIEWS.find(([v]) => v === params.get('view'))?.[0] ?? (params.has('d') ? 'day' : 'week')
@@ -179,14 +181,12 @@ export default function CalendarPage() {
               onPick={(d) => go({ d })}
             />
             <p className="cal-legend muted">
-              <span className="cal-key class" />
-              授業あり
-              <span className="cal-key no_class" />
-              授業なし
-              <span className="cal-key off" />
-              授業期間外・土日
-              <span className="sq soon" />
-              締切
+              {/* 見本は、表の中と同じ見た目にする（四角は課題の印だけに使う） */}
+              <span className="cal-day-key"><b>1</b>授業あり</span>
+              <span className="cal-day-key"><i className="no_class">1</i>授業なし</span>
+              <span className="cal-day-key"><i>1</i>期間外・土日</span>
+              <span className="cal-day-key"><span className="sq" />締切</span>
+              <span className="cal-day-key"><span className="sq done" />提出済み</span>
             </p>
           </>
         )}

@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 
 import { dayHeading, groupByDay, todayRows } from './../agenda'
 import { api, type Assignment, type CalendarClass, type CalendarEvent } from './../api'
-import { readCache, remember, writeCache } from './../cache'
+import { onClear, readCache, remember, writeCache } from './../cache'
 import { WEEKDAY_LABELS, addDays, dayTitle, todayJst, weekdayOf } from './../calendarDates'
 import Icon from './../Icon'
 import NotifyCard from './../NotifyCard'
@@ -43,6 +43,9 @@ function loadTab(): Tab {
 // 以前は戻るたびに一覧が空（読み込み中）から始まり、ページが一度短くなってから伸びたので、
 // iPhone でスクロール位置の復元と重なって、画面の上半分や全体が空白のまま描かれないことがあった
 const listCache: Partial<Record<Tab, Assignment[]>> = {}
+onClear(() => {
+  for (const t of TABS) delete listCache[t]
+})
 const SCROLL_KEY = 'kadai.home.scroll.'
 
 type Counts = Partial<Record<Tab, number>>
@@ -78,8 +81,8 @@ export default function HomePage({ pushOff, onPushEnabled }: { pushOff: boolean;
     slideList(dir, () => {
       setTabState(t)
       setItems(listCache[t] ?? null)
+      window.scrollTo(0, 0)
     })
-    window.scrollTo(0, 0)
     try {
       sessionStorage.setItem(TAB_KEY, t)
     } catch {
@@ -119,6 +122,7 @@ export default function HomePage({ pushOff, onPushEnabled }: { pushOff: boolean;
     fold.open = true
     const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches
     fold.scrollIntoView({ behavior: still ? 'auto' : 'smooth', block: 'start' })
+    fold.querySelector('summary')?.focus({ preventScroll: true })
   }
 
   // 「過去のQ」の折りたたみを開いているか（締切を過ぎた未提出とは別に覚える）
@@ -281,33 +285,47 @@ export default function HomePage({ pushOff, onPushEnabled }: { pushOff: boolean;
     return () => window.clearTimeout(t)
   }, [justDone])
 
+  // 同じ課題の「提出済み」と「元に戻す」は、押した順にサーバーへ送る
+  const sending = useRef(new Map<string, Promise<unknown>>())
+  const showPending = (list: Assignment[], change: (f: () => void) => void = (f) => f()) => {
+    listCache.pending = list
+    if (tabRef.current === 'pending') change(() => setItems(list))
+  }
+
   async function mark(a: Assignment, done: boolean) {
     setError(null)
     setJustDone(done ? a : null)
-    // 保存と同時に、四角が「提出済み」へ移って行がたたまれる。終わったら一覧から外す（戻す時は読み直しで元の位置に入る）
-    const saving = api.setDone(a.id, done)
-    let restore = () => {}
+    // 四角が「提出済み」へ移って行がたたまれる。保存を待たずに一覧から外し、失敗したら元の位置に戻す
+    const before = sending.current.get(a.id) ?? Promise.resolve()
+    const saving = before.catch(() => undefined).then(() => api.setDone(a.id, done))
+    sending.current.set(a.id, saving)
+    saving.catch(() => undefined)
+    let failed: string | null = null
     if (done) {
-      saving.catch(() => undefined)
       const row = document.querySelector<HTMLElement>(`[data-row="${CSS.escape(a.id)}"]`)
-      restore = await submitMotion(row, document.querySelector('[data-count="done"]'))
+      await submitMotion(row, document.querySelector('[data-count="done"]'))
+      showPending((listCache.pending ?? all).filter((x) => x.id !== a.id), closeUp)
+      if (listCache.done) setCounts({ ...countAll(), done: listCache.done.length + 1 })
     }
     try {
       await saving
-      if (done) {
-        const next = (listCache.pending ?? all).filter((x) => x.id !== a.id)
-        listCache.pending = next
-        if (tabRef.current === 'pending') closeUp(() => setItems(next))
-        if (listCache.done) setCounts({ ...countAll(), done: listCache.done.length + 1 })
-      }
     } catch (e) {
-      restore()
+      failed = e instanceof Error ? e.message : '変更できませんでした'
       setJustDone(null)
-      setError(e instanceof Error ? e.message : '変更できませんでした')
+      if (done) {
+        const due = (x: Assignment) => (x.due_at ? Date.parse(x.due_at) : Infinity)
+        const list = listCache.pending ?? []
+        const at = list.findIndex((x) => due(x) > due(a))
+        if (!list.some((x) => x.id === a.id)) showPending(at < 0 ? [...list, a] : [...list.slice(0, at), a, ...list.slice(at)])
+        recount()
+      }
     }
+    if (sending.current.get(a.id) === saving) sending.current.delete(a.id)
     delete listCache.done
     if (tabRef.current !== 'done') peek('done')
     await load(tabRef.current)
+    // 読み直しは前のエラーを消すので、保存できなかった理由はその後に出す
+    if (failed) setError(failed)
   }
   const onDone = tab === 'pending' ? (a: Assignment) => void mark(a, true) : undefined
 
@@ -385,13 +403,13 @@ export default function HomePage({ pushOff, onPushEnabled }: { pushOff: boolean;
           <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)}>
             {TAB_LABEL[t]}
             <span className="tab-count" data-count={t}>
-              {counts[t]}
+              {t === 'pending' && tab === t && items ? upcoming.length : counts[t]}
             </span>
           </button>
         ))}
         <i className="tab-mark" ref={tabMark} />
       </div>
-      {tab === 'pending' && items !== null && upcoming.length > 0 && <DayStrip items={upcoming} today={today} />}
+      {tab === 'pending' && items !== null && upcoming.some((a) => a.due_at) && <DayStrip items={upcoming} today={today} />}
 
       {/* 締切を過ぎた分は一番下にたたんであるので、あることだけを上で知らせる。押すと開いてそこへ動く */}
       {tab === 'pending' && upcoming.length > 0 && overdue.length > 0 && (

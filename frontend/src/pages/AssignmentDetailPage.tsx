@@ -12,6 +12,7 @@ import CanvasOpenButton from '../CanvasOpenButton'
 import SubmissionPdfCard, { type SubmitMode } from './SubmissionPdfCard'
 import { parseSubmission } from './../submission'
 import { formatDue, urgency } from './../time'
+import { useClock } from '../useClock'
 import Icon from '../Icon'
 import { LoadError, Loading, PageHeader, useBack } from '../ui'
 
@@ -139,6 +140,8 @@ export default function AssignmentDetailPage() {
 // いちばん知りたい「あとどれくらいか」を大きく出し、すぐ下に提出の操作を置く
 function DetailHead({ item }: { item: Assignment }) {
   const unlockLater = !!item.unlock_at && new Date(item.unlock_at).getTime() > Date.now()
+  // 開いたままでも、色と「締切を過ぎています」がその時に変わるように
+  useClock(1000)
   const u = urgency(item.due_at)
   return (
     <div className="detail-head">

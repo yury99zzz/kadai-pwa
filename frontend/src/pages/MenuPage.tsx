@@ -6,6 +6,7 @@ import Icon, { type IconName } from '../Icon'
 import { recall, remember } from '../cache'
 import { noticeLead } from '../NextNotices'
 import { usePending } from '../useAhead'
+import { useClock } from '../useClock'
 import { PageHeader } from '../ui'
 
 // 席決めページ（/seat/）はアプリとは別の静的ページ。アプリから開いた時だけ「課題アプリに戻る」を出すための目印
@@ -41,6 +42,7 @@ function quizDesc(me: Me): string {
 
 export default function MenuPage({ me }: { me: Me }) {
   const pending = usePending()
+  useClock()
   const [link, setLink] = useState<CanvasLink | null>(() => recall('canvas-link'))
   useEffect(() => {
     api
