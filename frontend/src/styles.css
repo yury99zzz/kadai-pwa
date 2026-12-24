@@ -975,32 +975,6 @@ details.fold > summary {
 }
 
 /* 通知がオフの人に、課題の一覧の上で出す案内（閉じるまで場所を取って出す） */
-.notify-card {
-  display: flex;
-  gap: 12px;
-  border-color: var(--accent-line);
-}
-
-.notify-card > .icon {
-  flex: none;
-  margin-top: 2px;
-  color: var(--accent);
-}
-
-.notify-card-body {
-  flex: 1;
-  min-width: 0;
-}
-
-.notify-card-body p {
-  margin: 4px 0 12px;
-  font-size: 13px;
-}
-
-.notify-card-body .btn-row {
-  margin: 0;
-}
-
 /* メニューの行で、対応が必要な状態（連携切れ・通知オフ） */
 .menu-alert {
   color: var(--due-near);

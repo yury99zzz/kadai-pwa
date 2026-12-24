@@ -63,28 +63,28 @@ export default function NotifyCard({ onEnabled }: { onEnabled: () => void }) {
   if (hidden || state === null) return null
   // 許可のボタンを押しても何も起きない状態（拒否している・ホーム画面から開いていない）は、直し方の画面へ
   const canAllow = state === 'default' || state === 'granted'
+  // 課題の一覧を下へ押さないよう1行に収める。閉じる（×）と3日は出さない
   return (
-    <section className="card notify-card" aria-label="通知の案内">
+    <section className="notify-line" aria-label="通知の案内">
       <Icon name="bell" size={20} />
-      <div className="notify-card-body">
-        <b>通知がオフです</b>
-        <p className="muted">締切の前のお知らせが、まだどの端末にも届きません。</p>
-        {error && <p className="error">{error}</p>}
-        <div className="btn-row">
-          {canAllow ? (
-            <button className="primary" disabled={busy} onClick={() => void allow()}>
-              {busy ? '設定中…' : '通知を許可する'}
-            </button>
-          ) : (
-            <Link to="/settings/notify" className="btn">
-              許可のしかたを見る
-            </Link>
-          )}
-          <button disabled={busy} onClick={hide}>
-            あとで
-          </button>
-        </div>
-      </div>
+      <span>締切の通知が届きません</span>
+      {canAllow ? (
+        <button className="small primary" aria-label="通知を許可する" disabled={busy} onClick={() => void allow()}>
+          {busy ? '設定中…' : '許可する'}
+        </button>
+      ) : (
+        <Link to="/settings/notify" className="btn small" aria-label="通知の許可のしかたを見る">
+          許可のしかた
+        </Link>
+      )}
+      <button className="notify-close" aria-label="あとで（3日間は出さない）" title="あとで" disabled={busy} onClick={hide}>
+        <Icon name="close" size={16} />
+      </button>
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
     </section>
   )
 }

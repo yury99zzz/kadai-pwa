@@ -178,6 +178,7 @@ const PATHS = {
       <path d="M12 11v5.5M12 7.5v.01" />
     </>
   ),
+  close: <path d="M5 5l14 14M19 5L5 19" />,
 } satisfies Record<string, JSX.Element>
 
 export type IconName = keyof typeof PATHS

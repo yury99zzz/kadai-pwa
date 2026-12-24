@@ -630,15 +630,34 @@ details.fold > .card {
 }
 
 /* ---- 案内の枠 ---- */
-.notify-card {
-  padding: 16px;
-  border: 1px solid var(--text);
+.notify-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 10px;
+  min-height: 52px;
+  margin-bottom: 6px;
+  border-block: 1px solid var(--line);
+  font-size: 15px;
 }
-.notify-card b {
-  font-size: 17px;
+.notify-line > .icon {
+  flex: none;
 }
-.notify-card-body p {
-  font-size: 14px;
+.notify-line > span {
+  flex: 1;
+  min-width: 0;
+  line-height: 1.4;
+}
+.notify-close {
+  width: 44px;
+  margin: 0 -14px 0 -10px;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.notify-line > .error {
+  flex: 0 0 100%;
+  margin: 0 0 10px;
 }
 .notice {
   border-color: var(--accent-line);
@@ -1445,6 +1464,16 @@ html {
   .strip-mark {
     left: 16px;
     width: calc((100% - 32px) / 14);
+  }
+  .notify-line {
+    column-gap: 6px;
+    font-size: 13px;
+  }
+  .notify-line > .icon {
+    display: none;
+  }
+  .notify-line > .small {
+    padding-inline: 8px;
   }
   .tabs button {
     margin-right: 16px;
