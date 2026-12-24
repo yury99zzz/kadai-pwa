@@ -43,7 +43,8 @@ export function Typed({ text, from = 0 }: { text: string; from?: number }) {
  * 画面の見出し。下の画面（詳細・設定など）は、上に「‹ 親の画面」を出す。
  * lead を渡すと、画面の名前の代わりに「いま一番知りたいこと」の文を大きく出す（名前は読み上げとタブに残る）
  */
-export function PageHeader({ title, back, action, lead }: { title: ReactNode; back?: Back; action?: ReactNode; lead?: [string, string] }) {
+/** lead は見出しの2行。side を渡すと2行目を小さくし、その右に side を置く（一覧を上に出したい課題の画面） */
+export function PageHeader({ title, back, action, lead, side }: { title: ReactNode; back?: Back; action?: ReactNode; lead?: [string, string]; side?: ReactNode }) {
   // アプリを開いた時だけ。画面を移る時は、前の画面の文字が滑ってくる（glyphs.ts）
   const [typing] = useState(useLocation().key === 'default')
   const heading = usePageTitle(typeof title === 'string' ? title : null)
@@ -64,7 +65,7 @@ export function PageHeader({ title, back, action, lead }: { title: ReactNode; ba
           )}
         </div>
       )}
-      <header className={lead ? 'top lead' : 'top'}>
+      <header className={`top${lead ? ' lead' : ''}${side !== undefined ? ' tight' : ''}`}>
         {lead ? (
           <h1 ref={heading} tabIndex={-1} className={typing ? 'typing' : undefined} aria-label={`${title}。${lead[0]}${lead[1]}`}>
             {/* 数字だけが変わった時（1分ごと）は、出し直さずその場で変える */}
@@ -83,6 +84,7 @@ export function PageHeader({ title, back, action, lead }: { title: ReactNode; ba
           </h1>
         )}
         {action}
+        {side}
       </header>
     </>
   )

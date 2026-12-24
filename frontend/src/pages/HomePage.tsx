@@ -361,6 +361,12 @@ export default function HomePage({ pushOff, onPushEnabled }: { pushOff: boolean;
     </>
   )
 
+  // 締切を過ぎた分は一番下にたたんであるので、あることだけを見出しの横で知らせる。押すと開いてそこへ動く
+  const showLate = tab === 'pending' && upcoming.length > 0 && overdue.length > 0
+  const lead = items ? homeLead(tab, items) : undefined
+  // 同じ件数を見出しと横の両方に出さない
+  if (lead && showLate && lead[1].startsWith('過ぎた')) lead[1] = ''
+
   return (
     <>
       {justDone && (
@@ -375,7 +381,15 @@ export default function HomePage({ pushOff, onPushEnabled }: { pushOff: boolean;
       )}
       <PageHeader
         title="課題"
-        lead={items ? homeLead(tab, items) : undefined}
+        lead={lead}
+        side={
+          showLate ? (
+            <button className="late-line" aria-label={`締切を過ぎた未提出 ${overdue.length}件`} onClick={showOverdue}>
+              過ぎた未提出 <b>{overdue.length}件</b>
+              <Icon name="chevronRight" size={16} className="chev" />
+            </button>
+          ) : null
+        }
         action={
           <button
             className={`icon-btn${refreshing ? ' spinning' : ''}`}
@@ -410,15 +424,6 @@ export default function HomePage({ pushOff, onPushEnabled }: { pushOff: boolean;
         <i className="tab-mark" ref={tabMark} />
       </div>
       {tab === 'pending' && items !== null && upcoming.some((a) => a.due_at) && <DayStrip items={upcoming} today={today} />}
-
-      {/* 締切を過ぎた分は一番下にたたんであるので、あることだけを上で知らせる。押すと開いてそこへ動く */}
-      {tab === 'pending' && upcoming.length > 0 && overdue.length > 0 && (
-        <button className="late-line" onClick={showOverdue}>
-          <span>締切を過ぎた未提出</span>
-          <b>{overdue.length}件</b>
-          <Icon name="chevronRight" className="chev" />
-        </button>
-      )}
 
       {error && (
         <LoadError

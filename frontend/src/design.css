@@ -127,6 +127,20 @@ header.lead h1 em {
   font-style: normal;
   color: var(--muted);
 }
+/* 課題の画面：一覧を上に出すため、2行目を小さくする */
+header.lead.tight {
+  position: relative;
+  padding: 14px 0 0;
+}
+header.lead.tight h1 {
+  min-height: calc(1.24em + 38px);
+}
+header.lead.tight h1 em {
+  margin-top: 10px;
+  font-size: 15px;
+  line-height: 28px;
+  letter-spacing: -0.01em;
+}
 .w {
   display: inline-block;
   white-space: pre;
@@ -463,8 +477,8 @@ details.fold > .card {
 .strip button {
   display: block;
   min-width: 0;
-  min-height: 76px;
-  padding: 7px 0 0;
+  min-height: 60px;
+  padding: 6px 0 0;
   border: 0;
   background: none;
   color: var(--muted);
@@ -474,7 +488,7 @@ details.fold > .card {
 .strip small {
   display: block;
   font-size: 12px;
-  line-height: 16px;
+  line-height: 14px;
   letter-spacing: -0.06em;
 }
 .strip b {
@@ -494,8 +508,8 @@ details.fold > .card {
 }
 .strip .sqs {
   justify-content: center;
-  height: 20px;
-  margin-top: 5px;
+  height: 12px;
+  margin-top: 4px;
 }
 .strip .sq {
   width: 8px;
@@ -513,8 +527,12 @@ details.fold > .card {
 }
 
 /* ---- 課題の一覧 ---- */
+/* 切り替えの線のすぐ下に帯を置く */
+.tabs:has(+ .strip) {
+  margin-bottom: 0;
+}
 .day {
-  scroll-margin-top: 80px;
+  scroll-margin-top: 64px;
 }
 .day-head {
   gap: 8px;
@@ -525,6 +543,10 @@ details.fold > .card {
   font-weight: 600;
 }
 .day.now .day-head {
+  border-top: 0;
+}
+.home-list > .day:first-child .day-head {
+  margin-top: 0;
   border-top: 0;
 }
 .day .card {
@@ -626,7 +648,7 @@ details.fold > .card {
 }
 /* 上に貼り付いた日付の帯に隠れないように */
 .home-list .fold {
-  scroll-margin-top: 84px;
+  scroll-margin-top: 68px;
 }
 
 /* ---- 案内の枠 ---- */
@@ -1060,25 +1082,24 @@ nav.bottom .icon {
   overflow-wrap: anywhere;
 }
 
-/* 課題の一覧の上に出す、締切を過ぎた未提出の1行 */
+/* 見出しの2行目の右に出す、締切を過ぎた未提出 */
 .late-line {
+  position: absolute;
+  right: 0;
+  bottom: -8px;
   display: flex;
   align-items: center;
-  gap: 10px;
-  width: 100%;
-  min-height: 48px;
+  gap: 5px;
+  min-height: 44px;
   padding: 0;
   border: 0;
-  border-bottom: 1px solid var(--line);
-  border-radius: 0;
   background: none;
   color: var(--text);
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 400;
-  text-align: left;
+  white-space: nowrap;
 }
 .late-line .chev {
-  margin-left: auto;
   transform: rotate(90deg);
 }
 
@@ -1492,5 +1513,11 @@ html {
 @media (max-width: 360px) {
   header.lead h1 {
     font-size: 24px;
+  }
+  header.lead.tight h1 em {
+    font-size: 14px;
+  }
+  .late-line {
+    font-size: 13px;
   }
 }
