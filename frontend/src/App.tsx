@@ -43,13 +43,18 @@ function BottomTabs() {
   useMark(mark, 'a[aria-current]', `${on}${hidden}`)
   if (hidden) return null
   return (
+    <>
+    <i className="nav-fade" aria-hidden="true" />
     <nav className="bottom">
-      <i className="nav-mark" ref={mark} />
-      <Tab n={0} icon="tasks" label="課題" />
-      <Tab n={1} icon="calendar" label="カレンダー" />
-      <Tab n={2} icon="courses" label="授業" />
-      <Tab n={3} icon="menu" label="メニュー" />
+      <div className="nav-row">
+        <i className="nav-mark" ref={mark} />
+        <Tab n={0} icon="tasks" label="課題" />
+        <Tab n={1} icon="calendar" label="カレンダー" />
+        <Tab n={2} icon="courses" label="授業" />
+        <Tab n={3} icon="menu" label="メニュー" />
+      </div>
     </nav>
+    </>
   )
 }
 

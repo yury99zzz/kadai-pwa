@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 
-import { dayHeading, groupByDay, remainingClasses, todayRows } from './agenda'
+import { dayHeading, groupByDay, nextClass, remainingClasses, todayRows } from './agenda'
 import type { Assignment, CalendarClass, CalendarDay, CalendarEvent } from './api'
 
 const cls = (period: number, start: string, end: string, status: CalendarClass['status'] = 'normal') =>
@@ -51,4 +51,12 @@ test('今日は授業・予定・締切を時刻順の1本に並べ、終日の�
     'night',
   ])
   expect(todayRows(null, [], 0)).toEqual([])
+})
+
+test('目立たせる授業は、今か次の1つ。休講は飛ばし、全部終わったらなし', () => {
+  const day = { classes: [cls(1, '9:00', '10:30'), cls(2, '10:40', '12:10', 'cancelled'), cls(3, '13:00', '14:30')] } as CalendarDay
+  expect(nextClass(day, 9 * 60 + 30)?.period_no).toBe(1)
+  expect(nextClass(day, 10 * 60 + 30)?.period_no).toBe(3)
+  expect(nextClass(day, 14 * 60 + 30)).toBeUndefined()
+  expect(nextClass(null, 9 * 60)).toBeUndefined()
 })

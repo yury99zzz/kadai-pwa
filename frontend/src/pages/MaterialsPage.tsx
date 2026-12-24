@@ -4,10 +4,11 @@ import { Link } from 'react-router-dom'
 
 import { api, type Course, type LatestMaterial, type Material, type Materials, type Textbook, type UnblockedMaterial } from './../api'
 import { recall, remember } from './../cache'
+import { calm } from '../calm'
 import { fold } from './../fold'
 import { NEW_MS, materialsLead } from './../lead'
 import { formatFull } from './../time'
-import { useLatest } from './../useAhead'
+import { keepCourses, useLatest } from './../useAhead'
 import { slotOrder } from '../ClassroomLines'
 import Icon from '../Icon'
 import { Empty, LoadError, Loading, PageHeader } from '../ui'
@@ -30,16 +31,14 @@ export default function MaterialsPage() {
     api
       .courses()
       .then((cs) => {
-        const mine = cs.filter((c) => c.selected).sort((a, b) => Number(b.is_current) - Number(a.is_current))
-        remember('courses', mine)
-        setCourses(mine)
+        setCourses(keepCourses(cs))
       })
       .catch((e) => setError(e instanceof Error ? e.message : '読み込めませんでした'))
   }, [])
   useEffect(load, [load])
   // 資料の画面の部品を先に読んでおく（最初の1つを押した時に、動きが止まらないように）
   useEffect(() => {
-    const t = window.setTimeout(() => void import('./PdfViewerPage').catch(() => undefined), 1200)
+    const t = window.setTimeout(() => void calm().then(() => import('./PdfViewerPage')).catch(() => undefined), 1200)
     return () => window.clearTimeout(t)
   }, [])
 
@@ -109,9 +108,15 @@ export default function MaterialsPage() {
 }
 
 function Textbooks() {
-  const [books, setBooks] = useState<Textbook[]>([])
+  const [books, setBooks] = useState<Textbook[]>(() => recall('textbooks') ?? [])
   useEffect(() => {
-    api.textbooks().then(setBooks).catch(() => setBooks([]))
+    api
+      .textbooks()
+      .then((b) => {
+        remember('textbooks', b)
+        setBooks(b)
+      })
+      .catch(() => undefined)
   }, [])
   if (books.length === 0) return null
   const biologyLessons = books.filter(({ name }) => biologyLessonName.test(name))

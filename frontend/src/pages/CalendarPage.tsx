@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 
+import { nextClass } from '../agenda'
 import { api, type CalendarClass, type CalendarDay, type CalendarDeadline, type CalendarEvent, type ClassNotice } from '../api'
 import { recall, remember } from '../cache'
 import {
@@ -21,7 +22,7 @@ import EventForm, { TAG_LABELS, type ExamPreset } from './EventForm'
 import Icon from '../Icon'
 import { calendarLead, quarterLead, roomKey, roomLines } from '../lead'
 import { useMark } from '../motion'
-import { urgency } from '../time'
+import { nowMinutesJst, urgency } from '../time'
 import Pager from '../Pager'
 import { useClock } from '../useClock'
 import QuarterTimetable from './QuarterTimetable'
@@ -237,7 +238,7 @@ export default function CalendarPage() {
         title="カレンダー"
         lead={quarter ? quarterLead(Number(quarter) || qWeek?.quarter || null, qWeek && (!Number(quarter) || qWeek.quarter === Number(quarter)) ? qWeek.count : null) : days ? calendarLead(view, shown, today) : [title.split('（')[0], '']}
         action={
-          <button className="icon-btn primary" aria-label="予定を追加" title="予定を追加" onClick={() => setEditing({ day: selected })}>
+          <button className="icon-btn" aria-label="予定を追加" title="予定を追加" onClick={() => setEditing({ day: selected })}>
             <Icon name="plus" size={20} />
           </button>
         }
@@ -478,6 +479,7 @@ function DayDetail(props: {
 }) {
   const { day } = props
   const items = day.items ?? []
+  const next = day.date === todayJst() ? nextClass(day, nowMinutesJst()) : undefined
   return (
     <section className="card cal-detail" aria-live="polite">
       {props.title && <h2>{dayTitle(day.date)}</h2>}
@@ -495,12 +497,18 @@ function DayDetail(props: {
               to={c.code && c.year ? `/syllabus/${c.year}/${c.code}` : '/syllabus'}
             >
               <span className="cal-when">
+                {c === next && <span className="sr-only">今か次の授業 </span>}
                 <b>{c.period_no ? `${c.period_no}限` : '補講'}</b>
                 <small>{c.start}</small>
                 {c.end && <small>〜{c.end}</small>}
               </span>
               <span className="cal-what">
                 <span className="cal-class-name" data-title>{shortName(c.name)}</span>
+                {c.status !== 'cancelled' && c.rooms && (
+                  <span className={`room${c.room_changed ? ' changed' : ''}${c === next ? ' next' : ''}`} data-m={roomKey(c.name, day.date, c.period_no)} data-kind="room">
+                    {c.rooms}
+                  </span>
+                )}
                 {c.status === 'cancelled' && <span className="cal-tag cancel">休講</span>}
                 {c.status === 'makeup' && <span className="cal-tag makeup">補講</span>}
                 {c.room_changed && <span className="cal-tag change">教室変更</span>}
@@ -508,11 +516,6 @@ function DayDetail(props: {
                 {c.note && c.status !== 'normal' && <small className="cal-class-note">{c.note}</small>}
                 {hasHint(c) && <small className="cal-exam-hint">試験の目安（シラバス）：{c.exam_hint}</small>}
               </span>
-              {c.status !== 'cancelled' && c.rooms && (
-                <span className={`room${c.room_changed ? ' changed' : ''}`} data-m={roomKey(c.name, day.date, c.period_no)} data-kind="room">
-                  {c.rooms}
-                </span>
-              )}
             </Link>
           ))}
         </>
@@ -707,6 +710,7 @@ function WeekGrid(props: {
   const days = [0, 1, 2, 3, 4, 5, 6].map((i) => addDays(props.start, i))
   const classesOf = (d: string) => props.byDate.get(d)?.classes ?? []
   // 土日は授業（補講など）がある時だけ、時限は使っている所までだけ出す
+  const next = nextClass(props.byDate.get(props.today), nowMinutesJst())
   const columns = weekColumns(days.map((d) => classesOf(d).length))
   const periods = weekPeriods(days.flatMap((d) => classesOf(d).map((c) => c.period_no)))
   return (
@@ -760,13 +764,14 @@ function WeekGrid(props: {
               <div className="week-cell" role="cell" key={d}>
                 {classes.map((c) => (
                   <Link
-                    className={classCls(c, c.certain ? 'class' : 'class maybe')}
+                    className={classCls(c, c.certain ? 'class' : 'class maybe') + (c === next ? ' next' : '')}
                     key={`${c.course_id}-${c.status}`}
                     data-m={roomKey(c.name, d, c.period_no)}
                     data-kind="room"
                     data-label={c.status === 'cancelled' ? '休講' : c.rooms}
                     to={c.code && c.year ? `/syllabus/${c.year}/${c.code}` : '/syllabus'}
                   >
+                    {c === next && <span className="sr-only">今か次の授業 </span>}
                     <span className="class-name">{shortName(c.name)}</span>
                     {c.status === 'cancelled' && <span className="class-badge cancel">休講</span>}
                     {c.status === 'makeup' && <span className="class-badge makeup">補講</span>}

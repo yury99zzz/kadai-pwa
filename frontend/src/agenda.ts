@@ -32,6 +32,14 @@ export function remainingClasses(day: CalendarDay, nowMinutes: number): Calendar
   return day.classes.filter((c) => !c.end || minutesOf(c.end) > nowMinutes)
 }
 
+/** 今日の、今か次の授業（休講は除く）。画面で1つだけ塗って目立たせる */
+export function nextClass(day: CalendarDay | null | undefined, nowMinutes: number): CalendarClass | undefined {
+  if (!day) return undefined
+  return remainingClasses(day, nowMinutes)
+    .filter((c) => c.status !== 'cancelled' && c.start)
+    .sort((a, b) => minutesOf(a.start!) - minutesOf(b.start!))[0]
+}
+
 export type TodayRow =
   | { kind: 'class'; at: number; item: CalendarClass }
   | { kind: 'event'; at: number; item: CalendarEvent }

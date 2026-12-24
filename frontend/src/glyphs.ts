@@ -5,6 +5,8 @@
 // 3. 結べた文字は飛び、結べない文字はその場で消える・現れる
 // 飛ぶ文字は最初から「次の画面の見た目」なので、終わった時に写しを外しても何も変わらない
 
+import { hold, release } from './calm'
+
 type Look = Record<string, string>
 export type Glyph = { c: string; x: number; y: number; w: number; h: number; used?: boolean }
 export type Run = { gs: Glyph[]; keys: string[]; look: Look; size: number }
@@ -48,7 +50,8 @@ export function readGlyphs(roots: Iterable<Element>): Run[] {
           skip
             ? null
             : {
-                look: Object.fromEntries(COPY.map((k) => [k, css[k as 'color']])),
+                // 塗った四角（今日・次の締切・次の教室）の文字は、地の色も一緒に運ぶ。黒い文字だけが黒い画面を飛ぶと見えない
+                look: Object.fromEntries([...COPY, ...(css.borderRadius === '0px' ? ['backgroundColor'] : [])].map((k) => [k, css[k as 'color']])),
                 size: parseFloat(css.fontSize),
                 keys: (el.closest<HTMLElement>('[data-m]')?.dataset.m ?? '').split(' ').filter(Boolean),
                 right: box ? box.getBoundingClientRect().right - parseFloat(css.fontSize) : css.overflowX === 'visible' ? Infinity : el.getBoundingClientRect().right,
@@ -70,7 +73,7 @@ export function readGlyphs(roots: Iterable<Element>): Run[] {
           ;(run as Run).gs.push({ c: '…', x: p.x + p.w, y: p.y, w: info.size, h: p.h })
           break
         }
-        if (!b.width || b.right > info.right + 1 || b.bottom < 0 || b.top > innerHeight) {
+        if (!b.width || b.right > info.right + 1 || b.bottom < 0 || b.top > innerHeight || b.right < 0 || b.left > innerWidth) {
           run = null
           continue
         }
@@ -191,19 +194,21 @@ function inRow(g: Glyph, row: Depth['row']): string {
  */
 export function flyGlyphs(from: Run[], roots: () => Element[], duration: number, depth?: Depth): () => void {
   stopGlyphs()
-  // 前の画面の文字は、切り替えた時からの時間で消す（中身が遅れて届いてやり直しても、もう一度出さない）
-  const born = performance.now()
-  let started = born
+  hold(duration + 600)
   let layers: HTMLElement[] = []
   let covered: Element[] = []
-  let timer = 0
   let moving = 0
-  // 途中から作り直した分は、時計の始まりを直接合わせる（次のコマまで待つと、その分だけ遅れて見える）
-  const sync = (a: Animation, start: number) => {
-    if (performance.now() - start > 20) a.startTime = start
+  // 進み具合は、時計ではなく動きそのものから読む。準備に時間がかかっても、その分を飛ばさない
+  let lead: Animation | null = null
+  let leave: Animation | null = null
+  const at = (a: Animation | null) => Number(a?.currentTime ?? 0)
+  // 途中から作り直した分は、今まで見えていた所から続ける
+  const from0 = (a: Animation, t: number) => {
+    if (t > 0) a.currentTime = t
+    return a
   }
   const clear = () => {
-    window.clearTimeout(timer)
+    if (lead) lead.onfinish = null
     for (const e of layers) e.remove()
     for (const e of covered) e.classList.remove('glyphs-on')
     layers = []
@@ -212,20 +217,21 @@ export function flyGlyphs(from: Run[], roots: () => Element[], duration: number,
   const end = () => {
     clear()
     if (stop === end) stop = null
+    release()
   }
   const run = () => {
-    let passed = performance.now() - started
-    if (passed > duration * 0.75) return end()
+    let passed = at(lead)
+    // 終わりぎわに届いた分は、着いた時にそのまま現れる
+    if (passed > duration * 0.75) return
+    // 前の画面の文字は、作り直しても、もう一度出さない
+    const faded = at(leave)
     const targets = roots()
     const to = readGlyphs(targets)
     for (const r of from) for (const g of r.gs) g.used = false
     const links = linkGlyphs(from, to, depth ? 2.4 : 1)
     // まだ「読み込み中」くらいしか出ていなかったなら、届いた所から始める。
     // 開く・戻るでは、題名がもう飛んでいるので、始めからやり直さない（戻って飛び直して見える）
-    if (moving === 0 || (!depth && moving < 20)) {
-      started = performance.now()
-      passed = 0
-    }
+    if (moving === 0 || (!depth && moving < 20)) passed = 0
     // 多すぎる時は、長い言葉と大きい文字を優先し、残りはその場で現れるだけにする
     const moved = links.filter((l) => {
       const a = l.from.gs[l.j]
@@ -252,11 +258,10 @@ export function flyGlyphs(from: Run[], roots: () => Element[], duration: number,
       const e = piece(l.to, l.i, l.n)
       e.style.willChange = 'transform'
       fly.append(e)
-      const m = e.animate(
+      from0(e.animate(
         [{ transform: `translate(${px(a.x - b.x)},${px(a.y - b.y)}) scale(${l.from.size / l.to.size})` }, { transform: 'translate(0px,0px) scale(1)' }],
         { duration, easing: MOVE, fill: 'both' },
-      )
-      sync(m, started)
+      ), passed)
     }
     if (depth) {
       // 1つずつ少しずらして、行からあふれるように出す（戻る時は行へ集める）
@@ -266,19 +271,21 @@ export function flyGlyphs(from: Run[], roots: () => Element[], duration: number,
         const away = { transform: inRow(runs[i][0].gs[runs[i][1]], depth.row) }
         const home = { transform: 'translate(0px,0px) scale(1)' }
         const o = { duration: duration * (depth.opening ? 0.86 : 0.8), delay: depth.opening ? Math.min(i * 5, duration * 0.13) : 0, easing: MOVE, fill: 'both' as const }
-        sync(e.animate(depth.opening ? [away, home] : [home, away], o), started)
+        from0(e.animate(depth.opening ? [away, home] : [home, away], o), passed)
       })
     }
     const late = depth?.opening ? 0.12 : 0.2
-    sync(out.animate([{ opacity: 1 }, { opacity: 0 }], { duration: duration * (depth && !depth.opening ? 0.55 : 0.28), easing: 'ease-out', fill: 'both' }), born)
-    sync(into.animate([{ opacity: 0 }, { opacity: 0, offset: late }, { opacity: 1, offset: depth?.opening ? 0.62 : 0.9 }, { opacity: 1 }], { duration, fill: 'both' }), started)
+    const nextLeave = from0(out.animate([{ opacity: 1 }, { opacity: 0 }], { duration: duration * (depth && !depth.opening ? 0.55 : 0.28), easing: 'ease-out', fill: 'both' }), faded)
+    const nextLead = from0(into.animate([{ opacity: 0 }, { opacity: 0, offset: late }, { opacity: 1, offset: depth?.opening ? 0.62 : 0.9 }, { opacity: 1 }], { duration, fill: 'both' }), passed)
 
     clear()
+    lead = nextLead
+    leave = nextLeave
+    lead.onfinish = end
     layers = [out, stay, into, fly]
     covered = targets
     for (const e of targets) e.classList.add('glyphs-on')
     document.body.append(...layers)
-    timer = window.setTimeout(end, duration - passed + 20)
   }
   stop = end
   run()

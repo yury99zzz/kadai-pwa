@@ -65,7 +65,7 @@ export function PageHeader({ title, back, action, lead, side }: { title: ReactNo
           )}
         </div>
       )}
-      <header className={`top${lead ? ' lead' : ''}${side !== undefined ? ' tight' : ''}`}>
+      <header className={`top${lead ? ' lead' : ''}`}>
         {lead ? (
           <h1 ref={heading} tabIndex={-1} className={typing ? 'typing' : undefined} aria-label={`${title}。${lead[0]}${lead[1]}`}>
             {/* 数字だけが変わった時（1分ごと）は、出し直さずその場で変える */}

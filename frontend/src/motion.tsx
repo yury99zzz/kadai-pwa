@@ -16,7 +16,7 @@ import { flushSync } from 'react-dom'
 import type { Location } from 'react-router-dom'
 
 import { stopFold } from './fold'
-import { flyGlyphs, readGlyphs, stopGlyphs, type Run } from './glyphs'
+import { flyGlyphs, linkGlyphs, readGlyphs, stopGlyphs, type Run } from './glyphs'
 
 const EASE = 'cubic-bezier(.2,.8,.2,1)'
 // 物の移動。動き出しも終わりもゆるやかで、途中がはっきり見える曲線
@@ -142,6 +142,9 @@ function copyOf(root: HTMLElement, cls: string): HTMLElement {
   layer.setAttribute('aria-hidden', 'true')
   layer.inert = true
   layer.append(c)
+  // 横に送ってあった日付の帯は、写しでも同じ所を見せる（画面に入れた後でないと効かない）
+  const x = root.querySelector('.strip')?.scrollLeft
+  if (x) requestAnimationFrame(() => c.querySelector('.strip')?.scrollTo(x, 0))
   return layer
 }
 
@@ -187,7 +190,8 @@ function takePaper(root: HTMLElement): Snap['paper'] {
 }
 
 type Frames = Keyframe[]
-const D = 600
+/** タブの切り替え（下のメニュー・日週月・未提出と提出済み）。1日に何度も押すので短くする */
+const TAB = 350
 const OPEN = 680
 const CLOSE = 560
 const px = (n: number) => `${n.toFixed(2)}px`
@@ -257,11 +261,12 @@ function connect(s: Snap, done: Set<string>): void {
     jobs.push({ k, el, old, box, css: getComputedStyle(el) })
   }
   jobs.forEach(({ el, old, box, css }) => {
-    const o = { duration: D }
-    hide(el, D)
+    const o = { duration: TAB }
+    hide(el, TAB)
     if (old.kind === 'room') {
       const g = block('plate', old.box, box, o)
       g.style.border = css.border
+      g.style.background = css.backgroundColor
       return
     }
     const g = block('dot', old.box, box, o)
@@ -404,7 +409,7 @@ export function useMark(mark: RefObject<HTMLElement>, on: string, dep: string): 
         { transform: at(mid - wide / 2, wide), offset: 0.36, easing: 'cubic-bezier(.2,.5,.2,1)' },
         { transform: at(x, w) },
       ],
-      { duration: 460 },
+      { duration: TAB },
     )
   }, [mark, on, dep])
   // 画面を回した時など、並びの幅が変わったら置き直す
@@ -424,6 +429,21 @@ export function useMark(mark: RefObject<HTMLElement>, on: string, dep: string): 
   }, [mark, on, dep])
 }
 
+/**
+ * いま作った動きを止めておき、最初の1コマが画面に出てから一斉に始める。
+ * 開いた直後は最初の1コマを描くのに時間がかかる。待たずに始めると、その間に動きが進み、前半が飛んで速く見える
+ */
+function together(): void {
+  const list = document.getAnimations().filter((a) => a.playState === 'running' && Number(a.currentTime ?? 0) < 20)
+  for (const a of list) a.pause()
+  requestAnimationFrame(() =>
+    requestAnimationFrame(() => {
+      // 途中でやめた動き（idle）は、始めない
+      for (const a of list) if (a.playState === 'paused') a.play()
+    }),
+  )
+}
+
 let watch: MutationObserver | null = null
 let timer = 0
 
@@ -435,9 +455,10 @@ function play(s: Snap | null): void {
   if (s.kind === 'open' || s.kind === 'close') more = depth(s)
   else {
     // 先に文字を読む（枠を隠すのはその後）
-    more = flyGlyphs(s.glyphs, () => all('.app:not(.copy)'), D)
+    more = flyGlyphs(s.glyphs, () => all('.app:not(.copy)'), TAB)
     connect(s, done)
   }
+  together()
   // 中身が少し遅れて届く画面では、届いた分をその場でつなぐ（遅すぎる分はつながない）
   const root = app()
   if (!root || !more) return
@@ -448,6 +469,14 @@ function play(s: Snap | null): void {
   })
   watch.observe(root, { childList: true, characterData: true, subtree: true })
   window.setTimeout((w: MutationObserver) => w.disconnect(), 700, watch)
+}
+
+/** 開いた直後の空き時間に、切り替えの計算を一度しておく（初めての計算は遅い）。画面は変えない */
+export function warmUp(): void {
+  if (still() || document.querySelector('.fly,.glyphs')) return
+  const read = () => readGlyphs(all('.app'))
+  linkGlyphs(read(), read())
+  takeSpots()
 }
 
 /** 履歴の1つごとの、離れた時のスクロールの位置 */
@@ -491,11 +520,12 @@ export function slideList(dir: 1 | -1, change: () => void): void {
   flushSync(change)
   const now = document.querySelector<HTMLElement>('.home-list')
   if (!layer || !now) return
-  flyGlyphs(head, () => all('.app header.top h1'), D)
+  flyGlyphs(head, () => all('.app header.top h1'), TAB)
   const w = Math.min(innerWidth, 640)
   document.body.append(layer)
-  gone(layer.animate([{ transform: 'translateX(0)', opacity: 1 }, { transform: `translateX(${-dir * w}px)`, opacity: 0 }], { duration: 480, easing: MOVE, fill: 'both' }), layer)
-  now.animate([{ transform: `translateX(${dir * w}px)` }, { transform: 'translateX(0)' }], { duration: 480, easing: MOVE })
+  gone(layer.animate([{ transform: 'translateX(0)', opacity: 1 }, { transform: `translateX(${-dir * w}px)`, opacity: 0 }], { duration: TAB, easing: MOVE, fill: 'both' }), layer)
+  now.animate([{ transform: `translateX(${dir * w}px)` }, { transform: 'translateX(0)' }], { duration: TAB, easing: MOVE })
+  together()
 }
 
 /** 指で送って日付を変える時。画面は指と一緒に動いているので、見出しの文字だけを次の文へ滑らせる */

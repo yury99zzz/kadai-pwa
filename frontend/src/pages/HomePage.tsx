@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 
-import { dayHeading, groupByDay, todayRows } from './../agenda'
+import { dayHeading, groupByDay, nextClass, todayRows } from './../agenda'
 import { api, type Assignment, type CalendarClass, type CalendarEvent } from './../api'
 import { onClear, readCache, remember, writeCache } from './../cache'
 import { WEEKDAY_LABELS, addDays, dayTitle, todayJst, weekdayOf } from './../calendarDates'
@@ -334,15 +334,18 @@ export default function HomePage({ pushOff, onPushEnabled }: { pushOff: boolean;
   const todayInfo = useToday()
   const groups = tab === 'pending' ? groupByDay(upcoming) : []
   const todayList = tab === 'pending' ? todayRows(todayInfo, groups.find((g) => g.day === today)?.items ?? [], nowMinutesJst()) : []
+  // 塗って目立たせるのは、次の締切と、今か次の授業だけ
+  const nextDue = tab === 'pending' ? upcoming.find((a) => a.due_at)?.id : undefined
+  const nextRoom = nextClass(todayInfo, nowMinutesJst())
   const days = (
     <>
       {todayList.length > 0 && (
         <DaySection day={today} today={today}>
           {todayList.map((r) =>
             r.kind === 'task' ? (
-              <TaskRow key={r.item.id} a={r.item} onDone={onDone} timeOnly />
+              <TaskRow key={r.item.id} a={r.item} onDone={onDone} timeOnly next={r.item.id === nextDue} />
             ) : r.kind === 'class' ? (
-              <ClassRow key={`c${r.item.period_no}-${r.item.course_id}-${r.item.status}`} c={r.item} />
+              <ClassRow key={`c${r.item.period_no}-${r.item.course_id}-${r.item.status}`} c={r.item} next={r.item === nextRoom} />
             ) : (
               <EventRow key={`e${r.item.id}`} e={r.item} />
             ),
@@ -354,7 +357,7 @@ export default function HomePage({ pushOff, onPushEnabled }: { pushOff: boolean;
         .map((g) => (
           <DaySection key={g.day ?? 'none'} day={g.day} today={today}>
             {g.items.map((a) => (
-              <TaskRow key={a.id} a={a} onDone={onDone} timeOnly />
+              <TaskRow key={a.id} a={a} onDone={onDone} timeOnly next={a.id === nextDue} />
             ))}
           </DaySection>
         ))}
@@ -540,6 +543,16 @@ function DayStrip({ items, today }: { items: Assignment[]; today: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [today])
 
+  // 印が帯の見えている所から出たら、帯のほうを横に送る
+  useEffect(() => {
+    const el = bar.current
+    const b = el?.children[at] as HTMLElement | undefined
+    if (!el || !b || el.scrollWidth <= el.clientWidth) return
+    if (b.offsetLeft >= el.scrollLeft && b.offsetLeft + b.offsetWidth <= el.scrollLeft + el.clientWidth) return
+    const quick = matchMedia('(prefers-reduced-motion: reduce)').matches
+    el.scrollTo({ left: Math.max(0, b.offsetLeft - b.offsetWidth - 20), behavior: quick ? 'auto' : 'smooth' })
+  }, [at])
+
   function jump(i: number) {
     const list = heads()
     const to = list.find((h) => h.dataset.day! >= addDays(today, i)) ?? list[list.length - 1]
@@ -589,7 +602,7 @@ function DaySection({ day, today, children }: { day: string | null; today: strin
 
 // 課題の1行。左に締切の「時刻の柱」、中に題名・コース・タグ・残り時間、右に提出済みの丸いボタン。
 // 日ごとの一覧では日付が見出しにあるので、柱は時刻だけ。残り時間は24時間以内だけ出す
-function TaskRow({ a, onDone, timeOnly }: { a: Assignment; onDone?: (a: Assignment) => void; timeOnly?: boolean }) {
+function TaskRow({ a, onDone, timeOnly, next }: { a: Assignment; onDone?: (a: Assignment) => void; timeOnly?: boolean; next?: boolean }) {
   // 提出済みのものは、締切が近くても急がせる色を付けない
   const u = a.done ? 'done' : urgency(a.due_at)
   const d = a.due_at ? dueParts(a.due_at) : null
@@ -602,7 +615,12 @@ function TaskRow({ a, onDone, timeOnly }: { a: Assignment; onDone?: (a: Assignme
             {!d ? (
               <small>締切なし</small>
             ) : timeOnly ? (
-              <b data-m={`due:${a.id}`}>{d.time}</b>
+              <>
+                {next && <span className="sr-only">次の締切 </span>}
+                <b className={next ? 'next' : undefined} data-m={`due:${a.id}`}>
+                  {d.time}
+                </b>
+              </>
             ) : (
               <>
                 <b>{d.date}</b>
@@ -638,11 +656,14 @@ function TaskRow({ a, onDone, timeOnly }: { a: Assignment; onDone?: (a: Assignme
   )
 }
 
-function ClassRow({ c }: { c: CalendarClass }) {
+function ClassRow({ c, next }: { c: CalendarClass; next: boolean }) {
   return (
     <li className={`task plan ${c.status}`}>
       <Link to="/calendar?view=day" className="task-link">
-        <span className="when">{c.start && <b>{c.start}</b>}</span>
+        <span className="when">
+          {next && <span className="sr-only">今か次の授業 </span>}
+          {c.start && <b>{c.start}</b>}
+        </span>
         <span className="task-body">
           <span className="title">{plainName(c.name)}</span>
           <span className="meta">
@@ -655,13 +676,13 @@ function ClassRow({ c }: { c: CalendarClass }) {
               </>
             )}
             {c.period_no > 0 && <span>{c.period_no}限</span>}
+            {c.status !== 'cancelled' && c.rooms && (
+              <span className={`room${c.room_changed ? ' changed' : ''}${next ? ' next' : ''}`} data-m={roomKey(c.name, todayJst(), c.period_no)} data-kind="room">
+                {c.rooms}
+              </span>
+            )}
           </span>
         </span>
-        {c.status !== 'cancelled' && c.rooms && (
-          <span className={`room${c.room_changed ? ' changed' : ''}`} data-m={roomKey(c.name, todayJst(), c.period_no)} data-kind="room">
-            {c.rooms}
-          </span>
-        )}
       </Link>
     </li>
   )

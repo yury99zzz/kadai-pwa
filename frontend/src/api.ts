@@ -1,4 +1,5 @@
 // バックエンドの API を呼ぶ。認証は HttpOnly の Cookie なので credentials: 'include'。
+import { calm } from './calm'
 import type { SharedAnswers } from './quiz/sharedAnswers'
 import type { ResponseDetail, ResponseSummary } from './quiz/memberResponses'
 import type { PatchNote } from './patchNotes'
@@ -660,7 +661,10 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     throw new ApiError(res.status, detail)
   }
   if (res.status === 204) return undefined as T
-  return (await res.json()) as T
+  const body = (await res.json()) as T
+  // 読むだけの通信は、画面が動いている途中なら、動き終わってから渡す
+  if (!init?.method || init.method === 'GET') await calm()
+  return body
 }
 
 // PDF を Canvas の課題に提出する（連携している人だけ）。本文は FormData なので request を通さない
