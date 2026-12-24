@@ -24,7 +24,13 @@ export function writeCache(key: string, data: unknown): void {
   }
 }
 
+// アプリを開いている間だけ覚えておく分（画面を移ってもすぐ描けるように）。端末には残さない
+const kept = new Map<string, unknown>()
+export const recall = <T>(key: string): T | null => (kept.get(key) as T | undefined) ?? null
+export const remember = (key: string, data: unknown): void => void kept.set(key, data)
+
 export function clearCache(): void {
+  kept.clear()
   try {
     for (const k of Object.keys(localStorage)) if (k.startsWith(PREFIX)) localStorage.removeItem(k)
   } catch {

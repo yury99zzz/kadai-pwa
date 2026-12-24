@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 
-import { api, type CalendarClass, type CalendarDay, type CalendarEvent, type ClassNotice } from '../api'
+import { api, type CalendarClass, type CalendarDay, type CalendarDeadline, type CalendarEvent, type ClassNotice } from '../api'
+import { recall, remember } from '../cache'
 import {
   WEEKDAY_LABELS,
   addDays,
@@ -18,6 +19,10 @@ import {
 } from '../calendarDates'
 import EventForm, { TAG_LABELS, type ExamPreset } from './EventForm'
 import Icon from '../Icon'
+import { calendarLead, roomKey } from '../lead'
+import { useMark } from '../motion'
+import { urgency } from '../time'
+import Pager from '../Pager'
 import QuarterTimetable from './QuarterTimetable'
 import { CardTitle, LoadError, Loading, PageHeader, Sheet } from '../ui'
 
@@ -57,6 +62,12 @@ function classCls(c: CalendarClass, base: string): string {
   return [base, c.status !== 'normal' ? c.status : '', c.room_changed ? 'changed' : ''].filter(Boolean).join(' ')
 }
 
+/** その表示で1度に読む範囲（日表示は、その週の分をまとめて読む） */
+function rangeOf(view: View, d: string): { start: string; end: string } {
+  return view === 'month' ? monthGrid(d) : { start: mondayOf(d), end: addDays(mondayOf(d), 6) }
+}
+const shift = (view: View, d: string, n: number) => (n === 0 ? d : view === 'month' ? addMonths(d, n) : addDays(d, view === 'week' ? 7 * n : n))
+
 export default function CalendarPage() {
   const [params, setParams] = useSearchParams()
   const today = todayJst()
@@ -66,15 +77,14 @@ export default function CalendarPage() {
   const quarter = view === 'week' ? params.get('q') : null
   const selected = isDate(params.get('d')) ? (params.get('d') as string) : today
 
-  const range = useMemo(
-    () => (view === 'month' ? monthGrid(selected) : { start: mondayOf(selected), end: addDays(mondayOf(selected), 6) }),
-    [view, selected],
-  )
+  const range = useMemo(() => rangeOf(view, selected), [view, selected])
   const [editing, setEditing] = useState<Editing | null>(null)
   // 読み込んだ範囲ごとに持つ（日表示は、その週の分をまとめて読む）。今の範囲の分がない間は「読み込み中」を出す
   // （前の週の分で描くと、まだ分からないだけの日に「締切はありません」と出てしまう）
   const rangeKey = `${range.start}_${range.end}`
-  const [loaded, setLoaded] = useState<Record<string, CalendarDay[]>>({})
+  const [loaded, setLoaded] = useState<Record<string, CalendarDay[]>>(() => recall('calendar') ?? {})
+  // ほかの画面から戻った時に、すぐ描けるように覚えておく
+  useEffect(() => remember('calendar', loaded), [loaded])
   const days = loaded[rangeKey] ?? null
   const [error, setError] = useState<string | null>(null)
   // 予定を足した・変えた時に読み直す
@@ -94,16 +104,37 @@ export default function CalendarPage() {
     }
   }, [range.start, range.end, version])
 
-  const byDate = useMemo(() => new Map((days ?? []).map((d) => [d.date, d])), [days])
+  // 前後の分も、今の分が出てから取っておく（指で送った時にすぐ見える）
+  const asking = useRef(new Set<string>())
+  useEffect(() => {
+    if (!days || quarter) return
+    const t = window.setTimeout(() => {
+      for (const n of [-1, 1]) {
+        const r = rangeOf(view, shift(view, selected, n))
+        const key = `${r.start}_${r.end}`
+        if (loaded[key] || asking.current.has(key)) continue
+        asking.current.add(key)
+        api
+          .calendar(r.start, r.end)
+          .then((d) => setLoaded((prev) => (prev[key] ? prev : { ...prev, [key]: d })))
+          .catch(() => undefined)
+          .finally(() => asking.current.delete(key))
+      }
+    }, 400)
+    return () => window.clearTimeout(t)
+  }, [days, quarter, view, selected, loaded])
 
   // 自分の授業のこれからの休講・補講・教室変更（大学のポータルから）
-  const [notices, setNotices] = useState<ClassNotice[] | null>(null)
+  const [notices, setNotices] = useState<ClassNotice[] | null>(() => recall('notices'))
   const [noticesFailed, setNoticesFailed] = useState(false)
   const loadNotices = useCallback(() => {
     setNoticesFailed(false)
     api
       .classNotices()
-      .then(setNotices)
+      .then((n) => {
+        remember('notices', n)
+        setNotices(n)
+      })
       .catch(() => setNoticesFailed(true))
   }, [])
   useEffect(loadNotices, [loadNotices])
@@ -124,7 +155,65 @@ export default function CalendarPage() {
     setParams(p, { replace: true })
   }
   function step(n: number) {
-    go({ d: view === 'month' ? addMonths(selected, n) : addDays(selected, view === 'week' ? 7 * n : n) })
+    go({ d: shift(view, selected, n) })
+  }
+
+  // n は前後の画面（-1＝前、1＝次）。指で送っている間だけ、前後も描く
+  function page(n: number) {
+    const sel = shift(view, selected, n)
+    const r = rangeOf(view, sel)
+    const got = loaded[`${r.start}_${r.end}`]
+    if (!got) return n === 0 && error ? null : <Loading />
+    const map = new Map(got.map((d) => [d.date, d]))
+    return (
+      <>
+        {view === 'month' && (
+          <>
+            <MonthGrid
+              start={r.start}
+              end={r.end}
+              month={sel.slice(0, 7)}
+              byDate={map}
+              today={today}
+              selected={sel}
+              onPick={(d) => go({ d })}
+            />
+            <p className="cal-legend muted">
+              <span className="cal-key class" />
+              授業あり
+              <span className="cal-key no_class" />
+              授業なし
+              <span className="cal-key off" />
+              授業期間外・土日
+              <span className="sq soon" />
+              締切
+            </p>
+          </>
+        )}
+        {view === 'week' && (
+          <>
+            <WeekGrid start={r.start} byDate={map} today={today} onPick={(d) => go({ view: 'day', d })} />
+            <WeekList
+              start={r.start}
+              byDate={map}
+              onPick={(d) => go({ view: 'day', d })}
+              onEdit={(e) => setEditing({ day: e.day, event: e })}
+              onChanged={changed}
+            />
+          </>
+        )}
+        {view !== 'week' && map.get(sel) && (
+          <DayDetail
+            key={sel}
+            day={map.get(sel)!}
+            title={view === 'month'}
+            onEdit={(e) => setEditing({ day: sel, event: e })}
+            onFix={(preset) => setEditing({ day: sel, preset })}
+            onChanged={changed}
+          />
+        )}
+      </>
+    )
   }
 
   const month = monthStart(selected)
@@ -136,10 +225,16 @@ export default function CalendarPage() {
         ? `${y}年${m}月`
         : `${dayTitle(range.start).replace(/（.）/, '')} 〜 ${dayTitle(range.end).replace(/（.）/, '')}`
 
+  // 見出しの文は、いま出している日・週・月の分だけで作る
+  const shown = (days ?? []).filter((d) => (view === 'day' ? d.date === selected : view === 'week' || d.date.startsWith(month.slice(0, 7))))
+  const mark = useRef<HTMLElement>(null)
+  useMark(mark, '[aria-selected=true]', view)
+
   return (
     <>
       <PageHeader
         title="カレンダー"
+        lead={quarter ? undefined : days ? calendarLead(view, shown, today) : [title.split('（')[0], '']}
         action={
           <button className="icon-btn primary" aria-label="予定を追加" title="予定を追加" onClick={() => setEditing({ day: selected })}>
             <Icon name="plus" size={20} />
@@ -153,6 +248,7 @@ export default function CalendarPage() {
             {label}
           </button>
         ))}
+        <i className="tab-mark" ref={mark} />
       </div>
 
       {quarter ? (
@@ -179,53 +275,7 @@ export default function CalendarPage() {
           </div>
 
           {error && <LoadError message={error} onRetry={() => setVersion((v) => v + 1)} />}
-          {days === null && !error && <Loading />}
-
-          {days !== null && view === 'month' && (
-            <>
-              <MonthGrid
-                start={range.start}
-                end={range.end}
-                month={month.slice(0, 7)}
-                byDate={byDate}
-                today={today}
-                selected={selected}
-                onPick={(d) => go({ d })}
-              />
-              <p className="cal-legend muted">
-                <span className="cal-key class" />
-                授業あり
-                <span className="cal-key no_class" />
-                授業なし
-                <span className="cal-key off" />
-                授業期間外・土日
-                <span className="cal-dot" />
-                締切
-              </p>
-            </>
-          )}
-          {days !== null && view === 'week' && (
-            <>
-              <WeekGrid start={range.start} byDate={byDate} today={today} onPick={(d) => go({ view: 'day', d })} />
-              <WeekList
-                start={range.start}
-                byDate={byDate}
-                onPick={(d) => go({ view: 'day', d })}
-                onEdit={(e) => setEditing({ day: e.day, event: e })}
-                onChanged={changed}
-              />
-            </>
-          )}
-          {view !== 'week' && byDate.get(selected) && (
-            <DayDetail
-              key={selected}
-              day={byDate.get(selected)!}
-              title={view === 'month'}
-              onEdit={(e) => setEditing({ day: selected, event: e })}
-              onFix={(preset) => setEditing({ day: selected, preset })}
-              onChanged={changed}
-            />
-          )}
+          <Pager pageKey={(n) => (view === 'day' ? 'd' : view === 'week' ? 'w' : 'm') + (view === 'day' ? shift(view, selected, n) : rangeOf(view, shift(view, selected, n)).start)} page={page} onStep={step} />
 
           {noticesFailed && (
             <p className="muted notices-failed" role="alert">
@@ -316,11 +366,23 @@ function MonthGrid(props: {
             ))}
             {items.length > 2 && <span className="cal-note">ほか{items.length - 2}件</span>}
             {exam && items.length === 0 && <span className="cal-chip hint">試験?</span>}
-            {total > 0 && <span className={pending ? 'cal-count' : 'cal-count done'}>{total}</span>}
+            {total > 0 && <Squares items={day!.deadlines} max={6} dim={pending === 0} />}
           </button>
         )
       })}
     </div>
+  )
+}
+
+// 締切の印。四角1つが課題1件（提出済みは枠だけ）。課題の一覧の四角と同じ物として動く
+function Squares({ items, max, dim }: { items: CalendarDeadline[]; max: number; dim?: boolean }) {
+  return (
+    <span className={`sqs${dim ? ' dim' : ''}`}>
+      {items.slice(0, max).map((a) => (
+        <i key={a.id} className={`sq ${a.done ? 'done' : urgency(a.due_at)}`} data-m={`sq:${a.id}`} data-kind="sq" />
+      ))}
+      {items.length > max && <small>+{items.length - max}</small>}
+    </span>
   )
 }
 
@@ -438,15 +500,19 @@ function DayDetail(props: {
                 {c.end && <small>〜{c.end}</small>}
               </span>
               <span className="cal-what">
-                <span className="cal-class-name">{shortName(c.name)}</span>
+                <span className="cal-class-name" data-title>{shortName(c.name)}</span>
                 {c.status === 'cancelled' && <span className="cal-tag cancel">休講</span>}
                 {c.status === 'makeup' && <span className="cal-tag makeup">補講</span>}
                 {c.room_changed && <span className="cal-tag change">教室変更</span>}
-                {c.status !== 'cancelled' && c.rooms && <span className="cal-room">{c.rooms}</span>}
                 {c.lesson && <small>第{c.lesson}回</small>}
                 {c.note && c.status !== 'normal' && <small className="cal-class-note">{c.note}</small>}
                 {hasHint(c) && <small className="cal-exam-hint">試験の目安（シラバス）：{c.exam_hint}</small>}
               </span>
+              {c.status !== 'cancelled' && c.rooms && (
+                <span className={`room${c.room_changed ? ' changed' : ''}`} data-m={roomKey(c.name, day.date, c.period_no)} data-kind="room">
+                  {c.rooms}
+                </span>
+              )}
             </Link>
           ))}
         </>
@@ -613,16 +679,19 @@ function Deadlines({ day, withDate }: { day: CalendarDay; withDate?: boolean }) 
       {day.deadlines.map((a) => (
         <Link className={a.done ? 'cal-item done' : 'cal-item'} key={a.id} to={`/a/${encodeURIComponent(a.id)}`}>
           <span className="cal-when">
-            <b>{timeJst(a.due_at)}</b>
+            <b data-m={`due:${a.id}`}>{timeJst(a.due_at)}</b>
             <small>{a.type === 'quiz' ? '小テスト' : '課題'}</small>
           </span>
           <span className="cal-what">
-            {a.title}
+            <span className="cal-title" data-title data-m={`name:${a.id}`}>
+              {a.title}
+            </span>
             <small>
               {shortName(a.course_name)}
               {a.done && '（提出済み）'}
             </small>
           </span>
+          <i className={`sq ${a.done ? 'done' : urgency(a.due_at)}`} data-m={`sq:${a.id}`} data-kind="sq" />
         </Link>
       ))}
     </>
@@ -656,14 +725,15 @@ function WeekGrid(props: {
             <span key={d} role="columnheader">
               <button
                 className={d === props.today ? 'cal-wk-day cal-wk-today' : 'cal-wk-day'}
-                aria-label={`${dayTitle(d)}を1日で見る`}
+                aria-label={`${dayTitle(d)}を1日で見る${day?.deadlines.length ? `、締切${day.deadlines.length}件` : ''}`}
                 onClick={() => props.onPick(d)}
               >
-                {WEEKDAY_LABELS[i]}
+                <span data-m={`wd:${i}`}>{WEEKDAY_LABELS[i]}</span>
                 <small>
                   {Number(d.slice(5, 7))}/{Number(d.slice(8))}
                 </small>
                 {day?.holiday && <small className="cal-wk-hol">{day.holiday}</small>}
+                {!!day?.deadlines.length && <Squares items={day.deadlines} max={5} />}
               </button>
             </span>
           )
@@ -692,6 +762,9 @@ function WeekGrid(props: {
                   <Link
                     className={classCls(c, c.certain ? 'class' : 'class maybe')}
                     key={`${c.course_id}-${c.status}`}
+                    data-m={roomKey(c.name, d, c.period_no)}
+                    data-kind="room"
+                    data-label={c.status === 'cancelled' ? '休講' : c.rooms}
                     to={c.code && c.year ? `/syllabus/${c.year}/${c.code}` : '/syllabus'}
                   >
                     <span className="class-name">{shortName(c.name)}</span>

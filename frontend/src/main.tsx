@@ -5,6 +5,7 @@ import { BrowserRouter } from 'react-router-dom'
 import App from './App'
 import ErrorBoundary from './ErrorBoundary'
 import './styles.css'
+import './design.css'
 import { setupAutoUpdate } from './update'
 
 // 席決めページは /seat/index.html の静的ファイル。Caddy は /seat/ をアプリの index.html で返すので、

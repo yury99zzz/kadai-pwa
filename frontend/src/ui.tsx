@@ -1,6 +1,7 @@
 // 画面の共通の部品（見出し・戻る・空の時・読み込み中）。見た目のルールは styles.css の先頭
-import { useEffect, useRef, type ReactNode } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
+
 
 import Icon, { type IconName } from './Icon'
 
@@ -22,28 +23,68 @@ export function usePageTitle(title: string | null) {
   return ref
 }
 
-/** 画面の見出し。下の画面（詳細・設定など）は、上に「‹ 親の画面」を出す */
-export function PageHeader({ title, back, action }: { title: ReactNode; back?: Back; action?: ReactNode }) {
+// 途中で改行すると読みにくいまとまり（カタカナ・英数字と単位）で分ける
+const WORDS = /[（「]?[ァ-ヶー]{2,9}[、。）」]*|[0-9A-Za-z.:/]+(?:時間|分|日|週|件|つ|限|コマ|号館[0-9]*)?[、。）」]*|\s|[（「]?.[、。）」]*/gu
+
+/** まとまりごとに、すっと出てくる文。読み上げには親の aria-label を使う */
+export function Typed({ text, from = 0 }: { text: string; from?: number }) {
+  return (
+    <>
+      {(text.match(WORDS) ?? []).map((w, i) => (
+        <span key={i} className="w" aria-hidden="true" style={{ animationDelay: `${Math.min(from + i * 28, 320)}ms` }}>
+          {w}
+        </span>
+      ))}
+    </>
+  )
+}
+
+/**
+ * 画面の見出し。下の画面（詳細・設定など）は、上に「‹ 親の画面」を出す。
+ * lead を渡すと、画面の名前の代わりに「いま一番知りたいこと」の文を大きく出す（名前は読み上げとタブに残る）
+ */
+export function PageHeader({ title, back, action, lead }: { title: ReactNode; back?: Back; action?: ReactNode; lead?: [string, string] }) {
+  // アプリを開いた時だけ。画面を移る時は、前の画面の文字が滑ってくる（glyphs.ts）
+  const [typing] = useState(useLocation().key === 'default')
   const heading = usePageTitle(typeof title === 'string' ? title : null)
   return (
-    <header className="top">
-      {back &&
-        ('to' in back ? (
-          <Link className="back" to={back.to}>
-            <Icon name="chevronLeft" size={20} />
-            {back.label}
-          </Link>
+    <>
+      {back && (
+        <div className="topbar">
+          {'to' in back ? (
+            <Link className="back" to={back.to}>
+              <Icon name="chevronLeft" size={20} />
+              {back.label}
+            </Link>
+          ) : (
+            <button type="button" className="back" onClick={back.onClick}>
+              <Icon name="chevronLeft" size={20} />
+              {back.label}
+            </button>
+          )}
+        </div>
+      )}
+      <header className={lead ? 'top lead' : 'top'}>
+        {lead ? (
+          <h1 ref={heading} tabIndex={-1} className={typing ? 'typing' : undefined} aria-label={`${title}。${lead[0]}${lead[1]}`}>
+            {/* 数字だけが変わった時（1分ごと）は、出し直さずその場で変える */}
+            <Fragment key={lead.join().replace(/\d+/g, '')}>
+              <Typed text={lead[0]} />
+              {lead[1] && (
+                <em>
+                  <Typed text={lead[1]} from={110} />
+                </em>
+              )}
+            </Fragment>
+          </h1>
         ) : (
-          <button type="button" className="back" onClick={back.onClick}>
-            <Icon name="chevronLeft" size={20} />
-            {back.label}
-          </button>
-        ))}
-      <h1 ref={heading} tabIndex={-1}>
-        {title}
-      </h1>
-      {action}
-    </header>
+          <h1 ref={heading} tabIndex={-1}>
+            {title}
+          </h1>
+        )}
+        {action}
+      </header>
+    </>
   )
 }
 

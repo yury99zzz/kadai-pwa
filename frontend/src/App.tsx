@@ -1,11 +1,13 @@
-import { Suspense, lazy, useCallback, useEffect, useState } from 'react'
-import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom'
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
+import { Link, Navigate, Route, Routes, useLocation, useNavigationType } from 'react-router-dom'
 
 import { ApiError, UNAUTHORIZED_EVENT, api, type Me } from './api'
 import { clearCache, readCache, writeCache } from './cache'
 import ErrorBoundary from './ErrorBoundary'
 import Icon, { type IconName } from './Icon'
+import { Bridge, TABS, tabOf, useMark } from './motion'
 import { refreshPushSubscription } from './push'
+import { Prefetch } from './useAhead'
 import { Loading } from './ui'
 import AssignmentDetailPage from './pages/AssignmentDetailPage'
 import CoursesPage from './pages/CoursesPage'
@@ -30,25 +32,31 @@ const PdfViewerPage = lazy(() => import('./pages/PdfViewerPage'))
 // 小テストの表示確認（開発用）。import.meta.env.DEV が false の本番ビルドでは、この行ごと取り除かれて含まれない
 const QuizDemoPage = import.meta.env.DEV ? lazy(() => import('./pages/QuizDemoPage')) : null
 
-// 下のタブ。match のどれかと同じか、その下の画面（例 /syllabus/2026/x）を開いている間は光らせる
+// 下のタブ。どの画面がどのタブかは motion.tsx の TABS（例 /syllabus/2026/x は授業）。
+// 選んでいる印は1つだけあり、伸びて次のタブへ移る
 function BottomTabs() {
   // PDF の閲覧中は、紙面を広く使うためタブを出さない（代わりに閲覧画面の操作の帯が出る）
-  if (useLocation().pathname.startsWith('/materials/view/')) return null
+  const { pathname } = useLocation()
+  const hidden = pathname.startsWith('/materials/view/')
+  const on = tabOf(pathname)
+  const mark = useRef<HTMLElement>(null)
+  useMark(mark, 'a[aria-current]', `${on}${hidden}`)
+  if (hidden) return null
   return (
     <nav className="bottom">
-      <Tab to="/" match={['/', '/a']} icon="tasks" label="課題" />
-      <Tab to="/calendar" match={['/calendar', '/timetable']} icon="calendar" label="カレンダー" />
-      <Tab to="/materials" match={['/materials', '/courses', '/syllabus']} icon="courses" label="授業" />
-      <Tab to="/menu" match={['/menu', '/settings', '/patch-notes', '/admin', '/notices']} icon="menu" label="メニュー" />
+      <i className="nav-mark" ref={mark} />
+      <Tab n={0} icon="tasks" label="課題" />
+      <Tab n={1} icon="calendar" label="カレンダー" />
+      <Tab n={2} icon="courses" label="授業" />
+      <Tab n={3} icon="menu" label="メニュー" />
     </nav>
   )
 }
 
-function Tab({ to, match, icon, label }: { to: string; match: string[]; icon: IconName; label: string }) {
-  const { pathname } = useLocation()
-  const on = match.some((m) => pathname === m || (m !== '/' && pathname.startsWith(m + '/')))
+function Tab({ n, icon, label }: { n: number; icon: IconName; label: string }) {
+  const on = tabOf(useLocation().pathname) === n
   return (
-    <Link to={to} aria-current={on ? 'page' : undefined}>
+    <Link to={TABS[n][0]} aria-current={on ? 'page' : undefined}>
       <Icon name={icon} size={24} />
       {label}
     </Link>
@@ -56,7 +64,9 @@ function Tab({ to, match, icon, label }: { to: string; match: string[]; icon: Ic
 }
 
 export default function App() {
-  const { pathname } = useLocation()
+  const location = useLocation()
+  const { pathname } = location
+  const navType = useNavigationType()
   // 前回の内容があれば、確かめ終わる前にすぐ画面を出す（確かめた結果、登録が外れていたら登録画面に戻す）
   const [me, setMeState] = useState<Me | null>(() => readCache<Me>('me'))
   const [loading, setLoading] = useState(() => readCache<Me>('me') === null)
@@ -182,6 +192,8 @@ export default function App() {
 
   return (
     <>
+      <Bridge location={location} type={navType} />
+      <Prefetch />
       <div className="app">
         <ErrorBoundary resetKey={pathname}>
         <Suspense fallback={<Loading />}>

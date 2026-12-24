@@ -3,6 +3,9 @@ import { Link } from 'react-router-dom'
 
 import { api, type CanvasLink, type Me } from '../api'
 import Icon, { type IconName } from '../Icon'
+import { recall, remember } from '../cache'
+import { noticeLead } from '../NextNotices'
+import { usePending } from '../useAhead'
 import { PageHeader } from '../ui'
 
 // 席決めページ（/seat/）はアプリとは別の静的ページ。アプリから開いた時だけ「課題アプリに戻る」を出すための目印
@@ -14,7 +17,7 @@ function RowBody({ icon, title, desc }: { icon: IconName; title: string; desc: R
     <>
       <Icon name={icon} size={20} />
       <span className="menu-text">
-        <b>{title}</b>
+        <b data-title>{title}</b>
         <small>{desc}</small>
       </span>
       <Icon name="chevronRight" className="chev" />
@@ -37,14 +40,21 @@ function quizDesc(me: Me): string {
 }
 
 export default function MenuPage({ me }: { me: Me }) {
-  const [link, setLink] = useState<CanvasLink | null>(null)
+  const pending = usePending()
+  const [link, setLink] = useState<CanvasLink | null>(() => recall('canvas-link'))
   useEffect(() => {
-    api.canvasLink().then(setLink).catch(() => undefined)
+    api
+      .canvasLink()
+      .then((l) => {
+        remember('canvas-link', l)
+        setLink(l)
+      })
+      .catch(() => undefined)
   }, [])
 
   return (
     <>
-      <PageHeader title="メニュー" />
+      <PageHeader title="メニュー" lead={pending ? noticeLead(pending, me) : undefined} />
 
       <div className="card menu">
         <Link to="/notices" className="menu-row">

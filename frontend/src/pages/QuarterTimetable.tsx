@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 
 import { api, type WeekTimetable } from './../api'
+import { useMark } from '../motion'
 import { Empty, LoadError, Loading } from '../ui'
 
 const QUARTERS = [1, 2, 3, 4]
@@ -38,6 +39,8 @@ export default function QuarterTimetable({
   }, [quarter, attempt])
 
   const selected = week?.quarter ?? quarter
+  const mark = useRef<HTMLElement>(null)
+  useMark(mark, '[aria-selected=true]', String(selected))
   const empty = week !== null && week.cells.every((day) => day.every((cell) => cell.length === 0))
 
   return (
@@ -60,6 +63,7 @@ export default function QuarterTimetable({
             {q}Q{week?.current_quarter === q && <span className="seg-now">今</span>}
           </button>
         ))}
+        <i className="tab-mark" ref={mark} />
       </div>
 
       {error ? (

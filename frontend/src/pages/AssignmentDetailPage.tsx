@@ -1,14 +1,17 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
 
-import { api, type AssignmentDetail } from './../api'
+import { api, type Assignment, type AssignmentDetail } from './../api'
+import { readCache, recall } from './../cache'
+import Countdown from './../Countdown'
+import CourseNext from './../CourseNext'
 import { sanitizeHtml } from './../sanitize'
 import MySubmissionCard from './MySubmissionCard'
 import QuizCard from './QuizCard'
 import CanvasOpenButton from '../CanvasOpenButton'
 import SubmissionPdfCard, { type SubmitMode } from './SubmissionPdfCard'
 import { parseSubmission } from './../submission'
-import { formatDue, remainingText, urgency } from './../time'
+import { formatDue, urgency } from './../time'
 import Icon from '../Icon'
 import { LoadError, Loading, PageHeader, useBack } from '../ui'
 
@@ -18,6 +21,8 @@ export default function AssignmentDetailPage() {
   const location = useLocation()
   const back = useBack('/')
   const [item, setItem] = useState<AssignmentDetail | null>(null)
+  // 一覧で見ていた課題なら、取り終わる前から題名・締切・残り時間を出す
+  const seed = item ?? (recall<Assignment[]>('pending') ?? readCache<Assignment[]>('pending'))?.find((a) => a.id === id) ?? null
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
@@ -70,46 +75,20 @@ export default function AssignmentDetailPage() {
   const markIsPrimary = !!item && !item.done && item.type !== 'quiz' && mode !== 'checking' && !canSubmitHere
   // 提出したあとは「何を出したか」を説明より先に、まだの時は説明を先に出す
   const submission = item && <MySubmissionCard key={`sub-${item.id}-${item.done}`} item={item} />
-  const unlockLater = !!item?.unlock_at && new Date(item.unlock_at).getTime() > Date.now()
 
   return (
     <>
       <PageHeader
-        title={item?.title ?? '課題の詳細'}
+        title={seed?.title ?? '課題の詳細'}
         back={{ label: '戻る', onClick: () => (location.state?.quizDirectReturn ? navigate('/', { replace: true }) : back()) }}
       />
 
       {error && item && <div className="error">{error}</div>}
+      {seed && <DetailHead item={seed} />}
       {!item ? (
         error ? <LoadError message={error} onRetry={() => void load()} /> : <Loading />
       ) : (
         <>
-          {/* いちばん知りたい「あとどれくらいか」を先に大きく出し、すぐ下に提出の操作を置く */}
-          <div className="detail-head">
-            <p className={`detail-left ${item.done ? 'done' : urgency(item.due_at)}`}>
-              {item.done
-                ? item.done_by_canvas
-                  ? 'Canvasで提出済み'
-                  : '提出済み'
-                : item.due_at
-                  ? remainingText(item.due_at)
-                  : '締切なし'}
-            </p>
-            {item.due_at && <p className="detail-due">{formatDue(item.due_at)} 締切</p>}
-            <div className="meta">
-              <span>{item.course_name}</span>
-              {item.type === 'quiz' && <span className="badge">小テスト</span>}
-              {item.muted && <span className="badge">ミュート中</span>}
-              {item.canvas_unsubmitted && <span className="badge warn">Canvasでは未提出</span>}
-            </div>
-            {item.canvas_unsubmitted && (
-              <p className="detail-note">
-                提出済みにしていますが、Canvasでは未提出のままです。提出できているか確認してください。
-              </p>
-            )}
-            {unlockLater && <p className="detail-note">{formatDue(item.unlock_at)} に公開</p>}
-          </div>
-
           <QuizCard key={`quiz-${item.id}`} item={item} />
 
           <SubmissionPdfCard
@@ -150,8 +129,37 @@ export default function AssignmentDetailPage() {
           )}
 
           {!item.done && submission}
+          <CourseNext courseId={item.course_id} name={item.course_name} />
         </>
       )}
     </>
+  )
+}
+
+// いちばん知りたい「あとどれくらいか」を大きく出し、すぐ下に提出の操作を置く
+function DetailHead({ item }: { item: Assignment }) {
+  const unlockLater = !!item.unlock_at && new Date(item.unlock_at).getTime() > Date.now()
+  const u = urgency(item.due_at)
+  return (
+    <div className="detail-head">
+      <p className="detail-due">
+        {item.due_at && <b data-m={`due:${item.id}`}>{formatDue(item.due_at)} 締切</b>}
+        <span data-m={`course:${item.id}`}>{item.course_name}</span>
+        {item.type === 'quiz' && <span className="badge">小テスト</span>}
+        {item.muted && <span className="badge">ミュート中</span>}
+        {item.canvas_unsubmitted && <span className="badge warn">Canvasでは未提出</span>}
+      </p>
+      {!item.done && item.due_at && u !== 'overdue' ? (
+        <Countdown iso={item.due_at} className={`detail-left big ${u}`} link={`left:${item.id}`} />
+      ) : (
+        <p className={`detail-left ${item.done ? 'done' : u}`}>
+          {item.done ? (item.done_by_canvas ? 'Canvasで提出済み' : '提出済み') : item.due_at ? '締切を過ぎています' : '締切なし'}
+        </p>
+      )}
+      {item.canvas_unsubmitted && (
+        <p className="detail-note">提出済みにしていますが、Canvasでは未提出のままです。提出できているか確認してください。</p>
+      )}
+      {unlockLater && <p className="detail-note">{formatDue(item.unlock_at)} に公開</p>}
+    </div>
   )
 }

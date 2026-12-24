@@ -3,10 +3,12 @@ import { Link } from 'react-router-dom'
 
 import { dayHeading, groupByDay, todayRows } from './../agenda'
 import { api, type Assignment, type CalendarClass, type CalendarEvent } from './../api'
-import { readCache, writeCache } from './../cache'
-import { todayJst } from './../calendarDates'
+import { readCache, remember, writeCache } from './../cache'
+import { WEEKDAY_LABELS, addDays, dayTitle, todayJst, weekdayOf } from './../calendarDates'
 import Icon from './../Icon'
 import NotifyCard from './../NotifyCard'
+import { homeLead, plainName, roomKey } from './../lead'
+import { closeUp, slideList, submitMotion, useMark } from './../motion'
 import SetupCard, { inSetup } from './../SetupCard'
 import { dueParts, nowMinutesJst, remainingText, urgency } from './../time'
 import { Empty, LoadError, Loading, PageHeader } from './../ui'
@@ -19,6 +21,8 @@ const TAB_LABEL: Record<Tab, string> = {
   done: '提出済み',
   muted: 'ミュート',
 }
+
+const TABS: Tab[] = ['pending', 'done', 'muted']
 
 // 課題の詳細から戻った時に、直前のタブ（提出済みなど）を開く。アプリを閉じるとリセット（未提出に戻る）
 const TAB_KEY = 'kadai.home.tab'
@@ -41,6 +45,16 @@ function loadTab(): Tab {
 const listCache: Partial<Record<Tab, Assignment[]>> = {}
 const SCROLL_KEY = 'kadai.home.scroll.'
 
+type Counts = Partial<Record<Tab, number>>
+// 件数は、その場に見えている分（未提出は、締切を過ぎた分と過去のQを除く。それぞれの折りたたみに件数がある）
+function countAll(): Counts {
+  return {
+    pending: listCache.pending?.filter((a) => urgency(a.due_at) !== 'overdue').length,
+    done: listCache.done?.length,
+    muted: listCache.muted?.length,
+  }
+}
+
 function loadScroll(tab: Tab): number {
   try {
     return Number(sessionStorage.getItem(SCROLL_KEY + tab)) || 0
@@ -51,15 +65,20 @@ function loadScroll(tab: Tab): number {
 
 export default function HomePage({ pushOff, onPushEnabled }: { pushOff: boolean; onPushEnabled: () => void }) {
   const [tab, setTabState] = useState<Tab>(loadTab)
+  const tabMark = useRef<HTMLElement>(null)
   // 今開いているタブ。読み込みの返事が遅れて届いた時に、別のタブの一覧を上書きしないための印
   const tabRef = useRef<Tab>(tab)
   // 読み込み中の数。古い読み込みが終わっただけで「更新中」が消えないようにする
   const inflight = useRef(0)
   const setTab = (t: Tab) => {
+    if (t === tabRef.current) return
+    const dir = TABS.indexOf(t) > TABS.indexOf(tabRef.current) ? 1 : -1
     tabRef.current = t
-    setTabState(t)
     // タブを替えたら、そのタブの前の一覧（なければ空）に替える。上までスクロールして始める
-    setItems(listCache[t] ?? null)
+    slideList(dir, () => {
+      setTabState(t)
+      setItems(listCache[t] ?? null)
+    })
     window.scrollTo(0, 0)
     try {
       sessionStorage.setItem(TAB_KEY, t)
@@ -71,6 +90,8 @@ export default function HomePage({ pushOff, onPushEnabled }: { pushOff: boolean;
   const [items, setItems] = useState<Assignment[] | null>(
     () => listCache[loadTab()] ?? (loadTab() === 'pending' ? readCache<Assignment[]>('pending') : null),
   )
+  // タブの名前の横に出す件数（まだ取っていないタブは出さない）
+  const [counts, setCounts] = useState(countAll)
   const [error, setError] = useState<string | null>(null)
   const [refreshing, setRefreshing] = useState(false)
   // 登録した直後の人には、通知の案内の代わりに「はじめの設定」を出す
@@ -92,6 +113,14 @@ export default function HomePage({ pushOff, onPushEnabled }: { pushOff: boolean;
     }
   }
 
+  const showOverdue = () => {
+    const fold = document.getElementById('overdue-fold') as HTMLDetailsElement | null
+    if (!fold) return
+    fold.open = true
+    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    fold.scrollIntoView({ behavior: still ? 'auto' : 'smooth', block: 'start' })
+  }
+
   // 「過去のQ」の折りたたみを開いているか（締切を過ぎた未提出とは別に覚える）
   const [pastOpen, setPastOpenState] = useState(() => {
     try {
@@ -109,6 +138,25 @@ export default function HomePage({ pushOff, onPushEnabled }: { pushOff: boolean;
     }
   }
 
+  // まだ取り直せていないタブは、前の件数のまま出す
+  const recount = useCallback(() => {
+    const n = countAll()
+    setCounts((c) => ({ pending: n.pending ?? c.pending, done: n.done ?? c.done, muted: n.muted ?? c.muted }))
+  }, [])
+  // ほかのタブの一覧を取っておく（件数を出し、開いた時にすぐ描けるように）
+  const peek = useCallback(
+    (t: Tab) => {
+      api
+        .assignments(t)
+        .then((l) => {
+          listCache[t] = l
+          recount()
+        })
+        .catch(() => undefined)
+    },
+    [recount],
+  )
+
   const load = useCallback(
     async (which: Tab) => {
       setError(null)
@@ -117,7 +165,11 @@ export default function HomePage({ pushOff, onPushEnabled }: { pushOff: boolean;
       try {
         const fresh = await api.assignments(which)
         listCache[which] = fresh
-        if (which === 'pending') writeCache('pending', fresh)
+        if (which === 'pending') {
+          writeCache('pending', fresh)
+          remember('pending', fresh)
+        }
+        recount()
         // 返事を待つ間に別のタブへ替えていたら、そのタブの一覧は上書きしない（次に開いた時にキャッシュを使う）
         if (tabRef.current === which) setItems(fresh)
       } catch (e) {
@@ -127,7 +179,7 @@ export default function HomePage({ pushOff, onPushEnabled }: { pushOff: boolean;
         setRefreshing(inflight.current > 0)
       }
     },
-    [],
+    [recount],
   )
 
   // Canvas と連携している人は、自分の分を Canvas から取り直す（サーバー側で2分に1回まで）。
@@ -147,6 +199,12 @@ export default function HomePage({ pushOff, onPushEnabled }: { pushOff: boolean;
   useEffect(() => {
     void load(tab)
   }, [tab, load])
+
+  const ready = items !== null
+  useEffect(() => {
+    if (!ready) return
+    for (const t of TABS) if (t !== tabRef.current) peek(t)
+  }, [ready, peek])
 
   // スクロールの位置を覚えておく（戻った時に同じ所を出す）。ブラウザ任せの復元は、一覧が空の間に
   // 位置が決まってしまうので使わない
@@ -213,7 +271,9 @@ export default function HomePage({ pushOff, onPushEnabled }: { pushOff: boolean;
   const pastLabel =
     tab === 'pending' ? '過去のQの未提出' : tab === 'done' ? '過去のQの提出済み' : '過去のQのミュート'
 
-  // 一覧の丸いボタンで提出済みにする。押し間違いはその場で戻せる
+  useMark(tabMark, '[aria-selected=true]', tab + JSON.stringify(counts))
+
+  // 一覧の四角で提出済みにする。押し間違いはその場で戻せる
   const [justDone, setJustDone] = useState<Assignment | null>(null)
   useEffect(() => {
     if (!justDone) return
@@ -224,19 +284,29 @@ export default function HomePage({ pushOff, onPushEnabled }: { pushOff: boolean;
   async function mark(a: Assignment, done: boolean) {
     setError(null)
     setJustDone(done ? a : null)
-    // 先に画面から外す（戻す時は読み直しで元の位置に入る）
+    // 保存と同時に、四角が「提出済み」へ移って行がたたまれる。終わったら一覧から外す（戻す時は読み直しで元の位置に入る）
+    const saving = api.setDone(a.id, done)
+    let restore = () => {}
     if (done) {
-      const next = (listCache.pending ?? all).filter((x) => x.id !== a.id)
-      listCache.pending = next
-      if (tabRef.current === 'pending') setItems(next)
+      saving.catch(() => undefined)
+      const row = document.querySelector<HTMLElement>(`[data-row="${CSS.escape(a.id)}"]`)
+      restore = await submitMotion(row, document.querySelector('[data-count="done"]'))
     }
     try {
-      await api.setDone(a.id, done)
+      await saving
+      if (done) {
+        const next = (listCache.pending ?? all).filter((x) => x.id !== a.id)
+        listCache.pending = next
+        if (tabRef.current === 'pending') closeUp(() => setItems(next))
+        if (listCache.done) setCounts({ ...countAll(), done: listCache.done.length + 1 })
+      }
     } catch (e) {
+      restore()
       setJustDone(null)
       setError(e instanceof Error ? e.message : '変更できませんでした')
     }
     delete listCache.done
+    if (tabRef.current !== 'done') peek('done')
     await load(tabRef.current)
   }
   const onDone = tab === 'pending' ? (a: Assignment) => void mark(a, true) : undefined
@@ -287,6 +357,7 @@ export default function HomePage({ pushOff, onPushEnabled }: { pushOff: boolean;
       )}
       <PageHeader
         title="課題"
+        lead={items ? homeLead(tab, items) : undefined}
         action={
           <button
             className={`icon-btn${refreshing ? ' spinning' : ''}`}
@@ -310,12 +381,26 @@ export default function HomePage({ pushOff, onPushEnabled }: { pushOff: boolean;
       )}
 
       <div className="tabs" role="tablist">
-        {(['pending', 'done', 'muted'] as Tab[]).map((t) => (
+        {TABS.map((t) => (
           <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)}>
             {TAB_LABEL[t]}
+            <span className="tab-count" data-count={t}>
+              {counts[t]}
+            </span>
           </button>
         ))}
+        <i className="tab-mark" ref={tabMark} />
       </div>
+      {tab === 'pending' && items !== null && upcoming.length > 0 && <DayStrip items={upcoming} today={today} />}
+
+      {/* 締切を過ぎた分は一番下にたたんであるので、あることだけを上で知らせる。押すと開いてそこへ動く */}
+      {tab === 'pending' && upcoming.length > 0 && overdue.length > 0 && (
+        <button className="late-line" onClick={showOverdue}>
+          <span>締切を過ぎた未提出</span>
+          <b>{overdue.length}件</b>
+          <Icon name="chevronRight" className="chev" />
+        </button>
+      )}
 
       {error && (
         <LoadError
@@ -324,6 +409,7 @@ export default function HomePage({ pushOff, onPushEnabled }: { pushOff: boolean;
         />
       )}
 
+      <div key={tab} className="home-list">
       {days}
 
       {items === null ? (
@@ -397,14 +483,78 @@ export default function HomePage({ pushOff, onPushEnabled }: { pushOff: boolean;
           )}
         </>
       )}
+      </div>
     </>
+  )
+}
+
+// 2週間の日付の帯。四角1つが課題1件。押すとその日へ移り、一覧を動かすと印が付いてくる
+function DayStrip({ items, today }: { items: Assignment[]; today: string }) {
+  const [at, setAt] = useState(0)
+  const hold = useRef(0)
+  const bar = useRef<HTMLDivElement>(null)
+  const heads = () => [...document.querySelectorAll<HTMLElement>('.day[data-day]')]
+  const index = (d: string) => Math.max(0, Math.min(13, Math.round((Date.parse(d) - Date.parse(today)) / 86_400_000)))
+
+  useEffect(() => {
+    let raf = 0
+    const spy = () => {
+      raf = 0
+      if (performance.now() < hold.current) return
+      const line = (bar.current?.getBoundingClientRect().bottom ?? 0) + 40
+      let i = 0
+      if (window.scrollY > 40) for (const h of heads()) if (h.getBoundingClientRect().top < line) i = index(h.dataset.day!)
+      setAt(i)
+    }
+    const onScroll = () => {
+      if (!raf) raf = requestAnimationFrame(spy)
+    }
+    window.addEventListener('scroll', onScroll, { passive: true })
+    return () => {
+      window.removeEventListener('scroll', onScroll)
+      cancelAnimationFrame(raf)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [today])
+
+  function jump(i: number) {
+    const list = heads()
+    const to = list.find((h) => h.dataset.day! >= addDays(today, i)) ?? list[list.length - 1]
+    if (!to) return
+    setAt(i)
+    hold.current = performance.now() + 800
+    const y = to.getBoundingClientRect().top + window.scrollY - (bar.current?.offsetHeight ?? 0) - 2
+    const quick = matchMedia('(prefers-reduced-motion: reduce)').matches
+    window.scrollTo({ top: i === 0 ? 0 : Math.max(0, y), behavior: quick ? 'auto' : 'smooth' })
+  }
+
+  return (
+    <div className="strip" ref={bar} role="group" aria-label="日付へ移動">
+      {Array.from({ length: 14 }, (_, i) => {
+        const d = addDays(today, i)
+        const due = items.filter((a) => a.due_at && todayJst(new Date(a.due_at)) === d)
+        const n = Number(d.slice(8))
+        return (
+          <button key={d} className={`${due.length ? 'has' : ''}${i === 0 ? ' now' : ''}`} aria-label={`${dayTitle(d)}、締切${due.length}件`} onClick={() => jump(i)}>
+            <small>{n === 1 ? `${Number(d.slice(5, 7))}月` : WEEKDAY_LABELS[weekdayOf(d)]}</small>
+            <b>{n}</b>
+            <span className="sqs">
+              {due.slice(0, 4).map((a) => (
+                <i key={a.id} className={`sq ${urgency(a.due_at)}`} />
+              ))}
+            </span>
+          </button>
+        )
+      })}
+      <i className="strip-mark" style={{ transform: `translateX(${at * 100}%)` }} />
+    </div>
   )
 }
 
 function DaySection({ day, today, children }: { day: string | null; today: string; children: ReactNode }) {
   const { label, after } = dayHeading(day, today)
   return (
-    <section className="day">
+    <section className={day === today ? 'day now' : 'day'} data-day={day ?? undefined}>
       <h2 className="day-head">
         {label}
         {after && <small>{after}</small>}
@@ -422,14 +572,14 @@ function TaskRow({ a, onDone, timeOnly }: { a: Assignment; onDone?: (a: Assignme
   const d = a.due_at ? dueParts(a.due_at) : null
   const showLeft = !a.done && !!a.due_at && (u === 'soon' || (!timeOnly && u !== 'overdue'))
   return (
-    <li className={`task ${u}`}>
+    <li className={`task ${u}${a.muted ? ' muted-task' : ''}`} data-row={a.id}>
       <Link to={`/a/${encodeURIComponent(a.id)}`} className="task-link">
         {(d || !timeOnly) && (
           <span className="when">
             {!d ? (
               <small>締切なし</small>
             ) : timeOnly ? (
-              <b>{d.time}</b>
+              <b data-m={`due:${a.id}`}>{d.time}</b>
             ) : (
               <>
                 <b>{d.date}</b>
@@ -441,20 +591,22 @@ function TaskRow({ a, onDone, timeOnly }: { a: Assignment; onDone?: (a: Assignme
           </span>
         )}
         <span className="task-body">
-          <span className="title">{a.title}</span>
+          <span className="title" data-title data-m={`name:${a.id}`}>
+            {a.title}
+          </span>
           <span className="meta">
-            <span>{a.course_name}</span>
+            <span data-m={`course:${a.id}`}>{a.course_name}</span>
             {a.done && <span className="badge ok">{a.done_by_canvas ? 'Canvasで提出済み' : '提出済み'}</span>}
             {a.quiz_kind && <span className="badge">小テスト</span>}
             {a.form_urls.length > 0 && <span className="badge">フォームあり</span>}
             {a.canvas_unsubmitted && <span className="badge warn">Canvasでは未提出</span>}
           </span>
-          {showLeft && <span className={`task-left due ${u}`}>{remainingText(a.due_at)}</span>}
+          {showLeft && <span className={`task-left due ${u}`} data-m={`left:${a.id}`}>{remainingText(a.due_at)}</span>}
         </span>
       </Link>
       {onDone && (
         <button className="task-check" aria-label={`「${a.title}」を提出済みにする`} title="提出済みにする" onClick={() => onDone(a)}>
-          <span>
+          <span data-m={`sq:${a.id}`} data-kind="sq">
             <Icon name="check" size={16} />
           </span>
         </button>
@@ -469,7 +621,7 @@ function ClassRow({ c }: { c: CalendarClass }) {
       <Link to="/calendar?view=day" className="task-link">
         <span className="when">{c.start && <b>{c.start}</b>}</span>
         <span className="task-body">
-          <span className="title">{c.name.replace(/\([1-4]Q\)$/, '')}</span>
+          <span className="title">{plainName(c.name)}</span>
           <span className="meta">
             {c.status === 'cancelled' ? (
               <span className="cal-tag cancel">休講</span>
@@ -480,9 +632,13 @@ function ClassRow({ c }: { c: CalendarClass }) {
               </>
             )}
             {c.period_no > 0 && <span>{c.period_no}限</span>}
-            {c.status !== 'cancelled' && c.rooms && <span className="room">{c.rooms}</span>}
           </span>
         </span>
+        {c.status !== 'cancelled' && c.rooms && (
+          <span className={`room${c.room_changed ? ' changed' : ''}`} data-m={roomKey(c.name, todayJst(), c.period_no)} data-kind="room">
+            {c.rooms}
+          </span>
+        )}
       </Link>
     </li>
   )

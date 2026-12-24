@@ -4,6 +4,8 @@ import { api, type Me } from './../api'
 import { currentPushState, disablePush, enablePush, type PushState } from './../push'
 import Icon from '../Icon'
 import { CardTitle, PageHeader, SwitchRow } from '../ui'
+import NextNotices from '../NextNotices'
+import { usePending } from '../useAhead'
 import { useSaver } from './settingsShared'
 
 const HOURS = Array.from({ length: 24 }, (_, i) => i)
@@ -24,6 +26,7 @@ const OTHERS = [
 // 設定「通知」。いちばん上に、この端末に届くかどうかを置く
 export default function NotifySettingsPage({ me, onChange }: { me: Me; onChange: (me: Me) => void }) {
   const { busy, run, patch, toast } = useSaver(onChange)
+  const pending = usePending()
   const [pushState, setPushState] = useState<PushState | null>(null)
 
   useEffect(() => {
@@ -120,6 +123,8 @@ export default function NotifySettingsPage({ me, onChange }: { me: Me; onChange:
           </button>
         )}
       </div>
+
+      {pending && <NextNotices items={pending} me={me} />}
 
       <div className="card">
         <CardTitle>締切の前</CardTitle>

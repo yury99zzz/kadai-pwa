@@ -1,0 +1,1402 @@
+/*
+ * 新しいデザイン（試用中）。styles.css の後に読み、見た目だけを上書きする。
+ * やめる時は main.tsx の import を外せば、前の見た目に戻る。
+ *
+ * - 地は白か黒、文字はその逆。青は使わない。色は意味だけ：赤＝24時間以内・休講・危険、黄＝3日以内・教室変更
+ * - 四角1つが課題1件。一覧の押す四角・日付の帯・カレンダーの印は、同じ物として動く（motion.tsx）
+ * - 角は丸めない。まとまりは箱で囲まず、上に線を1本引く。枠で囲むのは教室と、押せるボタンだけ
+ * - 下のメニューだけ丸く、浮かせる
+ */
+:root {
+  --bg: #efefec;
+  --card: #efefec;
+  --text: #0a0a0a;
+  --muted: #4b4b48;
+  --line: #cbcbc6;
+  --accent: #0a0a0a;
+  --on-accent: #efefec;
+  --red: #c4261c;
+  --red-bg: transparent;
+  --yellow: #8a5000;
+  --yellow-bg: transparent;
+  --due-soon: #c4261c;
+  --due-near: #8a5000;
+  --field-border: #0a0a0a;
+  --line-strong: #0a0a0a;
+  --accent-soft: rgba(10, 10, 10, 0.07);
+  --accent-line: #6d6d69;
+  --surface-2: rgba(10, 10, 10, 0.05);
+  --track: rgba(10, 10, 10, 0.1);
+  --raised: transparent;
+  --radius-lg: 0px;
+  --radius: 0px;
+  --radius-sm: 0px;
+  --on-red: #efefec;
+  --shadow-float: none;
+  --shadow-sm: transparent;
+  --font-body: 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Noto Sans JP', 'Yu Gothic UI', -apple-system, sans-serif;
+  --mono: ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, 'Hiragino Sans', 'Noto Sans JP', monospace;
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --nav-h: 84px;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0a0a0a;
+    --card: #0a0a0a;
+    --text: #efefec;
+    --muted: #b3b3ae;
+    --line: #333331;
+    --accent: #efefec;
+    --on-accent: #0a0a0a;
+    --red: #ff7566;
+    --yellow: #f0b429;
+    --due-soon: #ff7566;
+    --due-near: #f0b429;
+    --field-border: #efefec;
+    --line-strong: #efefec;
+    --accent-soft: rgba(239, 239, 236, 0.12);
+    --accent-line: #8d8d88;
+    --surface-2: rgba(239, 239, 236, 0.07);
+    --track: rgba(239, 239, 236, 0.16);
+    --on-red: #0a0a0a;
+  }
+}
+
+.app {
+  max-width: 640px;
+  min-height: 100dvh;
+  padding: 0 20px calc(var(--nav-h) + 40px + var(--safe-bottom));
+  background: var(--bg);
+}
+button {
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+a {
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* ---- 見出し ---- */
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  margin: 0 -20px;
+  padding: 2px 20px;
+  background: var(--bg);
+}
+.topbar .back {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 44px;
+  margin-left: -6px;
+  padding: 0 12px 0 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font-size: 15px;
+  text-decoration: none;
+}
+header.top {
+  position: static;
+  align-items: flex-start;
+  flex-wrap: nowrap;
+  padding: 18px 0 14px;
+}
+.topbar + header.top {
+  padding-top: 4px;
+}
+header.top h1 {
+  font-size: clamp(25px, 7.4vw, 38px);
+  font-weight: 500;
+  line-height: 1.28;
+  letter-spacing: -0.035em;
+  text-wrap: initial;
+}
+header.lead {
+  padding: 22px 0 14px;
+}
+header.lead h1 {
+  min-height: 2.48em;
+  font-size: clamp(27px, 8vw, 44px);
+  line-height: 1.24;
+}
+header.lead h1 em {
+  display: block;
+  font-style: normal;
+  color: var(--muted);
+}
+.w {
+  display: inline-block;
+  white-space: pre;
+}
+.typing .w {
+  animation: rise 0.42s cubic-bezier(0.2, 0.6, 0.2, 1) backwards;
+}
+@keyframes rise {
+  from {
+    transform: translateY(0.28em);
+    opacity: 0;
+  }
+}
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+.icon-btn {
+  margin-top: -2px;
+}
+.icon-btn:disabled {
+  background: none;
+  color: var(--text);
+}
+
+/* ---- 切り替え：下線が伸びて移る ---- */
+.tabs,
+.seg {
+  position: relative;
+  gap: 0;
+  margin: 0 0 12px;
+  padding: 0;
+  background: none;
+  border-bottom: 1px solid var(--line);
+}
+.tabs button,
+.seg button {
+  flex: none;
+  min-height: 46px;
+  margin-right: 24px;
+  padding: 0;
+  gap: 6px;
+  border: 0;
+  border-radius: 0;
+  font-size: 16px;
+  font-weight: 400;
+}
+.tabs button[aria-selected='true'],
+.seg button.on {
+  color: var(--text);
+  font-weight: 600;
+  background: none;
+  box-shadow: none;
+}
+.seg:not(:has(.tab-mark)) button.on {
+  box-shadow: inset 0 -3px var(--text);
+}
+.tab-mark {
+  position: absolute;
+  left: 0;
+  bottom: -1px;
+  transform-origin: 0 0;
+  height: 3px;
+  background: var(--text);
+}
+.tab-count {
+  min-width: 0.6em;
+  font: 400 14px/1 var(--mono);
+}
+.ev-form .seg button {
+  margin-right: 14px;
+  padding: 0;
+}
+
+/* ---- まとまり：箱ではなく、上に1本の線 ---- */
+.card {
+  padding: 14px 0 16px;
+  margin-bottom: 20px;
+  background: none;
+  border: 0;
+  border-top: 1px solid var(--text);
+}
+.card.list,
+.card.menu,
+.card.rows,
+.card.switches,
+.syllabus-list,
+.pn-list {
+  padding-block: 0;
+}
+.card-title,
+.cal-detail h2 {
+  font-size: 17px;
+  font-weight: 600;
+}
+h2.section {
+  margin: 30px 0 8px;
+  font-size: 17px;
+  font-weight: 600;
+}
+.section-label {
+  font-size: 14px;
+  font-weight: 400;
+}
+.muted {
+  line-height: 1.65;
+}
+
+/* ---- ボタンと入力 ---- */
+button.primary,
+.btn.primary {
+  font-weight: 600;
+}
+button.primary:disabled {
+  background: var(--track);
+  border-color: transparent;
+}
+button:disabled,
+button.danger:disabled {
+  background: none;
+  border-color: var(--line);
+}
+button:not(:disabled):active,
+.btn:active {
+  transform: none;
+  filter: none;
+  opacity: 0.6;
+}
+button.link-btn {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+input[type='checkbox']:not(.switch) {
+  appearance: none;
+  -webkit-appearance: none;
+  display: inline-grid;
+  vertical-align: middle;
+  place-items: center;
+  margin: 0;
+  border: 1px solid var(--text);
+  border-radius: 0;
+  background: none;
+}
+input[type='checkbox']:not(.switch)::before {
+  content: '';
+  width: 12px;
+  height: 12px;
+  background: var(--text);
+  transform: scale(0);
+  transition: transform 0.16s var(--ease);
+}
+input[type='checkbox']:not(.switch):checked::before {
+  transform: none;
+}
+input[type='checkbox']:not(.switch):disabled {
+  opacity: 0.5;
+}
+input[type='checkbox'].switch {
+  width: 48px;
+  height: 28px;
+  border: 1px solid var(--text);
+  border-radius: 0;
+  background: none;
+}
+input[type='checkbox'].switch::before {
+  width: 18px;
+  height: 18px;
+  margin: 4px;
+  border-radius: 0;
+  background: var(--muted);
+  transition: transform 0.2s var(--ease);
+}
+input[type='checkbox'].switch:checked {
+  background: var(--text);
+}
+input[type='checkbox'].switch:checked::before {
+  background: var(--bg);
+}
+select {
+  border-radius: 0;
+}
+summary::after {
+  background: var(--text);
+  -webkit-mask: linear-gradient(#000 0 0) center / 15px 1px no-repeat, linear-gradient(#000 0 0) center / 1px 15px no-repeat;
+  mask: linear-gradient(#000 0 0) center / 15px 1px no-repeat, linear-gradient(#000 0 0) center / 1px 15px no-repeat;
+  transition: transform 0.25s var(--ease);
+}
+details[open] > summary::after {
+  -webkit-mask: linear-gradient(#000 0 0) center / 15px 1px no-repeat;
+  mask: linear-gradient(#000 0 0) center / 15px 1px no-repeat;
+  transform: rotate(180deg);
+}
+details.fold {
+  border-top: 1px solid var(--text);
+}
+details.fold > summary {
+  min-height: 56px;
+  margin: 0;
+  color: var(--text);
+  font-size: 16px;
+  font-weight: 600;
+}
+details.fold > .card {
+  border-top-color: var(--line);
+}
+
+/* ---- タグ ---- */
+.tag,
+.badge,
+.cal-tag,
+.class-badge {
+  border: 1px solid var(--accent-line);
+  background: none;
+  font-size: 12.5px;
+  font-weight: 400;
+}
+.badge.ok,
+.tag.blue,
+.cal-tag.makeup,
+.class-badge.makeup {
+  border-color: var(--text);
+  background: none;
+  color: var(--text);
+}
+.badge.warn,
+.tag.red,
+.cal-tag.cancel,
+.class-badge.cancel {
+  border-color: var(--red);
+}
+.tag.yellow,
+.cal-tag,
+.class-badge {
+  border-color: var(--yellow);
+}
+.class-badge {
+  height: 17px;
+  border-radius: 0;
+  font-size: 11px;
+}
+
+/* ---- 四角：1つが課題1件 ---- */
+.sq {
+  flex: none;
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  background: var(--text);
+}
+.sq.soon {
+  background: var(--due-soon);
+}
+.sq.near {
+  background: var(--due-near);
+}
+.sq.overdue {
+  background: none;
+  border: 1px dashed var(--due-soon);
+}
+.sq.done {
+  background: none;
+  border: 1px solid var(--accent-line);
+}
+.sqs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+}
+.sqs small {
+  font-size: 10px;
+  line-height: 9px;
+}
+
+/* ---- 教室：いちばん見たいので枠で囲む ---- */
+.room {
+  flex: none;
+  align-self: center;
+  max-width: 46%;
+  padding: 5px 9px;
+  border: 1px solid var(--text);
+  font: 600 16px/1.4 var(--mono);
+  letter-spacing: -0.02em;
+  text-align: center;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.room.changed {
+  border-color: var(--yellow);
+  color: var(--yellow);
+}
+
+/* ---- 日付の帯 ---- */
+.strip {
+  position: sticky;
+  top: 0;
+  z-index: 9;
+  display: grid;
+  grid-template-columns: repeat(14, 1fr);
+  margin: 0 -20px;
+  padding: 0 20px;
+  background: var(--bg);
+}
+.strip::after {
+  content: '';
+  position: absolute;
+  left: 20px;
+  right: 20px;
+  bottom: 0;
+  height: 1px;
+  background: var(--text);
+}
+.strip button {
+  display: block;
+  min-width: 0;
+  min-height: 76px;
+  padding: 7px 0 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  text-align: center;
+  font-family: var(--mono);
+}
+.strip small {
+  display: block;
+  font-size: 12px;
+  line-height: 16px;
+  letter-spacing: -0.06em;
+}
+.strip b {
+  display: block;
+  font-size: 15px;
+  font-weight: 400;
+  line-height: 21px;
+  letter-spacing: -0.05em;
+}
+.strip .has b {
+  color: var(--text);
+  font-weight: 600;
+}
+.strip .now b {
+  background: var(--text);
+  color: var(--bg);
+}
+.strip .sqs {
+  justify-content: center;
+  height: 20px;
+  margin-top: 5px;
+}
+.strip .sq {
+  width: 8px;
+  height: 8px;
+}
+.strip-mark {
+  position: absolute;
+  z-index: 1;
+  left: 20px;
+  bottom: 0;
+  width: calc((100% - 40px) / 14);
+  height: 3px;
+  background: var(--text);
+  transition: transform 0.4s cubic-bezier(0.3, 0.6, 0.15, 1);
+}
+
+/* ---- 課題の一覧 ---- */
+.day {
+  scroll-margin-top: 80px;
+}
+.day-head {
+  gap: 8px;
+  margin: 14px 0 0;
+  padding: 11px 0 5px;
+  border-top: 1px solid var(--text);
+  font-size: 16px;
+  font-weight: 600;
+}
+.day.now .day-head {
+  border-top: 0;
+}
+.day .card {
+  margin: 0;
+  border: 0;
+}
+.task,
+.task:last-child {
+  border: 0;
+}
+.home-list > .card .task + .task,
+.fold .task + .task {
+  border-top: 1px solid var(--line);
+}
+.task-link {
+  gap: 0;
+  padding: 10px 0 12px;
+  border-radius: 0;
+}
+.task-link:active {
+  background: none;
+  opacity: 0.6;
+}
+.when,
+.day .when,
+.cal-when {
+  width: 64px;
+}
+.when b,
+.task .when b,
+.cal-when b {
+  font: 600 16px/1.5 var(--mono);
+  letter-spacing: -0.03em;
+}
+.when small,
+.cal-when small {
+  font-size: 13px;
+}
+.task.soon .when,
+.task.near .when,
+.task.near .when small,
+.task.soon .when small {
+  color: inherit;
+}
+.task-body .title,
+.task.plan .title {
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.42;
+}
+.task.plan .when b {
+  font-weight: 600;
+}
+.task-body .meta {
+  margin-top: 1px;
+  font-size: 14px;
+}
+.task-left {
+  margin-top: 3px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.task-check {
+  width: 56px;
+  margin-right: -17px;
+  place-items: start center;
+  padding-top: 11px;
+}
+.task-check > span {
+  width: 22px;
+  height: 22px;
+  border: 1px solid var(--text);
+  border-radius: 0;
+}
+.task.soon .task-check > span {
+  border: 2px solid var(--due-soon);
+}
+.task.near .task-check > span {
+  border: 2px solid var(--due-near);
+}
+.task.overdue .task-check > span {
+  border-style: dashed;
+}
+.task-check:active > span {
+  background: var(--text);
+}
+.task-check .icon {
+  display: none;
+}
+.task .room {
+  margin-left: 12px;
+  color: var(--text);
+}
+.task .room.changed {
+  color: var(--yellow);
+}
+.home-list {
+  min-height: 60vh;
+}
+
+/* ---- 案内の枠 ---- */
+.notify-card {
+  padding: 16px;
+  border: 1px solid var(--text);
+}
+.notify-card b {
+  font-size: 17px;
+}
+.notify-card-body p {
+  font-size: 14px;
+}
+.notice {
+  border-color: var(--accent-line);
+}
+.toast-area {
+  bottom: calc(var(--nav-h) + 16px + var(--safe-bottom));
+}
+.toast {
+  border-color: var(--text);
+}
+.notice.toast {
+  background: var(--text);
+  color: var(--bg);
+}
+.notice.toast button {
+  background: var(--bg);
+  border-color: var(--bg);
+  color: var(--text);
+}
+.error.toast {
+  background: var(--bg);
+}
+
+/* ---- 下のメニュー ---- */
+nav.bottom {
+  z-index: 20;
+  left: 50%;
+  right: auto;
+  bottom: calc(14px + var(--safe-bottom));
+  isolation: isolate;
+  padding: 5px;
+  border: 0;
+  border-radius: 34px;
+  background: var(--text);
+  transform: translateX(-50%);
+}
+nav.bottom a {
+  flex: none;
+  width: clamp(70px, 20.6vw, 82px);
+  height: 56px;
+  gap: 0;
+  padding: 7px 0 0;
+  color: var(--bg);
+  font-size: 12.5px;
+  line-height: 18px;
+  letter-spacing: -0.02em;
+}
+nav.bottom a[aria-current='page'] {
+  color: var(--bg);
+  font-weight: 600;
+}
+nav.bottom .icon {
+  stroke-width: 1.5;
+}
+.nav-mark {
+  position: absolute;
+  z-index: 1;
+  pointer-events: none;
+  /* 印が通った所だけ、文字と地の色が入れ替わる */
+  mix-blend-mode: difference;
+  left: 0;
+  top: 5px;
+  height: 56px;
+  border-radius: 28px;
+  background: #efefec;
+  transform-origin: 0 0;
+  will-change: transform;
+}
+
+/* ---- カレンダー ---- */
+.cal-nav {
+  margin: 0 0 6px;
+}
+.cal-nav button {
+  border: 0;
+  background: none;
+}
+.cal-nav > button:first-child {
+  margin-left: -12px;
+}
+.cal-nav .cal-today {
+  height: 36px;
+  min-height: 36px;
+  border: 1px solid var(--text);
+}
+.cal-nav b {
+  font-weight: 600;
+}
+.week {
+  --time-w: 40px;
+  margin-top: 0;
+}
+.week-head,
+.week-row {
+  gap: 0;
+  margin: 0;
+}
+.week-row {
+  border-top: 1px solid var(--line);
+}
+.week-head span {
+  font-size: 14px;
+  font-weight: 400;
+}
+.week-head span span {
+  padding: 0;
+}
+.week-time {
+  align-items: flex-start;
+  justify-content: flex-start;
+  padding-top: 8px;
+}
+.week-time b {
+  color: var(--text);
+  font: 600 15px/1.2 var(--mono);
+}
+.week-time small {
+  font: 400 11px/1.4 var(--mono);
+  letter-spacing: -0.05em;
+}
+.week-cell {
+  min-height: 62px;
+  padding: 4px 2px;
+  background: none;
+}
+.week-cell .class {
+  position: relative;
+  min-height: 0;
+  padding: 5px 3px;
+  justify-content: center;
+  align-items: stretch;
+  gap: 3px;
+  border: 1px solid var(--text);
+  background: var(--bg);
+  text-align: center;
+  font-size: 11px;
+}
+.class-name {
+  font-weight: 600;
+  font-size: 11.5px;
+  line-height: 1.3;
+}
+.class-room {
+  font: 600 12px/1.25 var(--mono);
+  letter-spacing: -0.05em;
+}
+.week-cell .class.changed .class-room {
+  color: var(--yellow);
+}
+.week-cell .class.cancelled {
+  border-style: dashed;
+  background: none;
+}
+.class-badge,
+.class-room .class-badge {
+  align-self: center;
+  margin: 0 auto 2px;
+}
+.cal-wk-day {
+  justify-content: flex-start;
+  gap: 1px;
+  padding: 2px 0 5px;
+  background: none;
+  font-size: 14px;
+}
+.cal-wk-day .sqs {
+  flex-direction: row;
+  justify-content: center;
+  margin-top: 2px;
+  padding: 0 4px;
+}
+.cal-wk-day .sq {
+  width: 8px;
+  height: 8px;
+}
+.cal-wk-today > span:first-child {
+  padding: 0 7px;
+  background: var(--text);
+  color: var(--bg);
+}
+.cal-week .week-head .cal-wk-today small {
+  color: var(--text);
+  font-weight: 600;
+}
+.cal-closed.off {
+  border: 0;
+}
+.cal-month {
+  gap: 0;
+}
+.cal-wd {
+  font-size: 13px;
+  font-weight: 400;
+}
+.cal-day,
+.cal-day.class,
+.cal-day.no_class {
+  min-height: 66px;
+  padding: 4px 3px;
+  border: 0;
+  border-top: 1px solid var(--line);
+  background-color: transparent;
+}
+.cal-day.sel {
+  box-shadow: inset 0 0 0 1px var(--text);
+}
+.cal-num {
+  font: 600 15px/1.35 var(--mono);
+}
+.cal-day.off .cal-num {
+  font-weight: 400;
+}
+.cal-day.today .cal-num {
+  border-radius: 0;
+}
+.cal-day > .sqs {
+  margin-top: auto;
+  padding: 2px 0 1px;
+}
+.cal-chip {
+  border-radius: 0;
+  background: none;
+  border: 1px solid var(--accent-line);
+}
+.cal-chip.members {
+  background: none;
+  border-color: var(--yellow);
+}
+.cal-chip.cancel {
+  border-color: var(--red);
+}
+.cal-key {
+  border-radius: 0;
+  border-color: var(--accent-line);
+}
+.cal-item,
+.cal-notice,
+.ev-head {
+  gap: 0;
+}
+.cal-item > .sq {
+  align-self: flex-start;
+  width: 12px;
+  height: 12px;
+  margin: 7px 4px 0 12px;
+}
+.cal-item .room {
+  margin-left: 12px;
+}
+.cal-class-name,
+.cal-title,
+.ev-head .cal-what > span,
+.cal-notice-text {
+  font-size: 16px;
+  font-weight: 600;
+}
+.cal-title {
+  line-height: 1.45;
+}
+.cal-what small,
+.cal-notice-text small {
+  font-size: 14px;
+  font-weight: 400;
+}
+.cal-notice .cal-tag {
+  margin-right: 12px;
+}
+.ev-item,
+.ev-item.course {
+  border-left: 0;
+  padding-left: 0;
+}
+.sheet {
+  padding: 20px 20px calc(env(safe-area-inset-bottom) + 20px);
+  border-top: 1px solid var(--text);
+}
+
+/* 「21:00～」が題名に付かないように、時刻の列を少し広く */
+.cal-when {
+  width: 74px;
+}
+/* 切り替えの下線のすぐ下では、線を重ねない */
+.home-list > .card:first-child,
+.seg + .card,
+.tabs + .card {
+  border-top: 0;
+}
+
+/* ---- 授業 ---- */
+/* 授業1つ：名前と最新の資料 */
+.course > details > summary > .course-name {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+}
+/* 資料一覧を開く行が主。最新の資料への近道より大きくし、押せる範囲を重ねない */
+.course > details > summary {
+  min-height: 60px;
+  padding: 10px 0;
+}
+/* 線は次の授業の上に付ける（開閉の時に、線も一緒に滑る） */
+.course {
+  position: relative;
+  border-bottom: 0;
+}
+.course + .course {
+  border-top: 1px solid var(--line);
+}
+.course > details[open] + .course-latest {
+  display: none;
+}
+.fold-layer.fold-layer {
+  position: absolute;
+  z-index: 1;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.fold-layer * {
+  animation: none !important;
+  transition: none !important;
+}
+.course > details > summary:active {
+  opacity: 0.6;
+}
+.course-name {
+  font-size: 18px;
+}
+.course-open {
+  flex: none;
+  color: var(--text);
+  font-size: 14px;
+}
+.classroom {
+  font-size: 14px;
+}
+.course-latest {
+  margin-top: 0;
+  padding: 0;
+  color: var(--muted);
+  font-size: 14px;
+}
+.course-body {
+  padding: 0 0 12px;
+}
+.file-name {
+  font-size: 16px;
+}
+.file-meta {
+  font-size: 13px;
+}
+.course-next {
+  margin-top: 28px;
+}
+.rel-row {
+  border-top: 1px solid var(--line);
+}
+.rel-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 56px;
+  border-bottom: 1px solid var(--line);
+  color: inherit;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+/* 課題の一覧の上に出す、締切を過ぎた未提出の1行 */
+.late-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 48px;
+  padding: 0;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: none;
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 400;
+  text-align: left;
+}
+.late-line .chev {
+  margin-left: auto;
+  transform: rotate(90deg);
+}
+
+/* ---- 課題の詳細 ---- */
+.detail-head {
+  margin: 0 0 20px;
+}
+.detail-due {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 12px;
+  margin: 0;
+  font-size: 16px;
+}
+.detail-left {
+  margin-top: 12px;
+  font-size: 30px;
+  font-weight: 600;
+}
+.detail-left.big {
+  font: 400 clamp(42px, 13.6vw, 84px) / 1.1 var(--mono);
+  letter-spacing: -0.07em;
+  white-space: nowrap;
+}
+.detail-left.big i {
+  margin: 0 0.35em 0 0.15em;
+  font: 600 0.3em/1 var(--font-body);
+  letter-spacing: 0;
+}
+.dg {
+  display: inline-block;
+  overflow: hidden;
+  vertical-align: bottom;
+}
+.dg b {
+  display: inline-block;
+  font-weight: 400;
+}
+.dg b.roll {
+  animation: roll 0.36s var(--ease);
+}
+@keyframes roll {
+  from {
+    transform: translateY(80%);
+    opacity: 0;
+  }
+}
+.actions > button,
+.actions > .btn {
+  min-height: 50px;
+}
+
+/* ---- メニュー・通知 ---- */
+.menu-text b {
+  font-size: 17px;
+  font-weight: 600;
+}
+.menu-text small {
+  font-size: 14px;
+}
+.menu .menu-row,
+.pn-head,
+.syllabus-item,
+.syllabus-list .row {
+  padding-inline: 0;
+}
+.pn-item.open .pn-head {
+  background: none;
+}
+.pn-body {
+  padding-inline: 0;
+}
+.notice-row {
+  display: flex;
+  padding: 11px 0;
+  border-top: 1px solid var(--line);
+  color: inherit;
+  text-decoration: none;
+}
+.next-notices {
+  padding-bottom: 0;
+}
+.next-notices.off .notice-row {
+  color: var(--muted);
+}
+.notice-what {
+  min-width: 0;
+  font-weight: 600;
+  line-height: 1.45;
+}
+.notice-what > span {
+  display: inline-block;
+}
+.notice-what small {
+  display: block;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 400;
+}
+.switch-row small,
+.device-row small {
+  font-size: 14px;
+}
+.setup-mark {
+  border-radius: 0;
+}
+
+/* ---- 小テスト ---- */
+.quiz-q {
+  padding: 16px 0 4px;
+  border: 0;
+  border-top: 1px solid var(--text);
+  border-radius: 0;
+}
+.quiz-choice {
+  align-items: center;
+  min-height: 56px;
+  margin: 0;
+  padding: 10px 0;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: none;
+}
+.quiz-choice.on {
+  background: none;
+  font-weight: 600;
+}
+.quiz-choice input {
+  appearance: none;
+  -webkit-appearance: none;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  margin: 0;
+  border: 1px solid var(--text);
+  border-radius: 0;
+}
+.quiz-choice input[type='radio']::before {
+  content: '';
+  width: 12px;
+  height: 12px;
+}
+.quiz-choice input:checked::before {
+  background: var(--text);
+}
+.quiz-essay,
+.quiz-stimulus,
+.quiz-img-missing {
+  border-radius: 0;
+}
+.answer-bar,
+.answer-bar > div {
+  border-radius: 0;
+}
+
+/* ---- 資料の閲覧 ---- */
+header.pdf-top {
+  min-height: 52px;
+  box-sizing: border-box;
+  position: sticky;
+  align-items: center;
+  margin: 0 -20px;
+  padding: 4px 20px;
+}
+header.pdf-top h1 {
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+.pdf-bar {
+  flex-wrap: wrap;
+  row-gap: 0;
+  border-top-color: var(--text);
+}
+.pdf-bar .page-jump button {
+  border: 0;
+  background: none;
+}
+.page-squares {
+  order: -1;
+  flex: 0 0 100%;
+  display: flex;
+  align-items: center;
+  height: 20px;
+  cursor: pointer;
+}
+.page-squares i {
+  flex: 1 1 0;
+  height: 9px;
+  max-width: 24px;
+  border: solid var(--bg);
+  border-width: 0 1px;
+  background: var(--line);
+  transition: background-color 0.15s;
+}
+.page-squares i.on {
+  background: var(--text);
+}
+.page-squares.line {
+  position: relative;
+}
+.page-squares.line::before {
+  content: '';
+  position: absolute;
+  inset: 9px 0 auto;
+  height: 1px;
+  background: var(--line);
+}
+.page-squares.line i {
+  position: absolute;
+  width: 9px;
+  border: 0;
+  background: var(--text);
+}
+.slide-overlay {
+  bottom: calc(84px + var(--safe-bottom));
+  border-color: var(--text);
+}
+.pdf-answers {
+  bottom: calc(84px + var(--safe-bottom) + var(--slide-h, 0px));
+  padding: 14px;
+  border: 1px solid var(--text);
+  background: var(--bg);
+}
+
+/* ---- 画面が変わる時の動き（motion.tsx が作る物） ----
+   動かすのは transform と opacity だけ。ほかを動かすと iPhone でカクつく */
+/* 指で左右に送る所（Pager.tsx）。縦の送りと拡大は端末に任せる */
+.pager {
+  position: relative;
+  touch-action: pan-y pinch-zoom;
+}
+.page.side {
+  position: absolute;
+  width: 100%;
+}
+.fly {
+  position: fixed;
+  z-index: 18;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+  transform-origin: 0 0;
+  will-change: transform;
+}
+.fly.layer {
+  inset: 0;
+  overflow: hidden;
+  will-change: transform, opacity;
+}
+.fly.layer.open,
+.fly.panel {
+  z-index: 0;
+}
+.fly.layer.slide {
+  z-index: 8;
+}
+.fly.layer.close {
+  z-index: 16;
+}
+html[data-nav='close'] .fly.panel {
+  z-index: 15;
+}
+html[data-nav='open'] .app:not(.copy) {
+  position: relative;
+  z-index: 1;
+  background: none;
+}
+.fly.layer .app {
+  min-height: 0;
+}
+.fly.panel {
+  background: var(--bg);
+}
+/* 資料の紙（行からページの場所へ） */
+.fly.leaf {
+  background: var(--paper);
+  overflow: hidden;
+}
+.fly.leaf canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.leaf-on .app:not(.copy) :is([data-paper], [data-pdf-page='1']) {
+  visibility: hidden;
+}
+.pdf-paper {
+  display: grid;
+  place-items: center;
+  margin-bottom: 8px;
+  background: var(--paper);
+  color: #595959;
+}
+.fly.edge {
+  height: 1px;
+  background: var(--text);
+}
+.fly.plate {
+  border: 1px solid var(--text);
+  background: var(--bg);
+}
+.fly.ghost,
+.fly.strike {
+  background: var(--text);
+}
+.fly.strike {
+  height: 2px;
+}
+/* 滑っている文字（glyphs.ts）。その間、本物の文字だけを透明にする */
+.glyphs {
+  position: fixed;
+  z-index: 19;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.glyphs span {
+  position: absolute;
+  white-space: pre;
+  transform-origin: 0 0;
+}
+.glyphs-on {
+  -webkit-text-fill-color: transparent;
+}
+.glyphs-on :is(select, input, textarea) {
+  -webkit-text-fill-color: currentColor;
+}
+html {
+  overflow-x: clip;
+}
+@media (prefers-reduced-motion: no-preference) {
+  /* 新しい画面のまとまりが、上から順にすっと現れる。飛んでいる物は上に重なっている */
+  html[data-nav='tab'] .app > :not(header):not(.topbar) {
+    animation: appear 0.42s ease-out 0.06s backwards;
+  }
+  html[data-nav='tab'] .app > :nth-child(n + 4) {
+    animation-delay: 0.12s;
+  }
+  html[data-nav='same'] .pager > .page:not(.side) > :is(.week, .cal-month, .cal-detail) {
+    animation: appear 0.36s ease-out backwards;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .typing .w,
+  .dg b {
+    animation: none;
+  }
+  .strip-mark,
+  input[type='checkbox']::before,
+  summary::after {
+    transition: none !important;
+  }
+}
+
+/* 狭い画面 */
+@media (max-width: 360px) {
+  .app {
+    padding-inline: 16px;
+  }
+  .topbar,
+  .strip,
+  header.pdf-top {
+    margin-inline: -16px;
+    padding-inline: 16px;
+  }
+  .strip::after {
+    left: 16px;
+    right: 16px;
+  }
+  .strip-mark {
+    left: 16px;
+    width: calc((100% - 32px) / 14);
+  }
+  .tabs button {
+    margin-right: 16px;
+    font-size: 15px;
+  }
+}
+
+/* 確認のチェックと文を1行に */
+.card > label:has(> input[type='checkbox']:not(.switch)) {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  margin-bottom: 8px;
+}
+@media (max-width: 360px) {
+  header.lead h1 {
+    font-size: 24px;
+  }
+}

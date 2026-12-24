@@ -3,6 +3,7 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import type { PDFDocumentProxy, RenderTask } from 'pdfjs-dist'
 
 import { api, type TextbookAnswers } from './../api'
+import { recall, remember } from '../cache'
 import Icon from '../Icon'
 import SlideOverlay, { SlideToggleButton, isInSlides, useSlideState } from '../SlideOverlay'
 import { openPdf } from '../pdfLib'
@@ -32,6 +33,7 @@ function PdfViewer({ id, name, kind }: { id: string | undefined; name: string; k
   const [current, setCurrent] = useState(1)
   // 前回見ていたページ（開き直したらそこから）。最初の位置に戻り終えるまでは保存しない
   const positionKey = useMemo(() => pdfPositionKey(kind, id, name), [kind, id, name])
+  const ratioKey = `ratio.${positionKey}`
   const savedPage = useMemo(() => loadPdfPage(positionKey), [positionKey])
   const restored = useRef(savedPage === undefined)
   // 1ページ目の縦横比が分かるまで、各ページの高さは仮の値。その間に移動すると、後で伸びて違うページに着地する
@@ -46,6 +48,8 @@ function PdfViewer({ id, name, kind }: { id: string | undefined; name: string; k
     let cancelled = false
     let doc: PDFDocumentProxy | null = null
     setError(null)
+    // 開く動きの間は、描く準備（重い）を始めない。紙が着くまでは白いままなので、待っても遅くは見えない
+    const landed = new Promise<void>((r) => window.setTimeout(r, document.documentElement.dataset.nav === 'open' ? 420 : 0))
     void (async () => {
       try {
         if (kind === 'textbook') {
@@ -70,6 +74,8 @@ function PdfViewer({ id, name, kind }: { id: string | undefined; name: string; k
         const f = await get(Number(id), name)
         if (cancelled) return
         setFile(f)
+        await landed
+        if (cancelled) return
         doc = await openPdf({ data: new Uint8Array(await f.arrayBuffer()) }).promise
         if (cancelled) {
           void doc.destroy()
@@ -146,8 +152,13 @@ function PdfViewer({ id, name, kind }: { id: string | undefined; name: string; k
         {kind === 'textbook' && <TextbookSaveButton key={name} name={name} />}
       </header>
       {error && <LoadError message={error} onRetry={() => setAttempt((n) => n + 1)} />}
-      {!pdf && !error && <Loading />}
-      {pdf && <Pages pdf={pdf} width={width} onReady={markSizeReady} />}
+      {/* 届くまでは白い紙だけを1ページ目の場所に置く。一覧の行から立ち上がった紙は、ここに重なって着く（motion.tsx） */}
+      {!pdf && !error && (
+        <div data-paper className="pdf-paper" style={{ height: width * (recall<number>(ratioKey) ?? RATIO) }}>
+          <Loading />
+        </div>
+      )}
+      {pdf && <Pages pdf={pdf} width={width} ratioKey={ratioKey} onReady={markSizeReady} />}
       <SlideOverlay bookName={name} state={slides} update={updateSlides} />
       {showAnswers && answerData && (
         <AnswerPanel page={answerData.labels[current - 1]} answers={answerData.answers} />
@@ -208,6 +219,11 @@ function PageJump({ total, current, setCurrent, startAt }: {
       raf = 0
       const header = document.querySelector('header.top')
       const top = (header?.getBoundingClientRect().bottom ?? 0) + 8
+      // 一番下まで来たら最後のページ（低いページが並ぶと、最後のページは上まで届かない）
+      if (window.scrollY > 0 && window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2) {
+        setCurrent(total)
+        return
+      }
       const boxes = document.querySelectorAll<HTMLElement>('[data-pdf-page]')
       for (const el of boxes) {
         if (el.getBoundingClientRect().bottom > top) {
@@ -272,7 +288,25 @@ function PageJump({ total, current, setCurrent, startAt }: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [startAt, total])
 
+  // ページ1つが四角1つ。多い時は1本の線にして、今の位置だけを示す
+  const many = total > 40
   return (
+    <>
+    <div
+      className={many ? 'page-squares line' : 'page-squares'}
+      aria-hidden="true"
+      onClick={(e) => {
+        const b = e.currentTarget.getBoundingClientRect()
+        const w = many ? b.width : Math.min(b.width, total * 24)
+        go(Math.floor(((e.clientX - b.left) / w) * total) + 1)
+      }}
+    >
+      {many ? (
+        <i style={{ left: `calc(${(current - 1) / (total - 1)} * (100% - 9px))` }} />
+      ) : (
+        Array.from({ length: total }, (_, i) => <i key={i} className={i + 1 === current ? 'on' : undefined} />)
+      )}
+    </div>
     <form
       className="page-jump"
       onSubmit={(e) => {
@@ -309,10 +343,11 @@ function PageJump({ total, current, setCurrent, startAt }: {
         <Icon name="chevronRight" size={20} />
       </button>
     </form>
+    </>
   )
 }
 
-// 画面の幅（向きを変えた時も追う）。アプリの本文の幅（最大720 − 左右の余白16×2）に合わせる
+// 画面の幅（向きを変えた時も追う）。アプリの本文の幅（最大640 − 左右の余白20×2）に合わせる
 function useViewWidth(): number {
   const [w, setW] = useState(calcWidth)
   useEffect(() => {
@@ -324,7 +359,7 @@ function useViewWidth(): number {
 }
 
 function calcWidth(): number {
-  return Math.max(240, Math.min(window.innerWidth, 720) - 32)
+  return Math.max(240, Math.min(window.innerWidth, 640) - 40)
 }
 
 function TextbookSaveButton({ name }: { name: string }) {
@@ -391,8 +426,11 @@ function SaveButton({ file }: { file: File }) {
   )
 }
 
-function Pages({ pdf, width, onReady }: { pdf: PDFDocumentProxy; width: number; onReady: () => void }) {
-  const [ratio, setRatio] = useState(0.75)
+// 縦横比が分かるまでの仮の値（横長のスライド）
+const RATIO = 0.75
+
+function Pages({ pdf, width, ratioKey, onReady }: { pdf: PDFDocumentProxy; width: number; ratioKey: string; onReady: () => void }) {
+  const [ratio, setRatio] = useState(() => recall<number>(ratioKey) ?? RATIO)
   const pixelRatio = usePdfPixelRatio()
   // 1ページ目の縦横比を、まだ描いていないページの高さの目安にする
   useEffect(() => {
@@ -401,13 +439,14 @@ function Pages({ pdf, width, onReady }: { pdf: PDFDocumentProxy; width: number; 
       const v = p.getViewport({ scale: 1 })
       if (!cancelled) {
         setRatio(v.height / v.width)
+        remember(ratioKey, v.height / v.width)
         onReady()
       }
     })
     return () => {
       cancelled = true
     }
-  }, [pdf, onReady])
+  }, [pdf, ratioKey, onReady])
 
   return (
     <div>

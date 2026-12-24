@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 
 import Icon from './Icon'
+import { recall, remember } from './cache'
 import { currentPushState, enablePush, type PushState } from './push'
 
 // 通知の送り先が1つもない人に、課題の一覧の上で出す案内。その場で許可できる。
@@ -24,12 +25,16 @@ function loadHidden(): boolean {
 
 export default function NotifyCard({ onEnabled }: { onEnabled: () => void }) {
   const [hidden, setHidden] = useState(loadHidden)
-  const [state, setState] = useState<PushState | null>(null)
+  const [state, setState] = useState<PushState | null>(() => recall('push-state'))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
-    void currentPushState().then(setState)
+    // 覚えておき、次に開いた時は最初から出す（遅れて出ると、下の行がずれる）
+    void currentPushState().then((s) => {
+      remember('push-state', s)
+      setState(s)
+    })
   }, [])
 
   function hide() {
