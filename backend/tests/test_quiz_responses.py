@@ -137,7 +137,7 @@ from app.api import quiz  # noqa: E402
 from app.api.deps import get_current_user  # noqa: E402
 from app.db import get_db  # noqa: E402
 from app.main import app  # noqa: E402
-from app.quiz_responses import build_detail, build_summary, verified_answers  # noqa: E402
+from app.quiz_responses import build_detail, build_summary, suggested_answers, verified_answers  # noqa: E402
 
 
 def r(qid, values, label="", slug="short", pos=0):
@@ -219,7 +219,7 @@ def test_受講を確かめられない人には名前つきの回答を見せ�
         c = TestClient(app)
         db.delete(db.get(CanvasLinkCourse, (setup[1].id, 1)))
         db.commit()
-        for path in ("quiz-responses", "quiz-responses/detail", "quiz-responses/verified"):
+        for path in ("quiz-responses", "quiz-responses/detail", "quiz-responses/verified", "quiz-responses/suggested"):
             res = c.get(f"/api/assignments/quiz:10/{path}")
             assert res.status_code == 403 and "u0" not in res.text
         # 終わったQで受講一覧から消えていても、本人の結果の記録があれば見られる
@@ -400,3 +400,77 @@ def test_new_quizzes_matching_and_open_entry_responses():
     out = [(r["id"], r["label"], r["slug"], r["values"], r["correct"]) for r in new_quiz_responses(items, results)]
     assert out == [("m", "① ア", "matching", ["増加"], None), ("m", "② イ", "matching", ["減少"], None),
                    ("o", "空欄1", "fill-blank", ["①"], True), ("o", "空欄2", "fill-blank", ["⑥"], True)]
+
+
+def test_一括入力の材料は正解を優先し_なければ多数派を印つきで返す(db, setup, session_factory):
+    extra = User(display_name="u2", quiet_start=0, quiet_end=0)
+    db.add(extra)
+    db.flush()
+    db.add(UserCourse(user_id=extra.id, course_id=1))
+    db.add(CanvasLink(user_id=extra.id, canvas_user_id=999, token_enc=encrypt_token("t9", KEY), status="ok"))
+    db.commit()
+
+    def blanks(a, b):  # 空欄が2つで、全体では正解にならなかった回答
+        return [{**rc("3", [a], None, label="空欄 a"), "whole": False}, {**rc("3", [b], None, label="空欄 b"), "whole": False}]
+    put(session_factory, setup[0].id, [rc("1", ["x"], True), rc("2", ["p"], None), *blanks("k", "m"), rc("4", ["bad"], False), rc("5", ["ng"], False)])
+    put(session_factory, setup[1].id, [rc("1", ["y"], False), rc("2", ["Ｐ"], None), *blanks("k", "m"), rc("4", ["bad"], False), rc("5", ["maybe"], None)])
+    put(session_factory, extra.id, [rc("1", ["y"], False), rc("2", ["q"], None), *blanks("k", "n")])
+    v = suggested_answers(db, "quiz:10")
+    q = {x["id"]: x for x in v["questions"]}
+    assert (q["1"]["kind"], q["1"]["rows"][0]["values"], q["1"]["supporters"], q["1"]["answered"]) == ("correct", ["x"], 1, 3)  # 多数派の y は不正解
+    assert (q["2"]["kind"], q["2"]["supporters"], q["2"]["tied"], q["2"]["rejected"]) == ("majority", 2, False, False)
+    # 全員が同じでも、その組み合わせで正解になっていなければ印を付ける
+    assert (q["3"]["kind"], q["3"]["supporters"], q["3"]["rejected"]) == ("majority", 2, True)
+    assert q["3"]["rows"] == [{"label": "空欄 a", "values": ["k"]}, {"label": "空欄 b", "values": ["m"]}]
+    assert (q["4"]["kind"], q["4"]["rows"]) == ("none", [])                    # 出ている回答がすべて不正解
+    assert (q["5"]["kind"], q["5"]["rows"][0]["values"]) == ("majority", ["maybe"])   # 不正解の回答は候補から外す
+    dumped = json.dumps(v, ensure_ascii=False, default=str)
+    assert not any(n in dumped for n in ("u0", "u1", "u2"))
+    none = {x["id"]: x["none_correct"] for x in build_summary(db, "quiz:10")["questions"]}
+    assert none == {"1": False, "2": False, "3": True, "4": True, "5": False}
+
+
+def test_多数派が同数なら印を付ける(db, setup, session_factory):
+    put(session_factory, setup[0].id, [rc("1", ["b"], None)])
+    put(session_factory, setup[1].id, [rc("1", ["a"], None)])
+    q = suggested_answers(db, "quiz:10")["questions"][0]
+    assert q["tied"] and q["rows"][0]["values"] == ["a"] and q["supporters"] == 1
+
+
+def test_一括入力の材料はNew_Quizzesでも使え_氏名を返さない(db, setup, session_factory, monkeypatch):
+    put(session_factory, setup[0].id, [rc("1", ["A"], None)])
+    app.dependency_overrides[get_db] = lambda: db
+    app.dependency_overrides[get_current_user] = lambda: setup[1]
+    try:
+        c = TestClient(app)
+        for kind in ("classic", "new"):
+            db.get(Assignment, "quiz:10").quiz_kind = kind
+            db.commit()
+            for on, expected in ((False, 404), (True, 200)):
+                monkeypatch.setattr(quiz, "get_settings", lambda on=on: Settings(
+                    quiz_sharing_enabled=True, quiz_answer_sharing_enabled=on, canvas_token_key=KEY, canvas_token=""))
+                res = c.get("/api/assignments/quiz:10/quiz-responses/suggested")
+                assert res.status_code == expected
+            assert res.headers["cache-control"] == "no-store" and "u0" not in res.text
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_数式の画像だけの選択肢も_数式の文字で保存する():
+    rows = [{"id": 1, "question_type": "multiple_choice_question", "question_text": "", "answers": [
+        {"id": 11, "html": '<img class="equation_image" data-equation-content="\\lambda &lt; 2" src="/equation_images/a">'},
+        {"id": 12, "html": '<p>値 <img alt="LaTeX: x^2" src="/equation_images/b"></p>'},
+        {"id": 13, "html": '<img alt="photo.png" src="/files/1">'}]}]
+
+    def saved(n):
+        return classic_history_responses([{"question_id": 1, "text": str(n), "answer_id": n, "correct": True}], rows)
+    assert saved(11)[0]["values"] == ["\\lambda < 2"]
+    assert saved(12)[0]["values"] == ["値 x^2"]
+    assert saved(13) == []                       # 数式でない画像は、選択肢を文字で言えないので保存しない
+
+
+def test_空欄が複数の設問は_全体で正解にならなかった印を残す():
+    def saved(flag):
+        return [x.get("whole") for x in classic_history_responses([{"question_id": 1, "text": "", "answer_for_a": "x", "answer_for_b": "y", "correct": flag}])]
+    assert saved(False) == saved("partial") == [False, False]
+    assert saved(True) == saved("undefined") == [None, None]

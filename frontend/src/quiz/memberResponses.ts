@@ -3,6 +3,8 @@ export type ResponseChoice = { text: string; count: number; percent: number; cor
 export type ResponseQuestion = {
   id: string; label: string; slug: string; body: string; answered: number
   long_count: number; correct_known: boolean; answers: ResponseChoice[]
+  /** 出した人の全員が、この設問で正解にならなかった */
+  none_correct?: boolean
 }
 export type ResponseSummary = { respondents: number; questions: ResponseQuestion[]; checked_at: string | null }
 export type MemberAnswer = { id: string; label: string; position: number; body: string; values: string[]; correct: boolean | null }
@@ -59,7 +61,7 @@ export function hintsFor(summary: ResponseSummary | null, questionId: string): Q
     const top = q.answers[0]
     const tied = q.answers.filter((a) => a.count === top.count).length > 1
     out.push({ label: q.label, kind: 'majority', text: top.text,
-      detail: `${q.answered}人中${top.count}人（${top.percent}%）${tied ? '・同数の回答あり' : ''}。正解かは未確認` })
+      detail: `${q.answered}人中${top.count}人（${top.percent}%）${tied ? '・同数の回答あり' : ''}。${q.none_correct ? 'この問題で正解になった人はいません' : '正解かは未確認'}` })
   }
   return out
 }

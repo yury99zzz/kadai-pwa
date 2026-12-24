@@ -20,16 +20,30 @@ export function plainText(html: string): string {
   return decodeEntities(html.replace(/<[^>]*>/g, '')).replace(/\s+/g, ' ').trim()
 }
 
+/** 数式の画像を、付いている数式の文字に直す（サーバーの quiz_responses._with_formula と同じ作り方） */
+export function withFormula(html: string): string {
+  return html.replace(/<img\b[^>]*>/gi, (tag) => {
+    const attr = (name: string) => decodeEntities(tag.match(new RegExp(`\\b${name}\\s*=\\s*(["'])([\\s\\S]*?)\\1`, 'i'))?.[2] ?? '').trim()
+    const alt = attr('alt')
+    const found = attr('data-equation-content') || (/^latex:/i.test(alt) ? alt.slice(6).trim() : '')
+    return found ? ` ${found.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')} ` : tag
+  })
+}
+
 export type AutofillResult =
   | { ok: true; entries: ResponseEntry[]; supporters: number }
   | { ok: false; reason: string; matched: number; total: number }
 
-function uniqueChoice(choices: Choice[], text: string): string | null {
-  const hits = choices.filter((c) => plainText(c.item_body || '') === text)
-  return hits.length === 1 ? String(hits[0].id) : null
+/** 文字が同じ選択肢を1つに決める。数式を文字に直して見つからなければ、直さずに探す（前に保存した回答・New Quizzes） */
+export function choiceByText(choices: Choice[], text: string): string | null {
+  for (const read of [(h: string) => plainText(withFormula(h)), plainText]) {
+    const hits = choices.filter((c) => read(c.item_body || '') === text)
+    if (hits.length) return hits.length === 1 ? String(hits[0].id) : null
+  }
+  return null
 }
 
-const NUMBER = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/
+export const NUMBER = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/
 
 /** 1問ぶんの回答を作る。作れなければ null（理由は呼び出し側で「確認できない」とまとめる） */
 function valueFor(si: SessionItem, q: VerifiedQuestion): ResponseValue | null {
@@ -39,7 +53,7 @@ function valueFor(si: SessionItem, q: VerifiedQuestion): ResponseValue | null {
   switch (kind) {
     case 'multiple_choice_question':
     case 'true_false_question':
-      return single === null ? null : uniqueChoice(choicesOf(data), single)
+      return single === null ? null : choiceByText(choicesOf(data), single)
     case 'short_answer_question':
       // 入力欄の回答は HTML の段落で持つ（手で入力した時と同じ形）
       return single !== null && single.trim() !== '' ? textToHtml(single) : null
@@ -54,7 +68,7 @@ function valueFor(si: SessionItem, q: VerifiedQuestion): ResponseValue | null {
         const rows = q.rows.filter((r) => r.label === `空欄 ${b.id}`)
         if (rows.length !== 1 || rows[0].values.length !== 1 || rows[0].values[0].trim() === '') return null
         const text = rows[0].values[0]
-        const value = kind === 'multiple_dropdowns_question' ? uniqueChoice(b.choices ?? [], text) : text
+        const value = kind === 'multiple_dropdowns_question' ? choiceByText(b.choices ?? [], text) : text
         if (value === null) return null
         out.push({ id: String(b.id), value, type: 'Text' })
       }
@@ -95,7 +109,7 @@ export function describeEntries(items: SessionItem[], entries: ResponseEntry[]):
     if (!e) return []
     const value = e.userResponse.value
     const data = si.item.interaction_data ?? {}
-    const label = (choices: Choice[], id: string) => plainText(choices.find((c) => String(c.id) === id)?.item_body ?? id)
+    const label = (choices: Choice[], id: string) => plainText(withFormula(choices.find((c) => String(c.id) === id)?.item_body ?? id))
     let text: string
     if (Array.isArray(value)) {
       text = (value as BlankValue[]).map((b) => {
