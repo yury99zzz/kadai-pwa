@@ -280,15 +280,13 @@ function paper(row: Box, page: Box, opening: boolean, art: HTMLCanvasElement | n
   g.style.height = px(page.height)
   if (art) g.append(art)
   const duration = opening ? OPEN : CLOSE
-  // 暗い画面では文字が白い。白い紙の上を通る間に読めなくならないよう、紙に地の色をかぶせておく
-  if (matchMedia('(prefers-color-scheme: dark)').matches) {
-    const shade = document.createElement('i')
-    g.append(shade)
-    shade.animate(
-      opening ? [{ opacity: 0.82 }, { opacity: 0.82, offset: 0.7 }, { opacity: 0 }] : [{ opacity: 0 }, { opacity: 0.82, offset: 0.2 }, { opacity: 0.82 }],
-      { duration, fill: 'both' },
-    ).currentTime = late
-  }
+  // 地は黒で文字が白い。白い紙の上を通る間に読めなくならないよう、紙に地の色をかぶせておく
+  const shade = document.createElement('i')
+  g.append(shade)
+  shade.animate(
+    opening ? [{ opacity: 0.82 }, { opacity: 0.82, offset: 0.7 }, { opacity: 0 }] : [{ opacity: 0 }, { opacity: 0.82, offset: 0.2 }, { opacity: 0.82 }],
+    { duration, fill: 'both' },
+  ).currentTime = late
   const go = g.animate([{ transform: opening ? small : big }, { transform: opening ? big : small }], { duration, easing: MOVE, fill: 'both' })
   if (opening) {
     // 着くまで本物の1ページ目は隠し、着いたら紙を薄くして入れ替わる

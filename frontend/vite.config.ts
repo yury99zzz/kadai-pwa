@@ -38,6 +38,8 @@ export default defineConfig({
       registerType: 'autoUpdate',
       injectRegister: 'auto',
       includeAssets: ['apple-touch-icon.png', 'favicon.png'],
+      // 大きいアイコンはホーム画面に追加する時しか使わない。先にキャッシュしない（下の globIgnores も同じ）
+      includeManifestIcons: false,
       manifest: {
         name: '課題リマインダー',
         short_name: '課題',
@@ -46,8 +48,8 @@ export default defineConfig({
         start_url: '/',
         scope: '/',
         display: 'standalone',
-        background_color: '#efefec',
-        theme_color: '#efefec',
+        background_color: '#0a0a0a',
+        theme_color: '#0a0a0a',
         icons: [
           { src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' },
           { src: '/pwa-512x512.png', sizes: '512x512', type: 'image/png' },
@@ -64,7 +66,7 @@ export default defineConfig({
         globPatterns: ['**/*.{js,css,html,png,svg,woff2}'],
         // PDF を描くライブラリは大きいので、最初の読み込みで先にキャッシュしない（開いた時に読む）
         // 席決めページ（/seat/）はアプリとは別。古い版が残らないよう常にネットから読む
-        globIgnores: ['**/pdfjs-*.js', '**/pdf.worker*.js', 'seat/**'],
+        globIgnores: ['**/pdfjs-*.js', '**/pdf.worker*.js', 'seat/**', '*-512x512.png'],
       },
       devOptions: { enabled: false },
     }),

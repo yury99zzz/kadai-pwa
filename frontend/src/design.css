@@ -2,64 +2,51 @@
  * 新しいデザイン（試用中）。styles.css の後に読み、見た目だけを上書きする。
  * やめる時は main.tsx の import を外せば、前の見た目に戻る。
  *
- * - 地は白か黒、文字はその逆。青は使わない。色は意味だけ：赤＝24時間以内・休講・危険、黄＝3日以内・教室変更
+ * - 地は黒、文字は白。端末の明暗の設定では変えない。青は使わない。色は意味だけ：赤＝24時間以内・休講・危険、黄＝3日以内・教室変更
  * - 四角1つが課題1件。一覧の押す四角・日付の帯・カレンダーの印は、同じ物として動く（motion.tsx）
  * - 角は丸めない。まとまりは箱で囲まず、上に線を1本引く。枠で囲むのは教室と、押せるボタンだけ
  * - 下のメニューだけ丸く、浮かせる
  */
 :root {
-  --bg: #efefec;
-  --card: #efefec;
-  --text: #0a0a0a;
-  --muted: #4b4b48;
-  --line: #cbcbc6;
-  --accent: #0a0a0a;
-  --on-accent: #efefec;
-  --red: #c4261c;
+  color-scheme: dark;
+  --bg: #0a0a0a;
+  --card: #0a0a0a;
+  --text: #efefec;
+  --muted: #b3b3ae;
+  --line: #333331;
+  --accent: #efefec;
+  --on-accent: #0a0a0a;
+  --red: #ff7566;
   --red-bg: transparent;
-  --yellow: #8a5000;
+  --yellow: #f0b429;
   --yellow-bg: transparent;
-  --due-soon: #c4261c;
-  --due-near: #8a5000;
-  --field-border: #0a0a0a;
-  --line-strong: #0a0a0a;
-  --accent-soft: rgba(10, 10, 10, 0.07);
-  --accent-line: #6d6d69;
-  --surface-2: rgba(10, 10, 10, 0.05);
-  --track: rgba(10, 10, 10, 0.1);
+  --due-soon: #ff7566;
+  --due-near: #f0b429;
+  --field-border: #efefec;
+  --line-strong: #efefec;
+  --accent-soft: rgba(239, 239, 236, 0.12);
+  --accent-line: #8d8d88;
+  --surface-2: rgba(239, 239, 236, 0.07);
+  --track: rgba(239, 239, 236, 0.16);
   --raised: transparent;
   --radius-lg: 0px;
   --radius: 0px;
   --radius-sm: 0px;
-  --on-red: #efefec;
+  --on-red: #0a0a0a;
   --shadow-float: none;
   --shadow-sm: transparent;
   --font-body: 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Noto Sans JP', 'Yu Gothic UI', -apple-system, sans-serif;
   --mono: ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, 'Hiragino Sans', 'Noto Sans JP', monospace;
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   --nav-h: 84px;
+  --green: #7bc67f;
+  --shadow: rgba(0, 0, 0, 0.5);
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #0a0a0a;
-    --card: #0a0a0a;
-    --text: #efefec;
-    --muted: #b3b3ae;
-    --line: #333331;
-    --accent: #efefec;
-    --on-accent: #0a0a0a;
-    --red: #ff7566;
-    --yellow: #f0b429;
-    --due-soon: #ff7566;
-    --due-near: #f0b429;
-    --field-border: #efefec;
-    --line-strong: #efefec;
-    --accent-soft: rgba(239, 239, 236, 0.12);
-    --accent-line: #8d8d88;
-    --surface-2: rgba(239, 239, 236, 0.07);
-    --track: rgba(239, 239, 236, 0.16);
-    --on-red: #0a0a0a;
-  }
+/* 前の見た目が端末の明暗に合わせている入力欄も、黒にそろえる（カレンダーの記号や×が見えなくなるため） */
+input[type='search'],
+input[type='date'],
+.ev-times input {
+  color-scheme: dark;
 }
 
 .app {
