@@ -594,7 +594,7 @@ export default function QuizTakePage() {
             回答済み：{questionCount - missing.length} / {questionCount}
             {missing.length > 0 && <span className="muted">（未回答：問{missing.join('、')}）</span>}
           </p>
-          <p className="muted" style={{ fontSize: 13 }}>
+          <p className="muted" style={{ fontSize: 14 }}>
             答えはこの端末に自動で保存されます（閉じても、同じ端末で再開すれば戻ります）。提出するまでサーバーには送られません。
           </p>
           {at === 'submit' && note}
@@ -635,7 +635,7 @@ export default function QuizTakePage() {
         {restricted && <p data-testid="quiz-restricted">この小テストは、先生の設定で結果（点数や正誤）が表示されません。提出は済んでいます。</p>}
         {pending && !ar && !restricted && <p role="status">採点しています…しばらくしてから、もう一度開いてください。</p>}
         {ar && ar.score !== null && (
-          <p className="title" style={{ fontSize: 22 }} data-testid="quiz-score">
+          <p className="title" style={{ fontSize: 'var(--t-xl)' }} data-testid="quiz-score">
             {ar.score} / {ar.points_possible} 点
             {typeof ar.percentage === 'number' && <span className="muted">（{Math.round(ar.percentage * 100)}%）</span>}
           </p>
@@ -657,7 +657,7 @@ export default function QuizTakePage() {
                   <li key={r.position} data-testid={`quiz-result-${r.position}`} style={{ marginBottom: 8 }}>
                     {ok === true ? '✓' : ok === false ? '✗' : '・'} 問{q?.question_number ?? r.position}：{r.score ?? '—'} / {r.points_possible ?? '—'} 点
                     {detail.map((d, i) => (
-                      <div key={i} className="muted" style={{ fontSize: 13, marginLeft: 18 }} data-testid={`quiz-detail-${r.position}-${i}`}>
+                      <div key={i} className="muted" style={{ fontSize: 14, marginLeft: 18 }} data-testid={`quiz-detail-${r.position}-${i}`}>
                         {d.label && <span>{d.label}：</span>}
                         {d.mine !== null && <span>あなたの答え「{d.mine}」</span>}
                         {d.ok === false && d.correct !== null && <strong>　正解「{d.correct}」</strong>}

@@ -151,8 +151,13 @@ export function Sheet({ label, onClose, children }: { label: string; onClose: ()
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => {
     const d = ref.current
+    // 閉じたら、開いたボタンへ戻す（キーボードと読み上げで、画面の先頭に戻されないように）
+    const from = document.activeElement
     d?.showModal()
-    return () => d?.close()
+    return () => {
+      d?.close()
+      if (from instanceof HTMLElement) from.focus({ preventScroll: true })
+    }
   }, [])
   return (
     <dialog

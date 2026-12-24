@@ -396,7 +396,7 @@ export default function SubmissionPdfCard({
           </p>
           {photos.map((p, i) => (
             <div key={`${p.name}-${i}-preview`} style={{ marginBottom: 8 }}>
-              <div className="muted" style={{ fontSize: 13 }}>
+              <div className="muted" style={{ fontSize: 14 }}>
                 {names[i]}.pdf
               </div>
               {isPdf(p) ? (

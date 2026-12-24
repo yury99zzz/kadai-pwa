@@ -150,15 +150,15 @@ export default function App() {
 
   if (loading) {
     return (
-      <div className="app">
+      <main className="app">
         <Loading />
-      </div>
+      </main>
     )
   }
 
   if (loadFailed) {
     return (
-      <div className="app">
+      <main className="app">
         <header className="top">
           <h1>課題リマインダー</h1>
         </header>
@@ -173,20 +173,20 @@ export default function App() {
             もう一度読み込む
           </button>
         </div>
-      </div>
+      </main>
     )
   }
 
   if (!me) {
     return (
-      <div className="app">
+      <main className="app">
         <RegisterPage
           onRegistered={(m) => {
             setMe(m)
             setVerified(true)
           }}
         />
-      </div>
+      </main>
     )
   }
 
@@ -194,7 +194,7 @@ export default function App() {
     <>
       <Bridge location={location} type={navType} />
       <Prefetch />
-      <div className="app">
+      <main className="app">
         <ErrorBoundary resetKey={pathname}>
         <Suspense fallback={<Loading />}>
         <Routes>
@@ -228,7 +228,7 @@ export default function App() {
         </Routes>
         </Suspense>
         </ErrorBoundary>
-      </div>
+      </main>
 
       <BottomTabs />
     </>

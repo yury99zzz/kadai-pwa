@@ -69,8 +69,8 @@ export default function MemberResponsesPanel({ assignmentId, state }: { assignme
     <p className="muted" style={{ marginTop: 0 }}>{summary.respondents} 人の回答です（Canvasと連携しているメンバーのみ）。<strong>正解が確認できていない回答は、正解かどうか分かりません。</strong>参考として見てください。</p>
     {summary.questions.map((q, i) => <div key={`${q.id}-${q.label}`} style={{ marginBottom: 14 }}>
       <p style={{ margin: '0 0 4px', fontWeight: 600 }}>{i + 1}. {plainText(questionTitle(q, i))}</p>
-      {(q.ids?.length ?? 1) > 1 && <p className="muted" style={{ margin: '0 0 4px', fontSize: 13 }}>先生が途中で問題を直しています。直す前の回答も合わせて数えています</p>}
-      {!q.correct_known && <p className="muted" style={{ margin: '0 0 4px', fontSize: 13 }}>正解かは未確認です</p>}
+      {(q.ids?.length ?? 1) > 1 && <p className="muted" style={{ margin: '0 0 4px', fontSize: 14 }}>先生が途中で問題を直しています。直す前の回答も合わせて数えています</p>}
+      {!q.correct_known && <p className="muted" style={{ margin: '0 0 4px', fontSize: 14 }}>正解かは未確認です</p>}
       {q.answers.map((a) => <div key={a.text} style={{ margin: '4px 0' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 14 }}>
           <span>{a.text}{correctMark(a.correct) && <strong style={{ marginLeft: 8 }}>{onlyBefore(q, a) ? '直される前の正解' : correctMark(a.correct)}</strong>}</span>
@@ -81,7 +81,7 @@ export default function MemberResponsesPanel({ assignmentId, state }: { assignme
           <div className={onlyBefore(q, a) ? '' : a.correct === true ? 'ok' : a.correct === false ? 'ng' : ''} style={{ width: `${a.percent}%` }} />
         </div>
       </div>)}
-      {longNote(q) && <p className="muted" style={{ margin: '4px 0 0', fontSize: 13 }}>{longNote(q)}</p>}
+      {longNote(q) && <p className="muted" style={{ margin: '4px 0 0', fontSize: 14 }}>{longNote(q)}</p>}
     </div>)}
     <button onClick={() => void toggleDetail()} aria-expanded={showDetail}>{showDetail ? '詳細を閉じる' : '詳細を見る（誰が何を回答したか）'}</button>
     {showDetail && !detail && <p className="muted" role="status">読み込み中…</p>}

@@ -4,7 +4,7 @@ import { useLocation, useNavigate } from 'react-router-dom'
 
 import { api, type AssignmentDetail, type QuizInfo } from './../api'
 import { QuizFacts } from '../quiz/QuizFacts'
-import { unavailableText, warnings } from './../quizInfo'
+import { unavailableText, usedUp, warnings } from './../quizInfo'
 import { CardTitle } from '../ui'
 
 // 課題の詳細の「小テスト」欄：受験前の条件（回数・制限時間など）と、Canvasをログイン済みで開くボタン。
@@ -30,6 +30,9 @@ export default function QuizCard({ item }: { item: AssignmentDetail }) {
 
   if (!item.quiz_kind) return null
 
+  // 使い切った後は、受けるボタンを出さず、Canvas の結果を開くボタンを主にする（採点結果はアプリに出ないため）
+  const done = !!info && info.available && usedUp(info)
+  const canTake = !!info?.in_app && !done
   const kindLabel = item.quiz_kind === 'new' ? 'New Quizzes' : 'クラシッククイズ'
 
   return (
@@ -54,12 +57,12 @@ export default function QuizCard({ item }: { item: AssignmentDetail }) {
 
       {info && info.in_app === false && info.in_app_reason && <p className="muted">{info.in_app_reason}</p>}
       <div className="actions">
-        {info?.in_app && (
+        {canTake && (
           <button className="primary wide" onClick={() => navigate(`/a/${encodeURIComponent(item.id)}/take`, { state: returnState })}>
             アプリで受ける
           </button>
         )}
-        <CanvasOpenButton id={item.id} url={item.html_url} className={info?.in_app ? 'wide' : 'primary wide'} label="小テストをCanvasで開く" />
+        <CanvasOpenButton id={item.id} url={item.html_url} className={canTake ? 'wide' : 'primary wide'} label={done ? '結果をCanvasで見る' : '小テストをCanvasで開く'} />
         {(item.quiz_kind === 'new' || item.quiz_kind === 'classic') && (
           <button className="wide" onClick={() => navigate(`/a/${encodeURIComponent(item.id)}/take?shared=1`, { state: returnState })}>
             共有された正答を見る

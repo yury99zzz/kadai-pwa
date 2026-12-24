@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import type { QuizInfo } from './api'
-import { attemptsText, factSpan, formatSeconds, infoRows, unavailableText, warnings } from './quizInfo'
+import { attemptsText, factSpan, formatSeconds, infoRows, unavailableText, usedUp, warnings } from './quizInfo'
 
 const base: QuizInfo = {
   kind: 'new',
@@ -40,6 +40,18 @@ describe('attemptsText', () => {
     expect(attemptsText(base.attempts)).toBe('あと2回（全3回・1回受験済み）')
     expect(attemptsText({ unlimited: true, max: null, completed: 2, remaining: null, cooling_seconds: null })).toBe('回数制限なし（2回受験済み）')
     expect(attemptsText(null)).toBe('不明')
+  })
+})
+
+describe('usedUp', () => {
+  const none = { unlimited: false, max: 1, completed: 1, remaining: 0, cooling_seconds: null }
+  it('残り0回なら使い切り。最後の1回を受けている途中は、使い切りにしない', () => {
+    expect(usedUp(with_({ kind: 'classic', status: 'complete', attempts: none }))).toBe(true)
+    expect(usedUp(with_({ status: 'graded', attempts: none }))).toBe(true)
+    expect(usedUp(with_({ kind: 'classic', status: 'untaken', attempts: none }))).toBe(false)
+    expect(warnings(with_({ kind: 'classic', status: 'untaken', attempts: none }))).toEqual([])
+    expect(usedUp(base)).toBe(false)
+    expect(usedUp(with_({ attempts: { unlimited: true, max: null, completed: 2, remaining: null, cooling_seconds: null } }))).toBe(false)
   })
 })
 

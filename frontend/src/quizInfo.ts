@@ -43,12 +43,20 @@ export function factSpan(value: string): 1 | 2 | 3 {
   return value.length <= 6 ? 1 : value.length <= 13 ? 2 : 3
 }
 
+/** 回数を使い切って、もう受けられないか。Canvas は最後の1回を受けている途中も「残り0回」と返すので、途中なら false */
+export function usedUp(info: QuizInfo): boolean {
+  const a = info.attempts
+  return !!a && !a.unlimited && a.remaining === 0 && info.status !== 'untaken' && info.status !== 'in_progress'
+}
+
 /** 受ける前に知っておきたい注意。1回のみ・残り1回・戻れない・アクセスコード・IP制限・複数セッション検出 */
 export function warnings(info: QuizInfo): Warning[] {
   const out: Warning[] = []
   const a = info.attempts
   if (a && !a.unlimited) {
-    if (a.remaining === 0) out.push({ level: 'info', text: '受験できる回数を使い切っています。' })
+    if (a.remaining === 0) {
+      if (usedUp(info)) out.push({ level: 'info', text: '受験できる回数を使い切っています。' })
+    }
     else if ((a.max !== null && a.max <= 1) || a.remaining === 1) {
       out.push({ level: 'danger', text: 'この小テストは、あと1回しか受けられません。開始すると、途中でやめても1回として数えられることがあります。' })
     }

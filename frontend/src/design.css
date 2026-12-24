@@ -36,7 +36,14 @@
   --shadow-float: none;
   --shadow-sm: transparent;
   --font-body: 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Noto Sans JP', 'Yu Gothic UI', -apple-system, sans-serif;
-  --mono: ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, 'Hiragino Sans', 'Noto Sans JP', monospace;
+  /* 時刻・日付・教室の数字。幅をそろえるので、使う所には必ず tabular-nums も付ける（font: は設定を消すため、その後ろに） */
+  --num: -apple-system, 'Segoe UI', Roboto, 'Hiragino Sans', 'Noto Sans JP', sans-serif;
+  /* 文字の大きさはこの5つだけ。ほかは残り時間（.detail-left.big）と時間割のマス（--name）の2つ */
+  --t-xs: 12px;
+  --t-s: 14px;
+  --t-m: 16px;
+  --t-l: 17px;
+  --t-xl: clamp(24px, 7.7vw, 40px);
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   --nav-h: 84px;
   --green: #7bc67f;
@@ -63,6 +70,71 @@ a {
   -webkit-tap-highlight-color: transparent;
 }
 
+/* ---- 文字の大きさ（styles.css の半端な大きさを、5つの段階に寄せる） ---- */
+.seg-now,
+.week,
+.cal-note,
+.cal-week .week-head small,
+.cal-closed,
+.class-note,
+.cal-chip {
+  font-size: var(--t-xs);
+}
+.meta,
+label.field span,
+.empty .muted,
+.setup-mark,
+.setup-note,
+.privacy ul,
+.syllabus-item .muted,
+.snippet,
+.syllabus-link,
+.row.stack label,
+.quiz-img-missing,
+.quiz-hint,
+.quiz-order-no,
+.day-head small,
+.pn-head small,
+.ev-form .seg button,
+.ev-field,
+.ev-members legend,
+.ev-hint,
+.exam-hint-text small,
+.exam-hint-note,
+span.file-thumb,
+.patch-date,
+.slide-name,
+.slide-group h3 {
+  font-size: var(--t-s);
+}
+button,
+.btn,
+header.top .back,
+.empty p,
+.desc,
+.desc :is(h1, h2, h3, h4, h5, h6),
+.filters select,
+.filters button,
+.cal-status {
+  font-size: var(--t-m);
+}
+.code {
+  font-size: var(--t-l);
+}
+
+/* 月のマスに「冬季休業」の4文字が入るように、マスの内側の余白（4）まで使う */
+.cal-note {
+  width: calc(100% + 7px);
+  margin-inline: -3px -4px;
+  letter-spacing: -0.04em;
+}
+
+/* 入力欄の案内。入力した文字（--text）とは見分けられ、背景との差は 5.7 */
+::placeholder {
+  color: #8a8a85;
+  opacity: 1;
+}
+
 /* ---- 見出し ---- */
 .topbar {
   position: sticky;
@@ -82,7 +154,7 @@ a {
   border: 0;
   background: none;
   color: var(--text);
-  font-size: 15px;
+  font-size: var(--t-m);
   text-decoration: none;
 }
 header.top {
@@ -95,7 +167,7 @@ header.top {
   padding-top: 4px;
 }
 header.top h1 {
-  font-size: clamp(25px, 7.4vw, 38px);
+  font-size: var(--t-xl);
   font-weight: 500;
   line-height: 1.28;
   letter-spacing: -0.035em;
@@ -106,7 +178,7 @@ header.lead {
 }
 header.lead h1 {
   min-height: 2.48em;
-  font-size: clamp(27px, 8vw, 44px);
+  font-size: var(--t-xl);
   line-height: 1.24;
 }
 header.lead h1 em {
@@ -124,7 +196,7 @@ header.lead.tight h1 {
 }
 header.lead.tight h1 em {
   margin-top: 10px;
-  font-size: 15px;
+  font-size: var(--t-m);
   line-height: 28px;
   letter-spacing: -0.01em;
 }
@@ -173,7 +245,7 @@ header.lead.tight h1 em {
   gap: 6px;
   border: 0;
   border-radius: 0;
-  font-size: 16px;
+  font-size: var(--t-m);
   font-weight: 400;
 }
 /* 「日」「月」のような短い名前でも、押せる幅を44以上にする（見た目はそのまま、間の余白まで押せる） */
@@ -217,7 +289,8 @@ header.lead.tight h1 em {
 }
 .tab-count {
   min-width: 0.6em;
-  font: 400 14px/1 var(--mono);
+  font: 400 var(--t-s)/1 var(--num);
+  font-variant-numeric: tabular-nums;
 }
 .ev-form .seg button {
   margin-right: 14px;
@@ -242,16 +315,16 @@ header.lead.tight h1 em {
 }
 .card-title,
 .cal-detail h2 {
-  font-size: 17px;
+  font-size: var(--t-l);
   font-weight: 600;
 }
 h2.section {
   margin: 30px 0 8px;
-  font-size: 17px;
+  font-size: var(--t-l);
   font-weight: 600;
 }
 .section-label {
-  font-size: 14px;
+  font-size: var(--t-s);
   font-weight: 400;
 }
 .muted {
@@ -349,7 +422,7 @@ details.fold > summary {
   min-height: 56px;
   margin: 0;
   color: var(--text);
-  font-size: 16px;
+  font-size: var(--t-m);
   font-weight: 600;
 }
 details.fold > .card {
@@ -368,7 +441,7 @@ details.fold > .card {
 .class-badge {
   border: 1px solid var(--accent-line);
   background: none;
-  font-size: 12.5px;
+  font-size: var(--t-xs);
   font-weight: 400;
 }
 .badge.ok,
@@ -393,7 +466,7 @@ details.fold > .card {
 .class-badge {
   height: 17px;
   border-radius: 0;
-  font-size: 11px;
+  font-size: var(--t-xs);
 }
 
 /* ---- 四角：1つが課題1件 ---- */
@@ -424,7 +497,7 @@ details.fold > .card {
   gap: 2px;
 }
 .sqs small {
-  font-size: 10px;
+  font-size: var(--t-xs);
   line-height: 9px;
 }
 
@@ -435,8 +508,9 @@ details.fold > .card {
   max-width: 46%;
   padding: 5px 9px;
   border: 1px solid var(--text);
-  font: 600 16px/1.4 var(--mono);
-  letter-spacing: -0.02em;
+  font: 600 var(--t-m)/1.4 var(--num);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
   text-align: center;
   word-break: keep-all;
   overflow-wrap: anywhere;
@@ -475,20 +549,21 @@ details.fold > .card {
   background: none;
   color: var(--muted);
   text-align: center;
-  font-family: var(--mono);
+  font-family: var(--num);
+  font-variant-numeric: tabular-nums;
 }
 .strip small {
   display: block;
-  font-size: 12px;
+  font-size: var(--t-xs);
   line-height: 14px;
-  letter-spacing: -0.06em;
+  letter-spacing: -0.03em;
 }
 .strip b {
   display: block;
-  font-size: 15px;
+  font-size: var(--t-s);
   font-weight: 400;
   line-height: 21px;
-  letter-spacing: -0.05em;
+  letter-spacing: -0.01em;
 }
 .strip .has b {
   color: var(--text);
@@ -531,7 +606,7 @@ details.fold > .card {
   margin: 14px 0 0;
   padding: 11px 0 5px;
   border-top: 1px solid var(--text);
-  font-size: 16px;
+  font-size: var(--t-m);
   font-weight: 600;
 }
 .day.now .day-head {
@@ -570,12 +645,13 @@ details.fold > .card {
 .when b,
 .task .when b,
 .cal-when b {
-  font: 600 16px/1.5 var(--mono);
-  letter-spacing: -0.03em;
+  font: 600 var(--t-m)/1.5 var(--num);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
 }
 .when small,
 .cal-when small {
-  font-size: 13px;
+  font-size: var(--t-s);
 }
 .task.soon .when,
 .task.near .when,
@@ -585,7 +661,7 @@ details.fold > .card {
 }
 .task-body .title,
 .task.plan .title {
-  font-size: 17px;
+  font-size: var(--t-l);
   font-weight: 600;
   line-height: 1.42;
 }
@@ -594,11 +670,11 @@ details.fold > .card {
 }
 .task-body .meta {
   margin-top: 1px;
-  font-size: 14px;
+  font-size: var(--t-s);
 }
 .task-left {
   margin-top: 3px;
-  font-size: 15px;
+  font-size: var(--t-m);
   font-weight: 600;
 }
 .task-check {
@@ -652,7 +728,7 @@ details.fold > .card {
   min-height: 52px;
   margin-bottom: 6px;
   border-block: 1px solid var(--line);
-  font-size: 15px;
+  font-size: var(--t-s);
 }
 .notify-line > .icon {
   flex: none;
@@ -719,7 +795,7 @@ nav.bottom a {
   gap: 0;
   padding: 7px 0 0;
   color: var(--bg);
-  font-size: 12.5px;
+  font-size: var(--t-xs);
   line-height: 18px;
   letter-spacing: -0.02em;
 }
@@ -782,7 +858,7 @@ nav.bottom .icon {
   border-top: 1px solid var(--line);
 }
 .week-head span {
-  font-size: 14px;
+  font-size: var(--t-s);
   font-weight: 400;
 }
 .week-head span span {
@@ -795,11 +871,13 @@ nav.bottom .icon {
 }
 .week-time b {
   color: var(--text);
-  font: 600 15px/1.2 var(--mono);
+  font: 600 var(--t-m)/1.2 var(--num);
+  font-variant-numeric: tabular-nums;
 }
 .week-time small {
-  font: 400 11px/1.4 var(--mono);
-  letter-spacing: -0.05em;
+  font: 400 var(--t-xs)/1.4 var(--num);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.03em;
 }
 .week-cell {
   min-height: 62px;
@@ -816,7 +894,7 @@ nav.bottom .icon {
   border: 1px solid var(--text);
   background: var(--bg);
   text-align: center;
-  font-size: 11px;
+  font-size: var(--t-xs);
 }
 .class-name {
   font-weight: 600;
@@ -824,8 +902,9 @@ nav.bottom .icon {
   line-height: 1.3;
 }
 .class-room {
-  font: 600 max(12px, var(--name)) / 1.25 var(--mono);
-  letter-spacing: -0.05em;
+  font: 600 max(12px, var(--name)) / 1.25 var(--num);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.04em;
 }
 /* 建物と部屋番号は、それぞれの途中では折らない */
 .class-room > span:not(.class-badge) {
@@ -849,7 +928,7 @@ nav.bottom .icon {
   gap: 1px;
   padding: 2px 0 5px;
   background: none;
-  font-size: 14px;
+  font-size: var(--t-s);
 }
 .cal-week .week-head .cal-wk-day .sqs {
   width: 100%;
@@ -878,7 +957,7 @@ nav.bottom .icon {
   gap: 0;
 }
 .cal-wd {
-  font-size: 13px;
+  font-size: var(--t-s);
   font-weight: 400;
 }
 .cal-day,
@@ -894,7 +973,8 @@ nav.bottom .icon {
   box-shadow: inset 0 0 0 1px var(--text);
 }
 .cal-num {
-  font: 600 15px/1.35 var(--mono);
+  font: 600 var(--t-m)/1.35 var(--num);
+  font-variant-numeric: tabular-nums;
 }
 .cal-day.off .cal-num {
   font-weight: 400;
@@ -929,7 +1009,8 @@ nav.bottom .icon {
 .cal-day-key b,
 .cal-day-key i {
   min-width: 18px;
-  font: 600 14px/18px var(--mono);
+  font: 600 var(--t-s)/18px var(--num);
+  font-variant-numeric: tabular-nums;
   color: var(--text);
   text-align: center;
 }
@@ -961,7 +1042,7 @@ nav.bottom .icon {
 .cal-title,
 .ev-head .cal-what > span,
 .cal-notice-text {
-  font-size: 16px;
+  font-size: var(--t-m);
   font-weight: 600;
 }
 .cal-title {
@@ -969,7 +1050,7 @@ nav.bottom .icon {
 }
 .cal-what small,
 .cal-notice-text small {
-  font-size: 14px;
+  font-size: var(--t-s);
   font-weight: 400;
 }
 .cal-notice .cal-tag {
@@ -1045,30 +1126,30 @@ nav.bottom .icon {
   opacity: 0.6;
 }
 .course-name {
-  font-size: 18px;
+  font-size: var(--t-l);
 }
 .course-open {
   flex: none;
   color: var(--text);
-  font-size: 14px;
+  font-size: var(--t-s);
 }
 .classroom {
-  font-size: 14px;
+  font-size: var(--t-s);
 }
 .course-latest {
   margin-top: 0;
   padding: 0;
   color: var(--muted);
-  font-size: 14px;
+  font-size: var(--t-s);
 }
 .course-body {
   padding: 0 0 12px;
 }
 .file-name {
-  font-size: 16px;
+  font-size: var(--t-m);
 }
 .file-meta {
-  font-size: 13px;
+  font-size: var(--t-s);
 }
 .course-next {
   margin-top: 28px;
@@ -1101,7 +1182,7 @@ nav.bottom .icon {
   border: 0;
   background: none;
   color: var(--text);
-  font-size: 14px;
+  font-size: var(--t-s);
   font-weight: 400;
   white-space: nowrap;
 }
@@ -1119,21 +1200,22 @@ nav.bottom .icon {
   align-items: center;
   gap: 2px 12px;
   margin: 0;
-  font-size: 16px;
+  font-size: var(--t-m);
 }
 .detail-left {
   margin-top: 12px;
-  font-size: 30px;
+  font-size: var(--t-xl);
   font-weight: 600;
 }
 .detail-left.big {
-  font: 400 clamp(42px, 13.6vw, 84px) / 1.1 var(--mono);
-  letter-spacing: -0.07em;
+  font: 400 clamp(42px, 13.6vw, 84px) / 1.1 var(--num);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.05em;
   white-space: nowrap;
 }
 .detail-left.big i {
   margin: 0 0.35em 0 0.15em;
-  font: 600 0.3em/1 var(--font-body);
+  font: 600 max(var(--t-m), 0.3em) / 1 var(--font-body);
   letter-spacing: 0;
 }
 .dg {
@@ -1164,11 +1246,11 @@ nav.bottom .icon {
 
 /* ---- メニュー・通知 ---- */
 .menu-text b {
-  font-size: 17px;
+  font-size: var(--t-l);
   font-weight: 600;
 }
 .menu-text small {
-  font-size: 14px;
+  font-size: var(--t-s);
 }
 .menu .menu-row,
 .pn-head,
@@ -1206,12 +1288,12 @@ nav.bottom .icon {
 .notice-what small {
   display: block;
   color: var(--muted);
-  font-size: 14px;
+  font-size: var(--t-s);
   font-weight: 400;
 }
 .switch-row small,
 .device-row small {
-  font-size: 14px;
+  font-size: var(--t-s);
 }
 .setup-mark {
   border-radius: 0;
@@ -1270,7 +1352,7 @@ nav.bottom .icon {
   margin: 10px 0 16px;
   padding: 2px 0 2px 12px;
   border-left: 3px solid var(--green);
-  font-size: 15px;
+  font-size: var(--t-m);
 }
 .quiz-known.unsure {
   border-left: 3px dotted var(--muted);
@@ -1296,7 +1378,7 @@ nav.bottom .icon {
 }
 .quiz-fill > .quiz-fill-title {
   margin-top: 16px;
-  font-size: 14px;
+  font-size: var(--t-s);
   font-weight: 700;
 }
 .quiz-fill ul {
@@ -1316,7 +1398,7 @@ nav.bottom .icon {
   border-bottom: 1px solid var(--line);
   background: none;
   color: var(--text);
-  font-size: 15px;
+  font-size: var(--t-m);
   font-weight: 400;
   text-align: left;
 }
@@ -1342,7 +1424,7 @@ nav.bottom .icon {
 }
 .quiz-facts dt {
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--t-s);
   line-height: 1.5;
 }
 .quiz-facts dd {
@@ -1369,7 +1451,7 @@ nav.bottom .icon {
 }
 .quiz-members details > p {
   margin: 0 0 12px;
-  font-size: 15px;
+  font-size: var(--t-m);
 }
 .quiz-members details > p > span {
   display: block;
@@ -1397,7 +1479,7 @@ header.pdf-top {
   padding: 4px 20px;
 }
 header.pdf-top h1 {
-  font-size: 16px;
+  font-size: var(--t-m);
   font-weight: 600;
   letter-spacing: 0;
 }
@@ -1616,7 +1698,7 @@ html {
     padding-inline: 2px;
   }
   .quiz-facts dd {
-    font-size: 14px;
+    font-size: var(--t-s);
   }
   .strip-mark {
     left: 16px;
@@ -1624,7 +1706,7 @@ html {
   }
   .notify-line {
     column-gap: 6px;
-    font-size: 13px;
+    font-size: var(--t-xs);
   }
   .notify-line > .icon {
     display: none;
@@ -1634,7 +1716,7 @@ html {
   }
   .tabs button {
     margin-right: 16px;
-    font-size: 15px;
+    font-size: var(--t-s);
   }
 }
 
@@ -1656,13 +1738,17 @@ html {
   margin-bottom: 8px;
 }
 @media (max-width: 360px) {
-  header.lead h1 {
-    font-size: 24px;
-  }
   header.lead.tight h1 em {
-    font-size: 14px;
+    font-size: var(--t-s);
   }
   .late-line {
-    font-size: 13px;
+    font-size: var(--t-xs);
+  }
+  /* 月のマスに「試験?」「歯医者」が入る */
+  .cal-chip {
+    width: calc(100% + 6px);
+    margin-inline: -3px;
+    padding-inline: 1px;
+    letter-spacing: -0.02em;
   }
 }
