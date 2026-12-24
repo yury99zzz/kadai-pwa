@@ -32,12 +32,13 @@ export function useResponseSummary(assignmentId: string): { summary: ResponseSum
   return { summary, error }
 }
 
-// 各設問の下に出す、正解（分かっていれば）または多数派
-export function QuestionHint({ summary, questionId }: { summary: ResponseSummary | null; questionId: string }): ReactNode {
-  const lines = hintsFor(summary, questionId)
+// 各設問の下に出す、正解（分かっていれば）または多数派。
+// shown＝すぐ上に「正解が確認できた回答」として出した文。同じ正解なら繰り返さない（違う時は両方出す）
+export function QuestionHint({ summary, questionId, shown = [] }: { summary: ResponseSummary | null; questionId: string; shown?: string[] }): ReactNode {
+  const lines = hintsFor(summary, questionId).filter((h) => !(h.kind === 'correct' && shown.includes(h.text)))
   if (!lines.length) return null
-  return <div className="notice" data-testid="question-hint" style={{ margin: '4px 0 12px', fontSize: 14 }}>
-    {lines.map((h) => <p key={h.label} style={{ margin: '2px 0' }}>
+  return <div className={`quiz-known${lines.every((h) => h.kind === 'correct') ? '' : ' unsure'}`} data-testid="question-hint">
+    {lines.map((h) => <p key={h.label}>
       <strong>{h.kind === 'correct' ? '正解' : '多数派'}{h.label && `（${h.label}）`}：</strong>{h.text}
       <span className="muted">　{h.detail}</span>
     </p>)}
@@ -80,13 +81,13 @@ export default function MemberResponsesPanel({ assignmentId, state }: { assignme
     </div>)}
     <button onClick={() => void toggleDetail()} aria-expanded={showDetail}>{showDetail ? '詳細を閉じる' : '詳細を見る（誰が何を回答したか）'}</button>
     {showDetail && !detail && <p className="muted" role="status">読み込み中…</p>}
-    {showDetail && detail && <div data-testid="member-responses-detail" style={{ marginTop: 12 }}>
-      {detail.members.map((m) => <details key={m.name + String(m.submitted_at)} style={{ margin: '8px 0' }} open={m.is_me}>
-        <summary><strong>{m.name}{m.is_me ? '（あなた）' : ''}</strong>　{scoreText(m.score, m.points_possible)}</summary>
-        {scoreMismatchNote(m.score, m.points_possible, m.answers) && <p className="muted" style={{ margin: '4px 0 4px 12px', fontSize: 13 }}>{scoreMismatchNote(m.score, m.points_possible, m.answers)}</p>}
-        {m.answers.map((a, i) => <p key={`${a.id}-${a.label}-${i}`} style={{ margin: '4px 0 4px 12px', fontSize: 14 }}>
-          <span className="muted">{plainText(questionTitle(a, i))}：</span>{a.values.join('、')}
-          {correctMark(a.correct) && <strong style={{ marginLeft: 8 }}>{correctMark(a.correct)}</strong>}
+    {showDetail && detail && <div className="quiz-members" data-testid="member-responses-detail">
+      {detail.members.map((m) => <details key={m.name + String(m.submitted_at)} open={m.is_me}>
+        <summary><strong>{m.name}{m.is_me ? '（あなた）' : ''}</strong><span>{scoreText(m.score, m.points_possible)}</span></summary>
+        {scoreMismatchNote(m.score, m.points_possible, m.answers) && <p className="muted">{scoreMismatchNote(m.score, m.points_possible, m.answers)}</p>}
+        {m.answers.map((a, i) => <p key={`${a.id}-${a.label}-${i}`}>
+          <span className="muted">{plainText(questionTitle(a, i))}</span>
+          <span>{a.values.join('、')}{correctMark(a.correct) && <strong>{correctMark(a.correct)}</strong>}</span>
         </p>)}
       </details>)}
     </div>}

@@ -1251,6 +1251,65 @@ nav.bottom .icon {
 .quiz-choice input:checked::before {
   background: var(--text);
 }
+/* 1つだけ選ぶ問題は丸、いくつも選べる問題は四角。形で違いが分かるように、ここだけは角なしの例外 */
+.quiz-choice input[type='radio'],
+.quiz-choice input[type='radio']::before {
+  border-radius: 50%;
+}
+.quiz-order-btns button {
+  min-height: 44px;
+}
+/* 分かっている正解（実線）と、多数派・候補（点線。正解とは限らない） */
+.quiz-known {
+  margin: 10px 0 16px;
+  padding: 2px 0 2px 12px;
+  border-left: 3px solid var(--green);
+  font-size: 15px;
+}
+.quiz-known.unsure {
+  border-left: 3px dotted var(--muted);
+}
+.quiz-known p {
+  margin: 2px 0;
+}
+.quiz-shared > div > p {
+  margin: 14px 0 0;
+}
+.quiz-shared .quiz-known {
+  margin: 4px 0 0;
+  font-weight: 600;
+}
+#quiz-card div.row > span,
+[data-testid='quiz-ready'] div.row > span {
+  text-align: right;
+}
+.notice > p:first-child {
+  margin-top: 0;
+}
+.quiz-canvas {
+  margin: 0 0 28px;
+}
+.quiz-members {
+  margin-top: 12px;
+}
+.quiz-members summary {
+  gap: 12px;
+}
+.quiz-members summary span {
+  margin-left: auto;
+  font-weight: 400;
+  white-space: nowrap;
+}
+.quiz-members details > p {
+  margin: 0 0 12px;
+  font-size: 15px;
+}
+.quiz-members details > p > span {
+  display: block;
+}
+.quiz-members details > p strong {
+  margin-left: 8px;
+}
 .quiz-essay,
 .quiz-stimulus,
 .quiz-img-missing {

@@ -110,7 +110,7 @@ export default function ClassicQuizTakePage({ item, info, responses }: { item: A
   const autoActive = !!auto && fingerprintOf(Object.values(entries)) === auto.fingerprint
   const back = () => location.state?.quizReturnTo === `/a/${encodeURIComponent(item.id)}` ? navigate(-1) : navigate(`/a/${encodeURIComponent(item.id)}`, { replace:true, state:{quizDirectReturn:true} })
   const missing = taking && session ? unansweredNumbers(session.items, Object.values(entries)) : []
-  const sharedPanels = <SharedSection shared={shared} assignmentId={item.id} responses={responses} explicit={sharedFirst} />
+  const sharedPanels = <SharedSection shared={shared} assignmentId={item.id} responses={responses} explicit={sharedFirst} folded={taking} />
   return <><PageHeader title={item.title} back={{ label: '戻る', onClick: back }} />
     {sharedFirst && sharedPanels}
     {error && !taking && <p className="error" role="alert">{error}</p>}
@@ -126,7 +126,7 @@ export default function ClassicQuizTakePage({ item, info, responses }: { item: A
     {taking && session && <>
       {conflict ? <div className="card" role="alertdialog" aria-label="回答の復元確認"><p>Canvasの回答と端末の下書きが異なります。使用する回答を選んでください。</p>
         {session.items.filter(i=>conflict.draft[i.position] !== undefined).map(i=><div key={i.position}><h3>Canvas</h3><QuestionView sessionItem={i} value={conflict.resume.get(i.position) as ResponseValue} onChange={()=>{}} canvasBase={base} readOnly /><h3>端末の下書き</h3><QuestionView sessionItem={i} value={conflict.draft[i.position]} onChange={()=>{}} canvasBase={base} readOnly /></div>)}
-        {[false,true].map(local=><button key={String(local)} onClick={()=>{ const next=initialEntries(session.items,conflict.resume,local?conflict.draft:{}); setEntries(next); saveDraft(localStorage,key(session),next,session.items);setConflict(null) }}>{local?'端末の下書きを使う':'Canvasの回答を使う'}</button>)}
+        <div className="btn-row">{[false,true].map(local=><button key={String(local)} onClick={()=>{ const next=initialEntries(session.items,conflict.resume,local?conflict.draft:{}); setEntries(next); saveDraft(localStorage,key(session),next,session.items);setConflict(null) }}>{local?'端末の下書きを使う':'Canvasの回答を使う'}</button>)}</div>
       </div> : <>
       {session.items.map(i=><div key={i.position}><QuestionView sessionItem={i} value={entries[i.position]?.userResponse.value} readOnly={busy} canvasBase={base} onChange={value=>setEntries(previous=>{const next={...previous,[i.position]:makeEntry(i,value)};saveDraft(localStorage,key(session),next,session.items);return next})} /><QuestionHint summary={responses.summary} questionId={String(i.item.id)} /></div>)}
       {responses.summary && unsupportedItems(session.items).length === 0 && <div className="card" data-testid="classic-autofill">
@@ -136,8 +136,8 @@ export default function ClassicQuizTakePage({ item, info, responses }: { item: A
           <p>全問題に、正解と採点された回答を入力しました（各問題とも{auto.supporters}人以上が正解でした）。内容を確認してください。Canvasの採点や正解の設定が後から変わると、満点にならないことがあります。</p>
           <ul>{auto.list.map(r=><li key={r.number}>問{r.number}：{r.text}</li>)}</ul>
           <p>この回答で提出しますか？ 提出後は取り消せません。</p>
-          <button className="primary" disabled={busy} onClick={()=>void submitAuto()}>はい、この回答で提出する（取り消せません）</button>
-          <button disabled={busy} onClick={()=>setAuto(null)}>いいえ（入力だけ残す）</button>
+          <div className="btn-row"><button className="primary" disabled={busy} onClick={()=>void submitAuto()}>はい、この回答で提出する（取り消せません）</button>
+          <button disabled={busy} onClick={()=>setAuto(null)}>いいえ（入力だけ残す）</button></div>
         </div>}
       </div>}
       {/* 押したボタンの近くに出す（画面の上に出すと、長い小テストでは気づけない） */}
@@ -146,10 +146,10 @@ export default function ClassicQuizTakePage({ item, info, responses }: { item: A
       {unsupportedItems(session.items).length > 0 && <p className="error">未対応の問題形式があります。Canvasで続きを受けてください。</p>}
       {!confirm ? <button disabled={busy || !Object.keys(entries).length || unsupportedItems(session.items).length>0} onClick={()=>setConfirm(true)}>提出する…</button> : <div role="alertdialog" aria-label="提出の確認"><p>提出すると取り消せません。提出しますか？</p>
         {missing.length>0 && <p>未回答の問題があります：問{missing.join('、')}</p>}
-        <button className="primary" disabled={busy} onClick={()=>void submit()}>提出する（取り消せません）</button><button disabled={busy} onClick={()=>setConfirm(false)}>戻る</button></div>}
+        <div className="btn-row"><button className="primary" disabled={busy} onClick={()=>void submit()}>提出する（取り消せません）</button><button disabled={busy} onClick={()=>setConfirm(false)}>戻る</button></div></div>}
       </div></>}
     </>}
-    <CanvasOpenButton id={item.id} url={item.html_url} />
+    <div className="quiz-canvas"><CanvasOpenButton id={item.id} url={item.html_url} /></div>
     {!sharedFirst && sharedPanels}
   </>
 }

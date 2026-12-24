@@ -11,7 +11,7 @@ import { resultDetail, summarizeCorrectAnswers } from './../quiz/resultDetail'
 import { clearDraft, draftConflicts, initialEntries, loadDraft, saveDraft, unsupportedItems } from './../quiz/takeSupport'
 import { SLUG, type ResponseEntry, type ResponseValue, type SessionItem } from './../quiz/types'
 import { attemptsText, infoRows } from './../quizInfo'
-import { SharedAnswerLines } from './../quiz/SharedAnswerPanel'
+import { SharedAnswerLines, shownAnswers } from './../quiz/SharedAnswerPanel'
 import SharedSection from './../quiz/SharedSection'
 import { QuestionHint, useResponseSummary } from '../quiz/MemberResponsesPanel'
 import { completeItems, findSharedAnswer, retainMatchingEntries, sharedEntries, submissionFingerprint, type SharedAnswers } from './../quiz/sharedAnswers'
@@ -496,8 +496,10 @@ export default function QuizTakePage() {
         <h3>端末の下書き</h3>
         <QuestionView sessionItem={i} value={restoreChoice.draft[i.position]} onChange={() => {}} canvasBase={canvasBase} readOnly />
       </div>)}
-      <button onClick={() => choose(false)}>Canvasの回答を使う</button>
-      <button onClick={() => choose(true)}>端末の下書きを使う</button>
+      <div className="btn-row">
+        <button onClick={() => choose(false)}>Canvasの回答を使う</button>
+        <button onClick={() => choose(true)}>端末の下書きを使う</button>
+      </div>
     </div></>
   }
 
@@ -524,8 +526,10 @@ export default function QuizTakePage() {
             {confirmShared && (
               <div role="alertdialog" aria-label="共有正答で提出の確認">
                 <p>全問題と共有正答の対応を確認しました。各問題の下に表示した回答で、入力済みの回答を置き換えて提出しますか？ 提出後は取り消せません。</p>
-                <button className="primary" disabled={locked} onClick={() => void submitShared()}>はい、選択して提出する</button>
-                <button onClick={() => { setConfirmShared(false); setPreparedShared(null) }}>いいえ</button>
+                <div className="btn-row">
+                  <button className="primary" disabled={locked} onClick={() => void submitShared()}>はい、選択して提出する</button>
+                  <button onClick={() => { setConfirmShared(false); setPreparedShared(null) }}>いいえ</button>
+                </div>
               </div>
             )}
           </div>
@@ -550,7 +554,7 @@ export default function QuizTakePage() {
             onOpenInCanvas={() => void openInCanvas()}
           />
           <SharedAnswerLines answer={findSharedAnswer(si, shared)} />
-          <QuestionHint summary={responses.summary} questionId={String(si.item.id)} />
+          <QuestionHint summary={responses.summary} questionId={String(si.item.id)} shown={shownAnswers(findSharedAnswer(si, shared))} />
           </div>
         ))}
         <div className="card" data-testid="quiz-summary">
