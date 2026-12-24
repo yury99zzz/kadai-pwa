@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 
-import { api, type AssignmentDetail, type QuizInfo } from './../api'
+import { api, ApiError, type AssignmentDetail, type QuizInfo } from './../api'
 import { NqClient, type ItemResult, type ParticipantInfo, type QuizSessionJson } from './../quiz/nqClient'
 import ClassicQuizTakePage from './ClassicQuizTakePage'
 import { openCanvas } from '../canvasNavigation'
@@ -14,7 +14,9 @@ import { attemptsText, infoRows } from './../quizInfo'
 import { SharedAnswerLines, shownAnswers } from './../quiz/SharedAnswerPanel'
 import SharedSection from './../quiz/SharedSection'
 import { QuestionHint, useResponseSummary } from '../quiz/MemberResponsesPanel'
-import { completeItems, findSharedAnswer, retainMatchingEntries, sharedEntries, submissionFingerprint, type SharedAnswers } from './../quiz/sharedAnswers'
+import { bulkFill, unconfirmed, type BulkFill } from '../quiz/bulkFill'
+import BulkFillReport, { UnconfirmedNote, questionAnchor, useReveal } from '../quiz/BulkFillReport'
+import { completeItems, findSharedAnswer, retainMatchingEntries, sharedEntries, submissionFingerprint, withoutAnswer, type SharedAnswers } from './../quiz/sharedAnswers'
 import { PageHeader } from '../ui'
 
 // 小テスト（New Quizzes）をアプリで受ける画面。spec「将来の拡張7」。
@@ -65,8 +67,13 @@ export default function QuizTakePage() {
   const [entries, setEntries] = useState<Record<number, ResponseEntry>>({})
   const [understood, setUnderstood] = useState(false)
   const [confirmSubmit, setConfirmSubmit] = useState(false)
-  const [notice, setNotice] = useState<string | null>(null)
+  const [notice, setNoticeText] = useState<string | null>(null)
+  // 知らせを出す場所。押したボタンの近くに出す（長い小テストで、画面の外に出て気づけないのを防ぐ）
+  const [noticeAt, setNoticeAt] = useState<'top' | 'bulk' | 'submit'>('top')
+  const setNotice = useCallback((text: string | null, at: 'top' | 'bulk' | 'submit' = 'top') => { setNoticeText(text); setNoticeAt(at) }, [])
+  const [fill, setFill] = useState<BulkFill | null>(null)
   const client = useRef<NqClient | null>(null)
+  const noticeRef = useReveal<HTMLDivElement>(phase.t === 'taking' && noticeAt !== 'top' && notice)
   const take = useRef<Take | null>(null)
   const itemsRef = useRef<SessionItem[]>([])
   const psidRef = useRef('')
@@ -220,6 +227,7 @@ export default function QuizTakePage() {
       itemsRef.current = items
       const draft = loadDraft(localStorage, tk.quizSessionId, items)
       const conflict = draftConflicts(resume, draft)
+      setFill(null) // 受け直しの時に、前の一括入力の結果を残さない
       setRestoreChoice(conflict ? { items, resume, draft } : null)
       setEntries(initialEntries(items, resume, conflict ? {} : draft))
       setPhase({ t: 'taking', items })
@@ -250,8 +258,8 @@ export default function QuizTakePage() {
     if (!c || !tk || phase.t !== 'taking' || actionBusy.current) return
     actionBusy.current = true
     setCheckingSubmit(true)
-    try { await submitEntries(phase.items, Object.values(entries)) }
-    catch (e) { setNotice(messageOf(e, '提出前の確認に失敗しました。回答は保持しています。')) }
+    try { await submitEntries(phase.items, Object.values(entries), 'submit') }
+    catch (e) { setNotice(messageOf(e, '提出前の確認に失敗しました。回答は保持しています。'), 'submit') }
     finally { actionBusy.current = false; setCheckingSubmit(false) }
   }
 
@@ -264,20 +272,20 @@ export default function QuizTakePage() {
       const { items, selected } = await verifyShared()
       if (submissionFingerprint(items, selected) !== preparedShared) {
         setPreparedShared(null)
-        setNotice('確認画面から問題または正答が変わりました。提出していません。もう一度対応を確認してください。')
+        setNotice('確認画面から問題または正答が変わりました。提出していません。もう一度対応を確認してください。', 'bulk')
         return
       }
       const next = Object.fromEntries(selected.map((e) => [e.position, e]))
       setEntries(next)
       if (take.current) saveDraft(localStorage, take.current.qid, next, itemsRef.current)
-      await submitEntries(items, selected)
+      await submitEntries(items, selected, 'bulk')
     } catch (e) {
-      setNotice(messageOf(e, '正答を確認できなかったため、提出していません。'))
+      setNotice(messageOf(e, '正答を確認できなかったため、提出していません。'), 'bulk')
     } finally { actionBusy.current = false; setSharedChecking(false); setPreparedShared(null) }
   }
 
   // 正答は監視済みデータを読む。Canvasでは本人の受験状態と問題だけを再確認する。
-  async function verifyShared() {
+  async function refreshTaking() {
     const c = client.current
     const tk = take.current
     if (!c || !tk) throw new Error('受験の状態を確認できません。提出していません。')
@@ -295,8 +303,16 @@ export default function QuizTakePage() {
     })
     itemsRef.current = items
     setPhase({ t: 'taking', items })
+    return { items, fresh }
+  }
+
+  async function verifyShared() {
+    const { items, fresh } = await refreshTaking()
     const selected = sharedEntries(items, fresh)
-    if (!selected || unsupportedItems(items).length) throw new Error('全問分の正答をあなたの問題と対応付けられないため、自動提出していません。回答を確認してください。')
+    if (!selected || unsupportedItems(items).length) {
+      const missing = withoutAnswer(items, fresh)
+      throw new Error(`${missing.length ? `問${missing.join('、')}の正解が確認できていないため、` : '共有正答を確定できないため、'}提出していません。「みんなの回答を一括入力する」なら、分かる問題だけ入れられます。`)
+    }
     return { items, selected }
   }
 
@@ -310,7 +326,7 @@ export default function QuizTakePage() {
       setPreparedShared(submissionFingerprint(items, selected))
       setConfirmShared(true)
     } catch (e) {
-      setNotice(messageOf(e, '正答を確認できませんでした。提出していません。'))
+      setNotice(messageOf(e, '正答を確認できませんでした。提出していません。'), 'bulk')
     } finally { setSharedChecking(false) }
   }
 
@@ -328,24 +344,36 @@ export default function QuizTakePage() {
     setPreparedShared(null)
     setConfirmSubmit(false)
     setNotice(null)
+    setFill(null)
     try {
-      const { items, selected } = await verifyShared()
-      const next = Object.fromEntries(selected.map((entry) => [entry.position, entry]))
+      const before = itemsRef.current
+      const { items, fresh } = await refreshTaking()
+      if (unsupportedItems(items).length) throw new Error('アプリではまだ答えられない形式の問題があるため、一括入力していません。')
+      const suggested = await api.quizSuggestedAnswers(id).catch((e) => {
+        // みんなの回答が無効（404）・見られない（403）でも、共有された正答は使う。通信の失敗は、入れずに知らせる
+        if (e instanceof ApiError && (e.status === 404 || e.status === 403)) return null
+        throw e
+      })
+      const current = retainMatchingEntries(before, items, entries)
+      const result = bulkFill(items, suggested, { shared: fresh, current, previous: fill })
+      const next = { ...current, ...Object.fromEntries(result.entries.map((entry) => [entry.position, entry])) }
       setEntries(next)
       if (take.current) saveDraft(localStorage, take.current.qid, next, items)
-      setNotice('共有正答を一括入力しました。まだ提出していません。各回答を確認してから提出してください。')
+      setFill(result)
     } catch (e) {
-      setNotice(messageOf(e, '正答を確認できなかったため、一括入力していません。'))
+      setNotice(messageOf(e, '回答を確認できなかったため、一括入力していません。'), 'bulk')
     } finally { actionBusy.current = false; setSharedChecking(false) }
   }
 
-  async function submitEntries(items: SessionItem[], selected: ResponseEntry[]) {
+  async function submitEntries(items: SessionItem[], selected: ResponseEntry[], at: 'bulk' | 'submit') {
     const c = client.current
     const tk = take.current
     if (!c || !tk || restoreChoice) return
-    const session = await c.quizSession(tk.host, tk.token, tk.qid)
+    // ここまでの失敗は、必ず提出の前。提出していないことを言い切る
+    const notYet = (e: unknown): never => { throw new Error(`${messageOf(e, '提出前の確認に失敗しました')}　まだ提出していません。答えはこの画面に残っています。`) }
+    const session = await c.quizSession(tk.host, tk.token, tk.qid).catch(notYet)
     if (session.status !== 'in_progress') throw new Error('受験中の状態ではありません。提出状態をCanvasで確認してください。')
-    const current = await c.sessionItems(tk.host, tk.token, tk.qid)
+    const current = await c.sessionItems(tk.host, tk.token, tk.qid).catch(notYet)
     if (!completeItems(current, session) || submissionFingerprint(items, selected) !== submissionFingerprint(current, selected)) {
       throw new Error('問題の取得漏れ、重複、または変更を検出しました。提出していません。画面を開き直して確認してください。')
     }
@@ -359,7 +387,7 @@ export default function QuizTakePage() {
       const state = await c.quizSession(tk.host, tk.token, tk.qid).catch(() => null)
       if (!state || !['creating_responses', 'autograding', 'needs_grading', 'graded'].includes(state.status)) {
         setPhase({ t: 'taking', items })
-        setNotice(`${messageOf(e, '提出できませんでした')}　提出済みを確認できません。答えはこの画面に残っています。Canvasで状態を確認してから再試行してください。`)
+        setNotice(`${messageOf(e, '提出できませんでした')}　提出済みを確認できません。答えはこの画面に残っています。Canvasで状態を確認してから再試行してください。`, at)
         return
       }
     }
@@ -510,19 +538,26 @@ export default function QuizTakePage() {
     const list = Object.values(entries)
     const missing = unansweredNumbers(items, list)
     const unsupported = unsupportedItems(items)
+    const unsure = unconfirmed(fill, entries)
+    const canFill = !!(shared?.all_correct_detected || shared?.answers.length || responses.summary?.questions.length || confirmShared) && unsupported.length === 0
+    // 一括入力の欄がない時は、上に出す
+    const at = noticeAt === 'bulk' && !canFill ? 'top' : noticeAt
+    const note = notice && <div className="notice" role="alert" ref={noticeRef}>{notice}</div>
     const body = buildSubmitBody(list, browserSessionId(), { quizSessionId: take.current?.qid })
     return (
       <>
         {header}
-        {notice && <div className="notice">{notice}</div>}
-        {sharedChecking && <p role="status">保存済みの共有正答と、あなたの現在の問題を照合しています。まだ提出していません…</p>}
-        {(shared?.all_correct_detected || confirmShared) && unsupported.length === 0 && (
+        {at === 'top' && note}
+        {canFill && (
           <div className="card">
-            <p>共有正答を全問題と照合し、入力済みの回答を置き換えます。一括入力だけでは提出しません。</p>
+            <p>正解が分かる問題には正解を、分からない問題には多数派の回答を入れます。自分の答えは、正解が分かる時だけ置き換えます。</p>
             <div className="btn-row">
-              <button className="primary" disabled={locked || !!restoreChoice} onClick={() => void fillShared()}>共有正答を一括入力する</button>
-              {!confirmShared && <button disabled={locked || !!restoreChoice} onClick={() => void previewShared()}>共有正答と全問題の対応を確認する</button>}
+              <button className="primary" disabled={locked || !!restoreChoice} onClick={() => void fillShared()}>みんなの回答を一括入力する</button>
+              {shared?.all_correct_detected && !confirmShared && <button disabled={locked || !!restoreChoice} onClick={() => void previewShared()}>共有正答と全問題の対応を確認する</button>}
             </div>
+            {sharedChecking && <p role="status">みんなの回答と、あなたの今の問題を照合しています。まだ提出していません…</p>}
+            {at === 'bulk' && note}
+            {fill && <BulkFillReport fill={fill} entries={entries} missing={missing} />}
             {confirmShared && (
               <div role="alertdialog" aria-label="共有正答で提出の確認">
                 <p>全問題と共有正答の対応を確認しました。各問題の下に表示した回答で、入力済みの回答を置き換えて提出しますか？ 提出後は取り消せません。</p>
@@ -544,7 +579,7 @@ export default function QuizTakePage() {
           </div>
         )}
         {items.map((si) => (
-          <div key={si.position}>
+          <div key={si.position} id={questionAnchor(si.position)} className="quiz-at" tabIndex={-1}>
           <QuestionView
             sessionItem={si}
             value={entries[si.position]?.userResponse.value}
@@ -565,6 +600,7 @@ export default function QuizTakePage() {
           <p className="muted" style={{ fontSize: 13 }}>
             答えはこの端末に自動で保存されます（閉じても、同じ端末で再開すれば戻ります）。提出するまでサーバーには送られません。
           </p>
+          {at === 'submit' && note}
           {!confirmSubmit ? (
             <button className="primary" disabled={locked || unsupported.length > 0 || body.session_item_responses.length === 0} onClick={() => setConfirmSubmit(true)}>
               提出する…
@@ -572,8 +608,8 @@ export default function QuizTakePage() {
           ) : (
             <div className="error" role="alertdialog" aria-label="提出の確認">
               <p style={{ margin: 0 }}>提出すると、答えは変えられません。提出しますか？</p>
-              {notice && <p style={{ margin: '6px 0 0' }}>{notice}</p>}
               {missing.length > 0 && <p style={{ margin: '6px 0 0' }}>未回答の問題があります：問{missing.join('、')}</p>}
+              <UnconfirmedNote rows={unsure} />
               <div className="btn-row" style={{ marginBottom: 0 }}>
                 <button className="primary" disabled={locked} onClick={() => void submit()}>
                   {checkingSubmit ? '確認しています…' : '提出する（取り消せません）'}

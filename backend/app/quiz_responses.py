@@ -6,6 +6,7 @@
 """
 from __future__ import annotations
 
+import html
 import json
 import re
 import unicodedata
@@ -22,6 +23,21 @@ CHOICE_SLUGS = {"choice", "true-false", "multi-answer", "matching"}
 
 def _text(value) -> str:
     return re.sub(r"\s+", " ", plain(str(value))).strip()[:MAX_VALUE_CHARS]
+
+
+_FORMULA = re.compile(r"<img\b[^>]*>", re.I)
+
+
+def _with_formula(value) -> str:
+    """数式の画像を、画像に付いている数式の文字に置き換える（クラシックの選択肢・問題文用）。
+    文字がない選択肢は、置き換えないと区別できず保存できない。数式でない画像の alt（ファイル名など）は使わない。"""
+    def text(m):
+        attrs = {k.lower(): html.unescape(v) for k, _, v in re.findall(r"([\w-]+)\s*=\s*([\"'])(.*?)\2", m[0], re.S)}
+        found = attrs.get("data-equation-content") or ""
+        if not found and (attrs.get("alt") or "").strip().lower().startswith("latex:"):
+            found = attrs["alt"].strip()[6:]
+        return f" {html.escape(found.strip(), quote=False)} " if found.strip() else m[0]
+    return _FORMULA.sub(text, str(value))
 
 
 def _row(qid, position, label, slug, body, values, correct=None):
@@ -51,7 +67,7 @@ def classic_history_responses(submission_data: list[dict], rows: list[dict] | No
     def option(q, value, blank=None):
         for a in (q.get("answers") or []):
             if str(a.get("id")) == str(value) and (blank is None or str(a.get("blank_id")) == str(blank)):
-                return a.get("html") or a.get("text") or None
+                return _with_formula(a.get("html") or a.get("text") or "") or None
         return None
 
     out = []
@@ -81,13 +97,16 @@ def classic_history_responses(submission_data: list[dict], rows: list[dict] | No
         for label, slug, value in found:
             row = _row(d["question_id"], pos, label, slug, "", [value], _question_correct(d.get("correct"), len(found)))
             if row:
+                # 空欄が複数ある設問が、全体では正解にならなかった印。どの空欄が違うかは分からない
+                if len(found) > 1 and d.get("correct") in (False, "partial"):
+                    row["whole"] = False
                 out.append(row)
     return out
 
 
 def add_question_bodies(responses: list[dict], rows: list[dict]) -> list[dict]:
     """問題一覧が読めた時だけ、設問の本文を足す（読めなければ空のまま）。"""
-    bodies = {str(q.get("id")): _text(q.get("question_text") or "")[:500] for q in rows}
+    bodies = {str(q.get("id")): _text(_with_formula(q.get("question_text") or ""))[:500] for q in rows}
     for r in responses:
         r["body"] = r.get("body") or bodies.get(r["id"], "")
     return responses
@@ -98,10 +117,10 @@ def classic_responses(rows: list[dict]) -> list[dict]:
     out = []
     for pos, q in enumerate(rows[:MAX_ROWS]):
         kind, ans, options = q.get("question_type"), q.get("answer"), q.get("answers") or []
-        qid, body = q.get("id"), q.get("question_text") or ""
+        qid, body = q.get("id"), _with_formula(q.get("question_text") or "")
 
         def option_text(a):
-            return a.get("html") or a.get("text") or ""
+            return _with_formula(a.get("html") or a.get("text") or "")
         found = []
         if kind in ("multiple_choice_question", "true_false_question"):
             if ans is not None:
@@ -191,6 +210,8 @@ def new_quiz_responses(items: list[dict], results: list[dict]) -> list[dict]:
         for label, s, values in found:
             row = _row(qid, pos, label, s, body, values, _question_correct(scored.get("correct"), len(found)))
             if row:
+                if len(found) > 1 and scored.get("correct") is False:
+                    row["whole"] = False
                 out.append(row)
     return out
 
@@ -291,12 +312,75 @@ def verified_answers(db, assignment_id: str) -> dict:
     return {"questions": questions, "checked_at": max((s.checked_at for s, _, _ in members), default=None)}
 
 
+def _by_question(responses: list[dict]) -> dict[str, list[dict]]:
+    out: dict[str, list[dict]] = {}
+    for r in responses:
+        out.setdefault(str(r["id"]), []).append(r)
+    return out
+
+
+def _combination(rows: list[dict]) -> str:
+    return json.dumps(sorted([r.get("label") or "", sorted(normalize_answer(v) for v in r["values"])] for r in rows), ensure_ascii=False)
+
+
+def suggested_answers(db, assignment_id: str) -> dict:
+    """一括入力の材料。設問ごとに、正解と採点された回答、なければ多数派を、氏名なしで返す（spec「一括入力」）。
+
+    - kind = correct：設問全体が正解と採点された回答（verified_answers と同じもの）
+    - kind = majority：空欄ごとに一番多い回答。不正解と採点された回答は候補から外す
+      - tied：同じ人数の回答がほかにもある
+      - rejected：この組み合わせで出した人が、全体では正解にならなかった（どこかの空欄が違う）
+    - kind = none：出ている回答が、すべて不正解と採点されている
+    """
+    verified = {q["id"]: q for q in verified_answers(db, assignment_id)["questions"]}
+    members = _members(db, assignment_id)
+    people: dict[str, list[list[dict]]] = {}
+    for _, _, responses in members:
+        for qid, rows in _by_question(responses).items():
+            people.setdefault(qid, []).append(rows)
+    questions = []
+    for qid, answers in sorted(people.items()):
+        base = {"id": qid, "answered": len(answers), "tied": False, "rejected": False}
+        if qid in verified:
+            questions.append({**base, "kind": "correct", "supporters": verified[qid]["supporters"], "rows": verified[qid]["rows"]})
+            continue
+        groups: dict[str, dict[str, dict]] = {}
+        for rows in answers:
+            for r in rows:
+                key = json.dumps(sorted(normalize_answer(v) for v in r["values"]), ensure_ascii=False)
+                g = groups.setdefault(r.get("label") or "", {}).setdefault(key, {"count": 0, "wrong": False, "texts": {}})
+                g["count"] += 1
+                g["wrong"] = g["wrong"] or r.get("correct") is False
+                text = json.dumps(r["values"], ensure_ascii=False)
+                g["texts"][text] = g["texts"].get(text, 0) + 1
+        picked, counts, tied = [], [], False
+        for label, found in sorted(groups.items()):
+            usable = sorted((g for g in found.values() if not g["wrong"]), key=lambda g: (-g["count"], min(g["texts"])))
+            if not usable:
+                continue
+            tied = tied or (len(usable) > 1 and usable[0]["count"] == usable[1]["count"])
+            text = min(usable[0]["texts"].items(), key=lambda kv: (-kv[1], kv[0]))[0]
+            picked.append({"label": label, "values": json.loads(text)})
+            counts.append(usable[0]["count"])
+        if not picked:
+            questions.append({**base, "kind": "none", "supporters": 0, "rows": []})
+            continue
+        rejected = {_combination(rows) for rows in answers if any(r.get("whole") is False for r in rows)}
+        questions.append({**base, "kind": "majority", "supporters": min(counts), "rows": picked,
+                          "tied": tied, "rejected": _combination(picked) in rejected})
+    return {"questions": questions, "checked_at": max((s.checked_at for s, _, _ in members), default=None)}
+
+
 def build_summary(db, assignment_id: str, catalog_answers: list[dict] | None = None) -> dict:
     """設問ごとの人数・％（氏名なし）。15文字以上の回答は集計せず、件数だけ返す。"""
     members = _members(db, assignment_id)
     correct = _correct_sets(catalog_answers or [])
     questions: dict[tuple[str, str], dict] = {}
+    # 全員が「全体では正解にならなかった」設問。多数派でも正しいとは言えないことを画面で伝える
+    graded: dict[str, list[bool]] = {}
     for _, _, responses in members:
+        for qid, rows in _by_question(responses).items():
+            graded.setdefault(qid, []).append(any(r.get("whole") is False or r.get("correct") is False for r in rows))
         for r in responses:
             key = (str(r["id"]), r.get("label") or "")
             q = questions.setdefault(key, {"id": key[0], "label": key[1], "position": r.get("position", 0),
@@ -317,7 +401,8 @@ def build_summary(db, assignment_id: str, catalog_answers: list[dict] | None = N
         answers = [{"text": g["text"], "count": g["count"], "percent": round(g["count"] * 100 / q["answered"]),
                     "correct": _group_correct(g["flags"], cset, label, g["values"])} for g in groups]
         out.append({"id": qid, "label": label, "slug": q["slug"], "body": q["body"], "answered": q["answered"],
-                    "long_count": q["long"], "correct_known": any(a["correct"] is True for a in answers), "answers": answers})
+                    "long_count": q["long"], "correct_known": any(a["correct"] is True for a in answers),
+                    "none_correct": all(graded[qid]), "answers": answers})
     return {"respondents": len(members), "questions": out,
             "checked_at": max((s.checked_at for s, _, _ in members), default=None)}
 

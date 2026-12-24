@@ -8,6 +8,8 @@ import { QuestionHint } from '../quiz/MemberResponsesPanel'
 import type { ResponseSummary } from '../quiz/memberResponses'
 import { canonical, type SharedAnswers } from '../quiz/sharedAnswers'
 import { autofillEntries, describeEntries } from '../quiz/classicAutofill'
+import { allCorrect, bulkFill, unconfirmed, type BulkFill } from '../quiz/bulkFill'
+import BulkFillReport, { UnconfirmedNote, questionAnchor, useReveal } from '../quiz/BulkFillReport'
 import { classicAnswer, type ClassicSession } from '../quiz/classic'
 import { clearDraft, draftConflicts, initialEntries, loadDraft, saveDraft, unsupportedItems } from '../quiz/takeSupport'
 import { makeEntry, unansweredNumbers } from '../quiz/response'
@@ -25,6 +27,8 @@ export default function ClassicQuizTakePage({ item, info, responses }: { item: A
   const [busy, setBusy] = useState(false), [error, setError] = useState('')
   const [conflict, setConflict] = useState<{ draft: Record<number, ResponseValue>; resume: Map<number, unknown> } | null>(null)
   const [auto, setAuto] = useState<{ fingerprint: string; supporters: number; list: { number: number; text: string }[] } | null>(null)
+  const [fill, setFill] = useState<BulkFill | null>(null)
+  const errorRef = useReveal<HTMLParagraphElement>(error)
   // 提出すると残り回数が変わるので、取り直すまでは null（もう一度受験するボタンを出さない）
   const [current, setCurrent] = useState<QuizInfo | null>(info)
   const action = useRef(false)
@@ -67,7 +71,7 @@ export default function ClassicQuizTakePage({ item, info, responses }: { item: A
   async function send(session: ClassicSession, answers: Record<number, ResponseEntry>) {
     const result = await api.classicSubmit(item.id, { submission_id: session.submission!.id, attempt: session.submission!.attempt,
       fingerprint: session.fingerprint, answers: session.items.filter(i => answers[i.position]).map(i => ({ id: Number(i.item.id), answer: classicAnswer(i,answers[i.position].userResponse.value) })) })
-    clearDraft(localStorage,key(session)); setSession(result); setConfirm(false); setAuto(null); setUnderstood(false)
+    clearDraft(localStorage,key(session)); setSession(result); setConfirm(false); setAuto(null); setFill(null); setUnderstood(false)
     setCurrent(null)
     api.quizInfo(item.id).then(setCurrent).catch(() => setCurrent({ ...info, attempts: null }))
   }
@@ -78,16 +82,17 @@ export default function ClassicQuizTakePage({ item, info, responses }: { item: A
     catch(e) { setError((e as Error).message + ' 入力はこの画面に保持しています。') }
     finally { action.current = false; setBusy(false) }
   }
-  // 正解が確認できた回答を全問入力し、最終確認を出す。この時点では提出しない。
+  // 正解が確認できた回答、なければ多数派を、入れられる問題だけに入れる。この時点では提出しない。
+  // 全問が正解と確認できた時だけ、続けて最終確認を出す。
   async function autofill() {
     if(!session?.submission || action.current || conflict) return
-    action.current = true; setBusy(true); setError(''); setAuto(null); setConfirm(false)
+    action.current = true; setBusy(true); setError(''); setAuto(null); setFill(null); setConfirm(false)
     try {
-      const result = autofillEntries(session.items, await api.quizVerifiedAnswers(item.id))
-      if(!result.ok) { setError(`${result.reason}一括入力していません。`); return }
-      const next = Object.fromEntries(result.entries.map(e => [e.position, e]))
+      const result = bulkFill(session.items, await api.quizSuggestedAnswers(item.id), { current: entries, previous: fill })
+      const next = { ...entries, ...Object.fromEntries(result.entries.map(e => [e.position, e])) }
       setEntries(next); saveDraft(localStorage,key(session),next,session.items)
-      setAuto({ fingerprint: fingerprintOf(result.entries), supporters: result.supporters, list: describeEntries(session.items, result.entries) })
+      if(allCorrect(result)) setAuto({ fingerprint: fingerprintOf(result.entries), supporters: Math.min(...result.filled.map(f => f.supporters)), list: describeEntries(session.items, result.entries) })
+      else setFill(result)
     } catch(e) { setError(`${(e as Error).message} 一括入力していません。`) }
     finally { action.current = false; setBusy(false) }
   }
@@ -110,6 +115,7 @@ export default function ClassicQuizTakePage({ item, info, responses }: { item: A
   const autoActive = !!auto && fingerprintOf(Object.values(entries)) === auto.fingerprint
   const back = () => location.state?.quizReturnTo === `/a/${encodeURIComponent(item.id)}` ? navigate(-1) : navigate(`/a/${encodeURIComponent(item.id)}`, { replace:true, state:{quizDirectReturn:true} })
   const missing = taking && session ? unansweredNumbers(session.items, Object.values(entries)) : []
+  const unsure = unconfirmed(fill, entries)
   const sharedPanels = <SharedSection shared={shared} assignmentId={item.id} responses={responses} explicit={sharedFirst} folded={taking} />
   return <><PageHeader title={item.title} back={{ label: '戻る', onClick: back }} />
     {sharedFirst && sharedPanels}
@@ -128,10 +134,11 @@ export default function ClassicQuizTakePage({ item, info, responses }: { item: A
         {session.items.filter(i=>conflict.draft[i.position] !== undefined).map(i=><div key={i.position}><h3>Canvas</h3><QuestionView sessionItem={i} value={conflict.resume.get(i.position) as ResponseValue} onChange={()=>{}} canvasBase={base} readOnly /><h3>端末の下書き</h3><QuestionView sessionItem={i} value={conflict.draft[i.position]} onChange={()=>{}} canvasBase={base} readOnly /></div>)}
         <div className="btn-row">{[false,true].map(local=><button key={String(local)} onClick={()=>{ const next=initialEntries(session.items,conflict.resume,local?conflict.draft:{}); setEntries(next); saveDraft(localStorage,key(session),next,session.items);setConflict(null) }}>{local?'端末の下書きを使う':'Canvasの回答を使う'}</button>)}</div>
       </div> : <>
-      {session.items.map(i=><div key={i.position}><QuestionView sessionItem={i} value={entries[i.position]?.userResponse.value} readOnly={busy} canvasBase={base} onChange={value=>setEntries(previous=>{const next={...previous,[i.position]:makeEntry(i,value)};saveDraft(localStorage,key(session),next,session.items);return next})} /><QuestionHint summary={responses.summary} questionId={String(i.item.id)} /></div>)}
+      {session.items.map(i=><div key={i.position} id={questionAnchor(i.position)} className="quiz-at" tabIndex={-1}><QuestionView sessionItem={i} value={entries[i.position]?.userResponse.value} readOnly={busy} canvasBase={base} onChange={value=>setEntries(previous=>{const next={...previous,[i.position]:makeEntry(i,value)};saveDraft(localStorage,key(session),next,session.items);return next})} /><QuestionHint summary={responses.summary} questionId={String(i.item.id)} /></div>)}
       {responses.summary && unsupportedItems(session.items).length === 0 && <div className="card" data-testid="classic-autofill">
-        <p>他の人の採点で「正解」になった回答だけを、全問に入力します。全問題で確認できた時だけ使えます。</p>
-        <button className="primary" disabled={busy} onClick={()=>void autofill()}>正解が確認できた回答を一括入力する</button>
+        <p>正解が分かる問題には正解を、分からない問題には多数派の回答を入れます。自分の答えは、正解が分かる時だけ置き換えます。</p>
+        <button className="primary" disabled={busy} onClick={()=>void autofill()}>みんなの回答を一括入力する</button>
+        {fill && <BulkFillReport fill={fill} entries={entries} missing={missing} />}
         {autoActive && auto && <div role="alertdialog" aria-label="一括入力の最終確認">
           <p>全問題に、正解と採点された回答を入力しました（各問題とも{auto.supporters}人以上が正解でした）。内容を確認してください。Canvasの採点や正解の設定が後から変わると、満点にならないことがあります。</p>
           <ul>{auto.list.map(r=><li key={r.number}>問{r.number}：{r.text}</li>)}</ul>
@@ -141,11 +148,12 @@ export default function ClassicQuizTakePage({ item, info, responses }: { item: A
         </div>}
       </div>}
       {/* 押したボタンの近くに出す（画面の上に出すと、長い小テストでは気づけない） */}
-      {error && <p className="error" role="alert">{error}</p>}
+      {error && <p className="error" role="alert" ref={errorRef}>{error}</p>}
       <div className="card"><p>回答はこの端末に下書き保存されます。提出時にCanvasへ回答保存と提出を行います。</p>
       {unsupportedItems(session.items).length > 0 && <p className="error">未対応の問題形式があります。Canvasで続きを受けてください。</p>}
       {!confirm ? <button disabled={busy || !Object.keys(entries).length || unsupportedItems(session.items).length>0} onClick={()=>setConfirm(true)}>提出する…</button> : <div role="alertdialog" aria-label="提出の確認"><p>提出すると取り消せません。提出しますか？</p>
         {missing.length>0 && <p>未回答の問題があります：問{missing.join('、')}</p>}
+        <UnconfirmedNote rows={unsure} />
         <div className="btn-row"><button className="primary" disabled={busy} onClick={()=>void submit()}>提出する（取り消せません）</button><button disabled={busy} onClick={()=>setConfirm(false)}>戻る</button></div></div>}
       </div></>}
     </>}

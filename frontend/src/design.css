@@ -1259,6 +1259,54 @@ nav.bottom .icon {
 .quiz-known p {
   margin: 2px 0;
 }
+/* 一括入力の結果。押したボタンのすぐ下。問題の行を押すと、その問題へ移る */
+.quiz-at {
+  scroll-margin-top: 64px;
+}
+.quiz-at:focus {
+  outline: none;
+}
+.quiz-fill {
+  margin: 16px 0;
+  padding-top: 14px;
+  border-top: 1px solid var(--text);
+  scroll-margin-top: 72px;
+}
+.quiz-fill > p {
+  margin: 0;
+}
+.quiz-fill > .quiz-fill-title {
+  margin-top: 16px;
+  font-size: 14px;
+  font-weight: 700;
+}
+.quiz-fill ul {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.quiz-fill li button {
+  display: flex;
+  gap: 14px;
+  align-items: baseline;
+  justify-content: flex-start;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 0;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: none;
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 400;
+  text-align: left;
+}
+.quiz-fill li strong {
+  flex: none;
+  min-width: 42px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
 .quiz-shared > div > p {
   margin: 14px 0 0;
 }

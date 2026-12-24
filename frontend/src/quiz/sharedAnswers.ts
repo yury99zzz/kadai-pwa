@@ -102,6 +102,11 @@ export function sharedEntries(items: SessionItem[], shared: SharedAnswers | null
   return out
 }
 
+/** 正解と採点された回答が、まだ確認できていない問題の番号 */
+export function withoutAnswer(items: SessionItem[], shared: SharedAnswers | null): number[] {
+  return items.filter((i) => slugOf(i.item) !== SLUG.noInteraction && (findSharedAnswer(i, shared)?.response ?? null) === null).map((i) => i.question_number)
+}
+
 export function completeItems(items: SessionItem[], session: QuizSessionJson): boolean {
   const expected = session.quiz?.quiz_entries_count
   return typeof expected === 'number' && Number.isInteger(expected) && expected > 0 && expected === items.length

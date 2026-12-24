@@ -30,7 +30,7 @@ from ..security import RateLimiter
 from .deps import get_current_user
 from .submit import _client_factory, _own_token
 from ..quiz_answers import shared_catalog
-from ..quiz_responses import build_detail, build_summary, verified_answers
+from ..quiz_responses import build_detail, build_summary, suggested_answers, verified_answers
 from ..jobs.quiz_results import run_quiz_results_job
 
 logger = logging.getLogger(__name__)
@@ -96,6 +96,14 @@ def quiz_verified_answers(assignment_id: str, response: Response, db: Session = 
     """設問全体が正解と採点された回答（氏名なし）。クラシックの一括入力用。DBのみ参照。"""
     _responses_gate(db, user, assignment_id, response, kinds=("classic",))
     return verified_answers(db, assignment_id)
+
+
+@router.get("/{assignment_id}/quiz-responses/suggested")
+def quiz_suggested_answers(assignment_id: str, response: Response, db: Session = Depends(get_db),
+                           user: User = Depends(get_current_user)):
+    """一括入力の材料。正解と採点された回答、なければ多数派（氏名なし）。DBのみ参照。"""
+    _responses_gate(db, user, assignment_id, response)
+    return suggested_answers(db, assignment_id)
 
 
 @router.get("/{assignment_id}/quiz-responses")

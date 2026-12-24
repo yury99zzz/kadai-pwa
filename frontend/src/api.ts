@@ -817,6 +817,7 @@ export const api = {
   quizAnswers: (id: string) => request<SharedAnswers>(`/api/assignments/${encodeURIComponent(id)}/quiz-answers`),
   patchNotes: () => request<PatchNote[]>('/api/patch-notes'),
   quizVerifiedAnswers: (id: string) => request<import('./quiz/classicAutofill').VerifiedAnswers>(`/api/assignments/${encodeURIComponent(id)}/quiz-responses/verified`),
+  quizSuggestedAnswers: (id: string) => request<import('./quiz/bulkFill').SuggestedAnswers>(`/api/assignments/${encodeURIComponent(id)}/quiz-responses/suggested`),
   quizResponses: (id: string) => request<ResponseSummary>(`/api/assignments/${encodeURIComponent(id)}/quiz-responses`),
   quizResponsesDetail: (id: string) => request<ResponseDetail>(`/api/assignments/${encodeURIComponent(id)}/quiz-responses/detail`),
   refreshQuizAnswers: (id: string) => request<SharedAnswers>(`/api/assignments/${encodeURIComponent(id)}/quiz-answers/refresh`, { method: 'POST' }),
