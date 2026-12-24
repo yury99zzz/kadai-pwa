@@ -52,6 +52,11 @@ export function displayAnswers(answers: SharedAnswer[]): SharedAnswer[] {
     if (seen.has(key)) return false
     seen.add(key)
     return true
+  }).filter((answer, i, list) => {
+    // 先生が途中で直した問題は、正答が同じなら一番新しいものだけを出す
+    const key = identityKey(answer.identity), same = (a: SharedAnswer) => canonical({ response: a.response, lines: a.lines })
+    return key === null || !list.some((other, n) => n !== i && identityKey(other.identity) === key && same(other) === same(answer)
+      && (other.identity.id.length - answer.identity.id.length || (other.identity.id > answer.identity.id ? 1 : -1)) > 0)
   })
 }
 
@@ -101,6 +106,19 @@ export function sharedEntries(items: SessionItem[], shared: SharedAnswers | null
   }
   return out
 }
+
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
+
+/** 先生が問題を直しても変わらない目印。サーバーの quiz_responses._question_key と同じ作り方 */
+function identityKey(identity: AnswerIdentity): string | null {
+  const names = identity.blanks.map((b) => b[0])
+  const own = identity.choices.map((c) => c[0])
+  const main = names.length ? names : own
+  if (!main.length || !main.every((x) => UUID.test(x))) return null
+  const options = [...own, ...identity.blanks.flatMap((b) => b[2].map((c) => c[0]))]
+  return [identity.slug, names.join(','), options.sort().join(',')].join('|')
+}
+export const questionKey = (si: SessionItem): string | null => identityKey(answerIdentity(si))
 
 /** 正解と採点された回答が、まだ確認できていない問題の番号 */
 export function withoutAnswer(items: SessionItem[], shared: SharedAnswers | null): number[] {

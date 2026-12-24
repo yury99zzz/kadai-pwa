@@ -323,6 +323,70 @@ def _combination(rows: list[dict]) -> str:
     return json.dumps(sorted([r.get("label") or "", sorted(normalize_answer(v) for v in r["values"])] for r in rows), ensure_ascii=False)
 
 
+_UUID = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}", re.I)
+
+
+def _question_key(identity: dict) -> str | None:
+    """先生が問題を直しても変わらない目印（New Quizzes）。直すと問題のIDは新しくなるが、空欄・選択肢のIDは残る
+    （2026-12-24 本番の記録で確認）。空欄は「空欄1」のように順番で呼ぶので、並びも同じ時だけ同じとみなす。
+    画面側の bulkFill.ts questionKey と同じ作り方。IDが世界で1つの形（UUID）でない問題は、目印なし。"""
+    blanks = [b for b in identity.get("blanks") or []]
+    names = [str(b[0]) for b in blanks]
+    options = [str(c[0]) for c in identity.get("choices") or []]
+    main = names or options
+    if not main or not all(_UUID.fullmatch(x) for x in main):
+        return None
+    options += [str(c[0]) for b in blanks for c in b[2]]
+    return "|".join([str(identity.get("slug") or ""), ",".join(names), ",".join(sorted(options))])
+
+
+def _versions(members) -> tuple[dict[str, list[str]], dict[str, str]]:
+    """問題のID → 同じ問題のID（古い順）と、問題のID → 目印。先生が途中で直した問題をまとめて数えるため。
+
+    次の時はまとめない：同じ人が両方に答えている（別の問題）、直す前と後で正解が食い違う（答えが変わった）。
+    """
+    keys: dict[str, str] = {}
+    for snap, _, _ in members:
+        try:
+            payload = json.loads(getattr(snap, "payload", None) or "[]")
+        except ValueError:
+            continue
+        for a in payload if isinstance(payload, list) else []:
+            identity = a.get("identity") if isinstance(a, dict) else None
+            if isinstance(identity, dict) and identity.get("version") == 2 and (key := _question_key(identity)):
+                keys[str(identity.get("id"))] = key
+    ok: dict[str, set[str]] = {}
+    bad: dict[str, set[str]] = {}
+    apart: set[str] = set()
+    for _, _, responses in members:
+        mine: set[str] = set()
+        for qid, rows in _by_question(responses).items():
+            ok.setdefault(qid, set())
+            if all(r.get("correct") is True for r in rows):
+                ok[qid].add(_combination(rows))
+            elif any(r.get("whole") is False or r.get("correct") is False for r in rows):
+                bad.setdefault(qid, set()).add(_combination(rows))
+            if (key := keys.get(qid)) is not None:
+                if key in mine:
+                    apart.add(key)
+                mine.add(key)
+    groups: dict[str, list[str]] = {}
+    for qid in ok:
+        if qid in keys:
+            groups.setdefault(keys[qid], []).append(qid)
+    for key, ids in groups.items():
+        ids.sort(key=lambda q: (len(q), q))  # IDは作った順に大きくなる
+        for a in ids:
+            for b in ids:
+                if a != b and (ok[a] & bad.get(b, set()) or (ok[a] and ok[b] and not ok[a] & ok[b])):
+                    apart.add(key)
+    versions = {qid: [qid] for qid in ok}
+    for key, ids in groups.items():
+        if key not in apart:
+            versions.update({qid: ids for qid in ids})
+    return versions, {qid: key for qid, key in keys.items() if qid in ok and key not in apart}
+
+
 def suggested_answers(db, assignment_id: str) -> dict:
     """一括入力の材料。設問ごとに、正解と採点された回答、なければ多数派を、氏名なしで返す（spec「一括入力」）。
 
@@ -331,18 +395,30 @@ def suggested_answers(db, assignment_id: str) -> dict:
       - tied：同じ人数の回答がほかにもある
       - rejected：この組み合わせで出した人が、全体では正解にならなかった（どこかの空欄が違う）
     - kind = none：出ている回答が、すべて不正解と採点されている
+    先生が途中で直した問題は、直す前と後の回答を合わせて数える（_versions）。別の版でだけ正解の回答は、
+    今も正解とは言い切れないので kind = majority とし、revised（before＝直す前の正解、after＝直した後の正解）を付ける。
     """
     verified = {q["id"]: q for q in verified_answers(db, assignment_id)["questions"]}
     members = _members(db, assignment_id)
+    versions, keys = _versions(members)
     people: dict[str, list[list[dict]]] = {}
     for _, _, responses in members:
         for qid, rows in _by_question(responses).items():
             people.setdefault(qid, []).append(rows)
     questions = []
-    for qid, answers in sorted(people.items()):
-        base = {"id": qid, "answered": len(answers), "tied": False, "rejected": False}
+    for qid in sorted(people):
+        ids = versions[qid]
+        answers = [rows for i in ids for rows in people[i]]
+        base = {"id": qid, "key": keys.get(qid), "answered": len(answers), "tied": False, "rejected": False, "revised": None}
         if qid in verified:
             questions.append({**base, "kind": "correct", "supporters": verified[qid]["supporters"], "rows": verified[qid]["rows"]})
+            continue
+        # 正解と採点された版のうち、いちばん近い版（同じ近さなら前の版）
+        at = ids.index(qid)
+        near = min((i for i in ids if i in verified), key=lambda i: (abs(ids.index(i) - at), ids.index(i)), default=None)
+        if near is not None:
+            questions.append({**base, "kind": "majority", "supporters": verified[near]["supporters"], "rows": verified[near]["rows"],
+                              "revised": "before" if ids.index(near) < at else "after"})
             continue
         groups: dict[str, dict[str, dict]] = {}
         for rows in answers:
@@ -372,36 +448,46 @@ def suggested_answers(db, assignment_id: str) -> dict:
 
 
 def build_summary(db, assignment_id: str, catalog_answers: list[dict] | None = None) -> dict:
-    """設問ごとの人数・％（氏名なし）。15文字以上の回答は集計せず、件数だけ返す。"""
+    """設問ごとの人数・％（氏名なし）。15文字以上の回答は集計せず、件数だけ返す。
+
+    先生が途中で直した問題は1つにまとめる（_versions）。id と本文は一番新しい版、ids は古い順の全部の版。
+    answers の correct_ids は、その回答が正解と分かっている版。
+    """
     members = _members(db, assignment_id)
     correct = _correct_sets(catalog_answers or [])
+    versions, keys = _versions(members)
     questions: dict[tuple[str, str], dict] = {}
     # 全員が「全体では正解にならなかった」設問。多数派でも正しいとは言えないことを画面で伝える
     graded: dict[str, list[bool]] = {}
     for _, _, responses in members:
         for qid, rows in _by_question(responses).items():
-            graded.setdefault(qid, []).append(any(r.get("whole") is False or r.get("correct") is False for r in rows))
+            graded.setdefault(versions[qid][-1], []).append(any(r.get("whole") is False or r.get("correct") is False for r in rows))
         for r in responses:
-            key = (str(r["id"]), r.get("label") or "")
-            q = questions.setdefault(key, {"id": key[0], "label": key[1], "position": r.get("position", 0),
-                "slug": r.get("slug", ""), "body": r.get("body", ""), "answered": 0, "long": 0, "groups": {}})
+            qid = str(r["id"])
+            ids = versions[qid]
+            key = (ids[-1], r.get("label") or "")
+            q = questions.setdefault(key, {"at": -1, "answered": 0, "long": 0, "groups": {}})
+            if ids.index(qid) > q["at"]:
+                q.update({"at": ids.index(qid), "position": r.get("position", 0), "slug": r.get("slug", ""), "body": r.get("body", "")})
             q["answered"] += 1
             text = "、".join(r["values"])
             # 15文字以上の回答は、自由記述の時だけ集計に使わない。選択式は選択肢の文字が長くても集計する
             if len(text) >= AGGREGATE_MAX_CHARS and r.get("slug") not in CHOICE_SLUGS:
                 q["long"] += 1
                 continue
-            g = q["groups"].setdefault(normalize_answer("\n".join(sorted(r["values"]))), {"text": text, "values": r["values"], "count": 0, "flags": []})
+            g = q["groups"].setdefault(normalize_answer("\n".join(sorted(r["values"]))), {"text": text, "values": r["values"], "count": 0, "flags": {}})
             g["count"] += 1
-            g["flags"].append(r.get("correct"))
+            g["flags"].setdefault(qid, []).append(r.get("correct"))
     out = []
     for (qid, label), q in sorted(questions.items(), key=lambda kv: (kv[1]["position"], kv[0][1])):
-        cset = correct.get(qid, {})
-        groups = sorted(q["groups"].values(), key=lambda g: (-g["count"], g["text"]))
-        answers = [{"text": g["text"], "count": g["count"], "percent": round(g["count"] * 100 / q["answered"]),
-                    "correct": _group_correct(g["flags"], cset, label, g["values"])} for g in groups]
-        out.append({"id": qid, "label": label, "slug": q["slug"], "body": q["body"], "answered": q["answered"],
-                    "long_count": q["long"], "correct_known": any(a["correct"] is True for a in answers),
+        answers = []
+        for g in sorted(q["groups"].values(), key=lambda g: (-g["count"], g["text"])):
+            verdicts = {i: _group_correct(flags, correct.get(i, {}), label, g["values"]) for i, flags in g["flags"].items()}
+            answers.append({"text": g["text"], "count": g["count"], "percent": round(g["count"] * 100 / q["answered"]),
+                            "correct": True if True in verdicts.values() else False if all(v is False for v in verdicts.values()) else None,
+                            "correct_ids": [i for i in versions[qid] if verdicts.get(i) is True]})
+        out.append({"id": qid, "ids": versions[qid], "key": keys.get(qid), "label": label, "slug": q["slug"], "body": q["body"],
+                    "answered": q["answered"], "long_count": q["long"], "correct_known": any(a["correct"] is True for a in answers),
                     "none_correct": all(graded[qid]), "answers": answers})
     return {"respondents": len(members), "questions": out,
             "checked_at": max((s.checked_at for s, _, _ in members), default=None)}

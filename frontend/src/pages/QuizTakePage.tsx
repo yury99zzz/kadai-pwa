@@ -16,7 +16,7 @@ import SharedSection from './../quiz/SharedSection'
 import { QuestionHint, useResponseSummary } from '../quiz/MemberResponsesPanel'
 import { bulkFill, unconfirmed, type BulkFill } from '../quiz/bulkFill'
 import BulkFillReport, { UnconfirmedNote, questionAnchor, useReveal } from '../quiz/BulkFillReport'
-import { completeItems, findSharedAnswer, retainMatchingEntries, sharedEntries, submissionFingerprint, withoutAnswer, type SharedAnswers } from './../quiz/sharedAnswers'
+import { completeItems, findSharedAnswer, retainMatchingEntries, sharedEntries, submissionFingerprint, questionKey, withoutAnswer, type SharedAnswers } from './../quiz/sharedAnswers'
 import { PageHeader } from '../ui'
 
 // 小テスト（New Quizzes）をアプリで受ける画面。spec「将来の拡張7」。
@@ -589,7 +589,7 @@ export default function QuizTakePage() {
             onOpenInCanvas={() => void openInCanvas()}
           />
           <SharedAnswerLines answer={findSharedAnswer(si, shared)} />
-          <QuestionHint summary={responses.summary} questionId={String(si.item.id)} shown={shownAnswers(findSharedAnswer(si, shared))} />
+          <QuestionHint summary={responses.summary} questionId={String(si.item.id)} questionKey={questionKey(si)} shown={shownAnswers(findSharedAnswer(si, shared))} />
           </div>
         ))}
         <div className="card" data-testid="quiz-summary">

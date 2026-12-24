@@ -3,7 +3,7 @@ import { allCorrect, bulkFill, fillNote, unconfirmed, type SuggestedQuestion } f
 import { choiceByText } from './classicAutofill'
 import { hintsFor } from './memberResponses'
 import { makeEntry } from './response'
-import { answerIdentity, type SharedAnswers } from './sharedAnswers'
+import { answerIdentity, questionKey, type SharedAnswers } from './sharedAnswers'
 import type { ResponseEntry, ResponseValue, SessionItem } from './types'
 
 const item = (id: string, slug: string, data: Record<string, unknown> = {}, position = 0, classic?: string): SessionItem => ({
@@ -119,5 +119,41 @@ describe('多数派の一言', () => {
       answers: [{ text: 'k', count: 10, percent: 100, correct: null }] }
     expect(hintsFor({ respondents: 10, questions: [question], checked_at: null }, '1')[0].detail).toBe('10人中10人（100%）。この問題で正解になった人はいません')
     expect(hintsFor({ respondents: 10, questions: [{ ...question, none_correct: false }], checked_at: null }, '1')[0].detail).toContain('正解かは未確認')
+  })
+})
+
+describe('先生が途中で直した問題', () => {
+  const id = '11111111-1111-4111-8111-11111111111a'
+  const si = item('502', 'rich-fill-blank', { blanks: [{ id, answer_type: 'openEntry' }] })
+  const key = questionKey(si)
+
+  it('直す前の正解は入れるが、正解とは扱わず、最終確認へ進めない', () => {
+    const fill = bulkFill([si], all(q('502', 'majority', [['空欄1', ['x']]], { key, revised: 'before' })))
+    expect(values(fill.entries)).toEqual({ '502': [{ id, value: 'x', type: 'Text' }] })
+    expect(allCorrect(fill)).toBe(false)
+    expect(fillNote(fill.filled[0])).toBe('問題が直される前の正解です。10人中7人の回答')
+  })
+  it('直した後の問題をまだ誰も出していなくても、目印で一番新しい問題の回答を見つける', () => {
+    expect(key).toBe(`rich-fill-blank|${id}|`)
+    const fill = bulkFill([si], all(q('501', 'correct', [['空欄1', ['new']]], { key }), q('99', 'correct', [['空欄1', ['old']]], { key })))
+    expect(fill.filled[0]).toMatchObject({ kind: 'majority', revised: 'before' })
+    expect(values(fill.entries)).toEqual({ '502': [{ id, value: 'new', type: 'Text' }] })
+    expect(bulkFill([si], all(q('501', 'correct', [['空欄1', ['x']]]))).skipped[0].reason).toBe('まだ回答がありません')
+  })
+  it('空欄や選択肢の番号が世界で1つの形でなければ、目印を作らない', () => {
+    expect(questionKey(item('1', 'choice', choices))).toBe(null)
+    expect(questionKey(item('1', 'true-false'))).toBe(null)
+  })
+  it('問題の下の一言は、今の問題での正解と、直される前後の正解を分ける', () => {
+    const summary = { respondents: 3, checked_at: null, questions: [{ id: '502', ids: ['501', '502'], key, label: '空欄1', slug: 'fill-blank', body: '', answered: 3, long_count: 0, correct_known: true,
+      answers: [{ text: 'x', count: 3, percent: 100, correct: true, correct_ids: ['501'] }] }] }
+    expect(hintsFor(summary, '501')[0]).toMatchObject({ kind: 'correct', title: '正解' })
+    expect(hintsFor(summary, '502')[0]).toMatchObject({ kind: 'revised', title: '問題が直される前の正解', detail: '3人が回答。この問題で正解かは未確認' })
+    expect(hintsFor(summary, '503', key)[0]).toMatchObject({ kind: 'revised', title: '問題が直される前の正解' })
+    expect(hintsFor(summary, '503')).toEqual([])
+    const plain = { ...summary, questions: [{ ...summary.questions[0], answers: [{ text: 'x', count: 3, percent: 100, correct: true }] }] }
+    expect(hintsFor(plain, '503', key)[0].kind).toBe('revised')   // 目印だけで見つけた時は、正解と言い切らない
+    const later = { ...summary, questions: [{ ...summary.questions[0], answers: [{ ...summary.questions[0].answers[0], correct_ids: ['502'] }] }] }
+    expect(hintsFor(later, '501')[0]).toMatchObject({ kind: 'revised', title: '問題が直された後の正解' })
   })
 })

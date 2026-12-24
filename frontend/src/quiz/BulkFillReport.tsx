@@ -49,7 +49,8 @@ export function UnconfirmedNote({ rows }: { rows: FilledQuestion[] }) {
   return (
     <>
       {line('どこかが違うと分かっている多数派のままの問題', rows.filter((f) => f.rejected))}
-      {line('多数派のままで、正解かは未確認の問題', rows.filter((f) => !f.rejected && f.kind === 'majority'))}
+      {line('先生が途中で直していて、今も正解かは未確認の問題', rows.filter((f) => f.revised))}
+      {line('多数派のままで、正解かは未確認の問題', rows.filter((f) => !f.rejected && !f.revised && f.kind === 'majority'))}
     </>
   )
 }
@@ -66,7 +67,8 @@ export default function BulkFillReport({ fill, entries, missing }: { fill: BulkF
         {sure > 0 && `正解が確認できた回答は${sure}問です。`}まだ提出していません。
       </p>
       <List title="正解になっていない多数派を入れた問題" rows={unsure.filter((f) => f.rejected).map((f) => ({ ...f, note: fillNote(f) }))} />
-      <List title="多数派を入れた問題（正解かは未確認）" rows={unsure.filter((f) => !f.rejected && f.kind === 'majority').map((f) => ({ ...f, note: fillNote(f) }))} />
+      <List title="先生が途中で直した問題（今も正解かは未確認）" rows={unsure.filter((f) => f.revised).map((f) => ({ ...f, note: fillNote(f) }))} />
+      <List title="多数派を入れた問題（正解かは未確認）" rows={unsure.filter((f) => !f.rejected && !f.revised && f.kind === 'majority').map((f) => ({ ...f, note: fillNote(f) }))} />
       <List title="空欄が残っている問題" rows={unsure.filter((f) => !f.rejected && f.kind === 'correct').map((f) => ({ ...f, note: fillNote(f) }))} />
       <List title="自分で答える問題" rows={fill.skipped.filter((s) => missing.includes(s.number)).map((s) => ({ ...s, note: s.reason }))} />
       <List title="自分の回答を残した問題" rows={fill.kept.map((k) => ({ ...k, note: '多数派とは違う回答です' }))} />

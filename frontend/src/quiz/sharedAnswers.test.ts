@@ -115,3 +115,12 @@ describe('shared answer matching', () => {
     expect(retainMatchingEntries([q], [changed], { 1: entry })).toEqual({})
   })
 })
+
+describe('先生が途中で直した問題の一覧', () => {
+  it('空欄の番号と正答が同じなら、新しい方だけを出す。正答が違えば両方出す', () => {
+    const make = (id: string, answer: string) => ({ identity: { ...answerIdentity(question()), id, body: `本文${id}`, slug: 'rich-fill-blank', choices: [],
+      blanks: [['11111111-1111-4111-8111-11111111111a', 'openEntry', []]] as [string, string, string[][]][] }, response: null, lines: [{ label: '空欄1', answers: [answer] }] })
+    expect(displayAnswers([make('501', 'x'), make('502', 'x')]).map((a) => a.identity.id)).toEqual(['502'])
+    expect(displayAnswers([make('501', 'x'), make('502', 'y')])).toHaveLength(2)
+  })
+})

@@ -2,19 +2,24 @@
 // 1問ずつ、正解と採点された回答 → 多数派 の順に入れる。入れられない問題は、理由をつけて残す。
 import { choiceByText, NUMBER, plainText } from './classicAutofill'
 import { blanksOf, choicesOf, hasResponse, makeEntry, slugOf, textToHtml } from './response'
-import { canonical, findSharedAnswer, type SharedAnswers } from './sharedAnswers'
+import { canonical, findSharedAnswer, questionKey, type SharedAnswers } from './sharedAnswers'
 import { SLUG, type BlankValue, type ResponseEntry, type ResponseValue, type SessionItem } from './types'
 
 export type SuggestedRow = { label: string; values: string[] }
 export type SuggestedQuestion = {
   id: string; kind: 'correct' | 'majority' | 'none'; supporters: number; answered: number
   tied: boolean; rejected: boolean; rows: SuggestedRow[]
+  /** 先生が問題を直しても変わらない目印（New Quizzes だけ） */
+  key?: string | null
+  /** 先生が問題を直す前（before）・直した後（after）の問題での正解。この問題で正解かは未確認 */
+  revised?: Revised
 }
+export type Revised = 'before' | 'after' | null
 export type SuggestedAnswers = { questions: SuggestedQuestion[]; checked_at: string | null }
 
 export type FilledQuestion = {
   position: number; number: number; kind: 'correct' | 'majority'; supporters: number; answered: number
-  tied: boolean; rejected: boolean
+  tied: boolean; rejected: boolean; revised: Revised
   /** 空欄の一部だけ入れた */
   partial: boolean
 }
@@ -103,6 +108,9 @@ function valueFrom(si: SessionItem, rows: SuggestedRow[]): { value: ResponseValu
   }
 }
 
+const asBefore = (q: SuggestedQuestion | undefined): SuggestedQuestion | undefined =>
+  q?.kind === 'correct' ? { ...q, kind: 'majority', revised: 'before' } : q
+
 export function bulkFill(
   items: SessionItem[],
   suggested: SuggestedAnswers | null,
@@ -110,6 +118,8 @@ export function bulkFill(
 ): BulkFill {
   const questions = items.filter((i) => slugOf(i.item) !== SLUG.noInteraction)
   const byId = new Map((suggested?.questions ?? []).map((q) => [q.id, q]))
+  // 先生が問題を直した直後は、同じIDで出した人がまだいない。目印が同じ中で一番新しい問題の回答を使う（正解とは扱わない）
+  const byKey = new Map((suggested?.questions ?? []).filter((q) => q.key).sort((a, b) => a.id.length - b.id.length || (a.id < b.id ? -1 : 1)).map((q) => [q.key, q]))
   const out: BulkFill = { total: questions.length, entries: [], filled: [], skipped: [], kept: [] }
   // 前の一括入力で入れたままの回答は、自分の回答とみなさない（新しい多数派に入れ替えてよい）
   const put = new Map((options.previous?.entries ?? []).map((e) => [e.position, canonical(e.userResponse.value)]))
@@ -119,12 +129,13 @@ export function bulkFill(
     const known = findSharedAnswer(si, options.shared ?? null)
     if (known && known.response !== null) {
       out.entries.push(makeEntry(si, known.response))
-      out.filled.push({ ...at, kind: 'correct', supporters: 0, answered: 0, tied: false, rejected: false, partial: false })
+      out.filled.push({ ...at, kind: 'correct', supporters: 0, answered: 0, tied: false, rejected: false, revised: null, partial: false })
       continue
     }
     const unsupported = unsupportedReason(si)
     if (unsupported) { skip(unsupported); continue }
-    const q = byId.get(String(si.item.id))
+    const key = questionKey(si)
+    const q = byId.get(String(si.item.id)) ?? asBefore(key ? byKey.get(key) : undefined)
     if (!q) { skip('まだ回答がありません'); continue }
     if (q.kind === 'none') { skip('出ている回答は、すべて不正解でした'); continue }
     const made = valueFrom(si, q.rows)
@@ -133,7 +144,7 @@ export function bulkFill(
     const sure = q.kind === 'correct' && !made.partial
     if (!sure && hasAny(si, mine) && canonical(mine) !== canonical(made.value) && canonical(mine) !== put.get(si.position)) { out.kept.push(at); continue }
     out.entries.push(makeEntry(si, made.value))
-    out.filled.push({ ...at, kind: q.kind, supporters: q.supporters, answered: q.answered, tied: q.tied, rejected: q.rejected, partial: made.partial })
+    out.filled.push({ ...at, kind: q.kind, supporters: q.supporters, answered: q.answered, tied: q.tied, rejected: q.rejected, revised: q.revised ?? null, partial: made.partial })
   }
   return out
 }
@@ -161,5 +172,5 @@ export function unconfirmed(fill: BulkFill | null, entries: Record<number, Respo
 export function fillNote(f: FilledQuestion): string {
   // 1〜2人だけの多数派は外れやすい（過去の受験データで、当たり2・外れ4）
   const same = !f.answered ? '' : f.answered === 1 ? 'まだ1人の回答だけです' : `${f.answered}人中${f.supporters}人の回答${f.answered < 3 ? '（まだ人数が少ないです）' : ''}`
-  return [f.rejected && 'どこかが違います', same, f.tied && '同じ人数の回答がほかにもあります', f.partial && '空欄の一部だけ入れました'].filter(Boolean).join('。')
+  return [f.rejected && 'どこかが違います', f.revised && `問題が直され${f.revised === 'before' ? 'る前' : 'た後'}の正解です`, same, f.tied && '同じ人数の回答がほかにもあります', f.partial && '空欄の一部だけ入れました'].filter(Boolean).join('。')
 }
