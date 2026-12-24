@@ -69,6 +69,14 @@ button {
 a {
   -webkit-tap-highlight-color: transparent;
 }
+/* アプリの中のリンクは、長押ししてもプレビューや「開く」のメニューを出さない（代わりに文字が選ばれるのも防ぐ）。
+   説明文などの外部のリンクは、コピーできるように残す */
+a[href^='/'] {
+  -webkit-touch-callout: none;
+  -webkit-user-drag: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
 
 /* ---- 文字の大きさ（styles.css の半端な大きさを、5つの段階に寄せる） ---- */
 .seg-now,
