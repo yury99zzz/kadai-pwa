@@ -155,7 +155,7 @@ def test_summary_counts_percent_normalizes_and_skips_long_answers(db, setup, ses
     s = build_summary(db, "quiz:10")
     assert s["respondents"] == 2
     q1, q2 = s["questions"]
-    assert q1["answered"] == 2 and q1["answers"] == [{"text": "Apple", "count": 2, "percent": 100, "correct": None}]
+    assert q1["answered"] == 2 and q1["answers"] == [{"text": "Apple", "count": 2, "percent": 100, "correct": None, "correct_ids": []}]
     assert q1["correct_known"] is False
     assert q2["answers"] == [] and q2["long_count"] == 2   # 15文字以上は集計しない
     # 境界：14文字は集計、15文字は集計しない
@@ -474,3 +474,62 @@ def test_空欄が複数の設問は_全体で正解にならなかった印を�
         return [x.get("whole") for x in classic_history_responses([{"question_id": 1, "text": "", "answer_for_a": "x", "answer_for_b": "y", "correct": flag}])]
     assert saved(False) == saved("partial") == [False, False]
     assert saved(True) == saved("undefined") == [None, None]
+
+
+BLANKS = ["11111111-1111-4111-8111-11111111111a", "22222222-2222-4222-8222-22222222222b"]
+
+
+def revised(db, setup, session_factory, people, blanks=lambda qid: BLANKS):
+    """New Quizzes。people＝1人ずつの {問題のID: (空欄1, 空欄2, 設問全体の正誤)}"""
+    db.get(Assignment, "quiz:10").quiz_kind = "new"
+    users = [setup[0].id, setup[1].id]
+    for i in range(2, len(people)):
+        u = User(display_name=f"u{i}", quiet_start=0, quiet_end=0)
+        db.add(u)
+        db.flush()
+        db.add(UserCourse(user_id=u.id, course_id=1))
+        db.add(CanvasLink(user_id=u.id, canvas_user_id=900 + i, token_enc=encrypt_token(f"t{i}", KEY), status="ok"))
+        users.append(u.id)
+    db.commit()
+    for uid, answers in zip(users, people):
+        responses, payload = [], []
+        for qid, (a, b, ok) in answers.items():
+            rows = [rc(qid, [v], ok, label=f"空欄{n + 1}", slug="fill-blank", pos=3) for n, v in enumerate((a, b))]
+            responses += [{**x, "correct": True if ok else None, **({"whole": False} if ok is False else {}), "body": f"本文{qid}"} for x in rows]
+            payload.append({"identity": {"version": 2, "id": qid, "body": f"本文{qid}", "slug": "rich-fill-blank", "choices": [],
+                                         "blanks": [[x, "openEntry", []] for x in blanks(qid)], "context": {}}, "response": None, "lines": []})
+        store_result(session_factory, uid, "quiz:10", {"status": "available", "answers": payload, "responses": responses,
+                                                       "score": 1, "points_possible": 1, "all_correct": False}, NOW)
+    db.expire_all()
+
+
+def test_先生が途中で直した問題は_直す前と後を合わせて数える(db, setup, session_factory):
+    revised(db, setup, session_factory, [{"501": ("x", "y", True)}, {"501": ("x", "y", True)}, {"502": ("x", "y", None)}])
+    qs = build_summary(db, "quiz:10")["questions"]
+    assert [(q["id"], q["ids"], q["label"], q["answered"], q["body"]) for q in qs] == [
+        ("502", ["501", "502"], "空欄1", 3, "本文502"), ("502", ["501", "502"], "空欄2", 3, "本文502")]
+    assert qs[0]["answers"] == [{"text": "x", "count": 3, "percent": 100, "correct": True, "correct_ids": ["501"]}]
+    s = {q["id"]: q for q in suggested_answers(db, "quiz:10")["questions"]}
+    assert (s["501"]["kind"], s["501"]["answered"], s["501"]["revised"]) == ("correct", 3, None)
+    # 直した後の問題では、まだ正解と確かめられていない。直す前の正解は「正解」とは呼ばない
+    assert (s["502"]["kind"], s["502"]["supporters"], s["502"]["revised"]) == ("majority", 2, "before")
+    assert s["501"]["key"] == s["502"]["key"] == f"rich-fill-blank|{','.join(BLANKS)}|"
+    assert [q["id"] for q in verified_answers(db, "quiz:10")["questions"]] == ["501"]   # 続けて提出する時の材料は広げない
+
+
+def test_直す前と後で正解が食い違う問題は_まとめない(db, setup, session_factory):
+    for people in ([{"501": ("x", "y", True)}, {"502": ("x", "z", True)}],     # 正解が変わった
+                   [{"501": ("x", "y", True)}, {"502": ("x", "y", False)}]):   # 前の正解が、後では正解にならない
+        revised(db, setup, session_factory, people)
+        assert {q["id"]: q["answered"] for q in build_summary(db, "quiz:10")["questions"]} == {"501": 1, "502": 1}
+        s = {q["id"]: q for q in suggested_answers(db, "quiz:10")["questions"]}
+        assert s["502"]["revised"] is None and s["502"]["key"] is None and s["502"]["answered"] == 1
+
+
+def test_同じ人が両方に答えた問題と_空欄の並びが違う問題は_まとめない(db, setup, session_factory):
+    revised(db, setup, session_factory, [{"501": ("x", "y", True), "502": ("x", "y", True)}, {"501": ("x", "y", True)}])
+    assert {q["id"]: q["answered"] for q in build_summary(db, "quiz:10")["questions"]} == {"501": 2, "502": 1}
+    revised(db, setup, session_factory, [{"501": ("x", "y", True)}, {"502": ("x", "y", True)}], lambda q: BLANKS if q == "501" else BLANKS[::-1])
+    assert {q["id"]: q["answered"] for q in build_summary(db, "quiz:10")["questions"]} == {"501": 1, "502": 1}
+    revised(db, setup, session_factory, [{"501": ("x", "y", True)}, {"502": ("x", "y", True)}], lambda q: ["1", "2"])   # どこでも使われうる番号
+    assert {q["id"]: q["answered"] for q in build_summary(db, "quiz:10")["questions"]} == {"501": 1, "502": 1}

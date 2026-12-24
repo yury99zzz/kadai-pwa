@@ -32,7 +32,7 @@ const summary = (): ResponseSummary => ({ respondents: 4, checked_at: null, ques
 
 describe('hintsFor', () => {
   it('shows the correct answer even when it is the minority', () => {
-    expect(hintsFor(summary(), '1')).toEqual([{ label: '', kind: 'correct', text: 'B', detail: '1人が回答' }])
+    expect(hintsFor(summary(), '1')).toEqual([{ label: '', kind: 'correct', title: '正解', text: 'B', detail: '1人が回答' }])
   })
   it('falls back to the majority and says it is unconfirmed', () => {
     const [h] = hintsFor(summary(), '2')

@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { api, ApiError } from '../api'
-import { correctMark, hintsFor, longNote, questionTitle, scoreMismatchNote, scoreText, type ResponseDetail, type ResponseSummary } from './memberResponses'
+import { correctMark, hintsFor, longNote, questionTitle, scoreMismatchNote, scoreText, type ResponseChoice, type ResponseDetail, type ResponseQuestion, type ResponseSummary } from './memberResponses'
 import { CardTitle } from '../ui'
 import { plainText } from './html'
 
@@ -33,16 +33,19 @@ export function useResponseSummary(assignmentId: string): { summary: ResponseSum
 }
 
 // 各設問の下に出す、正解（分かっていれば）または多数派
-export function QuestionHint({ summary, questionId }: { summary: ResponseSummary | null; questionId: string }): ReactNode {
-  const lines = hintsFor(summary, questionId)
+export function QuestionHint({ summary, questionId, questionKey }: { summary: ResponseSummary | null; questionId: string; questionKey?: string | null }): ReactNode {
+  const lines = hintsFor(summary, questionId, questionKey)
   if (!lines.length) return null
   return <div className="notice" data-testid="question-hint" style={{ margin: '4px 0 12px', fontSize: 14 }}>
     {lines.map((h) => <p key={h.label} style={{ margin: '2px 0' }}>
-      <strong>{h.kind === 'correct' ? '正解' : '多数派'}{h.label && `（${h.label}）`}：</strong>{h.text}
+      <strong>{h.title}{h.label && `（${h.label}）`}：</strong>{h.text}
       <span className="muted">　{h.detail}</span>
     </p>)}
   </div>
 }
+
+// 先生が問題を直す前の版でだけ、正解と分かっている回答。今の問題で正解かは未確認なので、緑にしない
+const onlyBefore = (q: ResponseQuestion, a: ResponseChoice) => a.correct === true && !!a.correct_ids && !a.correct_ids.includes(q.id)
 
 // 小テストの「みんなの回答」。無効（404）・取得失敗の時は何も出さない
 export default function MemberResponsesPanel({ assignmentId, state }: { assignmentId: string; state: { summary: ResponseSummary | null; error: string } }) {
@@ -65,15 +68,16 @@ export default function MemberResponsesPanel({ assignmentId, state }: { assignme
     <p className="muted" style={{ marginTop: 0 }}>{summary.respondents} 人の回答です（Canvasと連携しているメンバーのみ）。<strong>正解が確認できていない回答は、正解かどうか分かりません。</strong>参考として見てください。</p>
     {summary.questions.map((q, i) => <div key={`${q.id}-${q.label}`} style={{ marginBottom: 14 }}>
       <p style={{ margin: '0 0 4px', fontWeight: 600 }}>{i + 1}. {plainText(questionTitle(q, i))}</p>
+      {(q.ids?.length ?? 1) > 1 && <p className="muted" style={{ margin: '0 0 4px', fontSize: 13 }}>先生が途中で問題を直しています。直す前の回答も合わせて数えています</p>}
       {!q.correct_known && <p className="muted" style={{ margin: '0 0 4px', fontSize: 13 }}>正解かは未確認です</p>}
       {q.answers.map((a) => <div key={a.text} style={{ margin: '4px 0' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 14 }}>
-          <span>{a.text}{correctMark(a.correct) && <strong style={{ marginLeft: 8 }}>{correctMark(a.correct)}</strong>}</span>
-          <span>{a.count}人（{a.percent}%）</span>
+          <span>{a.text}{correctMark(a.correct) && <strong style={{ marginLeft: 8 }}>{onlyBefore(q, a) ? '直される前の正解' : correctMark(a.correct)}</strong>}</span>
+          <span style={{ whiteSpace: 'nowrap' }}>{a.count}人（{a.percent}%）</span>
         </div>
         {/* 正解と分かっている時だけ緑。未確認は灰色（多いだけの回答が正解に見えないように） */}
         <div className="answer-bar" aria-hidden="true">
-          <div className={a.correct === true ? 'ok' : a.correct === false ? 'ng' : ''} style={{ width: `${a.percent}%` }} />
+          <div className={onlyBefore(q, a) ? '' : a.correct === true ? 'ok' : a.correct === false ? 'ng' : ''} style={{ width: `${a.percent}%` }} />
         </div>
       </div>)}
       {longNote(q) && <p className="muted" style={{ margin: '4px 0 0', fontSize: 13 }}>{longNote(q)}</p>}
