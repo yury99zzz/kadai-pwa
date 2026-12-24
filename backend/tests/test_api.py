@@ -9,6 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
+from app.config import get_settings
 from app.db import get_db
 from app.main import app
 from app.models import Assignment, Course, Invite, User
@@ -451,6 +452,35 @@ def test_運用者はメンバーの選択コースを変えられる(client: Te
     res = client.put(f"/api/admin/users/{member['id']}/courses", json={"course_ids": [1]})
     assert res.status_code == 200
     assert res.json()["course_ids"] == [1]
+
+
+def test_運用者はメンバーの小テスト自動提出のオンオフを見られる(
+    client: TestClient, seed: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings = get_settings()
+    monkeypatch.setattr(settings, "quiz_sharing_enabled", True)
+    monkeypatch.setattr(settings, "quiz_in_app_enabled", True)
+    monkeypatch.setattr(settings, "quiz_in_app_admin_only", True)
+    admin = register(client)
+    admin_cookie = dict(client.cookies)
+    client.cookies.clear()
+    member = register(client, name="はなこ")
+    assert client.patch("/api/me", json={"quiz_auto_submit": True}).status_code == 200
+    assert client.get("/api/admin/users").status_code == 403
+
+    client.cookies.clear()
+    client.cookies.update(admin_cookie)
+
+    def rows() -> dict:
+        return {
+            u["id"]: (u["quiz_auto_submit"], u["quiz_auto_available"])
+            for u in client.get("/api/admin/users").json()
+        }
+
+    # 運用者限定の間は、メンバーがオンでも「使えない」と分かる
+    assert rows() == {admin["id"]: (False, True), member["id"]: (True, False)}
+    monkeypatch.setattr(settings, "quiz_in_app_admin_only", False)
+    assert rows()[member["id"]] == (True, True)
 
 
 def test_運用者は招待コードを発行して無効化できる(client: TestClient, seed: dict) -> None:

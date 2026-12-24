@@ -45,8 +45,7 @@ def build_me(db: Session, user: User) -> MeOut:
     settings = get_settings()
     return MeOut(
         quiz_auto_submit=user.quiz_auto_submit,
-        quiz_auto_available=settings.quiz_sharing_enabled and settings.quiz_in_app_enabled
-        and (user.is_admin or not settings.quiz_in_app_admin_only),
+        quiz_auto_available=settings.quiz_auto_available_for(user.is_admin),
         quiz_share_answers=user.quiz_share_answers,
         quiz_share_available=settings.quiz_sharing_enabled and settings.quiz_answer_sharing_enabled,
         id=user.id,

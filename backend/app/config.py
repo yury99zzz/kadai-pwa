@@ -134,6 +134,14 @@ class Settings(BaseSettings):
             and self.timetable_sheet_id
         )
 
+    def quiz_auto_available_for(self, is_admin: bool) -> bool:
+        """小テストの自動提出を、この人が今使えるか（止め弁と運用者限定だけを見る）。"""
+        return bool(
+            self.quiz_sharing_enabled
+            and self.quiz_in_app_enabled
+            and (is_admin or not self.quiz_in_app_admin_only)
+        )
+
     @property
     def portal_enabled(self) -> bool:
         return bool(self.portal_user_id and self.portal_password)

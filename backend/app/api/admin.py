@@ -305,6 +305,7 @@ def list_users(db: Session = Depends(get_db)) -> list[AdminUserOut]:
         for row in db.execute(select(CanvasLink)).scalars()
     }
 
+    settings = get_settings()
     users = db.execute(select(User).order_by(User.created_at)).scalars()
     return [
         AdminUserOut(
@@ -322,6 +323,8 @@ def list_users(db: Session = Depends(get_db)) -> list[AdminUserOut]:
             canvas_auto_extend=links[u.id].auto_extend if u.id in links else True,
             canvas_last_extended_at=links[u.id].last_extended_at if u.id in links else None,
             canvas_extend_state=links[u.id].extend_state if u.id in links else None,
+            quiz_auto_submit=u.quiz_auto_submit,
+            quiz_auto_available=settings.quiz_auto_available_for(u.is_admin),
         )
         for u in users
     ]

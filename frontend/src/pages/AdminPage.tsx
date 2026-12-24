@@ -551,6 +551,10 @@ export default function AdminPage() {
                   </>
                 )}
                 {u.canvas_status === null && <span className="muted">Canvas連携：なし</span>}
+                <span data-testid={`user-quiz-auto-${u.id}`}>
+                  小テスト自動提出：{u.quiz_auto_submit ? 'オン' : 'オフ'}
+                  {u.quiz_auto_submit && !u.quiz_auto_available && '（今は使えない設定のため動きません）'}
+                </span>
               </div>
               <details style={{ marginTop: 8 }}>
                 <summary className="muted">選択コースを変える</summary>

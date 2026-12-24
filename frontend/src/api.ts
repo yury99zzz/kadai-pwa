@@ -570,6 +570,9 @@ export type AdminUser = {
   canvas_auto_extend: boolean
   canvas_last_extended_at: string | null
   canvas_extend_state: 'denied' | 'error' | null
+  // 小テストの自動提出：本人のオン／オフと、今その人が使えるか（サーバーの止め弁・運用者限定）
+  quiz_auto_submit: boolean
+  quiz_auto_available: boolean
 }
 
 // 運用者が確認する、連携メンバー本人の Canvas profile。DB には保存されない

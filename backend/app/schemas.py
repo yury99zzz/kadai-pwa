@@ -342,6 +342,9 @@ class AdminUserOut(BaseModel):
     canvas_auto_extend: bool = True
     canvas_last_extended_at: datetime | None = None
     canvas_extend_state: str | None = None
+    # 小テストの自動提出：本人のオン／オフと、今このサーバーでその人が使えるか（止め弁・運用者限定）
+    quiz_auto_submit: bool = False
+    quiz_auto_available: bool = False
 
 
 class AdminCanvasProfileOut(BaseModel):
