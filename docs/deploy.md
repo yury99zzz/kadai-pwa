@@ -223,6 +223,24 @@ docker compose up -d --build
 - 手元からの push は `GIT_SSH_COMMAND="ssh -i ~/.ssh/oracle_kadai_pwa" git push oracle master`
 - 画面の古い版のファイル（assets）は14日残る。デプロイ前から開いている画面が、PDF を作る部品などを読み込めるように
 
+### 前のデザインへ戻す（2026-12-24 に新しいデザインへ移行）
+
+サーバー側の処理は2つのデザインで同じなので、画面だけを数秒で入れ替えられる。ログイン・通知・データは変わらない。
+
+```sh
+cd ~/kadai-pwa
+sudo ./scripts/switch_design.sh old   # 前のデザインへ戻す
+sudo ./scripts/switch_design.sh new   # 新しいデザインにする
+```
+
+- 前の画面は、イメージ `kadai-pwa-frontend:old-design`・`kadai-pwa-backend:old-design`、Git の印 `old-design`（`d34e607`）で残してある。**消さない**
+- 新しいデザインを直してデプロイしたら `sudo docker tag kadai-pwa-frontend:latest kadai-pwa-frontend:new-design` で印を付け直す
+- 戻している間に `docker compose up -d --build` をすると、新しいデザインに戻る
+- 開いたままの端末は、次にアプリを開いた時に切り替わる（1〜2回開き直すことがある）
+- 移行の前の設定（`.env`・Caddyfile・compose・定期実行・証明書・Bark の登録・前の画面）は、暗号化して
+  非公開のバックアップ置き場の Releases `before-new-design` に置いた。戻し方は「9. バックアップ」の「復元」と同じ合言葉で
+  `openssl enc -d … -in settings-日時.tar.gz.enc | tar -xzf - -C 新しいフォルダ`
+
 ## 11. 別の VM へ引っ越す（AMD → ARM など）
 
 DuckDNS の名前（URL）は変わらないので、**メンバーの通知の登録・ログイン・Canvas 連携はそのまま使える**。
