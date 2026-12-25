@@ -48,8 +48,9 @@ export default function MaterialsPage() {
 
   return (
     <>
-      {/* 下のタブ「授業」の最初の画面。今の授業の資料を先に出し、たまに使うシラバスと受講するコースは下に */}
+      {/* 下のタブ「授業」の最初の画面。教科書、今の授業の資料の順に出し、たまに使うシラバスと受講するコースは下に */}
       <PageHeader title="授業" lead={files && now.length ? materialsLead(now.flatMap((c) => latest[c.id] ?? [])) : undefined} />
+      <Textbooks />
       {error ? (
         <LoadError message={error} onRetry={load} />
       ) : courses === null ? (
@@ -71,7 +72,6 @@ export default function MaterialsPage() {
           {now.length === 0 && <p className="muted">今のQの授業はありません。</p>}
         </>
       )}
-      <Textbooks />
       {past.length > 0 && (
         <details className="fold">
           <summary>終わったQ・前年度の資料（{past.length}件）</summary>
