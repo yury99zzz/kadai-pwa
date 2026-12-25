@@ -12,7 +12,8 @@ from app.models import Assignment, Course, QuizAutoAttempt, QuizResultSnapshot, 
 
 
 @pytest.mark.parametrize("case", ["ok", "delayed", "stale", "submitted", "started", "changed", "disabled", "saved", "unknown", "timed", "conflict"])
-def test_auto(db, session_factory, monkeypatch, case):
+def test_auto(db, session_factory, monkeypatch, caplog, case):
+    caplog.set_level("INFO", logger=auto.__name__)
     now = datetime.now(timezone.utc)
     key = (1, "assignment:8")
     settings = SimpleNamespace(quiz_in_app_admin_only=False)
@@ -32,8 +33,14 @@ def test_auto(db, session_factory, monkeypatch, case):
     db.add(QuizResultSnapshot(user_id=2, assignment_id=key[1], checked_at=now, all_correct=True,
                               payload=json.dumps(payload), status="available"))
     db.commit()
-    monkeypatch.setattr(auto, "run_quiz_results_job", AsyncMock(return_value={
-        "answers": [ans], "all_correct_detected": case != "stale", "conflicts": 0}))
+
+    async def reread(*_, **__):  # 本物と同じく、読み直した結果の時刻を新しくする
+        snapshot = db.get(QuizResultSnapshot, (2, key[1]))
+        snapshot.checked_at = datetime.now(timezone.utc)
+        db.commit()
+        return {"answers": [ans], "all_correct_detected": case != "stale", "conflicts": 0}
+
+    monkeypatch.setattr(auto, "run_quiz_results_job", reread)
     monkeypatch.setattr(auto, "_own_token", lambda *_: ("token", None))
     notices = []
     monkeypatch.setattr(auto, "send_to_user", lambda *a, **kw: notices.append(kw["title"]))
@@ -97,7 +104,48 @@ def test_auto(db, session_factory, monkeypatch, case):
         assert not attempt and all(method == "GET" for method, _ in calls)
     else:
         assert attempt.status == {"ok": "submitted", "delayed": "submitted", "unknown": "unknown"}.get(case, "stopped")
-    assert sum(path.endswith("/submit") for _, path in calls) == int(case in ("ok", "delayed", "unknown"))
+    sent = case in ("ok", "delayed", "unknown")
+    assert sum(path.endswith("/submit") for _, path in calls) == int(sent)
+    assert caplog.text.count("sources=[source(id=2) 1/1問") == int(sent)
+    assert ("status=submitted" in caplog.text) == (case in ("ok", "delayed"))
+
+
+def test_sources_are_matched_by_the_answers_used(db, session_factory, caplog):
+    caplog.set_level("INFO", logger=auto.__name__)
+    now = datetime(2026, 12, 25, 2, 0, tzinfo=timezone.utc)
+    aid = "assignment:8"
+    rows = [{"position": n, "item": {"id": str(n), "interaction_type": {"slug": "true-false"}}} for n in (1, 2)]
+
+    def ans(row, response):
+        return {"identity": auto.identity(row["item"], row), "response": response, "lines": []}
+
+    db.add(Course(id=7, name="course"))
+    db.add_all([User(id=n, display_name=name, is_admin=True) for n, name in
+                [(2, "あと"), (3, "さき\nの人"), (4, "ちがう答え"), (5, "読み直せず")]])
+    db.commit()
+    db.add(Assignment(id=aid, course_id=7, title="test", type="assignment", quiz_kind="new"))
+    db.commit()
+    both = [ans(rows[0], True), ans(rows[1], False)]
+    for uid, minutes, checked, payload in [
+            (2, 5, now, both), (3, 1, now, both[:1] + [ans(rows[1], None)]),
+            (4, 0, now, [ans(rows[0], False)]), (5, 0, now - timedelta(minutes=1), both)]:
+        db.add(QuizResultSnapshot(user_id=uid, assignment_id=aid, status="available", checked_at=checked,
+                                  submitted_at=now + timedelta(minutes=minutes), payload=json.dumps(payload)))
+    db.commit()
+    sources = auto.answer_sources(session_factory, aid, now)
+    entries = [{"position": 1, "userResponse": {"value": True}}, {"position": 2, "userResponse": {"value": False}}]
+    auto.log_sources((1, aid), sources, rows, entries)
+    assert "sources=[さき の人(id=3) 1/2問 12/25 11:01:00提出、あと(id=2) 2/2問 12/25 11:05:00提出]" in caplog.text
+
+
+def test_source_log_failure_does_not_stop_submission(caplog):
+    def broken():
+        raise RuntimeError("secret")
+
+    assert auto.answer_sources(broken, "assignment:8", datetime.now(timezone.utc)) == []
+    auto.log_sources((1, "assignment:8"), [], [{}], [{}])
+    assert "正答の元の確認に失敗" in caplog.text and "正答の元の記録に失敗" in caplog.text
+    assert "secret" not in caplog.text
 
 
 def test_signed_images():

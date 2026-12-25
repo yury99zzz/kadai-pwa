@@ -14,7 +14,7 @@ from sqlalchemy import select, update
 from ..api.submit import _own_token
 from ..canvas import new_quizzes as nq
 from ..canvas.client import CanvasClient, next_link
-from ..models import (Assignment, Course, QuizAutoAttempt, QuizResultSnapshot, User,
+from ..models import (Assignment, CanvasLink, Course, QuizAutoAttempt, QuizResultSnapshot, User,
                       UserAssignmentState, UserCourse)
 from .quiz_results import run_quiz_results_job
 from ..push import send_to_user
@@ -25,6 +25,7 @@ log = logging.getLogger(__name__)
 # 受験開始の途中（starting）でサーバーが止まった記録を、中断とみなすまでの時間。
 # 開始から送信直前までの待ちは最長でも約90秒と通信分なので、動いている処理とは重ならない
 ABANDONED_AFTER = timedelta(minutes=3)
+JST = timezone(timedelta(hours=9))
 
 # 対象外の設定（時間制限など）・通信の失敗が続く小テストは、次に確かめるまでの間隔を2倍ずつ延ばす。
 # {(利用者, 課題): (次に確かめる時刻, 続いた回数)}。メモリだけなので、再起動すれば最初から数え直す
@@ -67,6 +68,49 @@ def verified(catalog):
             return []  # 署名の違いで隠れていた正答の競合
         unique[key] = value
     return [dict(identity=json.loads(k), response=json.loads(unique[k])) for k in sorted(unique)]
+
+
+def answer_key(ident, response):
+    return json.dumps([dict(ident, body=stable_body(ident["body"])), response], sort_keys=True)
+
+
+def answer_sources(factory, aid, since):
+    """今回読み直せた正答を、誰が答えていたか。[(利用者ID, 表示名, 提出時刻, 正答の印の集合)] を提出の早い順に返す。
+
+    運用者がサーバーのログで確かめるためだけに使う（API・通知には出さない）。失敗しても提出は止めない。
+    """
+    try:
+        with factory() as db:
+            rows = db.execute(select(QuizResultSnapshot, User.display_name)
+                .join(User, User.id == QuizResultSnapshot.user_id)
+                .outerjoin(CanvasLink, CanvasLink.user_id == User.id)
+                .where(QuizResultSnapshot.assignment_id == aid, QuizResultSnapshot.status == "available",
+                       QuizResultSnapshot.checked_at >= since,
+                       (CanvasLink.status == "ok") | User.is_admin.is_(True))).all()
+            found = [(row.user_id, " ".join(name.split()), row.submitted_at,
+                      {answer_key(a["identity"], a["response"]) for a in json.loads(row.payload)
+                       if a["identity"].get("version") == 2 and a["response"] is not None})
+                     for row, name in rows]
+        return sorted(found, key=lambda s: (s[2] is None, s[2] or since, s[0]))
+    except Exception as exc:
+        log.warning("正答の元の確認に失敗 assignment=%s error=%s", aid, type(exc).__name__)
+        return []
+
+
+def log_sources(key, sources, items, entries):
+    """提出に使った答えと同じ正答を持っていた人を、提出の早い順に残す。答えの中身は書かない。"""
+    try:
+        responses = {e["position"]: e["userResponse"]["value"] for e in entries}
+        used = {answer_key(identity(row["item"], row), responses[row["position"]])
+                for row in items if row["position"] in responses}
+        parts = []
+        for uid, name, at, keys in sources:
+            if n := len(used & keys):
+                when = at.astimezone(JST).strftime("%m/%d %H:%M:%S") if at else "時刻不明"
+                parts.append(f"{name}(id={uid}) {n}/{len(used)}問 {when}提出")
+        log.info("小テスト自動提出の正答元 user=%s assignment=%s sources=[%s]", *key, "、".join(parts) or "不明")
+    except Exception as exc:
+        log.warning("正答の元の記録に失敗 user=%s assignment=%s error=%s", *key, type(exc).__name__)
 
 
 def stable_items(items):
@@ -191,10 +235,12 @@ async def execute(factory, settings, key, http, client, initial):
     if not active(info):
         return
     # 保存された過去の正答だけでは開始しない。今回読み直せた回答だけを使う。
+    since = datetime.now(timezone.utc)
     fresh = await run_quiz_results_job(factory, settings=settings, assignment_id=aid)
     answers = [a for a in verified(fresh) if a in answers]
     if not answers or not active(info):
         return
+    sources = await asyncio.to_thread(answer_sources, factory, aid, since)
     latest = await get(url, auth)
     if not pending(latest) or str(latest["quiz_api_quiz_session_id"]) != qid or context(factory, settings, key) != initial:
         return
@@ -246,6 +292,7 @@ async def execute(factory, settings, key, http, client, initial):
             attempt.status = "verifying"
             db.commit()
         status = "verifying"
+        log_sources(key, sources, items, entries)
         res = await http.post(base + "/submit", headers=headers, json={
             "session_item_responses": entries, "submission_source": f"browser_session_id:{uuid4()}"})
         if res.status_code in (200, 204):
@@ -311,6 +358,7 @@ def record(factory, key, status):
             return
         title = db.get(Assignment, aid).title
         db.commit()
+        log.info("小テスト自動提出の結果 user=%s assignment=%s status=%s", uid, aid, status)
         message = {"submitted": "小テストを自動提出しました", "unknown": "提出の反映を確認できません。Canvasで確認してください",
                    "stopped": "自動提出を停止しました。受験状況を確認してください"}[status]
         send_to_user(db, uid, title=message, body=title, url=f"/a/{quote(aid, safe='')}/take", tag=f"auto-{aid}")
