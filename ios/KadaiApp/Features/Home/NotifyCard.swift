@@ -6,6 +6,7 @@ struct NotifyCard: View {
     @EnvironmentObject private var model: AppModel
     @AppStorage("home.notifyCardHiddenAt") private var hiddenAt = 0.0
     @State private var busy = false
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     static func isHidden(hiddenAt: Double, now: Date) -> Bool {
         let passed = now.timeIntervalSince1970 - hiddenAt
@@ -23,7 +24,9 @@ struct NotifyCard: View {
                 Text("締切の前のお知らせが、この iPhone に届きません。")
                     .font(.subheadline)
                     .foregroundStyle(Theme.muted)
-                HStack(spacing: 8) {
+                let buttons = typeSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
+                buttons {
                     Button(busy ? "設定中…" : "通知を許可する") {
                         busy = true
                         Task {

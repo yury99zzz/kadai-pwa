@@ -162,6 +162,7 @@ struct TagLabel: View {
         Text(text)
             .font(.caption.weight(.bold))
             .lineLimit(1)
+            .fixedSize()
             .foregroundStyle(foreground)
             .padding(.horizontal, 6)
             .padding(.vertical, 2)
@@ -298,6 +299,8 @@ struct SegmentTabs<Value: Hashable>: View {
         }
         .padding(4)
         .glassCapsule()
+        // 横に並ぶので、拡大しすぎると文字が切れる
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
     }
 }
 

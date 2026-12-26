@@ -3,6 +3,7 @@ import KadaiCore
 
 struct AssignmentDetailView: View {
     let assignmentId: String
+    @Environment(\.dynamicTypeSize) private var typeSize
     @EnvironmentObject private var model: AppModel
     @State private var submission: MySubmission?
     @State private var submissionState: LoadState = .idle
@@ -62,6 +63,11 @@ struct AssignmentDetailView: View {
     }
 
     // MARK: - 部品
+
+    /// 2つ並ぶボタン。大きい文字では語の途中で折れるので、縦に並べる
+    private var pairLayout: AnyLayout {
+        typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
+    }
 
     private var canSubmitDirectly: Bool { model.canvasLinked || model.me?.isAdmin == true }
 
@@ -144,7 +150,7 @@ struct AssignmentDetailView: View {
             .prominent(isPending && isQuiz && !hasForm)
             .disabled(opening || (a.htmlUrl == nil && !canSubmitDirectly))
 
-            HStack(spacing: 8) {
+            pairLayout {
                 Button {
                     Task { await model.perform(a.status == .done ? .undone : .done, assignmentId: a.id) }
                 } label: {

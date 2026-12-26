@@ -52,13 +52,55 @@ struct WeekGridView: View {
     let today: String
     let onPick: (String) -> Void
 
+    @Environment(\.dynamicTypeSize) private var typeSize
+
     private var dates: [String] { (0..<7).map { CalendarDates.add(start, days: $0) } }
 
     var body: some View {
+        if typeSize.isAccessibilitySize {
+            list
+        } else {
+            // 7列に収めるので、マス目の中の文字の拡大は抑える
+            grid.dynamicTypeSize(...DynamicTypeSize.xLarge)
+        }
+    }
+
+    private var list: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            let shown = dates.filter { !(byDate[$0]?.classes.isEmpty ?? true) }
+            if shown.isEmpty {
+                Text("この週の授業はありません。").font(.subheadline).foregroundStyle(Theme.muted)
+            }
+            ForEach(shown, id: \.self) { date in
+                VStack(alignment: .leading, spacing: 6) {
+                    Button(CalendarDates.title(date)) { onPick(date) }
+                        .buttonStyle(.plain)
+                        .font(.headline)
+                        .frame(minHeight: 44)
+                        .accessibilityHint("1日で見る")
+                    ForEach(Array((byDate[date]?.classes ?? []).enumerated()), id: \.offset) { _, c in
+                        if c.periodNo > 0 {
+                            Text("\(c.periodNo)限").font(.subheadline).foregroundStyle(Theme.muted)
+                        }
+                        link(year: c.year, code: c.code) {
+                            ClassBox(
+                                name: c.name, rooms: c.rooms, certain: c.certain, cancelled: c.isCancelled,
+                                makeup: c.isMakeup, roomChanged: c.roomChanged, hint: c.hasHint
+                            )
+                            .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var grid: some View {
         // 土日は授業（補講など）がある時だけ、時限は使っている所までだけ出す
         let columns = CalendarDates.weekColumns(dates.map { byDate[$0]?.classes.count ?? 0 })
         let periods = CalendarDates.weekPeriods(dates.flatMap { byDate[$0]?.classes.map(\.periodNo) ?? [] })
-        VStack(spacing: 3) {
+        return VStack(spacing: 3) {
             HStack(alignment: .top, spacing: 3) {
                 Color.clear.frame(width: timeColumnWidth, height: 1)
                 ForEach(columns, id: \.self) { i in header(dates[i], index: i) }
@@ -158,6 +200,7 @@ struct MonthGridView: View {
             }
             ForEach(CalendarDates.days(from: start, to: end), id: \.self) { d in cell(d) }
         }
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
     }
 
     private func cell(_ d: String) -> some View {
@@ -179,19 +222,19 @@ struct MonthGridView: View {
                     .padding(.horizontal, d == today ? 5 : 0)
                     .background(d == today ? Theme.accent : .clear, in: Capsule())
                 if let note {
-                    Text(note).font(.system(size: 10)).foregroundStyle(Theme.muted).lineLimit(1)
+                    Text(note).font(.caption2).foregroundStyle(Theme.muted).lineLimit(1)
                 }
                 ForEach(items.prefix(2)) { e in
                     Text(e.title)
-                        .font(.system(size: 10, weight: .semibold))
+                        .font(.caption2.weight(.semibold))
                         .lineLimit(1)
                         .foregroundStyle(e.tag == "cancel" ? Theme.dangerRed : Theme.accent)
                 }
                 if items.count > 2 {
-                    Text("ほか\(items.count - 2)件").font(.system(size: 10)).foregroundStyle(Theme.muted)
+                    Text("ほか\(items.count - 2)件").font(.caption2).foregroundStyle(Theme.muted)
                 }
                 if hasExam && items.isEmpty {
-                    Text("試験?").font(.system(size: 10, weight: .bold)).foregroundStyle(Theme.warningAmber)
+                    Text("試験?").font(.caption2.weight(.bold)).foregroundStyle(Theme.warningAmber)
                 }
                 Spacer(minLength: 0)
             }
@@ -207,7 +250,7 @@ struct MonthGridView: View {
             .overlay(alignment: .bottomTrailing) {
                 if !deadlines.isEmpty {
                     Text("\(deadlines.count)")
-                        .font(.system(size: 11, weight: .bold))
+                        .font(.caption2.weight(.bold))
                         .foregroundStyle(pending > 0 ? Theme.onAccent : Theme.muted)
                         .frame(minWidth: 16, minHeight: 16)
                         .background(pending > 0 ? Theme.dangerRed : Theme.track, in: Capsule())
@@ -259,6 +302,7 @@ struct QuarterTimetableView: View {
     @State private var week: WeekTimetable?
     @State private var errorText: String?
     @State private var attempt = 0
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -298,7 +342,11 @@ struct QuarterTimetableView: View {
             }
             .fullCard()
         }
-        grid(week)
+        if typeSize.isAccessibilitySize {
+            list(week)
+        } else {
+            grid(week).dynamicTypeSize(...DynamicTypeSize.xLarge)
+        }
         if !week.unscheduled.isEmpty {
             SectionTitle("曜日・時限が決まっていない授業（集中講義など）")
             VStack(alignment: .leading, spacing: 8) {
@@ -319,6 +367,32 @@ struct QuarterTimetableView: View {
         Text("授業時間は 1限 9:00〜10:40 / 2限 10:55〜12:35 / 3限 13:25〜15:05 / 4限 15:20〜17:00 / 5限 17:15〜18:55 / 6限 19:05〜20:45。点線の枠は、教室が班などで分かれる科目（候補を表示）です。「変更」の印は、大学のポータルの教室変更で次の授業の教室が変わっているものです。")
             .font(.footnote)
             .foregroundStyle(Theme.muted)
+    }
+
+    private func list(_ week: WeekTimetable) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            ForEach(Array(week.weekdays.enumerated()), id: \.offset) { di, weekday in
+                let rows = week.periods.enumerated().flatMap { pi, p in
+                    (di < week.cells.count && pi < week.cells[di].count ? week.cells[di][pi] : []).map { (no: p.no, c: $0) }
+                }
+                if !rows.isEmpty {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("\(weekday)曜日").font(.headline).accessibilityAddTraits(.isHeader)
+                        ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                            Text("\(row.no)限").font(.subheadline).foregroundStyle(Theme.muted)
+                            link(year: row.c.year, code: row.c.code) {
+                                ClassBox(
+                                    name: row.c.name, rooms: row.c.rooms, certain: row.c.certain,
+                                    roomChanged: row.c.roomChanged, notes: row.c.notes
+                                )
+                                .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func grid(_ week: WeekTimetable) -> some View {

@@ -290,6 +290,7 @@ struct AssignmentRow: View {
     let now: Date
     /// 日ごとの一覧では日付が見出しにあるので、左は時刻だけにする
     var timeOnly = false
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     /// 提出済みのものは、締切が近くても急がせる色を付けない
     private var urgency: Urgency {
@@ -318,11 +319,11 @@ struct AssignmentRow: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(assignment.title)
                     .font(.body.weight(.semibold))
-                    .lineLimit(2)
+                    .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
                 Text(assignment.courseName)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                    .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
                 if hasTags { tags }
                 if showsRemaining {
                     Text(JSTFormat.remainingText(assignment.dueAt, now: now))
@@ -351,16 +352,20 @@ struct AssignmentRow: View {
 /// 「今日」に混ぜる授業。課題と見分けられるように、細い字にして右のボタンを付けない
 private struct AgendaClassRow: View {
     let lesson: AgendaClass
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         let cancelled = lesson.status == .cancelled
+        // 大きい文字では横に入らないので、縦に並べる
+        let details = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 8))
         HStack(alignment: .firstTextBaseline, spacing: 12) {
             WhenColumn(time: lesson.start)
             VStack(alignment: .leading, spacing: 4) {
                 Text(lesson.shortName)
                     .strikethrough(cancelled)
                     .foregroundStyle(cancelled ? .secondary : .primary)
-                HStack(spacing: 8) {
+                details {
                     if cancelled { TagLabel("休講", .red) }
                     if lesson.status == .makeup { TagLabel("補講", .blue) }
                     if !cancelled && lesson.roomChanged { TagLabel("教室変更", .yellow) }
