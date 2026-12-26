@@ -190,6 +190,16 @@ public final class LocalDatabase: @unchecked Sendable {
         }
     }
 
+    /// ログアウト・登録の削除の時に、前の人の内容と未送信の操作を消す（シラバスは全員共通なので残す）
+    public func wipeAccountData() throws {
+        try writer.write { db in
+            for table in ["assignments", "courses", "calendar_days", "portal_messages", "pending_mutations", "quiz_drafts"] {
+                try db.execute(sql: "DELETE FROM \(table)")
+            }
+            try db.execute(sql: "DELETE FROM sync_meta WHERE key != 'syllabus_etag'")
+        }
+    }
+
     public func lastSyncedAt() throws -> Date? {
         try meta("last_synced_at").flatMap { KadaiDate.parse($0) }
     }

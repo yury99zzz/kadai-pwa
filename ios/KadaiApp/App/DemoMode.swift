@@ -79,6 +79,7 @@ final class DemoServer: URLProtocol {
     private static func respond(method: String, path: String, query: [String: String], sent: [String: Any]) -> Any? {
         if let body = calendarRespond(method: method, path: path, query: query, sent: sent) { return body }
         if let body = noticeRespond(method: method, path: path, sent: sent) { return body }
+        if let body = settingsRespond(method: method, path: path, sent: sent) { return body }
         switch path {
         case "/api/ios/sync": return sync()
         case "/api/me":

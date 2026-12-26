@@ -5,6 +5,7 @@ enum MenuDestination: Hashable, Sendable {
     case notify
     case account
     case storage
+    case canvas
     case notices
     case patchNotes(String?)
 }
@@ -30,8 +31,10 @@ struct MenuView: View {
                         MenuRow(icon: "bell", title: "通知", desc: notifyDesc, isAlert: model.notificationsAllowed == false)
                     }
                     .kadaiRow()
-                    webRow("settings/canvas", "Canvas連携", canvasDesc, icon: "link", isAlert: model.canvasStatus == "invalid")
-                    webRow("settings/quiz", "小テスト", "小テストの設定", icon: "questionmark.square")
+                    NavigationLink(value: MenuDestination.canvas) {
+                        MenuRow(icon: "link", title: "Canvas連携", desc: canvasDesc, isAlert: model.canvasStatus == "invalid")
+                    }
+                    .kadaiRow()
                     NavigationLink(value: MenuDestination.account) {
                         MenuRow(icon: "person", title: "アカウント", desc: accountDesc)
                     }
@@ -75,6 +78,7 @@ struct MenuView: View {
                 case .notify: NotifySettingsView()
                 case .account: AccountSettingsView()
                 case .storage: StorageSettingsView()
+                case .canvas: CanvasSettingsView()
                 case .notices: NoticesView()
                 case .patchNotes(let id): PatchNotesView(target: id)
                 }

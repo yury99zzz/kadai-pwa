@@ -10,6 +10,7 @@ struct AssignmentListView: View {
     @AppStorage("home.overdueOpen") private var overdueOpen = false
     @AppStorage("home.notifyCardHiddenAt") private var notifyCardHiddenAt = 0.0
     @AppStorage("home.pastOpen") private var pastOpen = false
+    @AppStorage(SetupCard.key) private var showsSetup = false
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -63,7 +64,9 @@ struct AssignmentListView: View {
                 .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
             }
 
-            if model.notificationsAllowed == false, !NotifyCard.isHidden(hiddenAt: notifyCardHiddenAt, now: now) {
+            if showsSetup {
+                Section { SetupCard() }.kadaiRow()
+            } else if model.notificationsAllowed == false, !NotifyCard.isHidden(hiddenAt: notifyCardHiddenAt, now: now) {
                 Section { NotifyCard() }.kadaiRow()
             }
 

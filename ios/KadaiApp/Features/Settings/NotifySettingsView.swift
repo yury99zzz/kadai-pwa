@@ -1,5 +1,7 @@
 import KadaiCore
 import SwiftUI
+import UIKit
+import UserNotifications
 
 /// 設定「通知」。いちばん上に、この端末に届くかどうかを置く。
 struct NotifySettingsView: View {
@@ -8,6 +10,7 @@ struct NotifySettingsView: View {
     /// 保存中だけ使う、変えたあとの設定（返事を待つ間にスイッチが戻って見えないようにする）
     @State private var draft: MeInfo?
     @State private var meError: String?
+    @State private var testSent = false
     @State private var lastDeepLink = SharedStorage.shared.getString(forKey: SharedStorage.Keys.lastDeepLink) ?? "未受信"
     @State private var lastNotifAction = SharedStorage.shared.getString(forKey: SharedStorage.Keys.lastNotificationAction) ?? "未実行"
 
@@ -110,6 +113,11 @@ struct NotifySettingsView: View {
                 TagLabel("オン", .blue)
                 Text("この iPhone に通知が届きます。").font(.subheadline).foregroundStyle(Theme.muted)
             }
+            Button(testSent ? "テスト通知を送りました" : "テスト通知を送る") { sendTest() }
+                .disabled(testSent)
+            if let url = URL(string: UIApplication.openNotificationSettingsURLString) {
+                Link("この端末の通知の出し方を変える", destination: url)
+            }
         case .some(false):
             VStack(alignment: .leading, spacing: 12) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -124,6 +132,21 @@ struct NotifySettingsView: View {
                 .buttonStyle(.kadaiPrimary)
             }
             .padding(.vertical, 4)
+        }
+    }
+
+    /// この端末だけで出す試しの通知（サーバーは使わない）
+    private func sendTest() {
+        let content = UNMutableNotificationContent()
+        content.title = "テスト通知"
+        content.body = "この端末に通知が届きます。"
+        content.sound = .default
+        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 3, repeats: false)
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "test-local", content: content, trigger: trigger))
+        testSent = true
+        Task {
+            try? await Task.sleep(for: .seconds(6))
+            testSent = false
         }
     }
 

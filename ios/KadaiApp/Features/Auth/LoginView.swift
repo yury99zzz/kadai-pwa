@@ -103,6 +103,8 @@ struct LoginView: View {
             case .code:
                 auth = try await api.deviceLogin(code: oneTimeCode.trimmingCharacters(in: .whitespaces))
             }
+            // 新しく登録した人には、ホームに「はじめの設定」を出す
+            UserDefaults.standard.set(mode == .register, forKey: SetupCard.key)
             model.didLogin(token: auth.sessionToken, serverURL: url, me: auth.me)
         } catch let e as KadaiAPIError {
             switch e {

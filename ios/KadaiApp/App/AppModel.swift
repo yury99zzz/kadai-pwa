@@ -86,10 +86,13 @@ final class AppModel: ObservableObject {
     }
 
     func logout() {
+        // 次に使う人に、前の人の課題や未送信の操作が残らないようにする
+        try? services.db.wipeAccountData()
         services.session.clearToken()
         services.resetEngine()
         UNUserNotificationCenterHelper.removeAll()
         loggedIn = false
+        reload()
     }
 
     func sync(refreshCanvas: Bool = false) async {

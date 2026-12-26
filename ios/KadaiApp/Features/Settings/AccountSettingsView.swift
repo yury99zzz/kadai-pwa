@@ -1,49 +1,204 @@
 import KadaiCore
 import SwiftUI
+import UIKit
 
-/// 設定「アカウント」。表示名の変更・ほかの端末・登録の削除は、まだ Web 版で行う。
+/// 設定「アカウント」。表示名・ログインしている端末・端末の追加・登録の削除
 struct AccountSettingsView: View {
     @EnvironmentObject private var model: AppModel
+    @State private var name = ""
+    @State private var sessions: [DeviceSession]?
+    @State private var deviceCode: DeviceCodeInfo?
+    @State private var busy = false
+    @State private var errorText: String?
+    @State private var notice: String?
     @State private var confirmLogout = false
+    @State private var confirmDelete = false
+    @State private var target: DeviceSession?
+
+    private var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
         List {
+            if let errorText {
+                Section { Text(errorText).font(.footnote).foregroundStyle(Theme.dangerRed) }.kadaiRow()
+            }
+            if let notice {
+                Section { Text(notice).font(.footnote) }.kadaiRow()
+            }
+
             Section {
-                if let me = model.me { LabeledContent("表示名", value: me.displayName) }
+                TextField("表示名", text: $name)
+                Button("表示名を保存") { Task { await saveName() } }
+                    .disabled(busy || trimmedName.isEmpty || trimmedName.count > 32 || trimmedName == model.me?.displayName)
+            } header: {
+                SectionTitle("表示名")
+            }
+            .kadaiRow()
+
+            Section {
+                if let sessions {
+                    ForEach(sessions) { s in deviceRow(s) }
+                } else {
+                    ProgressView()
+                }
+            } header: {
+                SectionTitle("ログインしている端末")
+            } footer: {
+                Text("失くした端末や使わなくなった端末は、ここからログアウトさせられます。")
+            }
+            .kadaiRow()
+
+            Section {
+                Button("端末を追加するコードを発行") { Task { await issueCode() } }.disabled(busy)
+                if let deviceCode {
+                    VStack(spacing: 4) {
+                        Text(deviceCode.code)
+                            .font(.system(.title2, design: .monospaced).weight(.bold))
+                            .textSelection(.enabled)
+                        Text("10分だけ使えます。別の端末で開いて「端末を追加する」に入力してください。")
+                            .font(.footnote)
+                            .foregroundStyle(Theme.muted)
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+            } header: {
+                SectionTitle("別の端末でも使う")
+            }
+            .kadaiRow()
+
+            Section {
                 if let url = model.services.session.serverURL { LabeledContent("サーバー", value: url.host ?? url.absoluteString) }
-                if let at = model.lastSyncedAt {
-                    let p = JSTFormat.dueParts(at)
-                    LabeledContent("最終同期", value: "\(p.date) \(p.time)")
-                }
-                if model.pendingCount > 0 {
-                    LabeledContent("未送信の操作", value: "\(model.pendingCount)件")
-                }
+                if let at = model.lastSyncedAt { LabeledContent("最終同期", value: JSTFormat.full(at)) }
+                if model.pendingCount > 0 { LabeledContent("未送信の操作", value: "\(model.pendingCount)件") }
+                Button("この端末からログアウト", role: .destructive) { confirmLogout = true }.disabled(busy)
             } header: {
                 SectionTitle("この端末の登録")
             }
             .kadaiRow()
 
-            if let url = model.services.session.serverURL?.appendingPathComponent("settings/account") {
-                Section {
-                    Link("Web 版のアカウントの設定を開く", destination: url)
-                } footer: {
-                    Text("表示名の変更、ほかの端末のログアウト、登録の削除は、Web 版でできます。")
-                }
-                .kadaiRow()
-            }
-
             Section {
-                Button("この端末からログアウト", role: .destructive) { confirmLogout = true }
+                Button(role: .destructive) { confirmDelete = true } label: { Label("登録を削除する", systemImage: "trash") }
+                    .disabled(busy)
+            } header: {
+                SectionTitle("登録の削除")
+            } footer: {
+                Text("自分のデータ（表示名、選んだコース、提出済み・ミュート、小テストの回答、通知の送り先、Canvas連携のトークン）をすべて消します。")
             }
             .kadaiRow()
         }
         .kadaiList()
         .navigationTitle("アカウント")
         .navigationBarTitleDisplayMode(.inline)
-        .confirmationDialog("ログアウトしますか？", isPresented: $confirmLogout, titleVisibility: .visible) {
-            Button("ログアウト", role: .destructive) { model.logout() }
+        .task {
+            name = model.me?.displayName ?? ""
+            await loadSessions()
+        }
+        .alert("ログアウトしますか？", isPresented: $confirmLogout) {
+            Button("ログアウト", role: .destructive) { Task { await logoutHere() } }
+            Button("やめる", role: .cancel) {}
         } message: {
-            Text("この端末の通知予約を消します。再ログインするまで通知は届きません。")
+            Text("この端末の通知予約を消します。もう一度使うには、ほかの端末か運用者に発行してもらうコードが必要です。")
+        }
+        .alert(
+            "ログアウトさせますか？",
+            isPresented: Binding(get: { target != nil }, set: { if !$0 { target = nil } }),
+            presenting: target
+        ) { s in
+            Button("ログアウトさせる", role: .destructive) { Task { await remove(s) } }
+            Button("やめる", role: .cancel) {}
+        } message: { s in
+            Text("「\(s.device)」をログアウトさせます。その端末への通知も止まります。")
+        }
+        .alert("登録を削除しますか？", isPresented: $confirmDelete) {
+            Button("削除する", role: .destructive) { Task { await deleteAccount() } }
+            Button("やめる", role: .cancel) {}
+        } message: {
+            Text("登録と通知の設定をすべて削除します。元には戻せません。")
+        }
+    }
+
+    private func deviceRow(_ s: DeviceSession) -> some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Text(s.device).font(.subheadline.weight(.semibold))
+                    if s.isCurrent { TagLabel("この端末", .blue) }
+                }
+                Text("最後に使った日時：\(JSTFormat.full(s.lastSeenAt ?? s.createdAt))")
+                    .font(.footnote)
+                    .foregroundStyle(Theme.muted)
+            }
+            Spacer()
+            if !s.isCurrent {
+                Button("ログアウト") { target = s }
+                    .buttonStyle(.kadaiSecondary)
+                    .controlSize(.small)
+                    .disabled(busy)
+                    .accessibilityLabel("\(s.device)をログアウト")
+            }
+        }
+    }
+
+    private func run(_ operation: (URLSessionKadaiAPI) async throws -> Void) async {
+        guard let api = model.services.api() else { return }
+        busy = true
+        errorText = nil
+        notice = nil
+        defer { busy = false }
+        do {
+            try await operation(api)
+        } catch {
+            errorText = model.message(for: error)
+        }
+    }
+
+    private func loadSessions() async {
+        guard let api = model.services.api() else { return }
+        do {
+            sessions = try await api.fetchSessions()
+        } catch {
+            if Task.isCancelled { return }
+            sessions = []
+            errorText = model.message(for: error)
+        }
+    }
+
+    private func saveName() async {
+        if await model.updateMe(MePatch(displayName: trimmedName)) {
+            name = trimmedName
+            notice = "表示名を保存しました。"
+            errorText = nil
+        } else {
+            errorText = "表示名を保存できませんでした。通信状態を確認してください。"
+        }
+    }
+
+    private func issueCode() async {
+        await run { deviceCode = try await $0.createDeviceCode() }
+    }
+
+    private func remove(_ s: DeviceSession) async {
+        await run {
+            try await $0.deleteSession(id: s.id)
+            notice = "ログアウトさせました。"
+        }
+        await loadSessions()
+    }
+
+    /// サーバー側のログインも終わらせる（この端末への通知が止まる）。通信できなくても端末からは消す
+    private func logoutHere() async {
+        busy = true
+        if let api = model.services.api(), let current = sessions?.first(where: \.isCurrent) {
+            try? await api.deleteSession(id: current.id)
+        }
+        busy = false
+        model.logout()
+    }
+
+    private func deleteAccount() async {
+        await run {
+            try await $0.deleteAccount()
+            model.logout()
         }
     }
 }

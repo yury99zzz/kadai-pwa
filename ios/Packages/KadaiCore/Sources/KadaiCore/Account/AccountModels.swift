@@ -87,6 +87,7 @@ struct CanvasRefreshResponse: Codable { var refreshed: Bool }
 
 /// `PATCH /api/me` で送る通知の設定（backend の MePatch）。nil の項目は送らない。
 public struct MePatch: Encodable, Sendable, Equatable {
+    public var displayName: String?
     public var notify24h: Bool?
     public var notify3h: Bool?
     public var notify1h: Bool?
@@ -98,6 +99,7 @@ public struct MePatch: Encodable, Sendable, Equatable {
     public var quietEnd: Int?
 
     enum CodingKeys: String, CodingKey {
+        case displayName = "display_name"
         case notify24h = "notify_24h"
         case notify3h = "notify_3h"
         case notify1h = "notify_1h"
@@ -112,8 +114,9 @@ public struct MePatch: Encodable, Sendable, Equatable {
     public init(
         notify24h: Bool? = nil, notify3h: Bool? = nil, notify1h: Bool? = nil, notifyNew: Bool? = nil,
         notifyFeedback: Bool? = nil, notifyPatch: Bool? = nil, notifyCalendar: Bool? = nil,
-        quietStart: Int? = nil, quietEnd: Int? = nil
+        quietStart: Int? = nil, quietEnd: Int? = nil, displayName: String? = nil
     ) {
+        self.displayName = displayName
         self.notify24h = notify24h
         self.notify3h = notify3h
         self.notify1h = notify1h
