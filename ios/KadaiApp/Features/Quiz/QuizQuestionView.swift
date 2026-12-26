@@ -72,11 +72,25 @@ struct QuizQuestionView: View {
     }
 
     private func menu(_ label: String, selection: String, options: [(String, String)], set: @escaping (String) -> Void) -> some View {
-        Picker(label, selection: Binding(get: { selection }, set: set)) {
-            Text("選択してください").tag("")
-            ForEach(Array(options.enumerated()), id: \.offset) { Text($0.element.1).tag($0.element.0) }
+        // Picker の menu 表示は、狭い幅で言葉が途中から折り返すので、幅いっぱいのボタンにする
+        let chosen = options.first { $0.0 == selection }?.1
+        return Menu {
+            Picker(label, selection: Binding(get: { selection }, set: set)) {
+                Text("選択してください").tag("")
+                ForEach(Array(options.enumerated()), id: \.offset) { Text($0.element.1).tag($0.element.0) }
+            }
+        } label: {
+            HStack(spacing: 8) {
+                Text(chosen ?? "選択してください")
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: "chevron.up.chevron.down").font(.footnote)
+            }
+            .padding(10)
+            .contentShape(Rectangle())
+            .overlay(RoundedRectangle(cornerRadius: Theme.controlRadius).stroke(Theme.fieldBorder))
         }
-        .pickerStyle(.menu)
+        .accessibilityLabel("\(label)：\(chosen ?? "未選択")")
     }
 
     private func plain(_ html: String) -> String { HTMLText.plain(html) }

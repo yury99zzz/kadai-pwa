@@ -51,6 +51,7 @@ struct AdminCalendarList: View {
         }
         .environment(\.timeZone, KadaiDate.jstZone)
         .environment(\.calendar, KadaiDate.jst)
+        .environment(\.locale, Locale(identifier: "ja_JP"))
         .alert("消しますか？", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting) { d in
             Button("消す", role: .destructive) { Task { await remove(d) } }
             Button("やめる", role: .cancel) {}

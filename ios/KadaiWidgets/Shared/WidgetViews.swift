@@ -86,7 +86,8 @@ struct UpcomingWidgetView: View {
             .accessibilityLabel("\(a.title)を提出済みにする")
             Link(destination: assignmentURL(a.id)) {
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(a.title).font(.caption.weight(.semibold)).lineLimit(1)
+                    // 小さい方は幅がないので、題名を2行まで出す
+                    Text(a.title).font(.caption.weight(.semibold)).lineLimit(family == .systemSmall ? 2 : 1)
                     HStack(spacing: 4) {
                         Text(WidgetText.due(a.dueAt, now: content.now))
                             .foregroundStyle(urgencyColor(a.dueAt, now: content.now))

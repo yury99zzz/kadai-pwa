@@ -162,7 +162,7 @@ struct QuizTakeView: View {
         VStack(alignment: .leading, spacing: 6) {
             Text(quiz.canResume
                 ? "受験は進行中です。再開できます。"
-                : "開始すると、受験回数（\(info.attempts?.text ?? "不明")）のうち1回分が使われます。取り消せません。")
+                : "開始すると、受験回数のうち1回分が使われます。取り消せません。")
             Text("提出も取り消せません。アプリで答えられない形式の問題があった場合は、Canvasで続きを受けてください（使った回数は戻りません）。")
             Text("Canvasの画面で受ける時と違い、操作の記録（画面の切り替えなど）はCanvasに送られません。授業の決まりでCanvasの画面で受ける必要がある時は「Canvasで受ける」を使ってください。")
         }
