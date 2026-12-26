@@ -11,6 +11,7 @@ struct NotifySettingsView: View {
     @State private var draft: MeInfo?
     @State private var meError: String?
     @State private var testSent = false
+    @AppStorage(DeadlineActivity.autoKey) private var countdownAuto = true
     @State private var lastDeepLink = SharedStorage.shared.getString(forKey: SharedStorage.Keys.lastDeepLink) ?? "未受信"
     @State private var lastNotifAction = SharedStorage.shared.getString(forKey: SharedStorage.Keys.lastNotificationAction) ?? "未実行"
 
@@ -48,6 +49,15 @@ struct NotifySettingsView: View {
                 SectionTitle("そのほかのお知らせ")
             } footer: {
                 Text("採点などのお知らせは、Canvasと連携している時だけ届きます。")
+            }
+            .kadaiRow()
+
+            Section {
+                Toggle("締切の3時間前から出す", isOn: $countdownAuto)
+            } header: {
+                SectionTitle("ロック画面のカウントダウン")
+            } footer: {
+                Text("アプリを開いた時に出します。「ショートカット」の時刻のオートメーションに「締切が近い課題を出す」を入れると、開かなくても出せます。")
             }
             .kadaiRow()
 

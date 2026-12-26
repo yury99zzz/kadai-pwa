@@ -4,6 +4,9 @@ import KadaiCore
 struct RootView: View {
     @EnvironmentObject private var model: AppModel
     @State private var tab = 0
+    #if DEBUG
+    @State private var showsWidgets = DemoMode.isOn && UserDefaults.standard.bool(forKey: "kadai-widgets")
+    #endif
 
     var body: some View {
         Group {
@@ -23,6 +26,9 @@ struct RootView: View {
                         .tag(3)
                 }
                 .tint(Theme.accent)
+                #if DEBUG
+                .fullScreenCover(isPresented: $showsWidgets) { DemoWidgetsView() }
+                #endif
                 .task {
                     await model.refreshNotificationStatus()
                     await model.sync()

@@ -9,6 +9,7 @@ struct AssignmentDetailView: View {
     @State private var web: WebTarget?
     @State private var opening = false
     @State private var takingQuiz = false
+    @State private var countingDown = false
 
     enum LoadState { case idle, loading, failed }
 
@@ -56,6 +57,7 @@ struct AssignmentDetailView: View {
         }
         // 開いた後に Canvas との連携が分かった時（通知から起動した直後など）も、読み直す
         .task(id: "\(assignmentId)|\(canSubmitDirectly)") { await loadSubmission() }
+        .onAppear { countingDown = DeadlineActivity.isShowing(assignmentId) }
         .sensoryFeedback(.success, trigger: model.feedbackTick)
     }
 
@@ -154,6 +156,21 @@ struct AssignmentDetailView: View {
                     Task { await model.perform(a.status == .muted ? .unmute : .mute, assignmentId: a.id) }
                 } label: {
                     Text(a.status == .muted ? "ミュートを外す" : "ミュートする").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.kadaiSecondary)
+            }
+
+            if a.status == .pending, let due = a.dueAt, due > Date() {
+                Button {
+                    if countingDown {
+                        countingDown = false
+                        Task { await DeadlineActivity.end(a.id) }
+                    } else {
+                        countingDown = DeadlineActivity.start(a)
+                    }
+                } label: {
+                    Label(countingDown ? "ロック画面のカウントダウンを消す" : "ロック画面にカウントダウンを出す", systemImage: "timer")
+                        .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.kadaiSecondary)
             }

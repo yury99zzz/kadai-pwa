@@ -24,6 +24,8 @@ targets:
     platform: iOS
     sources:
       - path: KadaiApp
+      # ウィジェットの見た目と「提出済み」の操作は、アプリと同じものを使う
+      - path: KadaiWidgets/Shared
     info:
       path: Config/Generated/KadaiApp-Info.plist
       properties:

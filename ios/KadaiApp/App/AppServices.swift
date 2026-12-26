@@ -52,6 +52,7 @@ final class AppServices: @unchecked Sendable {
         let db = self.db
         let hooks = SyncHooks { list in
             await NotificationScheduler.reschedule(assignments: list, db: db)
+            WidgetStore.remove(ids: Set(list.filter { $0.status != .pending }.map(\.id)))
             WidgetCenter.shared.reloadAllTimelines()
         }
         let e = SyncEngine(api: api, db: db, hooks: hooks)

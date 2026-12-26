@@ -8,6 +8,7 @@ struct KadaiApp: App {
 
     init() {
         NotificationHandler.shared.registerCategories()
+        MarkAssignmentDoneIntent.inApp = { id in await AppModel.shared.perform(.done, assignmentId: id) }
         #if DEBUG
         if let link = DemoMode.startLink { AppModel.shared.route(link) }
         #endif

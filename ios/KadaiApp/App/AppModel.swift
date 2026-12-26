@@ -3,6 +3,7 @@ import UserNotifications
 import KadaiCore
 import SwiftUI
 import UIKit
+import WidgetKit
 
 /// 画面が見る状態。データの正本は端末内 DB（LocalDatabase）で、ここはその写し。
 enum MaterialsDestination: Hashable, Sendable {
@@ -83,6 +84,14 @@ final class AppModel: ObservableObject {
         services.session.clearToken()
         services.resetEngine()
         loggedIn = false
+        clearSystemSurfaces()
+    }
+
+    /// ウィジェットとロック画面に、ログアウトした後の課題が残らないようにする
+    private func clearSystemSurfaces() {
+        WidgetStore.clear()
+        WidgetCenter.shared.reloadAllTimelines()
+        Task { await DeadlineActivity.endAll() }
     }
 
     func logout() {
@@ -93,6 +102,17 @@ final class AppModel: ObservableObject {
         UNUserNotificationCenterHelper.removeAll()
         loggedIn = false
         reload()
+        clearSystemSurfaces()
+    }
+
+    /// ウィジェットの要約を取り直して保存する（確認用のダミーでは、本物の置き場に書かない）
+    private func refreshWidgets() async {
+        #if DEBUG
+        if DemoMode.isOn { return }
+        #endif
+        guard loggedIn, let summary = try? await services.api()?.fetchWidgetSummary() else { return }
+        WidgetStore.save(summary)
+        WidgetCenter.shared.reloadAllTimelines()
     }
 
     func sync(refreshCanvas: Bool = false) async {
@@ -109,6 +129,7 @@ final class AppModel: ObservableObject {
             case .synced:
                 banner = nil
                 await reportLocalState()
+                await refreshWidgets()
             case .pendingRemains(let n): banner = "オフラインのため、\(n)件の操作はまだ送れていません"
             }
         } catch let e as KadaiAPIError {
@@ -123,6 +144,7 @@ final class AppModel: ObservableObject {
             banner = "同期に失敗しました（保存）: " + String(String(describing: error).prefix(500))
         }
         reload()
+        await DeadlineActivity.update(assignments: assignments, startUrgent: DeadlineActivity.auto)
     }
 
     /// 端末のローカル通知がどの時点の状態を覆っているかをサーバーへ伝える（hybrid の二重通知防止）。
@@ -176,6 +198,9 @@ final class AppModel: ObservableObject {
         }
         feedbackTick += 1
         reload()
+        await DeadlineActivity.update(assignments: assignments, startUrgent: false)
+        // 「元に戻す」で戻った課題も、ウィジェットに出し直す
+        await refreshWidgets()
     }
 
     func refreshNotificationStatus() async {

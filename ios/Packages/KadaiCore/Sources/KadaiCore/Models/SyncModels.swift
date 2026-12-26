@@ -171,4 +171,11 @@ public struct PendingMutation: Sendable, Equatable {
     public var assignmentId: String
     public var action: MutationAction
     public var createdAt: Date
+
+    public init(id: Int64, assignmentId: String, action: MutationAction, createdAt: Date) {
+        self.id = id
+        self.assignmentId = assignmentId
+        self.action = action
+        self.createdAt = createdAt
+    }
 }
