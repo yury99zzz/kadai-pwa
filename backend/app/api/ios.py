@@ -62,7 +62,7 @@ from .calendar import MAX_DAYS, CalendarDayOut, calendar as build_calendar_days
 from .deps import get_current_user, get_current_user_and_session, needs_canvas_link
 from .me import build_me, list_courses
 from .portal import ClassNoticeOut, MessageOut, list_messages, my_class_notices
-from .timetable import annotate_with_portal, my_courses, quarter_cells, SHOWN_WEEKDAYS, PERIOD_TIMES, WeekPeriodOut
+from .timetable import annotate_with_portal, apply_room_choices, my_courses, quarter_cells, SHOWN_WEEKDAYS, PERIOD_TIMES, WeekPeriodOut
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/ios", tags=["ios"])
@@ -529,6 +529,7 @@ def build_ios_sync(
     q = cur.quarter if cur else 1
     built_tt = quarter_cells(db, my_courses(db, user), q, cur.year if cur else None)
     annotate_with_portal(db, built_tt, q, now_utc)
+    apply_room_choices(db, user.id, built_tt)
     tt_out = WeekTimetableOut(
         year=built_tt.year,
         quarter=q,

@@ -8,9 +8,17 @@ struct StorageSettingsView: View {
     @State private var cachedCount = 0
     @State private var cachedBytes: Int64 = 0
     @State private var cacheNotice: String?
+    @AppStorage(TextbookPrefetcher.key) private var autoSave = true
 
     var body: some View {
         List {
+            Section {
+                Toggle("Wi-Fiで教科書を自動保存", isOn: $autoSave)
+            } footer: {
+                Text("Wi-Fiにつながっている時に、教科書を裏で保存します（数百MBになることがあります）。")
+            }
+            .kadaiRow()
+
             Section {
                 LabeledContent("保存済みファイル", value: cachedCount == 0 ? "なし" : "\(cachedCount)件（\(TextbookAnswerHelper.formatByteSize(cachedBytes))）")
                 Button("一時キャッシュを消去") {
@@ -39,6 +47,9 @@ struct StorageSettingsView: View {
         .navigationTitle("端末に保存したファイル")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { refresh() }
+        .onChange(of: autoSave) { _, on in
+            if on { TextbookPrefetcher.shared.start(services: model.services) } else { TextbookPrefetcher.shared.stop() }
+        }
         .confirmationDialog("保存済みファイルをすべて消去しますか？", isPresented: $confirmClearPinned, titleVisibility: .visible) {
             Button("すべて消去", role: .destructive) {
                 try? model.services.materialCache.clearAll(keepPinned: false)

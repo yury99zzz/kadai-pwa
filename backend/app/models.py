@@ -328,6 +328,17 @@ class UserCourse(Base):
     created_at: Mapped[datetime] = mapped_column(UtcDateTime, nullable=False, default=utcnow)
 
 
+class RoomChoice(Base):
+    """教室が分かれる授業で、本人が選んだ教室（room_choices.py）。"""
+
+    __tablename__ = "room_choices"
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    course_id: Mapped[int] = mapped_column(ForeignKey("courses.id", ondelete="CASCADE"), primary_key=True)
+    options: Mapped[str] = mapped_column(String(255), primary_key=True)
+    room: Mapped[str] = mapped_column(String(128), nullable=False)
+
+
 class Assignment(Base):
     """課題。id は種類と Canvas のIDを組み合わせた文字列（例 "assignment:162549"）。
 
@@ -934,6 +945,7 @@ class IosDevice(Base):
 
 ALL_TABLES = (
     "admin_view_logs",
+    "room_choices",
     "users",
     "sessions",
     "invites",

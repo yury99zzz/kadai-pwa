@@ -38,6 +38,7 @@ struct RootView: View {
                 .task {
                     await model.refreshNotificationStatus()
                     await model.sync()
+                    TextbookPrefetcher.shared.start(services: model.services)
                 }
                 .onChange(of: model.deepLink) { _, link in
                     guard let link else { return }

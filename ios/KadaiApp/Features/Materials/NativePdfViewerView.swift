@@ -29,6 +29,8 @@ final class PDFViewerController: ObservableObject {
 
     weak var pdfView: PDFView?
     var onDocumentLoaded: (() -> Void)?
+    /// 保存が終わって表示を切り替えた時に、読んでいたページへ戻す
+    var pendingPage: Int?
 
     func goToPage(oneBased: Int) {
         guard let pdfView, let doc = pdfView.document, doc.pageCount > 0 else { return }
@@ -213,6 +215,10 @@ private struct PDFKitDocumentView: UIViewRepresentable {
             }
             controller?.syncPageState()
             controller?.onDocumentLoaded?()
+            if let page = controller?.pendingPage {
+                controller?.pendingPage = nil
+                Task { @MainActor [weak controller] in controller?.goToPage(oneBased: page) }
+            }
         }
 
         func documentDidBeginDocumentFind(_ notification: Notification) {
@@ -253,6 +259,7 @@ struct NativePdfViewerView: View {
     @StateObject private var controller = PDFViewerController()
 
     @State private var isPinned = false
+    @State private var streamPage = 1
     @State private var answers: [String: [String: [String]]] = [:]
     @State private var showCompanion = true
     @State private var drawerHeight: CompanionDrawerHeight = .collapsed
@@ -319,9 +326,21 @@ struct NativePdfViewerView: View {
         }
         .task(id: ref.id) {
             isPinned = model.services.materialCache.entry(for: ref)?.isPinned ?? false
-            downloader.start(ref: ref, api: model.services.api(), cache: model.services.materialCache)
+            if canStream {
+                // 従量制の回線では全部は取らず、読む所だけを取る
+                let cached = model.services.materialCache.cachedFileURL(for: ref) != nil
+                if cached { startDownload() }
+                else if await TextbookPrefetcher.onUnmeteredNetwork() { startDownload() }
+            } else {
+                startDownload()
+            }
             if ref.kind == .textbook {
                 await loadTextbookAnswers()
+            }
+        }
+        .onChange(of: downloader.state) { _, state in
+            if case .ready = state, canStream, streamPage > 1 {
+                controller.pendingPage = streamPage
             }
         }
         .onDisappear {
@@ -333,7 +352,10 @@ struct NativePdfViewerView: View {
     private var contentBody: some View {
         switch downloader.state {
         case .idle, .downloading:
-            downloadProgressView
+            if canStream { streamingView } else { downloadProgressView }
+        case .failed where canStream:
+            // 全部の保存に失敗しても、読むページは取れることがある
+            streamingView
         case .failed(let message):
             ContentUnavailableView {
                 Label("開けませんでした", systemImage: "exclamationmark.triangle")
@@ -371,6 +393,49 @@ struct NativePdfViewerView: View {
                 nonPDFReadyView(fileURL: fileURL)
             }
         }
+    }
+
+    /// 教科書は大きいので、保存を待たずに開く
+    private var canStream: Bool { ref.kind == .textbook && ref.isPDF && (ref.size ?? 0) > 0 }
+
+    @ViewBuilder
+    private var streamingView: some View {
+        if let api = model.services.api(), let size = ref.size {
+            VStack(spacing: 0) {
+                saveStatusBar
+                StreamingPDFView(request: api.materialDownloadRequest(for: ref), size: size, page: $streamPage)
+            }
+        }
+    }
+
+    private func startDownload() {
+        // 裏の自動保存が同じ本を取っている最中なら、二重に取らない
+        if TextbookPrefetcher.shared.activeId == ref.id { TextbookPrefetcher.shared.stop() }
+        controller.pendingPage = nil
+        downloader.start(ref: ref, api: model.services.api(), cache: model.services.materialCache)
+    }
+
+    private var saveStatusBar: some View {
+        HStack(spacing: 12) {
+            if case .downloading(let fraction, _, _) = downloader.state {
+                ProgressView(value: fraction ?? 0).frame(width: 80)
+                Text("端末に保存中\(fraction.map { " \(Int($0 * 100))%" } ?? "…")。終わると検索と目次も使えます。")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else if case .failed(let message) = downloader.state {
+                Text(message).frame(maxWidth: .infinity, alignment: .leading)
+                Button("やり直す") { startDownload() }
+                    .buttonStyle(.kadaiSecondary)
+            } else {
+                Text("通信量を抑えるため、読むページだけを取っています。")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Button("保存する") { startDownload() }
+                    .buttonStyle(.kadaiSecondary)
+            }
+        }
+        .font(.caption)
+        .foregroundStyle(Theme.muted)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 6)
     }
 
     private var downloadProgressView: some View {

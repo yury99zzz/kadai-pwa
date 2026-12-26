@@ -95,6 +95,8 @@ class CourseSlotOut(BaseModel):
     rooms: str
     # 教室が 1 つに決まるか。False は複数の候補（班などで分かれる）か未定
     certain: bool
+    # 本人が選べる候補（分かれる授業だけ）
+    options: list[str] = []
 
 
 class CourseOut(BaseModel):
@@ -120,6 +122,8 @@ class WeekCellOut(BaseModel):
     name: str
     rooms: str
     certain: bool
+    # 本人が選べる候補（分かれる授業だけ）
+    options: list[str] = []
     teachers: str = ""
     year: int | None = None
     code: str | None = None

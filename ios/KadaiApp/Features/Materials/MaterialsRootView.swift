@@ -11,6 +11,7 @@ struct MaterialsRootView: View {
     @State private var courseErrors: [Int: String] = [:]
     @State private var loadingCourses: Set<Int> = []
     @State private var latest: [Int: LatestMaterial] = [:]
+    @State private var roomError: String?
     @AppStorage("materials.biologyExpanded") private var biologyExpanded = false
     @AppStorage("materials.savedExpanded") private var savedExpanded = true
     @AppStorage("materials.pastExpanded") private var pastExpanded = false
@@ -28,15 +29,21 @@ struct MaterialsRootView: View {
 
     var body: some View {
         NavigationStack(path: $path) {
-            // 今の授業の資料を先に出し、たまに使うシラバスは下に置く
+            // 教科書を一番上に、次に今の授業の資料。たまに使うシラバスは下に置く
             List {
-                currentSection
                 textbookSection
+                currentSection
                 savedSection
                 pastSection
                 linkSection
             }
             .kadaiList()
+            .listSectionSpacing(.compact)
+            .alert("教室を保存できませんでした", isPresented: Binding(get: { roomError != nil }, set: { if !$0 { roomError = nil } })) {
+                Button("OK") { roomError = nil }
+            } message: {
+                Text(roomError ?? "")
+            }
             .navigationTitle("授業")
             .toolbarTitleDisplayMode(.inlineLarge)
             .navigationDestination(for: MaterialsDestination.self) { dest in
@@ -56,6 +63,9 @@ struct MaterialsRootView: View {
             }
             .onAppear {
                 reloadCachedEntries()
+                #if DEBUG
+                demoOpenTextbook()
+                #endif
                 consumePendingDestination(model.openMaterialsDestination)
             }
             .onChange(of: path) { _, _ in
@@ -67,9 +77,21 @@ struct MaterialsRootView: View {
             .task {
                 await loadTextbooks()
                 await loadLatest()
+                #if DEBUG
+                demoOpenTextbook()
+                #endif
             }
         }
     }
+
+    #if DEBUG
+    /// 画面の確認用：`-kadai-textbook 1` で、最初の教科書を開く
+    private func demoOpenTextbook() {
+        guard DemoMode.isOn, UserDefaults.standard.bool(forKey: "kadai-textbook"), path.isEmpty,
+              let book = textbooks.first else { return }
+        path = [.viewer(book.toDocumentRef())]
+    }
+    #endif
 
     // MARK: - 一覧の区切り
 
@@ -85,15 +107,22 @@ struct MaterialsRootView: View {
                 .listRowBackground(Color.clear)
             }
         } else {
-            Section {
-                if currentCourses.isEmpty {
+            if currentCourses.isEmpty {
+                Section {
                     Text("今のQの授業はありません。").foregroundStyle(.secondary)
+                } header: {
+                    sectionTitle("今のQの授業")
                 }
-                ForEach(currentCourses, id: \.id) { courseRows($0) }
-            } header: {
-                sectionTitle("今のQの授業")
+                .kadaiRow()
             }
-            .kadaiRow()
+            ForEach(currentCourses, id: \.id) { course in
+                Section {
+                    courseRows(course)
+                } header: {
+                    if course.id == currentCourses.first?.id { sectionTitle("今のQの授業") }
+                }
+                .kadaiRow()
+            }
         }
     }
 
@@ -183,6 +212,66 @@ struct MaterialsRootView: View {
             onOpenDocument: { path.append(.viewer($0)) },
             onRetry: { Task { await loadCourseMaterials(courseId: course.id) } }
         )
+        ForEach(splitSlots(course), id: \.options) { choice in
+            roomPicker(course: course, choice: choice)
+        }
+    }
+
+    private struct RoomSplit {
+        let options: [String]
+        let chosen: String?
+        let slots: [String]
+    }
+
+    /// 教室が分かれるコマを、候補の組ごとにまとめる
+    private func splitSlots(_ course: CourseInfo) -> [RoomSplit] {
+        var out: [RoomSplit] = []
+        for s in course.timetable {
+            guard let options = s.options, options.count > 1 else { continue }
+            if let i = out.firstIndex(where: { $0.options == options }) {
+                out[i] = RoomSplit(options: options, chosen: out[i].chosen, slots: out[i].slots + [s.slot])
+            } else {
+                out.append(RoomSplit(options: options, chosen: s.certain ? s.rooms : nil, slots: [s.slot]))
+            }
+        }
+        return out
+    }
+
+    private func roomPicker(course: CourseInfo, choice: RoomSplit) -> some View {
+        Menu {
+            ForEach(choice.options, id: \.self) { room in
+                Button {
+                    chooseRoom(course: course, options: choice.options, room: room)
+                } label: {
+                    if choice.chosen == room { Label(room, systemImage: "checkmark") } else { Text(room) }
+                }
+            }
+            if choice.chosen != nil {
+                Button("未選択に戻す") { chooseRoom(course: course, options: choice.options, room: nil) }
+            }
+        } label: {
+            HStack {
+                Text(choice.chosen == nil ? "自分の教室を選ぶ（\(choice.slots.joined(separator: "・"))）" : "教室を選び直す（\(choice.slots.joined(separator: "・"))）")
+                Spacer()
+                Image(systemName: "chevron.up.chevron.down")
+            }
+            .font(.subheadline)
+            .foregroundStyle(choice.chosen == nil ? Theme.warningAmber : Theme.muted)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+    }
+
+    private func chooseRoom(course: CourseInfo, options: [String], room: String?) {
+        guard let api = model.services.api() else { return }
+        Task {
+            do {
+                try await api.chooseRoom(courseId: course.id, options: options, room: room)
+                await model.sync()
+            } catch {
+                roomError = model.message(for: error)
+            }
+        }
     }
 
     private func savedRow(_ entry: CachedMaterialEntry) -> some View {
@@ -285,6 +374,7 @@ struct MaterialsRootView: View {
         } catch {
             // 圏外時は一覧が空でも保存済みセクションから開ける
         }
+        TextbookPrefetcher.shared.start(services: model.services)
     }
 
     private func loadLatest() async {
@@ -402,9 +492,10 @@ private struct CourseMaterialsSectionView: View {
                 onOpenDocument(latest.toDocumentRef())
             } label: {
                 HStack(spacing: 8) {
-                    Image(systemName: "doc.text").foregroundStyle(Theme.accent)
+                    // 科目名と見分けられるよう、札を付けて一段下げる
+                    TagLabel("最新の資料")
                     Text(latest.name)
-                        .foregroundStyle(Theme.accent)
+                        .foregroundStyle(.primary)
                         .lineLimit(2)
                         .multilineTextAlignment(.leading)
                     Spacer(minLength: 0)
@@ -416,7 +507,6 @@ private struct CourseMaterialsSectionView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .listRowSeparator(.hidden, edges: .top)
             .accessibilityLabel("最新の資料 \(latest.name)")
         }
     }

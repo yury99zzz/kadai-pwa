@@ -66,4 +66,13 @@ extension URLSessionKadaiAPI {
         let data = try await sendJSON(path: "api/assignments/\(encoded)/canvas-open", method: "POST", body: Optional<String>.none)
         return URL(string: try decode(CanvasOpenResponse.self, from: data).url)
     }
+
+    /// 分かれる授業の、自分の教室を選ぶ（nil は未選択に戻す）
+    public func chooseRoom(courseId: Int, options: [String], room: String?) async throws {
+        struct Body: Encodable { let options: String; let room: String? }
+        _ = try await sendJSON(
+            path: "api/courses/\(courseId)/room", method: "PUT",
+            body: Body(options: options.joined(separator: " または "), room: room)
+        )
+    }
 }

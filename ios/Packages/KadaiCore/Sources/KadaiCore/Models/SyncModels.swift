@@ -26,6 +26,8 @@ public struct CourseTimetableSlot: Codable, Sendable, Equatable {
     public var slot: String
     public var rooms: String
     public var certain: Bool
+    /// 自分で選べる教室の候補（分かれる授業だけ。古いサーバーは返さない）
+    public var options: [String]?
 }
 
 public struct CourseInfo: Codable, Sendable, Equatable {

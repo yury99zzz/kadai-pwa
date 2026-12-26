@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -12,7 +13,8 @@ from .. import scheduled
 from ..config import get_settings
 from ..db import get_db
 from ..jobs.member_sync import remove_link
-from ..models import Course, IosDevice, PushSubscription, TimetableRow, User, UserCourse, UserSession
+from ..models import Course, IosDevice, PushSubscription, RoomChoice, TimetableRow, User, UserCourse, UserSession
+from ..room_choices import SEPARATOR, apply_choice, load_choices
 from ..schemas import CourseOut, CourseSlotOut, MeOut, MePatch, SessionOut
 from ..security import SESSION_COOKIE, clear_session_cookie, cookie_secure, set_session_cookie
 from ..terms import course_term, current_quarter_from_db, is_in_quarter, is_past, term_label
@@ -226,6 +228,10 @@ def list_courses(
     courses = list(courses)
     rows_by_course = rows_for_courses(db, courses)
     timetable = timetable_for_courses(rows_by_course)
+    choices = load_choices(db, user.id)
+    for course_id, slots in timetable.items():
+        for s in slots:
+            s.rooms, s.certain, s.options = apply_choice(choices, course_id, s.rooms, s.certain)
     cur = current_quarter_from_db(db)
     out = []
     for c in courses:
@@ -246,3 +252,31 @@ def list_courses(
     # 今のQを上に、終わったQ・前年度以前を下に。同じ段の中は名前順のまま
     out.sort(key=lambda c: (not c.is_current, c.is_past))
     return out
+
+
+class RoomChoiceIn(BaseModel):
+    # 画面に出ていた候補の文字列（「A または B」）
+    options: str = Field(max_length=255)
+    # None は選び直し（未選択に戻す）
+    room: str | None = Field(default=None, max_length=128)
+
+
+@router.put("/courses/{course_id}/room", status_code=status.HTTP_204_NO_CONTENT)
+def put_room_choice(
+    course_id: int, body: RoomChoiceIn, db: Session = Depends(get_db), user: User = Depends(get_current_user)
+) -> None:
+    """分かれる授業の、自分の教室を選ぶ。本人の表示にだけ使う。"""
+    if db.get(UserCourse, (user.id, course_id)) is None:
+        raise HTTPException(status_code=404, detail="コースが見つかりません")
+    options = body.options.split(SEPARATOR)
+    if len(options) < 2 or (body.room is not None and body.room not in options):
+        raise HTTPException(status_code=400, detail="その教室は選べません")
+    row = db.get(RoomChoice, (user.id, course_id, body.options))
+    if body.room is None:
+        if row is not None:
+            db.delete(row)
+    elif row is None:
+        db.add(RoomChoice(user_id=user.id, course_id=course_id, options=body.options, room=body.room))
+    else:
+        row.room = body.room
+    db.commit()

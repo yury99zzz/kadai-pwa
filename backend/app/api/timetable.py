@@ -15,6 +15,7 @@ from ..schemas import WeekCellOut, WeekPeriodOut, WeekTimetableOut, WeekUnschedu
 from ..terms import course_term, current_quarter_from_db, half_of_quarter, load_periods
 from ..timetable import PERIOD_TIMES, WEEKDAYS, RoomSpec, display_rooms, is_room_certain
 from ..timetable_lookup import rows_for_courses
+from ..room_choices import apply_choice, load_choices
 from ..portal_overlay import is_certain, load_notices, today_jst, upcoming_for_cell
 from .deps import get_current_user
 
@@ -143,6 +144,14 @@ def annotate_with_portal(db: Session, built: Cells, q: int, now: datetime) -> No
                 c.notes = notes
 
 
+def apply_room_choices(db: Session, user_id: int, built: Cells) -> None:
+    """分かれる授業は、本人が選んだ教室にする（ポータルの変更を重ねた後で呼ぶ）。"""
+    choices = load_choices(db, user_id)
+    for day in built.cells:
+        for cell in day:
+            for c, _per_q in cell:
+                c.rooms, c.certain, c.options = apply_choice(choices, c.course_id, c.rooms, c.certain)
+
 
 @router.get("/timetable/week", response_model=WeekTimetableOut)
 def week_timetable(
@@ -154,6 +163,7 @@ def week_timetable(
     q = quarter or (cur.quarter if cur else 1)
     built = quarter_cells(db, my_courses(db, user), q, cur.year if cur else None)
     annotate_with_portal(db, built, q, datetime.now(timezone.utc))
+    apply_room_choices(db, user.id, built)
 
     return WeekTimetableOut(
         year=built.year,

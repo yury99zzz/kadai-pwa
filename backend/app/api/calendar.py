@@ -38,6 +38,7 @@ from ..exam_schedule import course_slots, exam_slots
 from ..syllabus_exams import ExamLesson, ExamPlan, exam_plan
 from ..terms import JST, Period, course_term, load_periods
 from ..timetable import PERIOD_TIMES, WEEKDAYS, course_code_from_canvas
+from ..room_choices import apply_choice, load_choices
 from ..timetable_lookup import rows_for_courses
 from .deps import get_current_user, require_admin
 from .events import EventOut, events_out, my_course_ids, visible_events
@@ -302,6 +303,7 @@ def calendar(
     counter = LessonCounter(periods, entries)
     deadlines = _deadlines(db, user, start, end)
     courses = my_courses(db, user)
+    choices = load_choices(db, user.id)
     cells_by_q: dict[tuple[int, int], Cells] = {}
     course_by_code: dict[str, Course] = {}
     for c in courses:
@@ -341,7 +343,9 @@ def calendar(
                         lesson = circled(h_lesson) if h_lesson else None
                     s, e = PERIOD_TIMES[pi + 1]
                     ov = override_for(notices.get(c.code or "", []), info.day, WEEKDAY_CHARS[w], pi + 1, c.year)
-                    rooms = ov.rooms or c.rooms
+                    rooms, certain, _ = apply_choice(
+                        choices, c.course_id, ov.rooms or c.rooms, is_certain(ov.rooms) if ov.rooms else c.certain
+                    )
                     cancelled = ov.cancelled
                     note = ov.note
                     marks = member_cancels.get((c.course_id, info.day))
@@ -359,7 +363,7 @@ def calendar(
                             start=s,
                             end=e,
                             rooms=rooms,
-                            certain=is_certain(rooms) if ov.rooms else c.certain,
+                            certain=certain,
                             year=c.year,
                             code=c.code,
                             lesson=lesson,

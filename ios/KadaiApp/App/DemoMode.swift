@@ -1,6 +1,7 @@
 #if DEBUG
 import Foundation
 import KadaiCore
+import UIKit
 
 /// 画面の確認用のダミーデータ。DEBUG ビルドで、起動の引数に `-kadai-demo 1` を付けた時だけ動く。
 /// サーバーの代わりをこのファイルの中だけで行い、本番のサーバーにもログイン情報にも触れない。
@@ -42,6 +43,7 @@ final class DemoServer: URLProtocol {
 
     override func startLoading() {
         let path = request.url?.path ?? ""
+        if path.hasSuffix("textbooks/file") { return sendTextbook() }
         let method = request.httpMethod ?? "GET"
         Self.lock.lock()
         let items = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems ?? []
@@ -56,6 +58,33 @@ final class DemoServer: URLProtocol {
         )!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: data ?? Data("{}".utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    static let textbookPDF: Data = {
+        let bounds = CGRect(x: 0, y: 0, width: 420, height: 595)
+        return UIGraphicsPDFRenderer(bounds: bounds).pdfData { context in
+            for n in 1...40 {
+                context.beginPage()
+                UIColor.white.setFill()
+                context.fill(bounds)
+                ("見本の教科書  \(n) ページ" as NSString).draw(at: CGPoint(x: 40, y: 60), withAttributes: [.font: UIFont.systemFont(ofSize: 24), .foregroundColor: UIColor.black])
+            }
+        }
+    }()
+
+    private func sendTextbook() {
+        let pdf = Self.textbookPDF
+        var body = pdf
+        var status = 200
+        if let range = request.value(forHTTPHeaderField: "Range")?.dropFirst("bytes=".count).split(separator: "-"),
+           range.count == 2, let first = Int(range[0]), let last = Int(range[1]), first < pdf.count {
+            body = pdf.subdata(in: first..<min(pdf.count, last + 1))
+            status = 206
+        }
+        let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "application/pdf"])!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: body)
         client?.urlProtocolDidFinishLoading(self)
     }
 
@@ -97,7 +126,7 @@ final class DemoServer: URLProtocol {
         case "/api/me/canvas/refresh": return ["refreshed": false]
         case "/api/ios/syllabus-bundle": return ["etag": "demo", "count": 0, "items": [Any]()] as [String: Any]
         case "/api/courses": return courses
-        case "/api/textbooks": return [["name": "英語の教科書（見本）.pdf", "size": 12_400_000] as [String: Any]]
+        case "/api/textbooks": return [["name": "英語の教科書（見本）.pdf", "size": textbookPDF.count] as [String: Any]]
         case "/api/materials/latest":
             return [["course_id": 101, "id": 1, "name": "第13回 講義資料.pdf", "backed_up_at": iso(days: -2, 10, 0)] as [String: Any]]
         default: break
@@ -159,7 +188,9 @@ final class DemoServer: URLProtocol {
         [
             "id": id, "name": name, "selected": true, "term_label": past ? "2026年度 3Q" : "2026年度 4Q",
             "is_current": !past, "is_past": past,
-            "timetable": slots.map { ["slot": $0.0, "rooms": $0.1, "certain": certain] as [String: Any] },
+            "timetable": slots.map {
+                ["slot": $0.0, "rooms": $0.1, "certain": certain, "options": certain ? [] : $0.1.components(separatedBy: " または ")] as [String: Any]
+            },
             "syllabus_year": NSNull(), "syllabus_code": NSNull(),
         ]
     }
