@@ -113,7 +113,7 @@ export default function AccountSettingsPage({ me, onChange }: { me: Me; onChange
       <div className="card">
         <CardTitle>登録の削除</CardTitle>
         <p className="muted">
-          自分のデータ（表示名、選んだコース、提出済み・ミュート、小テストの回答、通知の送り先、Canvas連携のトークン）をすべて消します。
+          自分のデータ（表示名、受講しているコース、提出済み・ミュート、小テストの回答、通知の送り先、Canvas連携のトークン）をすべて消します。
         </p>
         <button className="danger" disabled={busy} onClick={() => void removeMe()}>
           <Icon name="trash" />

@@ -82,7 +82,7 @@ struct AccountSettingsView: View {
             } header: {
                 SectionTitle("登録の削除")
             } footer: {
-                Text("自分のデータ（表示名、選んだコース、提出済み・ミュート、小テストの回答、通知の送り先、Canvas連携のトークン）をすべて消します。")
+                Text("自分のデータ（表示名、受講しているコース、提出済み・ミュート、小テストの回答、通知の送り先、Canvas連携のトークン）をすべて消します。")
             }
             .kadaiRow()
         }

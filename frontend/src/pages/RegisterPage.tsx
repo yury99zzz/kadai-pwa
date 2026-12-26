@@ -154,7 +154,7 @@ export default function RegisterPage({ onRegistered }: { onRegistered: (me: Me) 
 
       <div className="card privacy">
         <p className="muted">
-          登録で保存するのは、<strong>表示名</strong>、<strong>選んだコース</strong>、
+          登録で保存するのは、<strong>表示名</strong>、<strong>受講しているコース</strong>、
           <strong>提出済み・ミュートの記録</strong>、<strong>カレンダーの予定</strong>、
           <strong>通知の送り先</strong>です。大学の ID やパスワードは預かりません。
         </p>
@@ -164,7 +164,7 @@ export default function RegisterPage({ onRegistered }: { onRegistered: (me: Me) 
             <li>表示名は、カレンダーの予定に人を加える時に、ほかのメンバーにも見えます。</li>
             <li>課題の提出状況は、ほかのメンバーには見えません。運用者は、管理のために確認できます。</li>
             <li>
-              Canvas と連携すると（任意）、小テストの回答と得点も保存します。「みんなの回答」が使える時は、
+              Canvas と連携して使います。連携すると、小テストの回答と得点も保存します。「みんなの回答」が使える時は、
               同じコースの連携した人に表示名つきで見えます。連携のあとに自分の分を出さない設定にもできます。
             </li>
           </ul>
