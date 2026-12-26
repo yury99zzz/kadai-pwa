@@ -160,7 +160,7 @@ struct AssignmentDetailView: View {
                 .buttonStyle(.kadaiSecondary)
             }
 
-            if a.status == .pending, let due = a.dueAt, due > Date() {
+            if DeadlineActivity.isSupported, a.status == .pending, let due = a.dueAt, due > Date() {
                 Button {
                     if countingDown {
                         countingDown = false

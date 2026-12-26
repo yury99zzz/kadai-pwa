@@ -11,6 +11,11 @@ enum DeadlineActivity {
     private static let startedKey = "live_activity_started"
     private static let window: TimeInterval = 3 * 3600
 
+    /// ロック画面の表示はウィジェットの拡張が描く。署名の種類によっては拡張が外れるので、無い時は出さない
+    static let isSupported: Bool = Bundle.main.builtInPlugInsURL.map {
+        FileManager.default.fileExists(atPath: $0.appendingPathComponent("KadaiWidgets.appex").path)
+    } ?? false
+
     static var auto: Bool { UserDefaults.standard.object(forKey: autoKey) as? Bool ?? true }
 
     private static var running: [Activity<DeadlineActivityAttributes>] {
@@ -21,7 +26,8 @@ enum DeadlineActivity {
 
     @discardableResult
     static func start(_ a: LocalAssignment) -> Bool {
-        guard let due = a.dueAt, due > Date(), ActivityAuthorizationInfo().areActivitiesEnabled, !isShowing(a.id) else { return false }
+        guard isSupported, let due = a.dueAt, due > Date(),
+              ActivityAuthorizationInfo().areActivitiesEnabled, !isShowing(a.id) else { return false }
         let attributes = DeadlineActivityAttributes(assignmentId: a.id, title: a.title, courseName: a.courseName, dueAt: due)
         let state = DeadlineActivityAttributes.ContentState(statusText: "\(JSTFormat.full(due)) 締切")
         do {

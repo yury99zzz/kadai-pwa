@@ -52,14 +52,16 @@ struct NotifySettingsView: View {
             }
             .kadaiRow()
 
-            Section {
-                Toggle("締切の3時間前から出す", isOn: $countdownAuto)
-            } header: {
-                SectionTitle("ロック画面のカウントダウン")
-            } footer: {
-                Text("アプリを開いた時に出します。「ショートカット」の時刻のオートメーションに「締切が近い課題を出す」を入れると、開かなくても出せます。")
+            if DeadlineActivity.isSupported {
+                Section {
+                    Toggle("締切の3時間前から出す", isOn: $countdownAuto)
+                } header: {
+                    SectionTitle("ロック画面のカウントダウン")
+                } footer: {
+                    Text("アプリを開いた時に出します。「ショートカット」の時刻のオートメーションに「締切が近い課題を出す」を入れると、開かなくても出せます。")
+                }
+                .kadaiRow()
             }
-            .kadaiRow()
 
             Section {
                 hourPicker("開始", \.quietStart) { MePatch(quietStart: $0) }
