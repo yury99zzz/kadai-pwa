@@ -83,7 +83,8 @@ struct RootView: View {
             model.openMenuDestination = .patchNotes(id)
         case .admin:
             tab = 3
-            if model.me?.isAdmin == true { model.openMenuDestination = .admin }
+            // 起動直後は自分の情報がまだ無いので、運用者でないと分かっている時だけ止める（サーバー側でも確かめる）
+            if model.me?.isAdmin != false { model.openMenuDestination = .admin }
         case .menu:
             tab = 3
         }

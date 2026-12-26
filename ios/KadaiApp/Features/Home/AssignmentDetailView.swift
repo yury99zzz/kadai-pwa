@@ -31,7 +31,7 @@ struct AssignmentDetailView: View {
                             }
                         }
                     }
-                    if let kind = a.quizKind, kind == "new" || kind == "classic", a.status != .done {
+                    if let kind = a.quizKind, kind == "new" || kind == "classic" {
                         QuizCard(assignmentId: a.id, quizKind: kind) { takingQuiz = true }
                     }
                     actions(a)
