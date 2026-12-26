@@ -22,17 +22,20 @@ struct LoginView: View {
         NavigationStack {
             Form {
                 Section {
-                    Text("Canvas の課題を、締切の前に知らせます。")
-                        .font(.body.weight(.semibold))
-                    Text("1. 登録　2. Canvas と連携　3. 通知を許可")
-                        .font(.footnote)
-                        .foregroundStyle(Theme.muted)
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Canvas の課題を、締切の前に知らせます。")
+                        Text("1. 登録　2. Canvas と連携　3. 通知を許可")
+                            .font(.footnote)
+                            .foregroundStyle(Theme.muted)
+                    }
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4))
+                    SegmentTabs(items: Mode.allCases.map { ($0, $0.rawValue) }, selection: $mode)
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
+                        .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 0, trailing: 0))
                 }
-                Picker("方法", selection: $mode) {
-                    ForEach(Mode.allCases) { Text($0.rawValue).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
 
                 switch mode {
                 case .register:
@@ -44,6 +47,7 @@ struct LoginView: View {
                     } footer: {
                         Text("招待コードは運用者から受け取ってください。表示名はあとから変えられます。")
                     }
+                    .listRowBackground(Theme.card)
                 case .code:
                     Section {
                         TextField("ワンタイムコード", text: $oneTimeCode)
@@ -52,6 +56,7 @@ struct LoginView: View {
                     } footer: {
                         Text("すでに使っている端末（PWA など）の設定で発行したコードを入れます。")
                     }
+                    .listRowBackground(Theme.card)
                 }
 
                 if let message {
@@ -62,15 +67,19 @@ struct LoginView: View {
                     Button {
                         Task { await submit() }
                     } label: {
-                        HStack {
-                            Spacer()
-                            if busy { ProgressView() } else { Text(mode == .register ? "登録してはじめる" : "ログイン").bold() }
-                            Spacer()
+                        Group {
+                            if busy { ProgressView() } else { Text(mode == .register ? "登録してはじめる" : "ログイン") }
                         }
+                        .frame(maxWidth: .infinity)
                     }
+                    .buttonStyle(.kadaiPrimary)
                     .disabled(!canSubmit || busy)
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets())
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(Theme.bg)
             .navigationTitle("課題リマインダー")
         }
     }

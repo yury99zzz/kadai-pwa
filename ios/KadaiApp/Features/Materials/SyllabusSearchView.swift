@@ -150,8 +150,8 @@ struct SyllabusSearchView: View {
                     } label: {
                         Label("解除", systemImage: "xmark.circle.fill")
                             .font(.caption.weight(.medium))
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
+                            .padding(.horizontal, 12)
+                            .frame(minHeight: 44)
                             .background(Color(.tertiarySystemFill))
                             .foregroundStyle(.secondary)
                             .clipShape(Capsule())
@@ -169,8 +169,8 @@ struct SyllabusSearchView: View {
                 .font(.caption2)
         }
         .font(.caption.weight(active ? .semibold : .regular))
-        .padding(.horizontal, 11)
-        .padding(.vertical, 6)
+        .padding(.horizontal, 12)
+        .frame(minHeight: 44)
         .background(active ? Theme.accent.opacity(0.15) : Color(.secondarySystemGroupedBackground))
         .foregroundStyle(active ? Theme.accent : .primary)
         .clipShape(Capsule())

@@ -123,7 +123,7 @@ struct WhenColumn: View {
         switch urgency {
         case .soon: return Theme.dangerRed
         case .near: return Theme.warningAmber
-        case .overdue, .normal, .none: return .primary
+        case .overdue, .normal, .none: return isBold ? .primary : Theme.muted
         }
     }
 }

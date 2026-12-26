@@ -3,7 +3,6 @@ import KadaiCore
 
 struct AssignmentDetailView: View {
     let assignmentId: String
-    @Environment(\.dynamicTypeSize) private var typeSize
     @EnvironmentObject private var model: AppModel
     @State private var submission: MySubmission?
     @State private var submissionState: LoadState = .idle
@@ -50,6 +49,18 @@ struct AssignmentDetailView: View {
         .background(Theme.bg)
         .navigationTitle("課題の詳細")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if let a = assignment {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        moreActions(a)
+                    } label: {
+                        Image(systemName: "ellipsis")
+                    }
+                    .accessibilityLabel("その他の操作")
+                }
+            }
+        }
         .sheet(item: $web) { target in
             SafariView(url: target.url).ignoresSafeArea()
         }
@@ -64,9 +75,26 @@ struct AssignmentDetailView: View {
 
     // MARK: - 部品
 
-    /// 2つ並ぶボタン。大きい文字では語の途中で折れるので、縦に並べる
-    private var pairLayout: AnyLayout {
-        typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
+    /// たまに使う操作は右上のメニューに置き、説明を上に保つ
+    @ViewBuilder
+    private func moreActions(_ a: LocalAssignment) -> some View {
+        Button {
+            Task { await model.perform(a.status == .muted ? .unmute : .mute, assignmentId: a.id) }
+        } label: {
+            Label(a.status == .muted ? "ミュートを外す" : "ミュートする", systemImage: a.status == .muted ? "bell" : "bell.slash")
+        }
+        if DeadlineActivity.isSupported, a.status == .pending, let due = a.dueAt, due > Date() {
+            Button {
+                if countingDown {
+                    countingDown = false
+                    Task { await DeadlineActivity.end(a.id) }
+                } else {
+                    countingDown = DeadlineActivity.start(a)
+                }
+            } label: {
+                Label(countingDown ? "ロック画面のカウントダウンを消す" : "ロック画面にカウントダウンを出す", systemImage: "timer")
+            }
+        }
     }
 
     private var canSubmitDirectly: Bool { model.canvasLinked || model.me?.isAdmin == true }
@@ -150,36 +178,12 @@ struct AssignmentDetailView: View {
             .prominent(isPending && isQuiz && !hasForm)
             .disabled(opening || (a.htmlUrl == nil && !canSubmitDirectly))
 
-            pairLayout {
-                Button {
-                    Task { await model.perform(a.status == .done ? .undone : .done, assignmentId: a.id) }
-                } label: {
-                    Text(a.status == .done ? "未提出に戻す" : "提出済みにする").frame(maxWidth: .infinity)
-                }
-                .prominent(isPending && !isQuiz && !hasForm && !submitsHere)
-
-                Button {
-                    Task { await model.perform(a.status == .muted ? .unmute : .mute, assignmentId: a.id) }
-                } label: {
-                    Text(a.status == .muted ? "ミュートを外す" : "ミュートする").frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.kadaiSecondary)
+            Button {
+                Task { await model.perform(a.status == .done ? .undone : .done, assignmentId: a.id) }
+            } label: {
+                Text(a.status == .done ? "未提出に戻す" : "提出済みにする").frame(maxWidth: .infinity)
             }
-
-            if DeadlineActivity.isSupported, a.status == .pending, let due = a.dueAt, due > Date() {
-                Button {
-                    if countingDown {
-                        countingDown = false
-                        Task { await DeadlineActivity.end(a.id) }
-                    } else {
-                        countingDown = DeadlineActivity.start(a)
-                    }
-                } label: {
-                    Label(countingDown ? "ロック画面のカウントダウンを消す" : "ロック画面にカウントダウンを出す", systemImage: "timer")
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.kadaiSecondary)
-            }
+            .prominent(isPending && !isQuiz && !hasForm && !submitsHere)
         }
         .controlSize(.large)
     }

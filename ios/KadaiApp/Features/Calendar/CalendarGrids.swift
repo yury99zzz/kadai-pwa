@@ -11,6 +11,13 @@ struct ClassBox: View {
     var roomChanged = false
     var hint = false
     var notes: [String] = []
+    /// 一覧（大きい文字）では省かずに出す
+    var full = false
+
+    /// 7列の狭いマスでは「39号／館301」と割れるので、「39-301」と短くする
+    private var shownRooms: String {
+        full ? rooms : rooms.replacingOccurrences(of: #"(\d+)号館(?=\d)"#, with: "$1-", options: .regularExpression)
+    }
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: Theme.tagRadius, style: .continuous)
@@ -23,7 +30,7 @@ struct ClassBox: View {
             if makeup { TagLabel("補講", .blue) }
             if !cancelled {
                 if roomChanged { TagLabel("変更", .yellow) }
-                if !rooms.isEmpty { Text(rooms).font(.caption.weight(.semibold)) }
+                if !rooms.isEmpty { Text(shownRooms).font(.caption.weight(.semibold)).accessibilityLabel(rooms) }
             }
             if hint { TagLabel("試験?", .yellow) }
             ForEach(notes, id: \.self) { note in
@@ -85,7 +92,7 @@ struct WeekGridView: View {
                         link(year: c.year, code: c.code) {
                             ClassBox(
                                 name: c.name, rooms: c.rooms, certain: c.certain, cancelled: c.isCancelled,
-                                makeup: c.isMakeup, roomChanged: c.roomChanged, hint: c.hasHint
+                                makeup: c.isMakeup, roomChanged: c.roomChanged, hint: c.hasHint, full: true
                             )
                             .fixedSize(horizontal: false, vertical: true)
                         }
@@ -383,7 +390,7 @@ struct QuarterTimetableView: View {
                             link(year: row.c.year, code: row.c.code) {
                                 ClassBox(
                                     name: row.c.name, rooms: row.c.rooms, certain: row.c.certain,
-                                    roomChanged: row.c.roomChanged, notes: row.c.notes
+                                    roomChanged: row.c.roomChanged, notes: row.c.notes, full: true
                                 )
                                 .fixedSize(horizontal: false, vertical: true)
                             }
