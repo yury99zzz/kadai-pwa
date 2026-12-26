@@ -1,5 +1,5 @@
 import Foundation
-#if canImport(ActivityKit)
+#if canImport(ActivityKit) && os(iOS)
 import ActivityKit
 #endif
 
@@ -56,7 +56,7 @@ public struct WidgetPreviewSnapshot: Codable, Equatable, Sendable {
     }
 }
 
-#if canImport(ActivityKit)
+#if canImport(ActivityKit) && os(iOS)
 /// Main App と KadaiWidgets の両ターゲットから同一モジュール名 (`KadaiCore.DeadlineActivityAttributes`) で参照する Live Activity 属性。
 public struct DeadlineActivityAttributes: ActivityAttributes, Sendable {
     public struct ContentState: Codable, Hashable, Sendable {
