@@ -4,7 +4,8 @@ import PackageDescription
 let package = Package(
     name: "KadaiCore",
     platforms: [
-        .iOS(.v17),
+        // .v26 は swift-tools 6.2 が必要で、上げると言語モードの既定が Swift 6 に変わるので文字列で指定する
+        .iOS("26.0"),
         .macOS(.v14)
     ],
     products: [

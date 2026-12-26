@@ -990,7 +990,7 @@ MVPが安定してから、効果の大きい順に足す。
 
 **旧案（2026-12-16 の Expo + WebView 案）からの変更理由：**
 - 購入署名では署名ベンダーの `.p8`（APNs 秘密鍵）を取得できないため、旧案の「自前 Bundle ID へ直接 APNs 送信」「Live Activity の `push-to-start`」は動作しない。
-- WebView（DOM components）ラッパーでは PDF 閲覧・小テスト・画面遷移のネイティブ品質に達しないため、**100% Pure Swift 6 + SwiftUI（iOS 17.0+、WebView ラッパー禁止）** でゼロから作る。
+- WebView（DOM components）ラッパーでは PDF 閲覧・小テスト・画面遷移のネイティブ品質に達しないため、**100% Pure Swift 6 + SwiftUI（iOS 26.0+、WebView ラッパー禁止。2026-12-27 に 17.0 から引き上げ）** でゼロから作る。
 
 **コア設計の要点（詳細は `docs/ios_design.md` 第1〜7章）：**
 1. **Windows 完結のビルド・署名基盤：** `.xcodeproj` は持たず **XcodeGen（`ios/project.yml`）+ SwiftPM（`ios/Packages/KadaiCore`）** で管理する。UI 非依存の `KadaiCore` は `swift test` で単体テストし、IPA ビルドは **GitHub Actions（`macos-15`）** で未署名 IPA（GBox オンデバイス署名・GBox ソース更新用）と購入署名済み IPA（GitHub Secrets 設定時）を自動出力する。

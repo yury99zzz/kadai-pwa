@@ -13,7 +13,7 @@
    - 署名は利用者手持ちの **購入署名（GBox から抽出した `.p12` + `.mobileprovision`）** を主軸とし、未署名 `.ipa`（GBox / Feather でのオンデバイス署名や、将来の無料 Apple ID + SideStore 利用）にも同時対応する。
    - 購入署名では署名ベンダーの `.p8`（APNs Auth Key）を取得できないため、**アプリの Bundle ID 宛てに直接 APNs を送信するコードや、`push-to-start` トークン前提の Live Activity コードは絶対に書かない**。
 2. **100% Pure Swift 6 + SwiftUI（WebView ラッパー禁止）**
-   - ターゲットは **iOS 17.0 以上**（iOS 18+ の新 API を使う箇所は `#available(iOS 18.0, *)` で分岐）。
+   - ターゲットは **iOS 26.0 以上**（2026-12-27 利用者の判断で 17.0 から引き上げ。iOS 25 以前との互換は考えない。iOS 26.0 より後の API を使う箇所だけ `#available` で分岐）。Swift の言語モードは 5.0 のまま。
    - 画面を `WKWebView` で包んで済ませる実装は一切禁止する。外部ブラウザ表示が許されるのは「Canvas で開く」「Google フォームを開く」等の外部サイト遷移（`SFSafariViewController` または `UIApplication.shared.open`）のみ。
 3. **Canvas LMS・大学ポータルへのアクセス規律（現行 `CLAUDE.md` 厳守）**
    - **iOS アプリや Widget から Canvas API を定期ポーリングしてはならない**。課題・コース・時間割・ポータルの定期取得はこれまで通り Oracle Cloud 上の FastAPI スケジューラ（単一ワーカー・最大4並列・優先1枠）だけが行う。
