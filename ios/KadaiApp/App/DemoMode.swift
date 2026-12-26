@@ -80,6 +80,7 @@ final class DemoServer: URLProtocol {
         if let body = calendarRespond(method: method, path: path, query: query, sent: sent) { return body }
         if let body = noticeRespond(method: method, path: path, sent: sent) { return body }
         if let body = settingsRespond(method: method, path: path, sent: sent) { return body }
+        if let body = quizRespond(method: method, path: path) { return body }
         switch path {
         case "/api/ios/sync": return sync()
         case "/api/me":
@@ -165,7 +166,7 @@ final class DemoServer: URLProtocol {
         [
             // 「24 時間以内」（赤）が、何時に起動しても必ず 1 件出るようにする
             task(1, 101, "構造力学及び演習Ⅱ(4Q)", "第13回 授業内演習", due: KadaiDate.format(Date().addingTimeInterval(3 * 3600 + 1200))),
-            task(2, 102, "測量学(4Q)", "第6回 小テスト", due: iso(days: 1, 23, 59), quiz: "new"),
+            task(2, 102, "測量学(4Q)", "第6回 小テスト", due: iso(days: 1, 23, 59), quiz: "classic"),
             task(3, 103, "英語コミュニケーション(4Q)", "Unit 9 のふりかえり（授業のあとにフォームから出す）", due: iso(days: 2, 18, 0),
                  forms: ["https://forms.office.com/r/demo"]),
             task(4, 101, "構造力学及び演習Ⅱ(4Q)", "レポート：トラスの部材力", due: iso(days: 6, 17, 0), mismatch: true),

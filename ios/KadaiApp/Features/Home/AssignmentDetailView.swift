@@ -8,6 +8,7 @@ struct AssignmentDetailView: View {
     @State private var submissionState: LoadState = .idle
     @State private var web: WebTarget?
     @State private var opening = false
+    @State private var takingQuiz = false
 
     enum LoadState { case idle, loading, failed }
 
@@ -29,6 +30,9 @@ struct AssignmentDetailView: View {
                             }
                         }
                     }
+                    if let kind = a.quizKind, kind == "new" || kind == "classic", a.status != .done {
+                        QuizCard(assignmentId: a.id, quizKind: kind) { takingQuiz = true }
+                    }
                     actions(a)
                     // 提出したあとは「何を出したか」を説明より先に、まだの時は説明を先に出す
                     if a.status == .done && canSubmitDirectly { submissionCard }
@@ -46,6 +50,9 @@ struct AssignmentDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .sheet(item: $web) { target in
             SafariView(url: target.url).ignoresSafeArea()
+        }
+        .fullScreenCover(isPresented: $takingQuiz) {
+            if let a = assignment { QuizTakeView(assignment: a, app: model) }
         }
         // 開いた後に Canvas との連携が分かった時（通知から起動した直後など）も、読み直す
         .task(id: "\(assignmentId)|\(canSubmitDirectly)") { await loadSubmission() }
