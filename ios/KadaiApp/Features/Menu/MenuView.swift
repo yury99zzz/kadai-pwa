@@ -5,6 +5,8 @@ enum MenuDestination: Hashable, Sendable {
     case notify
     case account
     case storage
+    case notices
+    case patchNotes(String?)
 }
 
 /// メニュー。並びと言葉は、新しいデザインにする前の Web 版（MenuPage.tsx）と同じ。
@@ -17,7 +19,10 @@ struct MenuView: View {
         NavigationStack(path: $path) {
             List {
                 Section {
-                    webRow("notices", "大学からのお知らせ", "ポータルに届いたお知らせ（添付ファイルも見られます）", icon: "megaphone")
+                    NavigationLink(value: MenuDestination.notices) {
+                        MenuRow(icon: "megaphone", title: "大学からのお知らせ", desc: "ポータルに届いたお知らせ（添付ファイルも見られます）")
+                    }
+                    .kadaiRow()
                 }
 
                 Section {
@@ -40,7 +45,10 @@ struct MenuView: View {
                 }
 
                 Section {
-                    webRow("patch-notes", "パッチノート", "アプリの更新内容", icon: "clock.arrow.circlepath")
+                    NavigationLink(value: MenuDestination.patchNotes(nil)) {
+                        MenuRow(icon: "clock.arrow.circlepath", title: "パッチノート", desc: "アプリの更新内容")
+                    }
+                    .kadaiRow()
                     if model.me?.isAdmin == true {
                         webRow("admin", "管理", "運用者だけ", icon: "checkmark.shield")
                     }
@@ -67,6 +75,8 @@ struct MenuView: View {
                 case .notify: NotifySettingsView()
                 case .account: AccountSettingsView()
                 case .storage: StorageSettingsView()
+                case .notices: NoticesView()
+                case .patchNotes(let id): PatchNotesView(target: id)
                 }
             }
         }

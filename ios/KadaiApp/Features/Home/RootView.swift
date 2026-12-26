@@ -69,7 +69,13 @@ struct RootView: View {
             tab = 3
             model.openMenuDestination = .notify
             if paired { model.barkPairedTick += 1 }
-        case .notices, .admin, .menu, .patchNotes:
+        case .notices:
+            tab = 3
+            model.openMenuDestination = .notices
+        case .patchNotes(let id):
+            tab = 3
+            model.openMenuDestination = .patchNotes(id)
+        case .admin, .menu:
             tab = 3
         }
     }
