@@ -201,6 +201,7 @@ struct MaterialsRootView: View {
         }
     }
 
+    @ViewBuilder
     private func courseRows(_ course: CourseInfo) -> some View {
         CourseMaterialsSectionView(
             course: course,
