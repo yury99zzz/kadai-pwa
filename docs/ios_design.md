@@ -772,13 +772,15 @@ iOS の「写真」アプリや外部スキャナアプリ、「ファイル」�
 ### 7.1 WidgetKit（ホーム画面 Interactive Widgets ＆ ロック画面 Widgets）
 
 1. **未提出課題ウィジェット（`UpcomingAssignmentsWidget`：Small / Medium / Large）**：
-   - データ取得：まず `SharedStorage` の `widget_snapshot_zlib` を即時展開し、`TimelineProvider.getTimeline` 内で 30 分以上経過していれば `GET /api/ios/widget-summary` を叩いて Keychain キャッシュも更新する。
+   - データ取得：まず `SharedStorage` の `widget_summary_zlib`（アプリが同期のたびに保存する `widget-summary` の中身）を即時展開し、`TimelineProvider.getTimeline` 内で 30 分以上経過していれば `GET /api/ios/widget-summary` を叩いて Keychain キャッシュも更新する。
    - **Interactive ボタン（iOS 17+ `Button(intent: MarkAssignmentDoneIntent(assignmentId: ...))`）**：
      - ウィジェット上の各課題の左にある丸チェックボタンを押すと、アプリを起動せずに `MarkAssignmentDoneIntent.perform()` が走り、`PUT /api/assignments/{id}/done` を送信＆Keychain スナップショットを更新してその場でウィジェットから消込完了する。
 2. **今日の授業・次の教室ウィジェット（`NextClassWidget`：Small / Medium）**：
    - 次の時限の科目名・開始時刻・**教室番号（ポータルの教室変更があれば黄色強調バッジ、休講なら赤取り消し線）**・シラバスの「試験?」バッジを大きく表示。講義室移動中にロック解除するだけで次の教室が分かる。
 3. **ロック画面ウィジェット（`accessoryRectangular`, `accessoryInline`, `accessoryCircular`）**：
    - 時計の下に `構造力学Ⅱ あと2時間15分` または `次 3限: 39202 (変更)` をコンパクトに表示。
+
+> 実装（2026-12-27）：丸ボタンの `MarkAssignmentDoneIntent` は `LiveActivityIntent` にして、アプリのプロセスで動かす（端末の DB・通知の組み直し・圏外の再送をそのまま使える）。ウィジェットの締切は、古くならないよう残り時間ではなく日時で出す。締切のカウントダウンは、同じ課題を自動では 1 回だけ出す（本人が消したものをまた出さない）。
 
 ### 7.2 Dynamic Island & Live Activity（`DeadlineLiveActivity.swift`）
 
@@ -800,6 +802,8 @@ iOS の「写真」アプリや外部スキャナアプリ、「ファイル」�
   3. **コース・日程管理**：コースの表示名変更・非表示・初期選択トグル、1Q〜4Q 期間編集（`PUT /api/admin/quarters`）、大学授業日程（`academic_days`）の追加・削除。
   4. **メンバー管理**：選択コースの確認・代理変更、機種変更救済用 24 時間ワンタイムコード発行（`POST /api/admin/users/{id}/device-code` → 1タップで LINE 共有コピー）、オンデマンド Canvas プロフィール照会（DB 非保存）、メンバー削除。
   5. **招待コード管理**：期限（7日 / 14日 / 30日 / 無期限）を選んで発行・ワンタップ招待文コピー・無効化。
+
+> 実装（2026-12-27）：管理画面はアプリの「メニュー → 管理」。タブは「状況・コース・メンバー・招待・授業日程」（新しいデザインにする前の Web 版の管理画面と同じ区切り）。大学ポータルと学部時間割は「状況」に置く。
 
 ### 7.4 「せーので席決め」リアルタイム SSE ＋ `CoreHaptics` 演出
 

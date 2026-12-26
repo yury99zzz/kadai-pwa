@@ -33,6 +33,7 @@ targets:
         UILaunchScreen: {}
         NSSupportsLiveActivities: true
         ITSAppUsesNonExemptEncryption: false
+        NSFaceIDUsageDescription: 運用者の管理画面を開く時に、本人であることを確かめます。
         NSCameraUsageDescription: 手書きの課題答案をスキャンして提出用PDFを作成するためにカメラを使用します。写真は端末内でのみ処理されます。
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait

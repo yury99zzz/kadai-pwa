@@ -81,7 +81,10 @@ struct RootView: View {
         case .patchNotes(let id):
             tab = 3
             model.openMenuDestination = .patchNotes(id)
-        case .admin, .menu:
+        case .admin:
+            tab = 3
+            if model.me?.isAdmin == true { model.openMenuDestination = .admin }
+        case .menu:
             tab = 3
         }
     }

@@ -82,6 +82,7 @@ final class DemoServer: URLProtocol {
         if let body = settingsRespond(method: method, path: path, sent: sent) { return body }
         if let body = quizRespond(method: method, path: path) { return body }
         if let body = widgetRespond(path: path) { return body }
+        if let body = adminRespond(method: method, path: path) { return body }
         switch path {
         case "/api/ios/sync": return sync()
         case "/api/me":

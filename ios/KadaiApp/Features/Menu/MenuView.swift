@@ -8,6 +8,7 @@ enum MenuDestination: Hashable, Sendable {
     case canvas
     case notices
     case patchNotes(String?)
+    case admin
 }
 
 /// メニュー。並びと言葉は、新しいデザインにする前の Web 版（MenuPage.tsx）と同じ。
@@ -53,7 +54,10 @@ struct MenuView: View {
                     }
                     .kadaiRow()
                     if model.me?.isAdmin == true {
-                        webRow("admin", "管理", "運用者だけ", icon: "checkmark.shield")
+                        NavigationLink(value: MenuDestination.admin) {
+                            MenuRow(icon: "checkmark.shield", title: "管理", desc: "運用者だけ")
+                        }
+                        .kadaiRow()
                     }
                 } header: {
                     SectionTitle("このアプリについて")
@@ -81,6 +85,7 @@ struct MenuView: View {
                 case .canvas: CanvasSettingsView()
                 case .notices: NoticesView()
                 case .patchNotes(let id): PatchNotesView(target: id)
+                case .admin: AdminView()
                 }
             }
         }
