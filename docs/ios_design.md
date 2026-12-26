@@ -626,6 +626,7 @@ WidgetKit のメモリ上限（30MB）と高速描画を守るため、**2KB 未
 
 - **配色（Light / Dark 自動切替 Color Asset）**：
   - 2026-12-27 決定：青をやめ、X.com のような白黒を基調にする（iPhone アプリだけ。Web 版は変えない）
+  - 画面の明るさは、端末の設定に関係なく最初はダーク。メニューの「画面の色」で「ダーク／ライト／端末の設定に合わせる」に変えられる（`Appearance`。端末ごとの設定で、サーバーには送らない）
   - `bg`: Light `#F7F7F8` / Dark `#000000`
   - `card`: Light `#FFFFFF` / Dark `#16181C`
   - `line`: Light `#E4E5E7` / Dark `#2F3336`（カードは影を付けず、`1px`（`1.0 / UIScreen.main.scale` pt）の繊細な枠線で区切る）

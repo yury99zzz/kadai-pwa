@@ -4,6 +4,7 @@ import KadaiCore
 struct RootView: View {
     @EnvironmentObject private var model: AppModel
     @State private var tab = 0
+    @AppStorage(Appearance.key) private var appearance = Appearance.dark
     #if DEBUG
     @State private var showsWidgets = DemoMode.isOn && UserDefaults.standard.bool(forKey: "kadai-widgets")
     #endif
@@ -49,6 +50,8 @@ struct RootView: View {
             }
         }
         .toggleStyle(KadaiToggleStyle())
+        .onAppear { Appearance.apply(appearance) }
+        .onChange(of: appearance) { _, new in Appearance.apply(new) }
     }
 
     private func handle(_ link: DeepLink) {

@@ -16,6 +16,7 @@ enum MenuDestination: Hashable, Sendable {
 struct MenuView: View {
     @EnvironmentObject private var model: AppModel
     @State private var path: [MenuDestination] = []
+    @AppStorage(Appearance.key) private var appearance = Appearance.dark
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -44,6 +45,7 @@ struct MenuView: View {
                         MenuRow(icon: "arrow.down.circle", title: "端末に保存したファイル", desc: "電波がなくても開ける資料の整理")
                     }
                     .kadaiRow()
+                    appearanceRow
                 } header: {
                     SectionTitle("設定")
                 }
@@ -98,6 +100,26 @@ struct MenuView: View {
         guard let dest else { return }
         path = [dest]
         model.openMenuDestination = nil
+    }
+
+    /// その場で選ぶ（別の画面は開かない）
+    private var appearanceRow: some View {
+        Menu {
+            Picker("画面の色", selection: $appearance) {
+                ForEach(Appearance.allCases) { Text($0.label).tag($0) }
+            }
+        } label: {
+            HStack(spacing: 8) {
+                MenuRow(icon: "circle.lefthalf.filled", title: "画面の色", desc: appearance.label)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Theme.muted)
+                    .accessibilityHidden(true)
+            }
+            .contentShape(Rectangle())
+        }
+        .kadaiRow()
     }
 
     @ViewBuilder
