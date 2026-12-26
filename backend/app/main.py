@@ -41,6 +41,9 @@ from .security import new_code
 logger = logging.getLogger(__name__)
 LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"
 logging.basicConfig(level=logging.INFO, format=LOG_FORMAT)
+# httpx は INFO で URL を丸ごと残す。Canvas のログイン用の一時トークンや期限付きのダウンロードの URL が入るので出さない
+for _name in ("httpx", "httpcore"):
+    logging.getLogger(_name).setLevel(logging.WARNING)
 
 
 def _setup_file_log() -> None:

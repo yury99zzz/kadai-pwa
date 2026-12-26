@@ -81,3 +81,12 @@ def test_通知の判定が10分以上うまく終わっていなければ503(
     res = client.get("/healthz")
     assert res.status_code == 503
     assert res.json()["last_notify_age_sec"] >= 600
+
+
+def test_通信のURLは記録に残さない() -> None:
+    import logging
+
+    import app.main  # noqa: F401
+
+    for name in ("httpx", "httpcore"):
+        assert not logging.getLogger(name).isEnabledFor(logging.INFO), name
