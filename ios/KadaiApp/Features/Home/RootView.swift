@@ -48,6 +48,7 @@ struct RootView: View {
                 LoginView()
             }
         }
+        .toggleStyle(KadaiToggleStyle())
     }
 
     private func handle(_ link: DeepLink) {

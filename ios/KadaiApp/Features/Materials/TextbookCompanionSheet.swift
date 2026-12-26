@@ -147,7 +147,7 @@ struct TextbookCompanionSheet: View {
                             .padding(.horizontal, 10)
                             .padding(.vertical, 5)
                             .background(isSelected ? Theme.accent : Color(.secondarySystemGroupedBackground))
-                            .foregroundStyle(isSelected ? Color.white : Color.primary)
+                            .foregroundStyle(isSelected ? Theme.onAccent : Color.primary)
                             .clipShape(Capsule())
                             .overlay(
                                 Capsule()

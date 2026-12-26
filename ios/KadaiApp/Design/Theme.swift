@@ -2,7 +2,8 @@ import SwiftUI
 import KadaiCore
 import UIKit
 
-/// 新しいデザインにする前の PWA（git の目印 `old-design` の frontend/src/styles.css）の配色・余白・角丸を SwiftUI へ移したもの。Light / Dark は自動で切り替わる。
+/// 余白・角丸は、新しいデザインにする前の PWA（git の目印 `old-design`）から移したもの。色は青をやめて、X.com のような白黒を基調にする
+/// （Light は白地に黒、Dark は黒地に白）。色を使うのは、締切の赤と黄だけ。
 extension Color {
     init(light: UInt32, dark: UInt32) {
         self.init(UIColor { trait in
@@ -18,22 +19,25 @@ extension Color {
 }
 
 enum Theme {
-    static let bg = Color(light: 0xF6F7F9, dark: 0x14171A)
-    static let card = Color(light: 0xFFFFFF, dark: 0x1D2125)
-    static let line = Color(light: 0xE3E6EA, dark: 0x2C3238)
-    static let accent = Color(light: 0x1558C7, dark: 0x5A9BFF)
-    static let muted = Color(light: 0x596070, dark: 0x9AA4B2)
-    static let lineStrong = Color(light: 0xC3C9D1, dark: 0x46505B)
-    static let fieldBorder = Color(light: 0x868D98, dark: 0x6F7885)
-    static let onAccent = Color(light: 0xFFFFFF, dark: 0x0B1B33)
-    static let accentSoft = accent.opacity(0.16)
+    static let bg = Color(light: 0xF7F7F8, dark: 0x000000)
+    static let card = Color(light: 0xFFFFFF, dark: 0x16181C)
+    static let line = Color(light: 0xE4E5E7, dark: 0x2F3336)
+    static let accent = Color(light: 0x0F1419, dark: 0xE7E9EA)
+    static let muted = Color(light: 0x5E6267, dark: 0x8E9296)
+    static let lineStrong = Color(light: 0xC6C8CB, dark: 0x4A4D52)
+    static let fieldBorder = Color(light: 0x86898E, dark: 0x71767B)
+    static let onAccent = Color(light: 0xFFFFFF, dark: 0x0F1419)
+    static let accentSoft = accent.opacity(0.10)
+    /// スイッチの色。暗い画面で白にすると、つまみ（白）が見えなくなるので緑にする
+    static let switchOn = Color(light: 0x0F1419, dark: 0x30D158)
+    /// 一覧を横に払って出るボタンの地の色（上に白い文字が乗る）
+    static let swipe = Color(light: 0x0F1419, dark: 0x3A3D41)
     static let dangerRed = Color(light: 0xC4261C, dark: 0xFF6B5E)
     static let dangerSoft = Color(light: 0xFDECEB, dark: 0x3A1F1D)
     static let warningAmber = Color(light: 0x945500, dark: 0xF0B429)
     static let warningSoft = Color(light: 0xFFF6E0, dark: 0x3A2F14)
     /// 切り替え（未提出・提出済み…）の溝と、選ばれた所
     static let track = Color.gray.opacity(0.14)
-    static let raised = Color(light: 0xFFFFFF, dark: 0x2C333A)
 
     static let cardRadius: CGFloat = 14
     static let controlRadius: CGFloat = 10
@@ -124,7 +128,7 @@ struct WhenColumn: View {
     }
 }
 
-/// 小さな札。形は 1 つで、色が意味を持つ（休講・Canvasでは未提出＝赤、補講・提出済み＝青、教室変更＝黄）。
+/// 小さな札。形は 1 つで、色が意味を持つ（休講・Canvasでは未提出＝赤、補講・提出済み＝黒（暗い画面では白）、教室変更＝黄）。
 struct TagLabel: View {
     enum Tone { case plain, blue, red, yellow }
 
@@ -189,7 +193,7 @@ struct ClassroomLines: View {
     }
 }
 
-/// ボタンの形。主（青で塗る・1 画面に 1 つ）／副（白地に線）／危険（赤い線）。高さ 44、小さいものは 36。
+/// ボタンの形。主（黒（暗い画面では白）で塗る・1 画面に 1 つ）／副（白地に線）／危険（赤い線）。高さ 44、小さいものは 36。
 struct KadaiButtonStyle: ButtonStyle {
     enum Kind { case primary, secondary, danger }
 
@@ -266,7 +270,7 @@ extension View {
     }
 }
 
-/// 切り替え。灰色の溝の中で、選ばれた所だけが浮く（青で塗るのは、押すと何かが起きるボタンだけ）。
+/// 切り替え。透けるガラスの帯の中で、選ばれた所だけに薄く色がつく（濃く塗るのは、押すと何かが起きるボタンだけ）。
 struct SegmentTabs<Value: Hashable>: View {
     let items: [(value: Value, label: String)]
     @Binding var selection: Value
@@ -276,7 +280,6 @@ struct SegmentTabs<Value: Hashable>: View {
             ForEach(items.indices, id: \.self) { i in
                 let item = items[i]
                 let isOn = item.value == selection
-                let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
                 Button {
                     selection = item.value
                 } label: {
@@ -284,19 +287,50 @@ struct SegmentTabs<Value: Hashable>: View {
                         .font(.subheadline.weight(.semibold))
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
-                        .foregroundStyle(isOn ? Theme.accent : Theme.muted)
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .background(isOn ? Theme.raised : .clear, in: shape)
-                        .overlay(shape.strokeBorder(isOn ? Theme.line : .clear, lineWidth: 1))
-                        .contentShape(shape)
+                        .foregroundStyle(isOn ? Color.primary : Theme.muted)
+                        .frame(maxWidth: .infinity, minHeight: 40)
+                        .background(isOn ? Color.primary.opacity(0.10) : .clear, in: Capsule())
+                        .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(isOn ? .isSelected : [])
             }
         }
         .padding(4)
-        .background(Theme.track, in: RoundedRectangle(cornerRadius: Theme.controlRadius, style: .continuous))
+        .glassCapsule()
     }
+}
+
+/// 下のタブと同じ、透けるガラスの帯。iOS 26 より前では、ぼかした地で代える
+private struct GlassCapsule: ViewModifier {
+    func body(content: Content) -> some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            content.glassEffect(.regular, in: Capsule())
+        } else {
+            blurred(content)
+        }
+        #else
+        blurred(content)
+        #endif
+    }
+
+    private func blurred(_ content: Content) -> some View {
+        content
+            .background(.ultraThinMaterial, in: Capsule())
+            .overlay(Capsule().strokeBorder(Theme.line, lineWidth: 1))
+    }
+}
+
+/// スイッチは、どこでも同じ色にする（画面全体の色の指定を引き継がせない）
+struct KadaiToggleStyle: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Toggle(configuration).toggleStyle(.switch).tint(Theme.switchOn)
+    }
+}
+
+extension View {
+    func glassCapsule() -> some View { modifier(GlassCapsule()) }
 }
 
 /// カードの外に置く、区切りの見出し（15px 太字）

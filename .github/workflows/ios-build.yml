@@ -18,7 +18,8 @@ permissions:
 
 jobs:
   build-ipa:
-    runs-on: macos-15
+    # Xcode 26 以降で作らないと、iOS 26 の端末でもタブがガラス調にならない
+    runs-on: macos-26
     timeout-minutes: 25
     steps:
       - name: Checkout

@@ -39,7 +39,7 @@ struct PrototypeCheckView: View {
                     Button("Shared Keychain に保存して Widget を更新") {
                         writeSnapshotAndReloadWidget()
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.kadaiPrimary)
 
                     if let snap = storedSnapshot {
                         VStack(alignment: .leading, spacing: 4) {
@@ -60,7 +60,7 @@ struct PrototypeCheckView: View {
                     Button("30分後の締切で Live Activity を開始") {
                         startLiveActivity()
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.kadaiPrimary)
 
                     Button("すべての Live Activity を終了", role: .destructive) {
                         Task { await endAllLiveActivities() }

@@ -55,15 +55,6 @@ struct AssignmentListView: View {
     private func list(now: Date) -> some View {
         let sections = AssignmentListBuilder.build(model.assignments, tab: tab, now: now)
         return List {
-            Section {
-                SegmentTabs(
-                    items: [(AssignmentTab.pending, "未提出"), (.done, "提出済み"), (.muted, "ミュート")],
-                    selection: $tab
-                )
-                .listRowBackground(Color.clear)
-                .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
-            }
-
             if showsSetup {
                 Section { SetupCard() }.kadaiRow()
             } else if model.notificationsAllowed == false, !NotifyCard.isHidden(hiddenAt: notifyCardHiddenAt, now: now) {
@@ -91,6 +82,14 @@ struct AssignmentListView: View {
         }
         .kadaiList()
         .refreshable { await model.sync(refreshCanvas: true) }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            SegmentTabs(
+                items: [(AssignmentTab.pending, "未提出"), (.done, "提出済み"), (.muted, "ミュート")],
+                selection: $tab
+            )
+            .padding(.horizontal, 16)
+            .padding(.vertical, 6)
+        }
     }
 
     /// 締切の日ごとの見出し。今日だけは、これからの授業と予定も時刻順に混ぜて 1 本で出す
@@ -250,7 +249,7 @@ struct AssignmentListView: View {
             } label: {
                 Label(a.status == .done ? "未提出に戻す" : "提出済み", systemImage: a.status == .done ? "arrow.uturn.backward" : "checkmark.circle")
             }
-            .tint(a.status == .done ? .gray : Theme.accent)
+            .tint(a.status == .done ? .gray : Theme.swipe)
         }
         .swipeActions(edge: .trailing) {
             Button {

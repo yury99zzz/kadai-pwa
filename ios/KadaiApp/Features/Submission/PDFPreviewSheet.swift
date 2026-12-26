@@ -86,7 +86,7 @@ struct PDFPreviewSheet: View {
                         } label: {
                             Text(confirmButtonTitle).frame(maxWidth: .infinity)
                         }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.kadaiPrimary)
                         .controlSize(.large)
                     }
                     .padding(16)

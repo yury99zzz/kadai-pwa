@@ -54,7 +54,7 @@ struct UpcomingWidgetView: View {
         } else if let summary = content.summary {
             VStack(alignment: .leading, spacing: family == .systemLarge ? 10 : 6) {
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    Text("未提出").font(.caption.weight(.bold)).foregroundStyle(.blue)
+                    Text("未提出").font(.caption.weight(.bold)).foregroundStyle(.primary)
                     Text("\(summary.pendingTotal)件").font(.caption.weight(.bold)).monospacedDigit()
                     Spacer(minLength: 0)
                     if family != .systemSmall && summary.urgentCount24h > 0 {
@@ -80,7 +80,7 @@ struct UpcomingWidgetView: View {
             Button(intent: MarkAssignmentDoneIntent(assignmentId: a.id)) {
                 Image(systemName: "circle")
                     .font(.system(size: 18))
-                    .foregroundStyle(.blue)
+                    .foregroundStyle(.primary)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("\(a.title)を提出済みにする")
@@ -138,7 +138,7 @@ struct NextClassWidgetView: View {
     @ViewBuilder
     private func badges(_ c: WidgetClass) -> some View {
         if c.status == "cancelled" { badge("休講", .red) }
-        if c.status == "makeup" { badge("補講", .blue) }
+        if c.status == "makeup" { badge("補講", .primary) }
         if c.roomChanged && c.status != "cancelled" { badge("教室変更", .orange) }
         if c.examHint != nil { badge("試験?", .orange) }
     }

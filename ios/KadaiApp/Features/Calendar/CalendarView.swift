@@ -54,10 +54,6 @@ struct CalendarView: View {
         NavigationStack(path: $path) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    SegmentTabs(
-                        items: [(CalendarMode.day, "日"), (.week, "週（時間割）"), (.month, "月")],
-                        selection: Binding(get: { mode }, set: { mode = $0; showsQuarter = false })
-                    )
                     if showsQuarter {
                         QuarterTimetableView(quarter: $quarter) { showsQuarter = false }
                     } else {
@@ -65,6 +61,14 @@ struct CalendarView: View {
                     }
                 }
                 .padding(16)
+            }
+            .safeAreaInset(edge: .top, spacing: 0) {
+                SegmentTabs(
+                    items: [(CalendarMode.day, "日"), (.week, "週（時間割）"), (.month, "月")],
+                    selection: Binding(get: { mode }, set: { mode = $0; showsQuarter = false })
+                )
+                .padding(.horizontal, 16)
+                .padding(.vertical, 6)
             }
             .background(Theme.bg)
             .navigationTitle("カレンダー")

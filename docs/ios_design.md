@@ -124,7 +124,7 @@ ios/
 
 ### 1.4 GitHub Actions ビルド＆自動署名パイプライン（`.github/workflows/ios-build.yml`）
 
-- 実行環境：`runs-on: macos-15`（Apple Silicon ARM64、Xcode 16.x）。
+- 実行環境：`runs-on: macos-26`（Apple Silicon ARM64、Xcode 26.x）。古い Xcode（iOS 18 の SDK）で作ると、iOS 26 の端末でも旧来の見た目で動き、ガラス調のタブにならない。
 - トリガー：`ios/**` の変更 push（または手動 `workflow_dispatch` と `v*` タグ）。無駄な Actions 分数消費を防ぐため、`backend/**` や `frontend/**` のみの変更では起動しない。
 - キャッシュ：`~/Library/Caches/org.swift.swiftpm` と DerivedData の SourcePackages を `Package.resolved` ハッシュでキャッシュし、ビルド時間を 2〜3 分に抑える。
 - **2段階成果物出力**：
@@ -625,10 +625,13 @@ WidgetKit のメモリ上限（30MB）と高速描画を守るため、**2KB 未
 現行 `frontend/src/styles.css` で確立されたデザイン言語を SwiftUI のネイティブ表現へ 1:1 以上で移植する。
 
 - **配色（Light / Dark 自動切替 Color Asset）**：
-  - `bg`: Light `#F6F7F9` / Dark `#14171A`（`UIColor.systemGroupedBackground` に近い落ち着いた背景）
-  - `card`: Light `#FFFFFF` / Dark `#1D2125`
-  - `line`: Light `#E3E6EA` / Dark `#2C3238`（カードは影を付けず、`1px`（`1.0 / UIScreen.main.scale` pt）の繊細な枠線で区切る）
-  - `accent`: Light `#1558C7` / Dark `#5A9BFF`（主ボタン・選択中・リンク・補講バッジ）
+  - 2026-12-27 決定：青をやめ、X.com のような白黒を基調にする（iPhone アプリだけ。Web 版は変えない）
+  - `bg`: Light `#F7F7F8` / Dark `#000000`
+  - `card`: Light `#FFFFFF` / Dark `#16181C`
+  - `line`: Light `#E4E5E7` / Dark `#2F3336`（カードは影を付けず、`1px`（`1.0 / UIScreen.main.scale` pt）の繊細な枠線で区切る）
+  - `accent`: Light `#0F1419` / Dark `#E7E9EA`（主ボタン・選択中・リンク・補講バッジ）
+  - スイッチは Light が黒、Dark が緑（白だとつまみが見えない）
+- **ガラス調のタブ**：下部タブは iOS 26 の標準（Liquid Glass）。課題とカレンダーの上の切り替え（`SegmentTabs`）も同じガラスの帯にして固定し、中身がその下を流れる。iOS 26 より前はぼかしで代える
   - `dangerRed`: Light `#D93025` / Dark `#FF6B5E`（24h以内の締切・休講・危険操作）
   - `warningAmber`: Light `#B26A00` / Dark `#F0B429`（3日以内の締切・教室変更・試験の目安）
 - **タイポグラフィと角丸・余白**：
