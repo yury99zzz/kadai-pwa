@@ -552,3 +552,20 @@ def test_提出直後の取得は10秒に縮まる(db: Session, session_factory:
     assert now_sync(NOW + timedelta(seconds=5), True) is None
     assert now_sync(NOW + timedelta(seconds=30), False) is None
     assert now_sync(NOW + timedelta(seconds=30), True) is not None
+
+
+def test_受講をやめたコースは外し_終わったQのコースは残す(db: Session) -> None:
+    user = User(display_name="友人")
+    db.add(user)
+    db.flush()
+    link = CanvasLink(user_id=user.id, token_enc="x", canvas_user_id=1)
+    db.add(link)
+    db.flush()
+    member_sync.upsert_member_courses(db, link, [raw_course(X, 3), raw_course(Y, 3), raw_course(OLD, 1)], NOW)
+    db.add_all([UserCourse(user_id=user.id, course_id=c) for c in (X, Y, OLD)])
+    db.flush()
+
+    member_sync.upsert_member_courses(db, link, [raw_course(X, 3)], NOW)
+    left = db.execute(select(UserCourse.course_id).where(UserCourse.user_id == user.id)).scalars()
+    assert set(left) == {X, OLD}
+

@@ -24,6 +24,8 @@ export type Me = {
   quiet_end: number
   course_count: number
   push_count: number
+  // true の間は、Canvas と連携する画面だけを出す
+  canvas_required?: boolean
 }
 
 export type AdminViewLog = { id: number; target_name: string; kind: string; created_at: string }
@@ -801,12 +803,6 @@ export const api = {
   syllabusDetail: (year: number | string, code: string) =>
     request<SyllabusDetail>(`/api/syllabus/${year}/${encodeURIComponent(code)}`),
   courses: () => request<Course[]>('/api/courses'),
-
-  putMyCourses: (courseIds: number[]) =>
-    request<Course[]>('/api/me/courses', {
-      method: 'PUT',
-      body: JSON.stringify({ course_ids: courseIds }),
-    }),
 
   assignments: (status: 'pending' | 'done' | 'muted') =>
     request<Assignment[]>(`/api/assignments?status=${status}`),

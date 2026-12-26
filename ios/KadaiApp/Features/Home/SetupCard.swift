@@ -7,9 +7,6 @@ struct SetupCard: View {
 
     @EnvironmentObject private var model: AppModel
     @AppStorage(SetupCard.key) private var isActive = false
-    /// 連携が使えないサーバーでは出さない
-    @State private var link: CanvasLinkInfo?
-
     private struct Step: Identifiable {
         let id: Int
         let title: String
@@ -19,21 +16,11 @@ struct SetupCard: View {
     }
 
     private var steps: [Step] {
-        var out = [
-            Step(id: 0, title: "受けているコースを選ぶ", note: "選んだコースの課題だけが出ます", done: (model.me?.courseCount ?? 0) > 0) {
-                model.route(.courses)
-            },
-            Step(id: 1, title: "通知を許可する", note: "締切の前にこの端末へ知らせます", done: model.notificationsAllowed == true) {
+        [
+            Step(id: 0, title: "通知を許可する", note: "締切の前にこの端末へ知らせます", done: model.notificationsAllowed == true) {
                 model.route(.settings(paired: false))
-            },
+            }
         ]
-        if link?.available == true {
-            out.append(Step(id: 2, title: "Canvas と連携する", note: "出した課題が自動で消えます（あとからでもできます）", done: link?.linked == true) {
-                model.openMenuDestination = .canvas
-                model.route(.menu)
-            })
-        }
-        return out
     }
 
     var body: some View {
@@ -69,9 +56,7 @@ struct SetupCard: View {
         }
         .padding(.vertical, 8)
         .task {
-            link = try? await model.services.api()?.fetchCanvasLinkInfo()
-            // 連携の状態が取れなかった時は、終わったと決めつけない
-            if link != nil, steps.allSatisfy(\.done) { isActive = false }
+            if steps.allSatisfy(\.done) { isActive = false }
         }
     }
 }

@@ -59,7 +59,7 @@ from ..security import (
 from ..terms import current_quarter_from_db
 from .assignments import _to_out
 from .calendar import MAX_DAYS, CalendarDayOut, calendar as build_calendar_days
-from .deps import get_current_user, get_current_user_and_session
+from .deps import get_current_user, get_current_user_and_session, needs_canvas_link
 from .me import build_me, list_courses
 from .portal import ClassNoticeOut, MessageOut, list_messages, my_class_notices
 from .timetable import annotate_with_portal, my_courses, quarter_cells, SHOWN_WEEKDAYS, PERIOD_TIMES, WeekPeriodOut
@@ -541,6 +541,8 @@ def build_ios_sync(
     )
 
     link = db.get(CanvasLink, user.id)
+    # 連携するまでは、課題も授業の情報も返さない（コースは選ばれていないので、上の一覧はもともと空）
+    locked = needs_canvas_link(db, user)
     public_notes = [
         {k: v for k, v in n.items() if k != "notify"}
         for n in load_notes()[:20]
@@ -555,9 +557,9 @@ def build_ios_sync(
         courses=list_courses(db=db, user=user),
         assignments=items,
         timetable=tt_out,
-        calendar_days=build_calendar_days(start=c_start, end=c_end, db=db, user=user),
-        class_notices=my_class_notices(db=db, user=user),
-        portal_messages=list_messages(db=db, user=user)[:50],
+        calendar_days=[] if locked else build_calendar_days(start=c_start, end=c_end, db=db, user=user),
+        class_notices=[] if locked else my_class_notices(db=db, user=user),
+        portal_messages=[] if locked else list_messages(db=db, user=user)[:50],
         patch_notes=public_notes,
         syllabus_etag=compute_syllabus_etag(db),
     )

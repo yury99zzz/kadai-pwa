@@ -29,7 +29,7 @@ export type Nav = 'tab' | 'open' | 'close' | 'same'
 export const TABS = [
   ['/', '/a'],
   ['/calendar', '/timetable'],
-  ['/materials', '/courses', '/syllabus'],
+  ['/materials', '/syllabus'],
   ['/menu', '/settings', '/patch-notes', '/admin', '/notices'],
 ]
 

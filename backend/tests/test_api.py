@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.db import get_db
 from app.main import app
-from app.models import Assignment, Course, Invite, User
+from app.models import Assignment, Course, Invite, User, UserCourse
 from app.security import register_limiter
 
 NOW = datetime.now(timezone.utc)
@@ -192,20 +192,12 @@ def test_非表示のコースは一覧に出ない(client: TestClient, seed: di
     assert courses[0]["selected"] is True
 
 
-def test_コース選択を保存できる(client: TestClient, seed: dict) -> None:
+def test_コース一覧は自分のコースだけ(client: TestClient, db: Session, seed: dict) -> None:
     register(client)
-    res = client.put("/api/me/courses", json={"course_ids": []})
-    assert res.status_code == 200
-    assert res.json()[0]["selected"] is False
-
-    res = client.put("/api/me/courses", json={"course_ids": [1]})
-    assert res.json()[0]["selected"] is True
-
-
-def test_非表示のコースは選べない(client: TestClient, seed: dict) -> None:
-    register(client)
-    client.put("/api/me/courses", json={"course_ids": [1, 2]})
-    assert client.get("/api/me").json()["course_count"] == 1
+    db.execute(UserCourse.__table__.delete())
+    db.flush()
+    assert client.get("/api/courses").json() == []
+    assert client.get("/api/me").json()["course_count"] == 0
 
 
 # --- 課題 ---
@@ -257,10 +249,11 @@ def test_ファイルの提出を受け付ける課題かを返す(
     assert client.get("/api/assignments/assignment:10").json()["accepts_upload"] is expected
 
 
-def test_選んでいないコースの課題の詳細は見られない(client: TestClient, seed: dict) -> None:
+def test_選んでいないコースの課題の詳細は見られない(client: TestClient, db: Session, seed: dict) -> None:
     register(client)
     assert client.get("/api/assignments/assignment:10").status_code == 200
-    client.put("/api/me/courses", json={"course_ids": []})
+    db.execute(UserCourse.__table__.delete())
+    db.flush()
     assert client.get("/api/assignments/assignment:10").status_code == 404
 
 

@@ -7,7 +7,6 @@ import WidgetKit
 
 /// 画面が見る状態。データの正本は端末内 DB（LocalDatabase）で、ここはその写し。
 enum MaterialsDestination: Hashable, Sendable {
-    case courses
     case syllabus
     case syllabusDetail(year: Int, code: String)
     case viewer(MaterialDocumentRef)

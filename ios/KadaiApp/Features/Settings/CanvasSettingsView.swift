@@ -17,6 +17,13 @@ struct CanvasSettingsView: View {
 
     var body: some View {
         List {
+            if model.me?.canvasRequired == true {
+                Section {
+                    Text("このアプリは、あなたの Canvas の受講コースと課題を使います。連携すると使えるようになります（学科は問いません）。")
+                        .font(.subheadline)
+                }
+                .kadaiRow()
+            }
             if let errorText {
                 Section { Text(errorText).font(.footnote).foregroundStyle(Theme.dangerRed) }.kadaiRow()
             }
@@ -43,7 +50,9 @@ struct CanvasSettingsView: View {
             Button("解除する", role: .destructive) { Task { await disconnect() } }
             Button("やめる", role: .cancel) {}
         } message: {
-            Text("預かっているトークンはすぐに削除されます。")
+            Text(link?.adminToken == true
+                ? "預かっているトークンはすぐに削除されます。"
+                : "預かっているトークンはすぐに削除されます。もう一度連携するまで、課題や授業の画面は使えなくなります。")
         }
     }
 
@@ -184,7 +193,7 @@ struct CanvasSettingsView: View {
             guard let next = try? await api.fetchCanvasLinkInfo() else { continue }
             link = next
             if next.initialSynced {
-                notice = "連携しました。Canvasで提出した課題は自動で「提出済み」になります。今のQの受講コースにもチェックを入れました。"
+                notice = "連携しました。Canvasで提出した課題は自動で「提出済み」になります。受講しているコースの課題が出ます。"
                 await model.sync()
             }
         }
@@ -199,8 +208,9 @@ struct CanvasSettingsView: View {
         do {
             link = try await api.linkCanvas(token: token.trimmingCharacters(in: .whitespacesAndNewlines))
             token = ""
-            await model.sync()
+            // 初回の取得が終わってから同期する（連携前の画面は、同期すると切り替わる）
             await waitForFirstSync()
+            await model.sync()
         } catch {
             errorText = model.message(for: error)
         }

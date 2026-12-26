@@ -28,7 +28,7 @@ struct MaterialsRootView: View {
 
     var body: some View {
         NavigationStack(path: $path) {
-            // 今の授業の資料を先に出し、たまに使うシラバスと受講するコースは下に置く
+            // 今の授業の資料を先に出し、たまに使うシラバスは下に置く
             List {
                 currentSection
                 textbookSection
@@ -41,10 +41,6 @@ struct MaterialsRootView: View {
             .toolbarTitleDisplayMode(.inlineLarge)
             .navigationDestination(for: MaterialsDestination.self) { dest in
                 switch dest {
-                case .courses:
-                    CoursesView { year, code in
-                        path.append(.syllabusDetail(year: year, code: code))
-                    }
                 case .syllabus:
                     SyllabusSearchView { item in
                         path.append(.syllabusDetail(year: item.year, code: item.code))
@@ -81,14 +77,11 @@ struct MaterialsRootView: View {
     private var currentSection: some View {
         if currentCourses.isEmpty && pastCourses.isEmpty {
             Section {
-                ContentUnavailableView {
-                    Label("コースが未選択です", systemImage: "folder")
-                } description: {
-                    Text("受講しているコースを選ぶと、ここに資料が出ます。")
-                } actions: {
-                    Button("受講するコースを選ぶ") { path.append(.courses) }
-                        .buttonStyle(.kadaiPrimary)
-                }
+                ContentUnavailableView(
+                    "授業がまだありません",
+                    systemImage: "folder",
+                    description: Text("受講しているコースをまだ取れていません。下に引っ張ると、もう一度取得します。")
+                )
                 .listRowBackground(Color.clear)
             }
         } else {
@@ -157,9 +150,6 @@ struct MaterialsRootView: View {
         Section {
             NavigationLink(value: MaterialsDestination.syllabus) {
                 linkLabel("シラバス", note: "授業を検索して内容・評価方法を見る", icon: "magnifyingglass")
-            }
-            NavigationLink(value: MaterialsDestination.courses) {
-                linkLabel("受講するコース", note: "課題の一覧と通知に出すコースを選ぶ", icon: "checklist")
             }
         } footer: {
             Text("学校のプリンターで印刷する時は、学校のパソコンを使ってください（スマホからは印刷できません）。")

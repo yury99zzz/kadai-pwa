@@ -186,7 +186,7 @@ function DeckPicker({ bookName, current, pages, onPick, onCancel }: {
         <strong className="one-line">開くスライドを選ぶ</strong>
         {onCancel && <button type="button" className="small" onClick={onCancel}>やめる</button>}
       </div>
-      {courses !== null && courses.length === 0 && <p className="muted">受講するコースを選ぶと、ここに出ます。</p>}
+      {courses !== null && courses.length === 0 && <p className="muted">受講しているコースがまだありません。</p>}
       {courses !== null && courses.length > 0 && (
         <select aria-label="コース" value={courseId ?? ''} onChange={(e) => setCourseId(Number(e.target.value))}>
           {courses.map((c) => (

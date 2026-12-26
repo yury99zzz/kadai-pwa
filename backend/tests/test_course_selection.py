@@ -1,4 +1,4 @@
-"""今のQのコースへの自動チェック（spec「学期（Q）の判別と自動チェック」）。"""
+"""受講コースの自動判別（spec「受講コースの自動判別」）。"""
 
 from __future__ import annotations
 
@@ -68,11 +68,12 @@ def user(db: Session) -> User:
     return u
 
 
-def test_初回は今のQのコースだけ入る(db: Session, courses: None, user: User) -> None:
+def test_初回は終わっていないコースが入る(db: Session, courses: None, user: User) -> None:
     added = run_auto_selection(db, IN_Q3)
-    assert _selected(db, user.id) == {31, 32}
-    assert added == 2
-    assert state.get_value(db, AUTO_SELECT_QUARTER) == "2026-3"
+    # 今のQ・これからのQ・期間のないコース。終わったQと前年度は入らない
+    assert _selected(db, user.id) == {31, 32, 41, 90}
+    assert added == 4
+    assert state.get_value(db, AUTO_SELECT_QUARTER) == "2:2026-3"
 
 
 def test_手で外したコースは同じQの間は戻らない(db: Session, courses: None, user: User) -> None:
@@ -80,7 +81,7 @@ def test_手で外したコースは同じQの間は戻らない(db: Session, co
     db.execute(UserCourse.__table__.delete().where(UserCourse.course_id == 32))
     run_auto_selection(db, IN_Q3)
     run_auto_selection(db, IN_Q3)
-    assert _selected(db, user.id) == {31}
+    assert _selected(db, user.id) == {31, 41, 90}
 
 
 def test_Qが切り替わったら次のQを足し終わったQは外さない(
@@ -88,8 +89,8 @@ def test_Qが切り替わったら次のQを足し終わったQは外さない(
 ) -> None:
     run_auto_selection(db, IN_Q3)
     run_auto_selection(db, IN_BREAK)
-    assert _selected(db, user.id) == {31, 32, 41}
-    assert state.get_value(db, AUTO_SELECT_QUARTER) == "2026-4"
+    assert _selected(db, user.id) == {31, 32, 41, 90}
+    assert state.get_value(db, AUTO_SELECT_QUARTER) == "2:2026-4"
 
 
 def test_新しく見つかった今のQのコースを足す(db: Session, courses: None, user: User) -> None:
@@ -98,21 +99,21 @@ def test_新しく見つかった今のQのコースを足す(db: Session, cours
     db.add(_course(42, 4))
     db.flush()
     run_auto_selection(db, IN_Q3, changed_course_ids={33, 42})
-    assert _selected(db, user.id) == {31, 32, 33}
+    assert _selected(db, user.id) == {31, 32, 33, 41, 42, 90}
 
 
 def test_非表示のコースは入れない(db: Session, courses: None, user: User) -> None:
     db.get(Course, 32).is_hidden = True
     db.flush()
     run_auto_selection(db, IN_Q3)
-    assert _selected(db, user.id) == {31}
+    assert _selected(db, user.id) == {31, 41, 90}
 
 
 def test_連携していない人には運用者のコースだけ(db: Session, courses: None, user: User) -> None:
     db.add(_course(35, 3, admin=False))  # 友人のトークンでだけ見えるコース
     db.flush()
     run_auto_selection(db, IN_Q3)
-    assert _selected(db, user.id) == {31, 32}
+    assert _selected(db, user.id) == {31, 32, 41, 90}
 
 
 def test_連携している人には本人が受講しているコースだけ(
@@ -124,7 +125,7 @@ def test_連携している人には本人が受講しているコースだけ(
     db.add_all([CanvasLinkCourse(user_id=user.id, course_id=c) for c in (32, 35, 41)])
     db.flush()
     run_auto_selection(db, IN_Q3)
-    assert _selected(db, user.id) == {32, 35}
+    assert _selected(db, user.id) == {32, 35, 41}
 
 
 # --- コース一覧の取得での年度・学期・Qの解析 ---
@@ -178,14 +179,13 @@ def _register(client: TestClient, name: str = "そういち") -> dict:
     return res.json()
 
 
-def test_登録すると今のQのコースに最初からチェックが入る(client: TestClient, db: Session) -> None:
+def test_運用者が登録すると受講コースが最初から入る(client: TestClient, db: Session) -> None:
     # API は実際の今日で判定するので、今日の Q に合わせてコースを作る
     cur = current_quarter_from_db(db)
     assert cur is not None
-    other_q = cur.quarter % 4 + 1
     db.add(Invite(code="ABC123", max_uses=5))
     db.add(_course(1, cur.quarter, year=cur.year))
-    db.add(_course(2, other_q, year=cur.year))
+    db.add(_course(2, cur.quarter, year=cur.year - 1))  # 前年度の授業は入らない
     c3 = _course(3, None)
     c3.is_default = True  # 運用者の初期選択も引き続き効く
     db.add(c3)
@@ -201,7 +201,7 @@ def test_登録すると今のQのコースに最初からチェックが入る(
     assert listed[0]["term_label"] == f"{cur.year}年度 {cur.quarter}Q"
     by_id = {c["id"]: c for c in listed}
     assert by_id[3]["term_label"] is None
-    assert by_id[2]["is_current"] is False
+    assert 2 not in by_id  # 一覧は自分のコースだけ
 
 
 def test_運用者はQの期間を見て年度ごとに入れ替えられる(client: TestClient, db: Session) -> None:

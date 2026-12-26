@@ -3,18 +3,6 @@ import Foundation
 
 // MARK: - コース選択
 
-public struct UpdateCoursesBody: Codable, Sendable, Equatable {
-    public var courseIds: [Int]
-
-    enum CodingKeys: String, CodingKey {
-        case courseIds = "course_ids"
-    }
-
-    public init(courseIds: [Int]) {
-        self.courseIds = courseIds
-    }
-}
-
 // MARK: - 授業資料（backend/app/schemas.py と一致）
 
 public enum MaterialDocumentKind: String, Codable, Sendable, Equatable, Hashable {

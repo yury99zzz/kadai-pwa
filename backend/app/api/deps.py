@@ -10,8 +10,10 @@ from sqlalchemy import select
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
+from ..canvas.token_crypto import is_available
+from ..config import get_settings
 from ..db import get_db
-from ..models import User, UserSession
+from ..models import CanvasLink, User, UserSession
 from ..security import SESSION_COOKIE, hash_token
 
 logger = logging.getLogger(__name__)
@@ -90,6 +92,28 @@ def get_current_user_and_session(
 def get_current_user(request: Request, db: Session = Depends(get_db)) -> User:
     """Bearer または Cookie のセッショントークンから本人を特定する。"""
     return get_current_user_and_session(request, db)[0]
+
+
+def needs_canvas_link(db: Session, user: User) -> bool:
+    """Canvas と連携するまで使えない人か（spec「Canvas連携は必須」）。
+
+    運用者は .env のトークンで取得するので対象外。連携の機能が無効なサーバーでは求めない。
+    連携が切れた人（status=invalid）は、記録があるので対象にしない（つなぎ直しは画面で案内する）。
+    """
+    settings = get_settings()
+    if user.is_admin or not settings.canvas_base_url or not is_available(settings.canvas_token_key):
+        return False
+    return db.get(CanvasLink, user.id) is None
+
+
+def require_canvas_link(
+    user: User = Depends(get_current_user), db: Session = Depends(get_db)
+) -> None:
+    """Canvas と連携した人（と運用者）だけに許可する。"""
+    if needs_canvas_link(db, user):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail="Canvasと連携すると使えます"
+        )
 
 
 def require_admin(user: User = Depends(get_current_user)) -> User:

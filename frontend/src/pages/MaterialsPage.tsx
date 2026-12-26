@@ -48,7 +48,7 @@ export default function MaterialsPage() {
 
   return (
     <>
-      {/* 下のタブ「授業」の最初の画面。教科書、今の授業の資料の順に出し、たまに使うシラバスと受講するコースは下に */}
+      {/* 下のタブ「授業」の最初の画面。教科書、今の授業の資料の順に出し、たまに使うシラバスは下に */}
       <PageHeader title="授業" lead={files && now.length ? materialsLead(now.flatMap((c) => latest[c.id] ?? [])) : undefined} />
       <Textbooks />
       {error ? (
@@ -56,8 +56,8 @@ export default function MaterialsPage() {
       ) : courses === null ? (
         <Loading />
       ) : courses.length === 0 ? (
-        <Empty icon="materials" action={<Link to="/courses">受講するコースを選ぶ</Link>}>
-          受講しているコースを選ぶと、ここに資料が出ます。
+        <Empty icon="materials">
+          受講しているコースをまだ取れていません。少し待ってから開き直してください。
         </Empty>
       ) : (
         <>
@@ -88,14 +88,6 @@ export default function MaterialsPage() {
           <span className="menu-text">
             <b>シラバス</b>
             <small>授業を検索して内容・評価方法を見る</small>
-          </span>
-          <Icon name="chevronRight" className="chev" />
-        </Link>
-        <Link to="/courses" className="menu-row">
-          <Icon name="courses" size={20} />
-          <span className="menu-text">
-            <b>受講するコース</b>
-            <small>課題の一覧と通知に出すコースを選ぶ</small>
           </span>
           <Icon name="chevronRight" className="chev" />
         </Link>

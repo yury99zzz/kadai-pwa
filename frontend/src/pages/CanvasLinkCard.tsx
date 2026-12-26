@@ -6,7 +6,7 @@ import { expiryNote, lastExtendedText } from './../tokenExtend'
 import { CardTitle, SwitchRow } from '../ui'
 
 // 設定「Canvas連携」の本体。預かるのはアクセストークンだけで、画面にもAPIにも二度と出さない。
-export default function CanvasLinkCard() {
+export default function CanvasLinkCard({ onChange }: { onChange?: () => void }) {
   const [link, setLink] = useState<CanvasLink | null>(null)
   const [token, setToken] = useState('')
   const [busy, setBusy] = useState(false)
@@ -31,15 +31,16 @@ export default function CanvasLinkCard() {
         setLink(l)
         if (l.initial_synced || tries >= 40) {
           stopPolling()
+          onChange?.()
           if (l.initial_synced) {
             setNotice(
-              '連携しました。Canvasで提出した課題は自動で「提出済み」になります。今のQの受講コースにもチェックを入れました。',
+              '連携しました。Canvasで提出した課題は自動で「提出済み」になります。受講しているコースの課題が出ます。',
             )
           }
         }
       })
     }, 3000)
-  }, [stopPolling])
+  }, [stopPolling, onChange])
 
   useEffect(() => {
     api
@@ -80,13 +81,15 @@ export default function CanvasLinkCard() {
   }
 
   async function disconnect() {
-    if (!window.confirm('Canvasとの連携を解除します。預かっているトークンはすぐに削除されます。')) return
+    const locked = link?.admin_token ? '' : 'もう一度連携するまで、課題や授業の画面は使えなくなります。'
+    if (!window.confirm(`Canvasとの連携を解除します。預かっているトークンはすぐに削除されます。${locked}`)) return
     setError(null)
     setBusy(true)
     try {
       await api.deleteCanvasLink()
       stopPolling()
       setLink(await api.canvasLink())
+      onChange?.()
       setNotice(
         '連携を解除し、トークンを削除しました。念のため、Canvasの設定ページでもこのトークンを削除してください。',
       )
@@ -107,7 +110,7 @@ export default function CanvasLinkCard() {
 
   return (
     <div className="card" id="canvas-link">
-      <CardTitle>Canvasと連携（任意）</CardTitle>
+      <CardTitle>Canvasと連携</CardTitle>
 
       {error && <div className="error">{error}</div>}
       {notice && <div className="notice">{notice}</div>}

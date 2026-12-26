@@ -154,12 +154,6 @@ struct AssignmentListView: View {
                 } else if sections.overdue.isEmpty && sections.past.isEmpty {
                     ContentUnavailableView {
                         Label(emptyText, systemImage: "list.clipboard")
-                    } actions: {
-                        if tab == .pending, model.me?.courseCount == 0 {
-                            Text("コースを選んでいないと課題は出てきません。").foregroundStyle(Theme.muted)
-                            Button("受講するコースを選ぶ") { model.route(.courses) }
-                                .buttonStyle(.kadaiSecondary)
-                        }
                     }
                 } else {
                     Text(noUpcomingText)

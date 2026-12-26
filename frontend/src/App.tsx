@@ -10,7 +10,7 @@ import { refreshPushSubscription } from './push'
 import { Prefetch } from './useAhead'
 import { Loading } from './ui'
 import AssignmentDetailPage from './pages/AssignmentDetailPage'
-import CoursesPage from './pages/CoursesPage'
+import LinkGatePage from './pages/LinkGatePage'
 import MaterialsPage from './pages/MaterialsPage'
 import HomePage from './pages/HomePage'
 import PatchNotesPage from './pages/PatchNotesPage'
@@ -153,6 +153,11 @@ export default function App() {
     }
   }, [meId, openedRegistered, verified, setMe])
 
+  // 連携や解除のあと、使える画面を切り替える
+  const refreshMe = useCallback(() => {
+    void api.me().then(setMe).catch(() => undefined)
+  }, [setMe])
+
   if (loading) {
     return (
       <main className="app">
@@ -195,6 +200,19 @@ export default function App() {
     )
   }
 
+  if (me.canvas_required) {
+    return (
+      <main className="app">
+        <ErrorBoundary resetKey={pathname}>
+          <Routes>
+            <Route path="/settings/account" element={<AccountSettingsPage me={me} onChange={setMe} />} />
+            <Route path="*" element={<LinkGatePage onLinked={refreshMe} />} />
+          </Routes>
+        </ErrorBoundary>
+      </main>
+    )
+  }
+
   return (
     <>
       <Bridge location={location} type={navType} />
@@ -206,7 +224,8 @@ export default function App() {
           <Route path="/" element={<HomePage key={me.id} pushOff={pushOff && me.push_count === 0} onPushEnabled={() => void api.me().then(setMe).catch(() => undefined)} />} />
           <Route path="/a/:id" element={<AssignmentDetailPage />} />
           <Route path="/a/:id/take" element={<QuizTakePage />} />
-          <Route path="/courses" element={<CoursesPage />} />
+          {/* 前の版のコース選択の画面。受講コースは自動で決まる */}
+          <Route path="/courses" element={<Navigate to="/materials" replace />} />
           <Route path="/timetable" element={<Navigate to="/calendar?view=week&q=now" replace />} />
           <Route path="/syllabus" element={<SyllabusPage />} />
           <Route path="/syllabus/:year/:code" element={<SyllabusDetailPage />} />
@@ -220,7 +239,7 @@ export default function App() {
           <Route path="/calendar" element={<CalendarPage />} />
           <Route path="/notices" element={<NoticesPage me={me} />} />
           <Route path="/settings/notify" element={<NotifySettingsPage me={me} onChange={setMe} />} />
-          <Route path="/settings/canvas" element={<CanvasSettingsPage />} />
+          <Route path="/settings/canvas" element={<CanvasSettingsPage onChange={refreshMe} />} />
           <Route path="/settings/quiz" element={<QuizSettingsPage me={me} onChange={setMe} />} />
           <Route path="/settings/account" element={<AccountSettingsPage me={me} onChange={setMe} />} />
           {/* 前の版の1枚の設定画面。前に届いた通知などから開いた時は、メニューから選んでもらう */}

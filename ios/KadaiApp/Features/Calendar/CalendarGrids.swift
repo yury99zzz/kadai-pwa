@@ -287,16 +287,14 @@ struct QuarterTimetableView: View {
     @ViewBuilder
     private func content(_ week: WeekTimetable) -> some View {
         if let year = week.year {
-            Text("\(String(year))年度 \(week.quarter)Q（選んだコースだけを表示しています）")
+            Text("\(String(year))年度 \(week.quarter)Q（受講しているコースを表示しています）")
                 .font(.footnote)
                 .foregroundStyle(Theme.muted)
         }
         if week.isEmpty && week.unscheduled.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
-                Text("このクォーターに表示できる授業がありません。受講するコースを選ぶと、ここに並びます。")
+                Text("このクォーターに表示できる授業がありません。")
                     .font(.subheadline)
-                Button("受講するコースを選ぶ") { model.route(.courses) }
-                    .buttonStyle(.kadaiSecondary)
             }
             .fullCard()
         }

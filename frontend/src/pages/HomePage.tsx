@@ -443,13 +443,6 @@ export default function HomePage({ pushOff, onPushEnabled }: { pushOff: boolean;
       ) : items.length === 0 ? (
         <Empty
           icon={tab === 'muted' ? 'mute' : 'tasks'}
-          action={
-            tab === 'pending' && (
-              <p className="muted">
-                コースを選んでいないと課題は出てきません。<Link to="/courses">受講するコースを選ぶ</Link>
-              </p>
-            )
-          }
         >
           {tab === 'pending'
             ? '未提出の課題はありません。'

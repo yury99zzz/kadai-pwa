@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 
-import { api, type CanvasLink, type Me } from './api'
+import { api, type Me } from './api'
 import Icon from './Icon'
 
 // 登録した直後の人に、ホームで出す「はじめの設定」。全部終わるか、閉じるまで出す。
@@ -34,21 +34,8 @@ function endSetup(): void {
 
 export type SetupStep = { to: string; title: string; note: string; done: boolean }
 
-export function setupSteps(me: Pick<Me, 'course_count' | 'push_count'>, link: CanvasLink | null): SetupStep[] {
-  const steps: SetupStep[] = [
-    { to: '/courses', title: '受けているコースを選ぶ', note: '選んだコースの課題だけが出ます', done: me.course_count > 0 },
-    { to: '/settings/notify', title: '通知を許可する', note: '締切の前にこの端末へ知らせます', done: me.push_count > 0 },
-  ]
-  // 連携が使えないサーバーでは出さない
-  if (link?.available) {
-    steps.push({
-      to: '/settings/canvas',
-      title: 'Canvas と連携する',
-      note: '出した課題が自動で消えます（あとからでもできます）',
-      done: link.linked,
-    })
-  }
-  return steps
+export function setupSteps(me: Pick<Me, 'push_count'>): SetupStep[] {
+  return [{ to: '/settings/notify', title: '通知を許可する', note: '締切の前にこの端末へ知らせます', done: me.push_count > 0 }]
 }
 
 export default function SetupCard({ onClose }: { onClose: () => void }) {
@@ -56,12 +43,12 @@ export default function SetupCard({ onClose }: { onClose: () => void }) {
 
   useEffect(() => {
     let alive = true
-    void Promise.all([api.me(), api.canvasLink().catch(() => null)])
-      .then(([me, link]) => {
+    void api
+      .me()
+      .then((me) => {
         if (!alive) return
-        const next = setupSteps(me, link)
-        // 連携の状態が取れなかった時は、終わったと決めつけない
-        if (link !== null && next.every((s) => s.done)) {
+        const next = setupSteps(me)
+        if (next.every((s) => s.done)) {
           endSetup()
           onClose()
           return

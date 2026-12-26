@@ -11,7 +11,9 @@ struct RootView: View {
 
     var body: some View {
         Group {
-            if model.loggedIn {
+            if model.loggedIn && model.me?.canvasRequired == true {
+                LinkGateView()
+            } else if model.loggedIn {
                 TabView(selection: $tab) {
                     AssignmentListView()
                         .tabItem { Label("課題", systemImage: "list.clipboard") }
@@ -67,11 +69,9 @@ struct RootView: View {
         case .timetable:
             tab = 1
             model.openCalendar = .timetable
-        case .materials:
+        case .materials, .courses:
+            // 受講コースは自動で決まる（前の版のコース選択へのリンクは授業タブへ）
             tab = 2
-        case .courses:
-            tab = 2
-            model.openMaterialsDestination = .courses
         case .syllabus:
             tab = 2
             model.openMaterialsDestination = .syllabus
@@ -92,5 +92,24 @@ struct RootView: View {
         case .menu:
             tab = 3
         }
+    }
+}
+
+/// Canvas と連携するまで出す画面。授業・課題の画面は、連携してから使える。
+private struct LinkGateView: View {
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View {
+        NavigationStack {
+            CanvasSettingsView()
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        NavigationLink("アカウント") { AccountSettingsView() }
+                    }
+                }
+        }
+        .tint(Theme.accent)
+        // ほかの端末や Web で連携した時は、同期で切り替わる
+        .task { await model.sync() }
     }
 }

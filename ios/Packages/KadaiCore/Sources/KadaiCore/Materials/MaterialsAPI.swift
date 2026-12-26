@@ -7,15 +7,6 @@ extension URLSessionKadaiAPI {
         return try decode([CourseInfo].self, from: data)
     }
 
-    public func updateMyCourses(courseIds: [Int]) async throws -> [CourseInfo] {
-        var req = makeRequest(path: "api/me/courses", method: "PUT")
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.httpBody = try JSONEncoder().encode(UpdateCoursesBody(courseIds: courseIds))
-        let (data, http) = try await perform(req)
-        try check(http)
-        return try decode([CourseInfo].self, from: data)
-    }
-
     public func fetchCourseMaterials(courseId: Int) async throws -> CourseMaterialsResponse {
         var req = makeRequest(path: "api/courses/\(courseId)/materials")
         req.timeoutInterval = 30

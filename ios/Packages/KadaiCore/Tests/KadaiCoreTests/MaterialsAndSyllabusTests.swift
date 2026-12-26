@@ -372,13 +372,6 @@ final class MaterialsAndSyllabusTests: XCTestCase {
         MockMaterialsURLProtocol.handler = { req in
             XCTAssertEqual(req.value(forHTTPHeaderField: "Authorization"), "Bearer bearer-materials-token")
             let path = req.url?.path.removingPercentEncoding ?? req.url?.path ?? ""
-            if path == "/api/me/courses" {
-                XCTAssertEqual(req.httpMethod, "PUT")
-                let bodyText = String(decoding: self.requestBodyBytes(req), as: UTF8.self)
-                XCTAssertTrue(bodyText.contains("[10,20]"))
-                let resp = HTTPURLResponse(url: req.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
-                return (resp, Data("[{\"id\":10,\"name\":\"構造\",\"selected\":true,\"term_label\":null,\"is_current\":true,\"is_past\":false,\"timetable\":[],\"syllabus_year\":2026,\"syllabus_code\":\"c101\"}]".utf8))
-            }
             if path == "/api/courses/10/materials" {
                 let resp = HTTPURLResponse(url: req.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
                 return (resp, Data("{\"available\":true,\"groups\":[],\"unblocked\":[],\"backups\":[]}".utf8))
@@ -400,10 +393,6 @@ final class MaterialsAndSyllabusTests: XCTestCase {
             let resp = HTTPURLResponse(url: req.url!, statusCode: 404, httpVersion: nil, headerFields: nil)!
             return (resp, Data())
         }
-
-        let updated = try await api.updateMyCourses(courseIds: [10, 20])
-        XCTAssertEqual(updated.first?.id, 10)
-        XCTAssertTrue(updated.first?.selected == true)
 
         let mats = try await api.fetchCourseMaterials(courseId: 10)
         XCTAssertTrue(mats.available)

@@ -252,7 +252,7 @@ def client_api(db: Session, session_factory: object, courses: None):  # noqa: AN
     with TestClient(app) as c:
         res = c.post("/api/register", json={"invite_code": "ABC123", "display_name": "a"})
         uid = res.json()["id"]
-        db.add(UserCourse(user_id=uid, course_id=C1))
+        db.merge(UserCourse(user_id=uid, course_id=C1))
         db.flush()
         yield c, uid
     app.dependency_overrides.clear()

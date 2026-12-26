@@ -59,6 +59,8 @@ class MeOut(BaseModel):
     quiet_end: int
     course_count: int
     push_count: int
+    # true の間は、Canvas と連携する画面だけを出す
+    canvas_required: bool = False
 
 
 class MePatch(BaseModel):

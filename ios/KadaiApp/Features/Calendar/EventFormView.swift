@@ -136,7 +136,7 @@ struct EventFormView: View {
     private var courseSection: some View {
         Section {
             if myCourses.isEmpty {
-                Text("コースを選んでいません。「授業」でコースを選んでください。").foregroundStyle(Theme.muted)
+                Text("受講しているコースがまだありません。").foregroundStyle(Theme.muted)
             } else {
                 Picker("授業", selection: $courseId) {
                     ForEach(myCourses, id: \.id) { Text($0.name).tag($0.id) }

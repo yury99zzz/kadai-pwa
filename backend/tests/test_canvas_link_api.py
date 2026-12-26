@@ -372,3 +372,25 @@ def test_トークンはログにも出ない(
         text = rec.getMessage()
         assert TOKEN not in text and TOKEN2 not in text
         assert "AbCdEfGh" not in text
+
+
+def test_連携するまでは授業と課題を使えない(client: TestClient, db: Session, started: list[int], monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.api import deps
+
+    monkeypatch.setattr(deps, "get_settings", settings)
+    register(client, "運用者")
+    assert client.get("/api/me").json()["canvas_required"] is False  # 運用者は対象外
+    assert client.get("/api/assignments").status_code == 200
+
+    register(client)
+    assert client.get("/api/me").json()["canvas_required"] is True
+    for path in ("/api/assignments", "/api/portal/messages", "/api/syllabus"):
+        assert client.get(path).status_code == 403, path
+    synced = client.get("/api/ios/sync").json()
+    assert synced["me"]["canvas_required"] is True
+    assert (synced["assignments"], synced["courses"], synced["calendar_days"], synced["portal_messages"]) == ([], [], [], [])
+
+    assert client.put("/api/me/canvas", json={"token": TOKEN}).status_code == 200
+    assert client.get("/api/me").json()["canvas_required"] is False
+    assert client.get("/api/assignments").status_code == 200
+

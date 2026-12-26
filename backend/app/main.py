@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 
 from .api import ios as ios_api, portal as portal_api, classic_quiz, admin, patch_notes as patch_notes_api, seat as seat_api, assignments, auth, canvas_link, materials, me, push, quiz, scheduled_submit, submit, syllabus as syllabus_api, textbooks, timetable as timetable_api, calendar as calendar_api, events as events_api
 from .config import get_settings
+from .api.deps import require_canvas_link
 from .db import SessionLocal, get_db
 from .jobs import state
 from .jobs.notify import NotifyResult, run_notify_job
@@ -322,23 +323,25 @@ async def lifespan(app_: FastAPI) -> AsyncIterator[None]:
 
 app = FastAPI(title="課題リマインダーPWA", lifespan=lifespan)
 
+# 授業・課題のデータを返すものは、Canvas と連携した人（と運用者）だけ
+linked_only = [Depends(require_canvas_link)]
 app.include_router(auth.router)
 app.include_router(me.router)
 app.include_router(canvas_link.router)
-app.include_router(assignments.router)
-app.include_router(submit.router)
-app.include_router(quiz.router)
-app.include_router(classic_quiz.router)
-app.include_router(scheduled_submit.router)
-app.include_router(materials.router)
-app.include_router(textbooks.router)
-app.include_router(timetable_api.router)
-app.include_router(calendar_api.router)
+app.include_router(assignments.router, dependencies=linked_only)
+app.include_router(submit.router, dependencies=linked_only)
+app.include_router(quiz.router, dependencies=linked_only)
+app.include_router(classic_quiz.router, dependencies=linked_only)
+app.include_router(scheduled_submit.router, dependencies=linked_only)
+app.include_router(materials.router, dependencies=linked_only)
+app.include_router(textbooks.router, dependencies=linked_only)
+app.include_router(timetable_api.router, dependencies=linked_only)
+app.include_router(calendar_api.router, dependencies=linked_only)
 app.include_router(calendar_api.admin_router)
-app.include_router(events_api.router)
-app.include_router(portal_api.router)
+app.include_router(events_api.router, dependencies=linked_only)
+app.include_router(portal_api.router, dependencies=linked_only)
 app.include_router(portal_api.admin_router)
-app.include_router(syllabus_api.router)
+app.include_router(syllabus_api.router, dependencies=linked_only)
 app.include_router(push.router)
 app.include_router(admin.router)
 app.include_router(patch_notes_api.router)

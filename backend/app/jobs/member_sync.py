@@ -36,6 +36,7 @@ from ..models import (
     CanvasLinkCourse,
     Course,
     User,
+    UserCourse,
 )
 from ..terms import (
     CurrentQuarter,
@@ -43,6 +44,7 @@ from ..terms import (
     course_term,
     current_quarter_from_db,
     is_in_quarter,
+    is_past,
 )
 from . import state
 from .sync import (
@@ -285,6 +287,17 @@ def upsert_member_courses(
         )
     ).scalars():
         db.delete(row)
+    # 受講をやめたコースは、本人のコースからも外す。終わったQ・前年度のものは、資料を見返せるように残す
+    cur = current_quarter_from_db(db, now)
+    if cur is not None and removed:
+        for row in db.execute(
+            select(UserCourse).where(
+                UserCourse.user_id == link.user_id, UserCourse.course_id.in_(removed)
+            )
+        ).scalars():
+            course = db.get(Course, row.course_id)
+            if course is not None and not is_past(course_term(course), cur):
+                db.delete(row)
     db.flush()
     deactivate_orphan_courses(db, removed)
     return seen - old, created

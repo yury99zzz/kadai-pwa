@@ -79,12 +79,12 @@ export default function QuarterTimetable({
         <>
           {week.year && (
             <p className="muted">
-              {week.year}年度 {week.quarter}Q（選んだコースだけを表示しています）
+              {week.year}年度 {week.quarter}Q（受講しているコースを表示しています）
             </p>
           )}
           {empty && week.unscheduled.length === 0 && (
-            <Empty icon="calendar" action={<Link to="/courses">受講するコースを選ぶ</Link>}>
-              このクォーターに表示できる授業がありません。受講するコースを選ぶと、ここに並びます。
+            <Empty icon="calendar">
+              このクォーターに表示できる授業がありません。
             </Empty>
           )}
           <div className="week" role="table" aria-label="週の時間割">

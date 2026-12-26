@@ -18,6 +18,7 @@ from .. import scheduled
 from ..canvas.client import CanvasAuthError, CanvasClient, CanvasError
 from ..canvas.token_crypto import TokenDecryptError, decrypt_token
 from ..config import get_settings
+from ..course_selection import auto_select_for_all
 from ..db import get_db
 from ..google_sheets import SheetsClient
 from ..jobs import state
@@ -259,6 +260,10 @@ def patch_course(
             course.display_name = (value or "").strip() or None
         elif value is not None:
             setattr(course, field, value)
+    db.flush()
+    if payload.is_hidden is False:
+        # 隠していた間に受講していた人は、まだ入っていないので入れる
+        auto_select_for_all(db, current_quarter_from_db(db), only=[course_id])
     db.commit()
 
     selected = db.execute(

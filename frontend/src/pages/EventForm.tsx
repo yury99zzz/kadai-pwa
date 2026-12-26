@@ -141,7 +141,7 @@ export default function EventForm(props: {
             {courses === null ? (
               <span className="muted">読み込み中…</span>
             ) : courses.length === 0 ? (
-              <span className="muted">コースを選んでいません。「授業」でコースを選んでください。</span>
+              <span className="muted">受講しているコースがまだありません。</span>
             ) : (
               <select value={courseId ?? ''} onChange={(e) => setCourseId(Number(e.target.value))}>
                 {courses.map((c) => (

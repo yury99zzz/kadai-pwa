@@ -247,6 +247,9 @@ def client(
     app.dependency_overrides[get_db] = lambda: db
     with TestClient(app) as c:
         c.uid = c.post("/api/register", json={"invite_code": "ABC123", "display_name": "a"}).json()["id"]  # type: ignore[attr-defined]
+        # 受講コースは自動で入るので、「コースがない」状態から始める
+        db.execute(UserCourse.__table__.delete())
+        db.flush()
         yield c
     app.dependency_overrides.clear()
     materials_api.materials_limiter.reset()
@@ -261,7 +264,7 @@ def test_コースを選んでいる人だけ一覧と取り出しができる(
     bid = rows(env)[0].id
     assert client.get("/api/courses/10/materials").json()["backups"] == []
     assert client.get(f"/api/backups/{bid}").status_code == 404
-    db.add(UserCourse(user_id=client.uid, course_id=10))  # type: ignore[attr-defined]
+    db.merge(UserCourse(user_id=client.uid, course_id=10))  # type: ignore[attr-defined]
     db.flush()
     got = client.get("/api/courses/10/materials").json()["backups"]
     assert [(b["id"], b["name"], b["size"]) for b in got] == [(bid, "第01回.pdf", 14)]
@@ -281,7 +284,7 @@ def test_コースごとに一番新しいPDFだけを返し_選んでいない�
     env["add"](10, 3, "予定表.xlsx", b"xlsx", ctype="application/vnd.ms-excel")
     env["run"](NOW + timedelta(days=1))
     assert client.get("/api/materials/latest").json() == []
-    db.add(UserCourse(user_id=client.uid, course_id=10))  # type: ignore[attr-defined]
+    db.merge(UserCourse(user_id=client.uid, course_id=10))  # type: ignore[attr-defined]
     db.flush()
     got = client.get("/api/materials/latest").json()
     assert [(x["course_id"], x["name"]) for x in got] == [(10, "第02回.pdf")]
@@ -290,7 +293,7 @@ def test_コースごとに一番新しいPDFだけを返し_選んでいない�
 def test_PDF以外は保存だけで_表示させない(client: TestClient, db: Session, env: dict[str, Any]) -> None:
     env["add"](10, 2, "page.html", b"<script>alert(1)</script>", ctype="text/html")
     env["run"]()
-    db.add(UserCourse(user_id=client.uid, course_id=10))  # type: ignore[attr-defined]
+    db.merge(UserCourse(user_id=client.uid, course_id=10))  # type: ignore[attr-defined]
     db.flush()
     res = client.get(f"/api/backups/{rows(env)[0].id}")
     assert res.headers["content-type"] == "application/octet-stream"
@@ -302,7 +305,7 @@ def test_保存名が想定外ならファイルを返さない(client: TestClie
     env["run"]()
     r = rows(env)[0]
     r.stored_name = "../../etc/passwd"
-    db.add(UserCourse(user_id=client.uid, course_id=10))  # type: ignore[attr-defined]
+    db.merge(UserCourse(user_id=client.uid, course_id=10))  # type: ignore[attr-defined]
     db.flush()
     assert client.get(f"/api/backups/{r.id}").status_code == 404
 
@@ -313,7 +316,7 @@ def test_資料の一覧は2分ためて_バックアップ済みなら_backup_i
     env["add"](10, 1, "第01回.pdf", b"%PDF-1.4 x")
     env["run"]()
     bid = rows(env)[0].id
-    db.add(UserCourse(user_id=client.uid, course_id=10))  # type: ignore[attr-defined]
+    db.merge(UserCourse(user_id=client.uid, course_id=10))  # type: ignore[attr-defined]
     db.flush()
     calls: list[int] = []
 
@@ -346,7 +349,7 @@ def test_ロックされていない資料は今の版と一致するバック�
     env["add"](10, 1, "第01回.pdf", b"%PDF-1.4 old", updated="2026-11-01T00:00:00Z")
     env["run"]()
     old_id = rows(env)[0].id
-    db.add(UserCourse(user_id=client.uid, course_id=10))  # type: ignore[attr-defined]
+    db.merge(UserCourse(user_id=client.uid, course_id=10))  # type: ignore[attr-defined]
     db.flush()
     state: dict[str, Any] = {"updated": "2026-11-01T00:00:00Z", "locked": False}
 

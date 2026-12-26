@@ -417,6 +417,9 @@ def client(
     app.dependency_overrides[get_db] = lambda: db
     with TestClient(app) as c:
         c.uid = c.post("/api/register", json={"invite_code": "ABC123", "display_name": "a"}).json()["id"]  # type: ignore[attr-defined]
+        # 受講コースは自動で入るので、「コースがない」状態から始める
+        db.execute(UserCourse.__table__.delete())
+        db.flush()
         yield c
     app.dependency_overrides.clear()
     materials_api.materials_limiter.reset()

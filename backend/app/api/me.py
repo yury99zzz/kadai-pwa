@@ -13,12 +13,12 @@ from ..config import get_settings
 from ..db import get_db
 from ..jobs.member_sync import remove_link
 from ..models import Course, IosDevice, PushSubscription, TimetableRow, User, UserCourse, UserSession
-from ..schemas import CourseOut, CourseSlotOut, CoursesIn, MeOut, MePatch, SessionOut
+from ..schemas import CourseOut, CourseSlotOut, MeOut, MePatch, SessionOut
 from ..security import SESSION_COOKIE, clear_session_cookie, cookie_secure, set_session_cookie
 from ..terms import course_term, current_quarter_from_db, is_in_quarter, is_past, term_label
 from ..timetable import RoomSpec, display_rooms, is_room_certain
 from ..timetable_lookup import rows_for_courses
-from .deps import get_current_user, get_current_user_and_session
+from .deps import get_current_user, get_current_user_and_session, needs_canvas_link
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api", tags=["me"])
@@ -62,6 +62,7 @@ def build_me(db: Session, user: User) -> MeOut:
         quiet_end=user.quiet_end,
         course_count=course_count,
         push_count=push_count,
+        canvas_required=needs_canvas_link(db, user),
     )
 
 
@@ -205,7 +206,10 @@ def timetable_for_courses(rows_by_course: dict[int, list[TimetableRow]]) -> dict
 def list_courses(
     db: Session = Depends(get_db), user: User = Depends(get_current_user)
 ) -> list[CourseOut]:
-    """表示中のコース一覧と、自分の選択状態。運用者が非表示にしたコースは出さない。"""
+    """自分のコースの一覧。選ぶ画面はなく、受講に合わせて自動で決まる（course_selection）。
+
+    運用者が非表示にしたコースは出さない。
+    """
     selected = {
         row[0]
         for row in db.execute(
@@ -214,7 +218,9 @@ def list_courses(
     }
     courses = db.execute(
         select(Course)
-        .where(Course.is_hidden.is_(False), Course.is_active.is_(True))
+        .where(
+            Course.id.in_(selected), Course.is_hidden.is_(False), Course.is_active.is_(True)
+        )
         .order_by(Course.name)
     ).scalars()
     courses = list(courses)
@@ -240,32 +246,3 @@ def list_courses(
     # 今のQを上に、終わったQ・前年度以前を下に。同じ段の中は名前順のまま
     out.sort(key=lambda c: (not c.is_current, c.is_past))
     return out
-
-
-@router.put("/me/courses", response_model=list[CourseOut])
-def put_my_courses(
-    payload: CoursesIn,
-    db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
-) -> list[CourseOut]:
-    """選んだコースを保存する。非表示のコースは選べない。"""
-    allowed = {
-        row[0]
-        for row in db.execute(
-            select(Course.id).where(Course.is_hidden.is_(False), Course.is_active.is_(True))
-        ).all()
-    }
-    wanted = {cid for cid in payload.course_ids if cid in allowed}
-
-    current = {
-        row.course_id: row
-        for row in db.execute(
-            select(UserCourse).where(UserCourse.user_id == user.id)
-        ).scalars()
-    }
-    for course_id in wanted - current.keys():
-        db.add(UserCourse(user_id=user.id, course_id=course_id))
-    for course_id in current.keys() - wanted:
-        db.delete(current[course_id])
-    db.commit()
-    return list_courses(db, user)

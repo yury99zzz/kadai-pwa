@@ -70,7 +70,7 @@ def world(db: Session) -> dict:
     user = User(display_name="友人", created_at=NOW - timedelta(days=10), notify_new=False)
     db.add(user)
     db.flush()
-    db.add(UserCourse(user_id=user.id, course_id=1))
+    db.merge(UserCourse(user_id=user.id, course_id=1))
     db.add(PushSubscription(user_id=user.id, endpoint="https://example.test/f", p256dh="k", auth="a"))
     db.add(CanvasLink(user_id=user.id, token_enc=encrypt_token("tok", KEY), canvas_user_id=9,
                       initial_synced_at=NOW - timedelta(days=1)))
@@ -304,7 +304,7 @@ def client(db: Session, session_factory: object, monkeypatch: pytest.MonkeyPatch
         c.post("/api/register", json={"invite_code": "ABC123", "display_name": "運用者"})
         c.cookies.clear()
         uid = c.post("/api/register", json={"invite_code": "ABC123", "display_name": "友人"}).json()["id"]
-        db.add(UserCourse(user_id=uid, course_id=1))
+        db.merge(UserCourse(user_id=uid, course_id=1))
         db.flush()
         c.uid = uid  # type: ignore[attr-defined]
         c.canvas = canvas  # type: ignore[attr-defined]
