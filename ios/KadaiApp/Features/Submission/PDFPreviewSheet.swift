@@ -84,9 +84,11 @@ struct PDFPreviewSheet: View {
                             dismiss()
                             onConfirm()
                         } label: {
-                            Text(confirmButtonTitle).frame(maxWidth: .infinity)
+                            // 共有の拡張でも使うので、アプリの色の定義は使わずに白黒にする
+                            Text(confirmButtonTitle).frame(maxWidth: .infinity).foregroundStyle(Color(.systemBackground))
                         }
-                        .buttonStyle(.kadaiPrimary)
+                        .buttonStyle(.borderedProminent)
+                        .tint(Color.primary)
                         .controlSize(.large)
                     }
                     .padding(16)
