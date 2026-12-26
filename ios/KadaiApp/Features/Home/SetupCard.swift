@@ -69,7 +69,7 @@ struct SetupCard: View {
         }
         .padding(.vertical, 8)
         .task {
-            link = try? await model.services.api()?.fetchCanvasLink()
+            link = try? await model.services.api()?.fetchCanvasLinkInfo()
             // 連携の状態が取れなかった時は、終わったと決めつけない
             if link != nil, steps.allSatisfy(\.done) { isActive = false }
         }

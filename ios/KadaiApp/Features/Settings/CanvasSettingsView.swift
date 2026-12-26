@@ -166,7 +166,7 @@ struct CanvasSettingsView: View {
         guard let api = model.services.api() else { return }
         errorText = nil
         do {
-            link = try await api.fetchCanvasLink()
+            link = try await api.fetchCanvasLinkInfo()
             await waitForFirstSync()
         } catch {
             if Task.isCancelled { return }
@@ -181,7 +181,7 @@ struct CanvasSettingsView: View {
             guard let l = link, l.linked, l.status == "ok", !l.initialSynced else { return }
             try? await Task.sleep(for: .seconds(3))
             if Task.isCancelled { return }
-            guard let next = try? await api.fetchCanvasLink() else { continue }
+            guard let next = try? await api.fetchCanvasLinkInfo() else { continue }
             link = next
             if next.initialSynced {
                 notice = "連携しました。Canvasで提出した課題は自動で「提出済み」になります。今のQの受講コースにもチェックを入れました。"
@@ -224,7 +224,7 @@ struct CanvasSettingsView: View {
         defer { busy = false }
         do {
             try await api.unlinkCanvas()
-            link = try await api.fetchCanvasLink()
+            link = try await api.fetchCanvasLinkInfo()
             notice = "連携を解除し、トークンを削除しました。念のため、Canvasの設定ページでもこのトークンを削除してください。"
             await model.sync()
         } catch {

@@ -59,7 +59,7 @@ extension JSTFormat {
 }
 
 extension URLSessionKadaiAPI {
-    public func fetchCanvasLink() async throws -> CanvasLinkInfo {
+    public func fetchCanvasLinkInfo() async throws -> CanvasLinkInfo {
         try await get(CanvasLinkInfo.self, "api/me/canvas")
     }
 
