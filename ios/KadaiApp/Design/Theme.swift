@@ -257,6 +257,7 @@ extension View {
             .scrollContentBackground(.hidden)
             .background(Theme.bg)
             .listSectionSpacing(12)
+            .contentMargins(.top, 4, for: .scrollContent)
     }
 
     /// 一覧の行：カードの色と、区切りの線の色
@@ -307,7 +308,8 @@ struct SectionTitle: View {
     var body: some View {
         Text(text)
             .font(.subheadline.weight(.bold))
-            .foregroundStyle(.primary)
+            // 一覧の見出しの中の .primary は灰色になるので、色を直に指定する
+            .foregroundStyle(Color.primary)
             .textCase(nil)
     }
 }

@@ -47,7 +47,8 @@ struct AssignmentDetailView: View {
         .sheet(item: $web) { target in
             SafariView(url: target.url).ignoresSafeArea()
         }
-        .task(id: assignmentId) { await loadSubmission() }
+        // 開いた後に Canvas との連携が分かった時（通知から起動した直後など）も、読み直す
+        .task(id: "\(assignmentId)|\(canSubmitDirectly)") { await loadSubmission() }
         .sensoryFeedback(.success, trigger: model.feedbackTick)
     }
 
@@ -162,10 +163,8 @@ struct AssignmentDetailView: View {
     private var submissionCard: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Canvasでの提出").font(.headline)
-            switch submissionState {
-            case .loading, .idle:
-                ProgressView()
-            case .failed:
+            if submission == nil, submissionState != .failed { ProgressView() }
+            if submissionState == .failed {
                 Text("取得できませんでした（オフラインかもしれません）").font(.subheadline).foregroundStyle(.secondary)
             }
             if let s = submission {
