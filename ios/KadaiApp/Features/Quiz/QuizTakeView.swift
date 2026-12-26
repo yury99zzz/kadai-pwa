@@ -118,7 +118,7 @@ struct QuizTakeView: View {
     }
 
     private func openInCanvas() async {
-        if app.canvasLinked, let api = app.services.api(),
+        if app.canvasLinked || app.me?.isAdmin == true, let api = app.services.api(),
            let url = try? await api.canvasOpenURL(assignmentId: quiz.assignmentId) {
             web = WebTarget(url: url)
             return

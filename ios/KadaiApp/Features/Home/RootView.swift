@@ -5,6 +5,7 @@ struct RootView: View {
     @EnvironmentObject private var model: AppModel
     @State private var tab = 0
     @AppStorage(Appearance.key) private var appearance = Appearance.dark
+    @AppStorage("onboarding.notify.skipped") private var skippedNotify = false
     #if DEBUG
     @State private var showsWidgets = DemoMode.isOn && UserDefaults.standard.bool(forKey: "kadai-widgets")
     #endif
@@ -13,6 +14,8 @@ struct RootView: View {
         Group {
             if model.loggedIn && model.me?.canvasRequired == true {
                 LinkGateView()
+            } else if model.loggedIn && asksNotify {
+                NotifyGateView { skippedNotify = true }
             } else if model.loggedIn {
                 TabView(selection: $tab) {
                     AssignmentListView()
@@ -52,8 +55,16 @@ struct RootView: View {
             }
         }
         .toggleStyle(KadaiToggleStyle())
+        .task { await model.refreshNotificationStatus() }
         .onAppear { Appearance.apply(appearance) }
         .onChange(of: appearance) { _, new in Appearance.apply(new) }
+    }
+
+    private var asksNotify: Bool {
+        #if DEBUG
+        if DemoMode.isOn { return false }
+        #endif
+        return model.notificationsUnasked && !skippedNotify
     }
 
     private func handle(_ link: DeepLink) {
@@ -111,5 +122,39 @@ private struct LinkGateView: View {
         .tint(Theme.accent)
         // ほかの端末や Web で連携した時は、同期で切り替わる
         .task { await model.sync() }
+    }
+}
+
+/// 通知の許可を聞く画面。許可するか「あとで」を選ぶと、先へ進む。
+private struct NotifyGateView: View {
+    @EnvironmentObject private var model: AppModel
+    let onSkip: () -> Void
+
+    var body: some View {
+        VStack(spacing: 16) {
+            Spacer()
+            Image(systemName: "bell.badge").font(.system(size: 56))
+            Text("通知を許可してください").font(.title2.weight(.bold))
+            Text("締切の前に、この iPhone へ知らせます。許可しないと、締切のお知らせは届きません。")
+                .font(.subheadline)
+                .foregroundStyle(Theme.muted)
+                .multilineTextAlignment(.center)
+            Spacer()
+            Button {
+                Task {
+                    await model.allowNotifications()
+                    await model.sync()
+                }
+            } label: {
+                Text("通知を許可する").frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.kadaiPrimary)
+            Button("あとで", action: onSkip)
+                .font(.footnote)
+                .foregroundStyle(Theme.muted)
+                .frame(minHeight: 44)
+        }
+        .padding(24)
+        .background(Theme.bg.ignoresSafeArea())
     }
 }

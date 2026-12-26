@@ -142,7 +142,7 @@ struct AssignmentDetailView: View {
                 Label(opening ? "開いています…" : "Canvasで開く", systemImage: "safari").frame(maxWidth: .infinity)
             }
             .prominent(isPending && isQuiz && !hasForm)
-            .disabled(opening || (a.htmlUrl == nil && !model.canvasLinked))
+            .disabled(opening || (a.htmlUrl == nil && !canSubmitDirectly))
 
             HStack(spacing: 8) {
                 Button {
@@ -287,8 +287,8 @@ struct AssignmentDetailView: View {
     private func openInCanvas(_ a: LocalAssignment) async {
         opening = true
         defer { opening = false }
-        // 連携済みなら 1 回限りのログイン済みリンクで開く。取れなければ通常の URL にする
-        if model.canvasLinked, let api = model.services.api(),
+        // 連携済みの人と運用者は 1 回限りのログイン済みリンクで開く。取れなければ通常の URL にする
+        if canSubmitDirectly, let api = model.services.api(),
            let url = try? await api.canvasOpenURL(assignmentId: a.id) {
             web = WebTarget(url: url)
             return

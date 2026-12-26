@@ -11,6 +11,7 @@ import { Prefetch } from './useAhead'
 import { Loading } from './ui'
 import AssignmentDetailPage from './pages/AssignmentDetailPage'
 import LinkGatePage from './pages/LinkGatePage'
+import NotifyGatePage, { asksNotify } from './pages/NotifyGatePage'
 import MaterialsPage from './pages/MaterialsPage'
 import HomePage from './pages/HomePage'
 import PatchNotesPage from './pages/PatchNotesPage'
@@ -153,6 +154,9 @@ export default function App() {
     }
   }, [meId, openedRegistered, verified, setMe])
 
+  // 通知の許可の画面を済ませたか（許可した・あとで）
+  const [notifyDone, setNotifyDone] = useState(false)
+
   // 連携や解除のあと、使える画面を切り替える
   const refreshMe = useCallback(() => {
     void api.me().then(setMe).catch(() => undefined)
@@ -209,6 +213,19 @@ export default function App() {
             <Route path="*" element={<LinkGatePage onLinked={refreshMe} />} />
           </Routes>
         </ErrorBoundary>
+      </main>
+    )
+  }
+
+  if (!notifyDone && asksNotify()) {
+    return (
+      <main className="app">
+        <NotifyGatePage
+          onDone={() => {
+            setNotifyDone(true)
+            refreshMe()
+          }}
+        />
       </main>
     )
   }

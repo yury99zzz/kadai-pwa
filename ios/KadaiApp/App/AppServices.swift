@@ -6,6 +6,9 @@ import WidgetKit
 /// アプリ全体で 1 つだけ持つ土台（DB・ログイン情報・同期エンジン）。
 /// 通知の長押し操作でアプリがバックグラウンドから起動された時は View が作られないので、画面とは独立して使えるようにしてある。
 final class AppServices: @unchecked Sendable {
+    /// このアプリのサーバー（利用者に入力させない）
+    static let defaultServerURL = URL(string: "https://kadai-nu.duckdns.org")!
+
     static let shared = AppServices()
 
     let session: SessionStore

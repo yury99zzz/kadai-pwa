@@ -42,6 +42,8 @@ final class AppModel: ObservableObject {
     @Published var canvasStatus = ""
     /// この端末で通知が許可されているか。確かめ終わるまでは nil
     @Published var notificationsAllowed: Bool?
+    /// まだ一度も許可を聞いていないか（最初の流れで聞く画面を出す）
+    @Published var notificationsUnasked = false
     /// カレンダータブが受け取って、指された日や時間割を開く
     @Published var openCalendar: CalendarTarget?
     /// kadai://settings?paired=1（Bark のテスト通知のタップ）で戻ってきた回数
@@ -71,8 +73,9 @@ final class AppModel: ObservableObject {
         services.resetEngine()
         loggedIn = true
         reload()
+        // 同期を待たずに、次の画面（Canvas の連携・通知の許可）を決める
+        self.me = me
         Task {
-            await NotificationScheduler.requestAuthorization()
             await refreshNotificationStatus()
             await sync()
         }
@@ -205,6 +208,7 @@ final class AppModel: ObservableObject {
     func refreshNotificationStatus() async {
         let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
         notificationsAllowed = status == .authorized || status == .ephemeral || status == .provisional
+        notificationsUnasked = status == .notDetermined
     }
 
     /// 通知を許可する。すでに断っている時は、iPhone の設定を開く（アプリからはもう聞けないため）

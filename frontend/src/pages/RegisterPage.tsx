@@ -1,7 +1,6 @@
 import { useState } from 'react'
 
 import { api, type Me } from './../api'
-import { startSetup } from './../SetupCard'
 
 /** ホーム画面に追加していない iPhone の Safari かどうか。 */
 function needsHomeScreen(): boolean {
@@ -35,7 +34,6 @@ export default function RegisterPage({ onRegistered }: { onRegistered: (me: Me) 
         mode === 'register'
           ? await api.register(inviteCode, displayName)
           : await api.deviceLogin(deviceCode)
-      if (mode === 'register') startSetup()
       onRegistered(me)
     } catch (e) {
       setError(e instanceof Error ? e.message : '登録できませんでした')

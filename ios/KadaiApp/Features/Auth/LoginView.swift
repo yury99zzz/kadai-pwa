@@ -12,7 +12,6 @@ struct LoginView: View {
     }
 
     @State private var mode: Mode = .register
-    @State private var serverText = AppServices.shared.session.serverURL?.absoluteString ?? ""
     @State private var inviteCode = ""
     @State private var displayName = ""
     @State private var oneTimeCode = ""
@@ -22,11 +21,12 @@ struct LoginView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("サーバー") {
-                    TextField("例: kadai.duckdns.org", text: $serverText)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .keyboardType(.URL)
+                Section {
+                    Text("Canvas の課題を、締切の前に知らせます。")
+                        .font(.body.weight(.semibold))
+                    Text("1. 登録　2. Canvas と連携　3. 通知を許可")
+                        .font(.footnote)
+                        .foregroundStyle(Theme.muted)
                 }
                 Picker("方法", selection: $mode) {
                     ForEach(Mode.allCases) { Text($0.rawValue).tag($0) }
@@ -76,7 +76,6 @@ struct LoginView: View {
     }
 
     private var canSubmit: Bool {
-        guard SessionStore.normalizeServerURL(serverText) != nil else { return false }
         switch mode {
         case .register: return !inviteCode.trimmingCharacters(in: .whitespaces).isEmpty && !displayName.trimmingCharacters(in: .whitespaces).isEmpty
         case .code: return !oneTimeCode.trimmingCharacters(in: .whitespaces).isEmpty
@@ -84,10 +83,7 @@ struct LoginView: View {
     }
 
     private func submit() async {
-        guard let url = SessionStore.normalizeServerURL(serverText) else {
-            message = "サーバーのアドレスを確認してください（https で始まる必要があります）"
-            return
-        }
+        let url = AppServices.defaultServerURL
         busy = true
         message = nil
         defer { busy = false }
@@ -103,12 +99,10 @@ struct LoginView: View {
             case .code:
                 auth = try await api.deviceLogin(code: oneTimeCode.trimmingCharacters(in: .whitespaces))
             }
-            // 新しく登録した人には、ホームに「はじめの設定」を出す
-            UserDefaults.standard.set(mode == .register, forKey: SetupCard.key)
             model.didLogin(token: auth.sessionToken, serverURL: url, me: auth.me)
         } catch let e as KadaiAPIError {
             switch e {
-            case .network: message = "サーバーに接続できません。電波とアドレスを確認してください"
+            case .network: message = "サーバーに接続できません。電波の状態を確認してください"
             case .http(let code) where code == 429: message = "試行が多すぎます。しばらくしてからやり直してください"
             case .http, .unauthorized: message = "コードが正しくないか、期限が切れています"
             case .decoding: message = "サーバーの応答を読めませんでした。アプリが古いかもしれません"
