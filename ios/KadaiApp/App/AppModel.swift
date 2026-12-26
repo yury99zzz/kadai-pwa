@@ -42,6 +42,8 @@ final class AppModel: ObservableObject {
     @Published var canvasStatus = ""
     /// この端末で通知が許可されているか。確かめ終わるまでは nil
     @Published var notificationsAllowed: Bool?
+    /// カレンダータブが受け取って、指された日や時間割を開く
+    @Published var openCalendar: CalendarTarget?
     /// kadai://settings?paired=1（Bark のテスト通知のタップ）で戻ってきた回数
     @Published var barkPairedTick = 0
 
@@ -192,6 +194,20 @@ final class AppModel: ObservableObject {
         // 許可された分だけ、締切の通知を予約し直してサーバーにも伝える
         await NotificationScheduler.reschedule(assignments: assignments, db: services.db)
         await reportLocalState()
+    }
+
+    /// 画面から直接呼んだ通信の失敗を、画面に出す言葉にする。認証切れならログイン画面へ戻す
+    func message(for error: Error) -> String {
+        if let e = error as? ServerMessage { return e.text }
+        switch error as? KadaiAPIError {
+        case .unauthorized?:
+            handleUnauthorized()
+            return "ログインし直してください"
+        case .network?: return "通信できませんでした。電波の良い所で、もう一度試してください"
+        case .http(let code)?: return "できませんでした（サーバー \(code)）"
+        case .decoding?: return "読み込めませんでした。アプリの更新が必要かもしれません"
+        case nil: return "できませんでした"
+        }
     }
 
     func route(_ link: DeepLink) {

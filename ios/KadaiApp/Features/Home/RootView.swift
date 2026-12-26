@@ -12,7 +12,7 @@ struct RootView: View {
                     AssignmentListView()
                         .tabItem { Label("課題", systemImage: "list.clipboard") }
                         .tag(0)
-                    CalendarWebTab()
+                    CalendarView()
                         .tabItem { Label("カレンダー", systemImage: "calendar") }
                         .tag(1)
                     MaterialsRootView()
@@ -51,8 +51,12 @@ struct RootView: View {
         case .assignment(let id), .quiz(let id, _):
             tab = 0
             model.openAssignmentId = id
-        case .calendar, .timetable:
+        case .calendar(let date):
             tab = 1
+            model.openCalendar = date.map(CalendarTarget.day) ?? .today
+        case .timetable:
+            tab = 1
+            model.openCalendar = .timetable
         case .materials:
             tab = 2
         case .courses:
@@ -67,29 +71,6 @@ struct RootView: View {
             if paired { model.barkPairedTick += 1 }
         case .notices, .admin, .menu, .patchNotes:
             tab = 3
-        }
-    }
-}
-
-/// カレンダーはまだアプリに入っていないので、Web 版を開く
-struct CalendarWebTab: View {
-    @EnvironmentObject private var model: AppModel
-
-    var body: some View {
-        NavigationStack {
-            ContentUnavailableView {
-                Label("カレンダーは Web 版で見られます", systemImage: "calendar")
-            } description: {
-                Text("時間割・休講・予定は、課題リマインダーの Web 版にあります。")
-            } actions: {
-                if let url = model.services.session.serverURL?.appendingPathComponent("calendar") {
-                    Link("Web 版のカレンダーを開く", destination: url)
-                        .buttonStyle(.kadaiPrimary)
-                }
-            }
-            .background(Theme.bg)
-            .navigationTitle("カレンダー")
-            .toolbarTitleDisplayMode(.inlineLarge)
         }
     }
 }

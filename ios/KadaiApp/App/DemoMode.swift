@@ -28,7 +28,7 @@ final class DemoServer: URLProtocol {
     static let host = "demo.invalid"
 
     private static let lock = NSLock()
-    nonisolated(unsafe) private static var statuses: [String: String] = [:]
+    nonisolated(unsafe) static var statuses: [String: String] = [:]
     nonisolated(unsafe) private static var me: [String: Any] = [
         "id": 1, "display_name": "テスト 太郎", "is_admin": true,
         "notify_24h": true, "notify_3h": true, "notify_1h": false, "notify_new": true, "notify_feedback": true,
@@ -44,7 +44,9 @@ final class DemoServer: URLProtocol {
         let path = request.url?.path ?? ""
         let method = request.httpMethod ?? "GET"
         Self.lock.lock()
-        let body = Self.respond(method: method, path: path, sent: sentJSON())
+        let items = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        let query = Dictionary(items.map { ($0.name, $0.value ?? "") }, uniquingKeysWith: { a, _ in a })
+        let body = Self.respond(method: method, path: path, query: query, sent: sentJSON())
         Self.lock.unlock()
         let data = body.flatMap { try? JSONSerialization.data(withJSONObject: $0, options: .fragmentsAllowed) }
         let response = HTTPURLResponse(
@@ -73,7 +75,8 @@ final class DemoServer: URLProtocol {
 
     // MARK: - 返事
 
-    private static func respond(method: String, path: String, sent: [String: Any]) -> Any? {
+    private static func respond(method: String, path: String, query: [String: String], sent: [String: Any]) -> Any? {
+        if let body = calendarRespond(method: method, path: path, query: query, sent: sent) { return body }
         switch path {
         case "/api/ios/sync": return sync()
         case "/api/me":
@@ -132,12 +135,12 @@ final class DemoServer: URLProtocol {
         [
             "server_now": KadaiDate.format(Date()), "me": me, "canvas_linked": true, "canvas_status": "ok",
             "pending_state_hash": "demo", "courses": courses, "assignments": assignments(),
-            "timetable": [String: Any](), "calendar_days": calendarDays(), "class_notices": [Any](),
+            "timetable": [String: Any](), "calendar_days": syncDays(), "class_notices": classNotices(),
             "portal_messages": [Any](), "patch_notes": [Any](), "syllabus_etag": "demo",
         ]
     }
 
-    private static let courses: [[String: Any]] = [
+    static let courses: [[String: Any]] = [
         course(101, "構造力学及び演習Ⅱ(4Q)", slots: [("月3", "39号館301"), ("木3", "39号館301")]),
         course(102, "測量学(4Q)", slots: [("火1", "5号館201")]),
         course(103, "英語コミュニケーション(4Q)", slots: [("水2", "7号館402 または 7号館403")], certain: false),
@@ -155,7 +158,7 @@ final class DemoServer: URLProtocol {
         ]
     }
 
-    private static func assignments() -> [[String: Any]] {
+    static func assignments() -> [[String: Any]] {
         [
             // 「24 時間以内」（赤）が、何時に起動しても必ず 1 件出るようにする
             task(1, 101, "構造力学及び演習Ⅱ(4Q)", "第13回 授業内演習", due: KadaiDate.format(Date().addingTimeInterval(3 * 3600 + 1200))),
@@ -187,36 +190,8 @@ final class DemoServer: URLProtocol {
         ]
     }
 
-    private static func calendarDays() -> [[String: Any]] {
-        (0..<4).map { offset in
-            var classes: [[String: Any]] = []
-            var items: [[String: Any]] = []
-            if offset == 0 {
-                classes = [
-                    lesson(101, "構造力学及び演習Ⅱ(4Q)", 5, "17:15", "18:55", "39号館202", changed: true),
-                    lesson(102, "測量学(4Q)", 6, "19:05", "20:45", "", status: "cancelled"),
-                ]
-                items = [["id": 1, "title": "班の打ち合わせ", "start_time": "21:00", "end_time": "23:50", "place": "図書館"]]
-            }
-            return [
-                "date": DayAgenda.dayKey(Date().addingTimeInterval(Double(offset) * 86_400)),
-                "status": "class", "classes": classes, "items": items, "events": [Any](), "deadlines": [Any](),
-            ]
-        }
-    }
-
-    private static func lesson(
-        _ courseId: Int, _ name: String, _ period: Int, _ start: String, _ end: String, _ rooms: String,
-        status: String = "normal", changed: Bool = false
-    ) -> [String: Any] {
-        [
-            "course_id": courseId, "name": name, "period_no": period, "start": start, "end": end,
-            "rooms": rooms, "status": status, "room_changed": changed,
-        ]
-    }
-
     /// 今日から days 日後の、日本時間の h:m
-    private static func iso(days: Int, _ h: Int, _ m: Int) -> String {
+    static func iso(days: Int, _ h: Int, _ m: Int) -> String {
         let cal = KadaiDate.jst
         let day = cal.date(byAdding: .day, value: days, to: cal.startOfDay(for: Date()))!
         return KadaiDate.format(cal.date(bySettingHour: h, minute: m, second: 0, of: day)!)
