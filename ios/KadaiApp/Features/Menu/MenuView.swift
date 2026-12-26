@@ -1,0 +1,154 @@
+import KadaiCore
+import SwiftUI
+
+enum MenuDestination: Hashable, Sendable {
+    case notify
+    case account
+    case storage
+}
+
+/// メニュー。並びと言葉は、新しいデザインにする前の Web 版（MenuPage.tsx）と同じ。
+/// まだアプリに入っていない画面は、Web 版を開く（行の右に外へ出る矢印を付ける）。
+struct MenuView: View {
+    @EnvironmentObject private var model: AppModel
+    @State private var path: [MenuDestination] = []
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            List {
+                Section {
+                    webRow("notices", "大学からのお知らせ", "ポータルに届いたお知らせ（添付ファイルも見られます）", icon: "megaphone")
+                }
+
+                Section {
+                    NavigationLink(value: MenuDestination.notify) {
+                        MenuRow(icon: "bell", title: "通知", desc: notifyDesc, isAlert: model.notificationsAllowed == false)
+                    }
+                    .kadaiRow()
+                    webRow("settings/canvas", "Canvas連携", canvasDesc, icon: "link", isAlert: model.canvasStatus == "invalid")
+                    webRow("settings/quiz", "小テスト", "小テストの設定", icon: "questionmark.square")
+                    NavigationLink(value: MenuDestination.account) {
+                        MenuRow(icon: "person", title: "アカウント", desc: accountDesc)
+                    }
+                    .kadaiRow()
+                    NavigationLink(value: MenuDestination.storage) {
+                        MenuRow(icon: "arrow.down.circle", title: "端末に保存したファイル", desc: "電波がなくても開ける資料の整理")
+                    }
+                    .kadaiRow()
+                } header: {
+                    SectionTitle("設定")
+                }
+
+                Section {
+                    webRow("patch-notes", "パッチノート", "アプリの更新内容", icon: "clock.arrow.circlepath")
+                    if model.me?.isAdmin == true {
+                        webRow("admin", "管理", "運用者だけ", icon: "checkmark.shield")
+                    }
+                } header: {
+                    SectionTitle("このアプリについて")
+                }
+
+                Section {
+                    webRow(
+                        "seat/index.html", "せーので席決め",
+                        "飲み会などの席を、みんなで「せーの」で決める。ログインなしで誰でも参加できる", icon: "chair"
+                    )
+                } header: {
+                    SectionTitle("遊び")
+                } footer: {
+                    Text("矢印（↗）の付いた項目は、Web 版が開きます。\nアプリの版：\(Self.version)")
+                }
+            }
+            .kadaiList()
+            .navigationTitle("メニュー")
+            .toolbarTitleDisplayMode(.inlineLarge)
+            .navigationDestination(for: MenuDestination.self) { dest in
+                switch dest {
+                case .notify: NotifySettingsView()
+                case .account: AccountSettingsView()
+                case .storage: StorageSettingsView()
+                }
+            }
+        }
+        .task { await model.refreshNotificationStatus() }
+        .onAppear { consume(model.openMenuDestination) }
+        .onChange(of: model.openMenuDestination) { _, dest in consume(dest) }
+    }
+
+    private func consume(_ dest: MenuDestination?) {
+        guard let dest else { return }
+        path = [dest]
+        model.openMenuDestination = nil
+    }
+
+    @ViewBuilder
+    private func webRow(_ page: String, _ title: String, _ desc: String, icon: String, isAlert: Bool = false) -> some View {
+        if let url = model.services.session.serverURL?.appendingPathComponent(page) {
+            Link(destination: url) {
+                HStack(spacing: 8) {
+                    MenuRow(icon: icon, title: title, desc: desc, isAlert: isAlert)
+                    Spacer(minLength: 0)
+                    Image(systemName: "arrow.up.right")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(Theme.muted)
+                        .accessibilityLabel("Web 版で開く")
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .kadaiRow()
+        }
+    }
+
+    private var notifyDesc: String {
+        switch model.notificationsAllowed {
+        case .some(true): return "オン"
+        case .some(false): return "オフ：締切のお知らせが届きません"
+        case .none: return "締切の前のお知らせ"
+        }
+    }
+
+    private var canvasDesc: String {
+        if model.canvasStatus == "invalid" { return "連携が切れています。つなぎ直してください" }
+        if model.me?.isAdmin == true, !model.canvasLinked { return "運用者のトークンで取得中" }
+        return model.canvasLinked ? "連携中" : "未連携（つなぐと、提出済みが自動で付きます）"
+    }
+
+    private var accountDesc: String {
+        model.me.map { "\($0.displayName)・この端末の登録" } ?? "この端末の登録"
+    }
+
+    private static var version: String {
+        let info = Bundle.main.infoDictionary
+        let v = info?["CFBundleShortVersionString"] as? String ?? "?"
+        let build = info?["CFBundleVersion"] as? String ?? "?"
+        return "\(v)（\(build)）"
+    }
+}
+
+/// メニューの 1 行：アイコン＋名前と説明
+struct MenuRow: View {
+    let icon: String
+    let title: String
+    let desc: String
+    var isAlert = false
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon)
+                .font(.system(size: 19))
+                .foregroundStyle(Theme.accent)
+                .frame(width: 24)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title).font(.body.weight(.semibold)).foregroundStyle(.primary)
+                Text(desc)
+                    .font(.footnote)
+                    .foregroundStyle(isAlert ? Theme.warningAmber : Theme.muted)
+                    .multilineTextAlignment(.leading)
+            }
+        }
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .combine)
+    }
+}

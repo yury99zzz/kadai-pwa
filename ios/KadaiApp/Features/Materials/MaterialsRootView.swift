@@ -36,10 +36,9 @@ struct MaterialsRootView: View {
                 pastSection
                 linkSection
             }
-            .listStyle(.insetGrouped)
-            .scrollContentBackground(.hidden)
-            .background(Theme.bg)
+            .kadaiList()
             .navigationTitle("授業")
+            .toolbarTitleDisplayMode(.inlineLarge)
             .navigationDestination(for: MaterialsDestination.self) { dest in
                 switch dest {
                 case .courses:
@@ -88,7 +87,7 @@ struct MaterialsRootView: View {
                     Text("受講しているコースを選ぶと、ここに資料が出ます。")
                 } actions: {
                     Button("受講するコースを選ぶ") { path.append(.courses) }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.kadaiPrimary)
                 }
                 .listRowBackground(Color.clear)
             }
@@ -101,6 +100,7 @@ struct MaterialsRootView: View {
             } header: {
                 sectionTitle("今のQの授業")
             }
+            .kadaiRow()
         }
     }
 
@@ -123,6 +123,7 @@ struct MaterialsRootView: View {
             } header: {
                 sectionTitle("教科書")
             }
+            .kadaiRow()
         }
     }
 
@@ -136,6 +137,7 @@ struct MaterialsRootView: View {
             } footer: {
                 Text("電波がなくても開けます。")
             }
+            .kadaiRow()
         }
     }
 
@@ -147,6 +149,7 @@ struct MaterialsRootView: View {
                     ForEach(pastCourses, id: \.id) { courseRows($0) }
                 }
             }
+            .kadaiRow()
         }
     }
 
@@ -161,10 +164,11 @@ struct MaterialsRootView: View {
         } footer: {
             Text("学校のプリンターで印刷する時は、学校のパソコンを使ってください（スマホからは印刷できません）。")
         }
+        .kadaiRow()
     }
 
     private func sectionTitle(_ text: String) -> some View {
-        Text(text).font(.headline).foregroundStyle(.primary).textCase(nil)
+        SectionTitle(text)
     }
 
     private func linkLabel(_ title: String, note: String, icon: String) -> some View {
@@ -233,7 +237,7 @@ struct MaterialsRootView: View {
                         Text(TextbookAnswerHelper.formatByteSize(book.size))
                         if isCached {
                             Label("保存済み", systemImage: "checkmark.circle.fill")
-                                .foregroundStyle(.green)
+                                .foregroundStyle(Theme.accent)
                         }
                     }
                     .font(.caption)
@@ -342,7 +346,7 @@ private struct CourseMaterialsSectionView: View {
                         .foregroundStyle(Theme.dangerRed)
                     Button("再読み込み", action: onRetry)
                         .font(.caption)
-                        .buttonStyle(.bordered)
+                        .buttonStyle(.kadaiSecondary)
                 }
             } else if let response {
                 if !response.unblocked.isEmpty {
@@ -354,7 +358,7 @@ private struct CourseMaterialsSectionView: View {
                             ref: u.toDocumentRef(),
                             meta: [TextbookAnswerHelper.formatByteSize(u.size), dateText(u.updatedAt)].filter { !$0.isEmpty }.joined(separator: "  "),
                             badge: "解答表示版",
-                            badgeColor: .green
+                            badgeColor: Theme.accent
                         )
                     }
                 }

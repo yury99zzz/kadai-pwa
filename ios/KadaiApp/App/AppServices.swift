@@ -8,7 +8,7 @@ import WidgetKit
 final class AppServices: @unchecked Sendable {
     static let shared = AppServices()
 
-    let session = SessionStore()
+    let session: SessionStore
     let db: LocalDatabase
     let materialCache = MaterialCacheStore()
     private let lock = NSLock()
@@ -16,6 +16,15 @@ final class AppServices: @unchecked Sendable {
     private var cachedEngineURL: URL?
 
     private init() {
+        #if DEBUG
+        if DemoMode.isOn {
+            // 画面の確認用：ダミーのサーバーと、端末に残らない DB で動かす（本番には触れない）
+            session = DemoMode.start()
+            db = try! LocalDatabase.inMemory()
+            return
+        }
+        #endif
+        session = SessionStore()
         let fm = FileManager.default
         let dir = (try? fm.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true))
             ?? fm.temporaryDirectory

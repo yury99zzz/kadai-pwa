@@ -37,7 +37,7 @@ struct SyllabusSearchView: View {
                                 loadOptionsAndReset()
                             }
                         }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.kadaiPrimary)
                     }
                     .listRowBackground(Color.clear)
                 }

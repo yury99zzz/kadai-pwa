@@ -8,6 +8,9 @@ struct KadaiApp: App {
 
     init() {
         NotificationHandler.shared.registerCategories()
+        #if DEBUG
+        if let link = DemoMode.startLink { AppModel.shared.route(link) }
+        #endif
     }
 
     var body: some Scene {
@@ -20,7 +23,10 @@ struct KadaiApp: App {
                 }
                 .onChange(of: scenePhase) { _, phase in
                     if phase == .active, model.loggedIn {
-                        Task { await model.sync() }
+                        Task {
+                            await model.refreshNotificationStatus()
+                            await model.sync()
+                        }
                     }
                 }
         }

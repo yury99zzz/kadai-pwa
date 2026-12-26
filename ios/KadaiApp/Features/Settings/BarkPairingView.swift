@@ -19,7 +19,7 @@ struct BarkPairingView: View {
         Form {
             Section {
                 if barkInstalled {
-                    Label("Bark が入っています", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                    Label("Bark が入っています", systemImage: "checkmark.circle.fill").foregroundStyle(Theme.accent)
                 } else {
                     Label("Bark が見つかりません", systemImage: "exclamationmark.triangle.fill").foregroundStyle(Theme.warningAmber)
                     Link("App Store で Bark を入れる", destination: appStoreURL)

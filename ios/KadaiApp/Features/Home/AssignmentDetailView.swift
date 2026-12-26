@@ -75,7 +75,7 @@ struct AssignmentDetailView: View {
                 HStack(spacing: 4) {
                     if a.type == "quiz" || a.quizKind != nil { TagLabel("小テスト") }
                     if a.status == .muted { TagLabel("ミュート中") }
-                    if a.mismatch { TagLabel("Canvasでは未提出", color: Theme.warningAmber) }
+                    if a.mismatch { TagLabel("Canvasでは未提出", .red) }
                 }
             }
             if a.mismatch {
@@ -147,7 +147,7 @@ struct AssignmentDetailView: View {
                 } label: {
                     Text(a.status == .muted ? "ミュートを外す" : "ミュートする").frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(.kadaiSecondary)
             }
         }
         .controlSize(.large)

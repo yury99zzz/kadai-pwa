@@ -348,7 +348,7 @@ struct NativePdfViewerView: View {
                         forceRefresh: true
                     )
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.kadaiPrimary)
             }
         case .ready(let fileURL):
             if ref.isPDF {
@@ -405,7 +405,7 @@ struct NativePdfViewerView: View {
             Button("中止") {
                 downloader.cancel()
             }
-            .buttonStyle(.bordered)
+            .buttonStyle(.kadaiSecondary)
             Spacer()
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -428,14 +428,14 @@ struct NativePdfViewerView: View {
                 } label: {
                     Label("プレビュー", systemImage: "eye")
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.kadaiPrimary)
 
                 Button {
                     activeSheet = .share(fileURL)
                 } label: {
                     Label("共有・保存", systemImage: "square.and.arrow.up")
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(.kadaiSecondary)
             }
             Spacer()
         }

@@ -2,6 +2,7 @@ import Foundation
 import UserNotifications
 import KadaiCore
 import SwiftUI
+import UIKit
 
 /// 画面が見る状態。データの正本は端末内 DB（LocalDatabase）で、ここはその写し。
 enum MaterialsDestination: Hashable, Sendable {
@@ -34,7 +35,13 @@ final class AppModel: ObservableObject {
     @Published var openAssignmentId: String?
     /// 授業タブが受け取ってコース選択やシラバスへ遷移する
     @Published var openMaterialsDestination: MaterialsDestination?
+    /// メニュータブが受け取って設定の画面へ遷移する
+    @Published var openMenuDestination: MenuDestination?
     @Published var feedbackTick = 0
+    /// Canvas との連携の状態（サーバーの canvas_status。「invalid」はつなぎ直しが必要）
+    @Published var canvasStatus = ""
+    /// この端末で通知が許可されているか。確かめ終わるまでは nil
+    @Published var notificationsAllowed: Bool?
     /// kadai://settings?paired=1（Bark のテスト通知のタップ）で戻ってきた回数
     @Published var barkPairedTick = 0
 
@@ -52,6 +59,7 @@ final class AppModel: ObservableObject {
         agendaDays = Dictionary(days.map { ($0.date, $0) }, uniquingKeysWith: { _, new in new })
         me = try? db.me()
         canvasLinked = ((try? db.meta("canvas_linked")) ?? "0") == "1"
+        canvasStatus = (try? db.meta("canvas_status")) ?? ""
         pendingCount = (try? db.pendingMutations().count) ?? 0
         lastSyncedAt = try? db.lastSyncedAt()
     }
@@ -63,6 +71,7 @@ final class AppModel: ObservableObject {
         reload()
         Task {
             await NotificationScheduler.requestAuthorization()
+            await refreshNotificationStatus()
             await sync()
         }
     }
@@ -162,6 +171,27 @@ final class AppModel: ObservableObject {
         }
         feedbackTick += 1
         reload()
+    }
+
+    func refreshNotificationStatus() async {
+        let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+        notificationsAllowed = status == .authorized || status == .ephemeral || status == .provisional
+    }
+
+    /// 通知を許可する。すでに断っている時は、iPhone の設定を開く（アプリからはもう聞けないため）
+    func allowNotifications() async {
+        let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+        if status == .denied {
+            if let url = URL(string: UIApplication.openNotificationSettingsURLString) {
+                _ = await UIApplication.shared.open(url)
+            }
+            return
+        }
+        await NotificationScheduler.requestAuthorization()
+        await refreshNotificationStatus()
+        // 許可された分だけ、締切の通知を予約し直してサーバーにも伝える
+        await NotificationScheduler.reschedule(assignments: assignments, db: services.db)
+        await reportLocalState()
     }
 
     func route(_ link: DeepLink) {

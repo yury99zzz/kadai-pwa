@@ -10,20 +10,23 @@ struct RootView: View {
             if model.loggedIn {
                 TabView(selection: $tab) {
                     AssignmentListView()
-                        .tabItem { Label("課題", systemImage: "checklist") }
+                        .tabItem { Label("課題", systemImage: "list.clipboard") }
                         .tag(0)
                     CalendarWebTab()
                         .tabItem { Label("カレンダー", systemImage: "calendar") }
                         .tag(1)
                     MaterialsRootView()
-                        .tabItem { Label("授業", systemImage: "books.vertical") }
+                        .tabItem { Label("授業", systemImage: "graduationcap") }
                         .tag(2)
-                    NavigationStack { MenuView() }
-                        .tabItem { Label("メニュー", systemImage: "square.grid.2x2") }
+                    MenuView()
+                        .tabItem { Label("メニュー", systemImage: "line.3.horizontal") }
                         .tag(3)
                 }
                 .tint(Theme.accent)
-                .task { await model.sync() }
+                .task {
+                    await model.refreshNotificationStatus()
+                    await model.sync()
+                }
                 .onChange(of: model.deepLink) { _, link in
                     guard let link else { return }
                     handle(link)
@@ -60,34 +63,11 @@ struct RootView: View {
             model.openMaterialsDestination = .syllabus
         case .settings(let paired):
             tab = 3
+            model.openMenuDestination = .notify
             if paired { model.barkPairedTick += 1 }
         case .notices, .admin, .menu, .patchNotes:
             tab = 3
         }
-    }
-}
-
-struct MenuView: View {
-    @EnvironmentObject private var model: AppModel
-
-    var body: some View {
-        List {
-            Section {
-                NavigationLink {
-                    SettingsView()
-                } label: {
-                    Label("設定", systemImage: "gearshape")
-                }
-            }
-            if let base = model.services.session.serverURL {
-                Section("Web 版で開く") {
-                    Link(destination: base.appendingPathComponent("notices")) {
-                        Label("大学からのお知らせ", systemImage: "megaphone")
-                    }
-                }
-            }
-        }
-        .navigationTitle("メニュー")
     }
 }
 
@@ -104,10 +84,12 @@ struct CalendarWebTab: View {
             } actions: {
                 if let url = model.services.session.serverURL?.appendingPathComponent("calendar") {
                     Link("Web 版のカレンダーを開く", destination: url)
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.kadaiPrimary)
                 }
             }
+            .background(Theme.bg)
             .navigationTitle("カレンダー")
+            .toolbarTitleDisplayMode(.inlineLarge)
         }
     }
 }

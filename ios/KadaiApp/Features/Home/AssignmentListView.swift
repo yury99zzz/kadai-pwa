@@ -8,6 +8,7 @@ struct AssignmentListView: View {
     /// 一覧の丸いボタンで提出済みにした直後の課題（押し間違いをその場で戻せるようにする）
     @State private var justDone: LocalAssignment?
     @AppStorage("home.overdueOpen") private var overdueOpen = false
+    @AppStorage("home.notifyCardHiddenAt") private var notifyCardHiddenAt = 0.0
     @AppStorage("home.pastOpen") private var pastOpen = false
 
     var body: some View {
@@ -18,12 +19,22 @@ struct AssignmentListView: View {
             }
             .background(Theme.bg)
             .navigationTitle("課題")
+            .toolbarTitleDisplayMode(.inlineLarge)
             .navigationDestination(for: String.self) { id in
                 AssignmentDetailView(assignmentId: id)
             }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    if model.isSyncing { ProgressView() }
+                    if model.isSyncing {
+                        ProgressView()
+                    } else {
+                        Button {
+                            Task { await model.sync(refreshCanvas: true) }
+                        } label: {
+                            Image(systemName: "arrow.clockwise")
+                        }
+                        .accessibilityLabel("更新")
+                    }
                 }
             }
             .safeAreaInset(edge: .bottom) { undoBar }
@@ -44,14 +55,16 @@ struct AssignmentListView: View {
         let sections = AssignmentListBuilder.build(model.assignments, tab: tab, now: now)
         return List {
             Section {
-                Picker("表示", selection: $tab) {
-                    Text("未提出").tag(AssignmentTab.pending)
-                    Text("提出済み").tag(AssignmentTab.done)
-                    Text("ミュート").tag(AssignmentTab.muted)
-                }
-                .pickerStyle(.segmented)
+                SegmentTabs(
+                    items: [(AssignmentTab.pending, "未提出"), (.done, "提出済み"), (.muted, "ミュート")],
+                    selection: $tab
+                )
                 .listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
+            }
+
+            if model.notificationsAllowed == false, !NotifyCard.isHidden(hiddenAt: notifyCardHiddenAt, now: now) {
+                Section { NotifyCard() }.kadaiRow()
             }
 
             if let banner = model.banner {
@@ -73,8 +86,7 @@ struct AssignmentListView: View {
             if sections.upcoming.isEmpty { emptySection(sections) }
             foldSections(sections, now: now)
         }
-        .listStyle(.insetGrouped)
-        .scrollContentBackground(.hidden)
+        .kadaiList()
         .refreshable { await model.sync(refreshCanvas: true) }
     }
 
@@ -107,9 +119,10 @@ struct AssignmentListView: View {
     private func dayHeader(_ day: String?, today: String) -> some View {
         let h = DayAgenda.heading(day, today: today)
         return HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(h.label).font(.headline).foregroundStyle(.primary)
+            SectionTitle(h.label)
+            Spacer(minLength: 0)
             if !h.after.isEmpty {
-                Text(h.after).font(.subheadline).foregroundStyle(.secondary)
+                Text(h.after).font(.footnote).foregroundStyle(Theme.muted)
             }
         }
         .textCase(nil)
@@ -120,8 +133,8 @@ struct AssignmentListView: View {
     @ViewBuilder
     private func todayRow(_ item: TodayRow, now: Date) -> some View {
         switch item {
-        case .lesson(let c): AgendaClassRow(lesson: c)
-        case .event(let e): AgendaEventRow(event: e)
+        case .lesson(let c): AgendaClassRow(lesson: c).kadaiRow()
+        case .event(let e): AgendaEventRow(event: e).kadaiRow()
         case .task(let a): row(a, now: now, timeOnly: true)
         }
     }
@@ -137,7 +150,15 @@ struct AssignmentListView: View {
                         description: Text(model.isSyncing ? "" : "下に引っ張ると、もう一度取得します。")
                     )
                 } else if sections.overdue.isEmpty && sections.past.isEmpty {
-                    ContentUnavailableView(emptyText, systemImage: "checkmark.circle")
+                    ContentUnavailableView {
+                        Label(emptyText, systemImage: "list.clipboard")
+                    } actions: {
+                        if tab == .pending, model.me?.courseCount == 0 {
+                            Text("コースを選んでいないと課題は出てきません。").foregroundStyle(Theme.muted)
+                            Button("受講するコースを選ぶ") { model.route(.courses) }
+                                .buttonStyle(.kadaiSecondary)
+                        }
+                    }
                 } else {
                     Text(noUpcomingText)
                         .font(.subheadline)
@@ -172,14 +193,18 @@ struct AssignmentListView: View {
                 DisclosureGroup("締切を過ぎた未提出（\(sections.overdue.count)件）", isExpanded: $overdueOpen) {
                     ForEach(sections.overdue, id: \.id) { row($0, now: now) }
                 }
+                .foregroundStyle(.primary)
             }
+            .kadaiRow()
         }
         if !sections.past.isEmpty {
             Section {
                 DisclosureGroup("\(sections.pastLabel)（\(sections.past.count)件）", isExpanded: $pastOpen) {
                     ForEach(sections.past, id: \.id) { row($0, now: now) }
                 }
+                .foregroundStyle(.primary)
             }
+            .kadaiRow()
         }
     }
 
@@ -200,9 +225,9 @@ struct AssignmentListView: View {
                 Button {
                     markDone(a)
                 } label: {
-                    Image(systemName: "checkmark.circle")
-                        .font(.title2)
-                        .foregroundStyle(.secondary)
+                    Circle()
+                        .strokeBorder(Theme.fieldBorder, lineWidth: 1.5)
+                        .frame(width: 28, height: 28)
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }
@@ -210,6 +235,7 @@ struct AssignmentListView: View {
                 .accessibilityLabel("「\(a.title)」を提出済みにする")
             }
         }
+        .kadaiRow()
         .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: a.status == .pending ? 4 : 16))
         .swipeActions(edge: .leading, allowsFullSwipe: true) {
             Button {
@@ -221,7 +247,7 @@ struct AssignmentListView: View {
             } label: {
                 Label(a.status == .done ? "未提出に戻す" : "提出済み", systemImage: a.status == .done ? "arrow.uturn.backward" : "checkmark.circle")
             }
-            .tint(a.status == .done ? .gray : .green)
+            .tint(a.status == .done ? .gray : Theme.accent)
         }
         .swipeActions(edge: .trailing) {
             Button {
@@ -251,7 +277,7 @@ struct AssignmentListView: View {
                     justDone = nil
                     Task { await model.perform(.undone, assignmentId: a.id) }
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(.kadaiSecondary)
             }
             .card()
             .padding(.horizontal, 16)
@@ -318,13 +344,13 @@ struct AssignmentRow: View {
     private var tags: some View {
         HStack(spacing: 4) {
             if assignment.status == .done {
-                TagLabel(assignment.doneSource == "canvas" ? "Canvasで提出済み" : "提出済み", color: .green)
+                TagLabel(assignment.doneSource == "canvas" ? "Canvasで提出済み" : "提出済み", .blue)
             }
             if assignment.quizKind != nil { TagLabel("小テスト") }
             if !assignment.formUrls.isEmpty { TagLabel("フォームあり") }
-            if isScheduled { TagLabel("予約提出", color: Theme.accent) }
+            if isScheduled { TagLabel("予約提出", .blue) }
             if isBeforeUnlock { TagLabel("公開前") }
-            if assignment.mismatch { TagLabel("Canvasでは未提出", color: Theme.warningAmber) }
+            if assignment.mismatch { TagLabel("Canvasでは未提出", .red) }
         }
     }
 }
@@ -342,11 +368,11 @@ private struct AgendaClassRow: View {
                     .strikethrough(cancelled)
                     .foregroundStyle(cancelled ? .secondary : .primary)
                 HStack(spacing: 8) {
-                    if cancelled { TagLabel("休講", color: Theme.dangerRed) }
-                    if lesson.status == .makeup { TagLabel("補講", color: Theme.accent) }
-                    if !cancelled && lesson.roomChanged { TagLabel("教室変更", color: Theme.warningAmber) }
+                    if cancelled { TagLabel("休講", .red) }
+                    if lesson.status == .makeup { TagLabel("補講", .blue) }
+                    if !cancelled && lesson.roomChanged { TagLabel("教室変更", .yellow) }
                     if lesson.periodNo > 0 { Text("\(lesson.periodNo)限").foregroundStyle(.secondary) }
-                    if !cancelled && !lesson.rooms.isEmpty { Text(lesson.rooms) }
+                    if !cancelled && !lesson.rooms.isEmpty { Text(lesson.rooms).fontWeight(.semibold) }
                 }
                 .font(.subheadline)
             }

@@ -183,7 +183,7 @@ struct SubmissionStudioCard: View {
                         Label("書類スキャン", systemImage: "doc.viewfinder.fill")
                             .frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.kadaiSecondary)
                     .disabled(images.count >= limit && limit > 1)
                 }
 
@@ -197,7 +197,7 @@ struct SubmissionStudioCard: View {
                     Label(limit == 1 ? "写真を選ぶ" : "写真を追加", systemImage: "photo.on.rectangle")
                         .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(.kadaiSecondary)
                 .disabled(images.count >= limit && limit > 1)
             }
 
@@ -269,7 +269,7 @@ struct SubmissionStudioCard: View {
                     Label("① PDF を作る", systemImage: "doc.badge.plus").frame(maxWidth: .infinity)
                 }
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.kadaiPrimary)
             .controlSize(.large)
             .disabled(building || images.isEmpty || !validNumber)
 
@@ -281,7 +281,7 @@ struct SubmissionStudioCard: View {
                         Label("作った PDF をプレビュー（\(pdfs.count)件）", systemImage: "eye")
                             .frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.kadaiSecondary)
 
                     submissionActionArea
                 }
@@ -295,7 +295,7 @@ struct SubmissionStudioCard: View {
             if let noticeMessage {
                 Text(noticeMessage)
                     .font(.footnote)
-                    .foregroundStyle(.green)
+                    .foregroundStyle(Theme.accent)
             }
         }
         .padding(.top, 4)
@@ -320,7 +320,7 @@ struct SubmissionStudioCard: View {
             case .done:
                 Label("予約していた PDF を自動提出しました", systemImage: "checkmark.seal.fill")
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.green)
+                    .foregroundStyle(Theme.accent)
             case .failed:
                 Label("自動提出できませんでした（\(sched.lastError ?? "Canvas を確認してください")）", systemImage: "exclamationmark.triangle.fill")
                     .font(.subheadline.weight(.semibold))
@@ -349,7 +349,7 @@ struct SubmissionStudioCard: View {
                         Text("予約を取り消す")
                     }
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(.kadaiSecondary)
                 .disabled(scheduling)
             }
         }
@@ -374,12 +374,12 @@ struct SubmissionStudioCard: View {
                     Button("もう一度確認") {
                         Task { await checkDirectMode() }
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.kadaiSecondary)
 
                     Button("共有メニューで出す") {
                         showShareSheet = true
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.kadaiSecondary)
                 }
             }
         case .share:
@@ -389,7 +389,7 @@ struct SubmissionStudioCard: View {
                 Label("② 共有して Canvas で提出", systemImage: "square.and.arrow.up")
                     .frame(maxWidth: .infinity)
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.kadaiPrimary)
             .tint(Theme.accent)
             .controlSize(.large)
         case .direct:
@@ -405,7 +405,7 @@ struct SubmissionStudioCard: View {
                             .frame(maxWidth: .infinity)
                     }
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.kadaiPrimary)
                 .tint(Theme.accent)
                 .controlSize(.large)
                 .disabled(scheduling || alreadyActive)
@@ -428,8 +428,7 @@ struct SubmissionStudioCard: View {
                         .frame(maxWidth: .infinity)
                     }
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(submittedThisSet ? .green : Theme.accent)
+                .buttonStyle(.kadaiPrimary)
                 .controlSize(.large)
                 .disabled(submitting || submittedThisSet)
             }
