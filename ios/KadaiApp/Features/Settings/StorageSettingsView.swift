@@ -22,6 +22,7 @@ struct StorageSettingsView: View {
             Section {
                 LabeledContent("保存済みファイル", value: cachedCount == 0 ? "なし" : "\(cachedCount)件（\(TextbookAnswerHelper.formatByteSize(cachedBytes))）")
                 Button("一時キャッシュを消去") {
+                    MaterialDownloader.cancelAll()
                     try? model.services.materialCache.clearAll(keepPinned: true)
                     refresh()
                     cacheNotice = "ピン留め以外のキャッシュを消去しました"
@@ -52,6 +53,7 @@ struct StorageSettingsView: View {
         }
         .confirmationDialog("保存済みファイルをすべて消去しますか？", isPresented: $confirmClearPinned, titleVisibility: .visible) {
             Button("すべて消去", role: .destructive) {
+                MaterialDownloader.cancelAll()
                 try? model.services.materialCache.clearAll(keepPinned: false)
                 refresh()
                 cacheNotice = "保存済みファイルをすべて消去しました"

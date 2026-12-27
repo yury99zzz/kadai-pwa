@@ -291,7 +291,7 @@ struct NativePdfViewerView: View {
     let ref: MaterialDocumentRef
 
     @EnvironmentObject private var model: AppModel
-    @StateObject private var downloader = MaterialDownloader()
+    @StateObject private var downloader: MaterialDownloader
     @StateObject private var controller = PDFViewerController()
 
     @State private var isPinned = false
@@ -324,6 +324,7 @@ struct NativePdfViewerView: View {
 
     init(ref: MaterialDocumentRef) {
         self.ref = ref
+        _downloader = StateObject(wrappedValue: MaterialDownloader.shared(for: ref))
         // 前に読んでいたページから始める
         _streamPage = State(initialValue: ReadingPositionStore().page(for: ref.cacheKey) ?? 1)
     }

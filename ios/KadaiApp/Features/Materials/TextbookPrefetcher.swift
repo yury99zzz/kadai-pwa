@@ -55,6 +55,8 @@ final class TextbookPrefetcher {
         for book in books {
             if Task.isCancelled || !Self.isEnabled { return }
             let ref = book.toDocumentRef()
+            // 開いた画面から保存中の本は、二重に取らない
+            if MaterialDownloader.isDownloading(ref) { continue }
             var replaced = false
             if cache.cachedFileURL(for: ref) == nil || cache.isOutdated(for: ref) {
                 activeId = ref.id

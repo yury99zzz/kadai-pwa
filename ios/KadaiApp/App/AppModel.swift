@@ -210,6 +210,7 @@ final class AppModel: ObservableObject {
     /// 認証切れ（同じ人が入り直す）では呼ばない
     private func clearPersonalFiles() {
         TextbookPrefetcher.shared.stop()
+        MaterialDownloader.cancelAll()
         services.materialCache.removeEverything()
         ReadingPositionStore().removeAll()
         StudentNumberStore.shared.save("")

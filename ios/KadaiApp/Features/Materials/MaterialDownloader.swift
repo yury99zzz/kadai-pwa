@@ -20,6 +20,28 @@ final class MaterialDownloader: ObservableObject {
         case failed(String)
     }
 
+    /// 画面を移っても保存が続くように、資料ごとの保存係は画面の外で持つ
+    private static var kept: [String: MaterialDownloader] = [:]
+
+    static func shared(for ref: MaterialDocumentRef) -> MaterialDownloader {
+        if let found = kept[ref.cacheKey] { return found }
+        // 終わったものは手放す（開いている画面は自分で持っている）
+        kept = kept.filter { $0.value.isBusy }
+        let new = MaterialDownloader()
+        kept[ref.cacheKey] = new
+        return new
+    }
+
+    static func isDownloading(_ ref: MaterialDocumentRef) -> Bool {
+        kept[ref.cacheKey]?.isBusy ?? false
+    }
+
+    /// ログアウトや保存の消去の時は、途中の保存も止める
+    static func cancelAll() {
+        kept.values.forEach { $0.cancel() }
+        kept = [:]
+    }
+
     @Published private(set) var state: State = .idle
     @Published private(set) var refresh: Refresh = .none
     /// 同じ URL の中身が差し替わったことを表示へ伝える
@@ -55,6 +77,11 @@ final class MaterialDownloader: ObservableObject {
         return false
     }
 
+    var isBusy: Bool {
+        if case .downloading = state { return true }
+        return isUpdating
+    }
+
     func start(
         ref: MaterialDocumentRef,
         api: URLSessionKadaiAPI?,
@@ -62,8 +89,8 @@ final class MaterialDownloader: ObservableObject {
         forceRefresh: Bool = false,
         holdsLargeDownloads: Bool = false
     ) {
-        // 取り直している最中に画面が出直しても、やり直さない
-        if isUpdating, !forceRefresh, activeRef == ref { return }
+        // 保存や取り直しの途中で画面が出直しても、やり直さない
+        if isBusy, !forceRefresh, activeRef?.cacheKey == ref.cacheKey { return }
         let copy = cache.cachedFileURL(for: ref)
         let action = MaterialUpdatePolicy.action(
             hasCopy: copy != nil,
