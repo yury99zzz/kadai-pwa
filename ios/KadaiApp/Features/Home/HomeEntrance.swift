@@ -85,14 +85,16 @@ struct EntranceRowBackground<Fill: View>: View {
     let entrance: HomeEntrance
     /// 線を引く辺。引かない行は nil
     let line: VerticalAlignment?
+    /// 線の左の余白。文字の始まる位置に合わせる
+    var leading: CGFloat = 20
     @ViewBuilder var fill: Fill
-    @Environment(\.displayScale) private var displayScale
 
     var body: some View {
         fill
             .overlay(alignment: Alignment(horizontal: .center, vertical: line ?? .bottom)) {
                 if line != nil {
-                    Theme.line.frame(height: 1 / displayScale).padding(.horizontal, 20)
+                    // 太さは標準の区切り線と同じ 1pt
+                    Theme.line.frame(height: 1).padding(.leading, leading).padding(.trailing, 20)
                 }
             }
             .modifier(HomeEntranceItem(entrance: entrance))

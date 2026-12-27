@@ -383,7 +383,7 @@ struct AssignmentListView: View {
         .modifier(HomeEntranceItem(entrance: entrance))
         // ズームの元は、入場の変形より外側に付ける
         .matchedTransitionSource(id: a.id, in: rows)
-        .listRowBackground(EntranceRowBackground(entrance: entrance, line: line) { rowBackground(a.id) })
+        .listRowBackground(EntranceRowBackground(entrance: entrance, line: line, leading: 16) { rowBackground(a.id) })
         .listRowSeparator(.hidden)
         .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: a.status == .pending ? 4 : 16))
         .swipeActions(edge: .leading, allowsFullSwipe: true) {
