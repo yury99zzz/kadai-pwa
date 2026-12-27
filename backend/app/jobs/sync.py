@@ -527,6 +527,8 @@ def store_details(db: Session, plan: DetailPlan, result: SyncResult) -> None:
             types = ["online_quiz"]
         row.submission_types = json.dumps(types if isinstance(types, list) else [])
         row.quiz_kind = quiz_kind_of(row.type, detail)
+        if row.quiz_kind in ("new", "classic"):
+            row.remember_quiz_conditions(detail)
         result.detail_fetched.append(assignment_id)
     for assignment_id, updated_at in plan.left_over.items():
         row = db.get(Assignment, assignment_id)

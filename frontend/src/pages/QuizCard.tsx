@@ -1,38 +1,26 @@
 import CanvasOpenButton from '../CanvasOpenButton'
-import { useEffect, useState } from 'react'
+import { closed, type useQuizDetail } from '../useQuizDetail'
 import { useLocation, useNavigate } from 'react-router-dom'
 
-import { api, type AssignmentDetail, type QuizInfo } from './../api'
+import { type AssignmentDetail } from './../api'
 import { QuizFacts } from '../quiz/QuizFacts'
-import { unavailableText, usedUp, warnings } from './../quizInfo'
+import { unavailableText, warnings } from './../quizInfo'
 import { CardTitle } from '../ui'
 
 // 課題の詳細の「小テスト」欄：受験前の条件（回数・制限時間など）と、Canvasをログイン済みで開くボタン。
 // 条件は読み取りだけで、受験は始めない。1回しか受けられない小テストで、知らずに始めて失敗するのを防ぐ。
-export default function QuizCard({ item }: { item: AssignmentDetail }) {
-  const [info, setInfo] = useState<QuizInfo | null>(null)
-  const [loadFailed, setLoadFailed] = useState(false)
+export default function QuizCard({ item, data, reload }: { item: AssignmentDetail } & ReturnType<typeof useQuizDetail>) {
+  const info = data?.info ?? null
+  const loadFailed = data?.failed
+  const sub = data?.sub
+  const score = sub?.available && sub.graded ? sub.score : null
   const navigate = useNavigate()
   const location = useLocation()
   const returnState = { quizReturnTo: location.pathname }
 
-  useEffect(() => {
-    if (!item.quiz_kind) return
-    let alive = true
-    api
-      .quizInfo(item.id)
-      .then((i) => alive && setInfo(i))
-      .catch(() => alive && setLoadFailed(true))
-    return () => {
-      alive = false
-    }
-  }, [item.id, item.quiz_kind])
-
   if (!item.quiz_kind) return null
-
-  // 使い切った後は、受けるボタンを出さず、Canvas の結果を開くボタンを主にする（採点結果はアプリに出ないため）
-  const done = !!info && info.available && usedUp(info)
-  const canTake = !!info?.in_app && !done
+  const done = !!info && closed(info)
+  const canTake = !!info?.in_app && !done && info.reason !== 'locked' && !(Date.parse(item.unlock_at ?? '') > Date.now())
   const kindLabel = item.quiz_kind === 'new' ? 'New Quizzes' : 'クラシッククイズ'
 
   return (
@@ -56,10 +44,16 @@ export default function QuizCard({ item }: { item: AssignmentDetail }) {
       {info && !info.available && <p className="muted">{unavailableText(info)}</p>}
 
       {info && info.in_app === false && info.in_app_reason && <p className="muted">{info.in_app_reason}</p>}
+      {score != null && (
+        <div style={{ fontSize: '2rem', textAlign: 'center', fontWeight: 700 }}>
+          {score}{info?.points_possible != null && ` / ${info.points_possible}`} 点
+        </div>
+      )}
       <div className="actions">
+        {data?.fixed && <button className="small" onClick={reload}>最新を確認</button>}
         {canTake && (
-          <button className="primary wide" onClick={() => navigate(`/a/${encodeURIComponent(item.id)}/take`, { state: returnState })}>
-            アプリで受ける
+          <button className={score != null ? "small" : "primary wide"} onClick={() => navigate(`/a/${encodeURIComponent(item.id)}/take`, { state: returnState })}>
+            {score != null ? 'もう一度受ける' : 'アプリで受ける'}
           </button>
         )}
         <CanvasOpenButton id={item.id} url={item.html_url} className={canTake ? 'wide' : 'primary wide'} label={done ? '結果をCanvasで見る' : '小テストをCanvasで開く'} />

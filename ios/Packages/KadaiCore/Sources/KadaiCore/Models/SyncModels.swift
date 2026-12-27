@@ -18,6 +18,8 @@ public struct MeInfo: Codable, Sendable, Equatable {
     public var quietEnd: Int
     public var courseCount: Int
     public var pushCount: Int
+    public var quizShareAvailable: Bool?
+    public var quizShareAnswers: Bool?
     /// true の間は、Canvas と連携する画面だけを出す（古いサーバーは返さない）
     public var canvasRequired: Bool?
 }

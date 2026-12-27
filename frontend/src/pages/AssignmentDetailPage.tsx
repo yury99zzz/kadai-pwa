@@ -7,6 +7,7 @@ import Countdown from './../Countdown'
 import CourseNext from './../CourseNext'
 import { sanitizeHtml } from './../sanitize'
 import MySubmissionCard from './MySubmissionCard'
+import { useQuizDetail } from '../useQuizDetail'
 import QuizCard from './QuizCard'
 import CanvasOpenButton from '../CanvasOpenButton'
 import SubmissionPdfCard, { type SubmitMode } from './SubmissionPdfCard'
@@ -75,7 +76,8 @@ export default function AssignmentDetailPage() {
     (item.accepts_upload === true || parseSubmission(item.course_name, item.title, item.type) !== null)
   const markIsPrimary = !!item && !item.done && item.type !== 'quiz' && mode !== 'checking' && !canSubmitHere
   // 提出したあとは「何を出したか」を説明より先に、まだの時は説明を先に出す
-  const submission = item && <MySubmissionCard key={`sub-${item.id}-${item.done}`} item={item} />
+  const { data, reload } = useQuizDetail(item)
+  const submission = item && <MySubmissionCard sub={data?.sub} error={data?.error} key={`sub-${item.id}-${item.done}`} item={item} />
 
   return (
     <>
@@ -90,7 +92,7 @@ export default function AssignmentDetailPage() {
         error ? <LoadError message={error} onRetry={() => void load()} /> : <Loading />
       ) : (
         <>
-          <QuizCard key={`quiz-${item.id}`} item={item} />
+          <QuizCard key={`quiz-${item.id}`} item={item} data={data} reload={reload} />
 
           <SubmissionPdfCard
             key={item.id}

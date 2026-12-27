@@ -34,6 +34,33 @@ struct NotifySettingsView: View {
             }
             .kadaiRow()
 
+            if let me = draft ?? model.me {
+                let notices = upcoming(me, now: Date())
+                if !notices.isEmpty {
+                    Section {
+                        ForEach(notices) { notice in
+                            NavigationLink {
+                                AssignmentDetailView(assignmentId: notice.assignment.id)
+                            } label: {
+                                HStack(spacing: 16) {
+                                    VStack {
+                                        Text(notice.time).bold().monospacedDigit()
+                                        Text(notice.day).font(.caption)
+                                    }
+                                    VStack(alignment: .leading) {
+                                        Text(notice.assignment.title)
+                                        Text(notice.before).font(.caption).foregroundStyle(Theme.muted)
+                                    }
+                                }
+                            }
+                        }
+                    } header: {
+                        SectionTitle(me.pushCount == 0 ? "通知を許可すると、次に届くもの" : "次に届く通知")
+                    }
+                    .kadaiRow()
+                }
+            }
+
             Section {
                 notifyToggle("締切の24時間前", \.notify24h) { MePatch(notify24h: $0) }
                 notifyToggle("締切の3時間前", \.notify3h) { MePatch(notify3h: $0) }
@@ -247,6 +274,44 @@ struct NotifySettingsView: View {
             ForEach(0..<24, id: \.self) { Text("\($0):00").tag($0) }
         }
         .disabled(draft != nil || model.me == nil)
+    }
+
+    private struct Notice: Identifiable {
+        let assignment: LocalAssignment
+        let at: Date
+        let time: String
+        let day: String
+        let before: String
+        var id: String { "\(assignment.id)-\(at.timeIntervalSince1970)" }
+    }
+
+    private func upcoming(_ me: MeInfo, now: Date) -> [Notice] {
+        let calendar = KadaiDate.jst
+        let tomorrow = now.addingTimeInterval(86400)
+        var result: [Notice] = []
+        let stages = [(24, me.notify24h), (3, me.notify3h), (1, me.notify1h)]
+        for a in model.assignments where a.status == .pending {
+            guard let due = a.dueAt else { continue }
+            var seen = Set<Date>()
+            for (hours, enabled) in stages where enabled {
+                var at = due.addingTimeInterval(-Double(hours * 3600))
+                if QuietHours.isQuiet(at, start: me.quietStart, end: me.quietEnd),
+                   !QuietHours.mustSendDuringQuiet(at, dueAt: due, end: me.quietEnd) {
+                    at = QuietHours.endAt(at, end: me.quietEnd)
+                }
+                guard at > now, seen.insert(at).inserted else { continue }
+                let minutes = Int((due.timeIntervalSince(at) / 60).rounded())
+                let h = minutes >= 60 ? "\(minutes / 60)時間" : ""
+                let m = minutes % 60 == 0 ? "" : "\(minutes % 60)分"
+                let c = calendar.dateComponents([.month, .day, .hour, .minute], from: at)
+                var day = "\(c.month ?? 0)/\(c.day ?? 0)"
+                if calendar.isDate(at, inSameDayAs: now) { day = "今日" }
+                if calendar.isDate(at, inSameDayAs: tomorrow) { day = "明日" }
+                let time = String(format: "%02d:%02d", c.hour ?? 0, c.minute ?? 0)
+                result.append(Notice(assignment: a, at: at, time: time, day: day, before: "締切の\(h)\(m)前"))
+            }
+        }
+        return Array(result.sorted { $0.at < $1.at }.prefix(3))
     }
 
     private func save(_ patch: MePatch, change: (inout MeInfo) -> Void) {

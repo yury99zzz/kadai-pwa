@@ -246,6 +246,7 @@ async def quiz_info(
 
     key = (user.id, assignment_id)
     version = assignment.quiz_version
+    points = (assignment.quiz_conditions or {}).get("points_possible")
     cached = None if refresh else _info_cache.get(key)
     if cached is not None and cached[0] > time.monotonic() and cached[2] == version:
         return _with_in_app(cached[1], user)
@@ -286,6 +287,8 @@ async def quiz_info(
         return _with_in_app(info, user)
 
     # 公開前（locked）は短く。長く覚えると、公開時刻を過ぎても「まだ受けられない」と出続ける
+    if info.get("points_possible") is None and isinstance(points, (int, float)):
+        info["points_possible"] = points
     settled = info.get("available") and info.get("reason") != "locked"
     _remember(key, info, INFO_TTL_SEC if settled else INFO_FAIL_TTL_SEC, version)
     return _with_in_app(info, user)

@@ -586,6 +586,7 @@ def _quiz_changes(rows: list[Assignment], assignments: list[dict], quizzes: list
         else:
             # New は一覧に制限時間が出ない場合も課題の更新を検出する。
             values.extend([item.get("time_limit"), item.get("updated_at")])
+        row.remember_quiz_conditions(item)
         item_hash = _condition_hash(values)
         # 一覧の初取得は比較対象がない。欠落時は最後に取得できた値を残す。
         if separator and (old_item != item_hash or (old_quiz and old_quiz != quiz_hash)):

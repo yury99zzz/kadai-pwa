@@ -84,7 +84,7 @@ public enum QuizDetailCache: Codable, Equatable, Sendable {
         }
     }
 
-    private static func isClosed(_ info: QuizInfo, now: Date) -> Bool {
+    public static func isClosed(_ info: QuizInfo, now: Date) -> Bool {
         let exhausted = info.attempts?.unlimited != true && info.attempts?.remaining == 0
         return exhausted || (info.lockAt.map { $0 < now } ?? false)
     }

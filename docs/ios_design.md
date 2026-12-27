@@ -519,6 +519,8 @@ iOS アプリの設定画面（および初回オンボーディング）でユ�
 
 ### 3.7 オンデバイス 64枠ローカル通知アロケータ（`LocalNotificationAllocator.swift`）
 
+通知設定の「次に届く通知」は、端末の未提出・非ミュート課題から深夜保留と重複を反映し、時刻順に最大3件を表示する。
+
 `KadaiCore/Sources/KadaiCore/Notifications/LocalNotificationAllocator.swift` に純粋関数（`now: Date` 引数注入）として実装する。
 
 - **入力**：未提出・非ミュートの `LocalAssignment` 配列、カレンダー予定 `LocalCalendarEvent` 配列、ユーザー設定（`notify24h`, `notify3h`, `notify1h`, `quietStart`, `quietEnd`）、デバイスの `notifMode`、最終同期時刻 `lastSyncedAt`。
@@ -819,6 +821,7 @@ iOS の「写真」アプリや外部スキャナアプリ、「ファイル」�
 
 ### 6.4 SwiftUI ネイティブ設問コンポーネントと「みんなの回答」・一括入力
 
+- 詳細は採点済みの点数を大きく表示し、再受験できる時だけ「もう一度受ける」を添える。確定分は保存値を使う。共有可能な時だけメニューの「小テスト」に「みんなの回答」のスイッチを出す。
 - **対応設問 UI**：
   - 単一選択・正誤：ネイティブ選択行カード（タップで即選択＋軽い `.sensoryFeedback(.selection)`）
   - 複数選択：チェックボックス行カード

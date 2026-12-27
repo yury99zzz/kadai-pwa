@@ -237,6 +237,8 @@ class AssignmentOut(BaseModel):
 
 
 class AssignmentDetailOut(AssignmentOut):
+    quiz_version: int = 0
+    canvas_updated_at: datetime | None = None
     description: str | None
     # ファイルのアップロードで提出する課題か（アプリから PDF を提出できるか）。まだ分からなければ None
     accepts_upload: bool | None = None

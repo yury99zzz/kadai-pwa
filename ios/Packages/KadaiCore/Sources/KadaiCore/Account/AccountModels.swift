@@ -126,6 +126,7 @@ public struct MePatch: Encodable, Sendable, Equatable {
     public var notifyCalendar: Bool?
     public var quietStart: Int?
     public var quietEnd: Int?
+    public var quizShareAnswers: Bool?
 
     enum CodingKeys: String, CodingKey {
         case displayName = "display_name"
@@ -138,12 +139,13 @@ public struct MePatch: Encodable, Sendable, Equatable {
         case notifyCalendar = "notify_calendar"
         case quietStart = "quiet_start"
         case quietEnd = "quiet_end"
+        case quizShareAnswers = "quiz_share_answers"
     }
 
     public init(
         notify24h: Bool? = nil, notify3h: Bool? = nil, notify1h: Bool? = nil, notifyNew: Bool? = nil,
         notifyFeedback: Bool? = nil, notifyPatch: Bool? = nil, notifyCalendar: Bool? = nil,
-        quietStart: Int? = nil, quietEnd: Int? = nil, displayName: String? = nil
+        quietStart: Int? = nil, quietEnd: Int? = nil, displayName: String? = nil, quizShareAnswers: Bool? = nil
     ) {
         self.displayName = displayName
         self.notify24h = notify24h
@@ -155,5 +157,6 @@ public struct MePatch: Encodable, Sendable, Equatable {
         self.notifyCalendar = notifyCalendar
         self.quietStart = quietStart
         self.quietEnd = quietEnd
+        self.quizShareAnswers = quizShareAnswers
     }
 }

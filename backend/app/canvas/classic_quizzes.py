@@ -196,7 +196,10 @@ async def read_result(client, course_id, assignment_id):
             history = await client.fetch_submission_data(course_id, detail["assignment_id"])
     except (CanvasError, ValueError):
         pass  # 読めなければ回答なしのまま（結果の判定は続ける）
-    extra: dict = {"responses": [],
+    from .new_quizzes import normalize_classic
+    info = normalize_classic(detail, sub)
+    extra: dict = {"responses": [], "graded": sub.get("workflow_state") == "complete",
+        "attempts": info["attempts"], "lock_at": detail.get("lock_at"),
         "score": sub.get("kept_score") if sub.get("kept_score") is not None else sub.get("score"),
         "points_possible": detail.get("points_possible") if detail.get("points_possible") is not None else sub.get("quiz_points_possible")}
     rows: list = []

@@ -6,6 +6,7 @@ struct QuizCard: View {
     let quizKind: String
     let unpublished: Bool
     let info: QuizInfo?
+    let submission: MySubmission?
     let failed: Bool
     let fixed: Bool
     let refresh: () -> Void
@@ -37,11 +38,21 @@ struct QuizCard: View {
                 } else {
                     Text(info.unavailableText).font(.subheadline).foregroundStyle(Theme.muted)
                 }
+                let score = submission?.available == true && submission?.graded == true ? submission?.score : nil
+                if let score {
+                    let total = info.pointsPossible.map { " / \(QuizScore.text($0))" } ?? ""
+                    Text("\(QuizScore.text(score))\(total) 点")
+                        .font(.largeTitle.bold()).monospacedDigit().frame(maxWidth: .infinity)
+                }
                 if fixed {
                     Text("点数は確定しています").font(.subheadline)
                     Button("最新を確認", action: refresh).buttonStyle(.kadaiSecondary).controlSize(.small)
                 } else if unpublished || info.reason == "locked" {
                     Button("もう一度確認", action: refresh).buttonStyle(.kadaiSecondary).controlSize(.small)
+                } else if QuizDetailCache.isClosed(info, now: Date()) {
+                    Button("最新を確認", action: refresh).buttonStyle(.kadaiSecondary).controlSize(.small)
+                } else if info.inApp == true, score != nil {
+                    Button("もう一度受ける", action: open).buttonStyle(.kadaiSecondary).controlSize(.small)
                 } else if info.inApp == true {
                     Button(action: open) {
                         Label("アプリで受ける", systemImage: "pencil.and.list.clipboard").frame(maxWidth: .infinity)

@@ -16,6 +16,7 @@ from sqlalchemy import (
     Float,
     ForeignKey,
     Integer,
+    JSON,
     MetaData,
     String,
     Text,
@@ -114,6 +115,7 @@ class QuizAutoAttempt(Base):
 class QuizResultSnapshot(Base):
     """公開された正答だけを保存。トークン・不正解の回答・氏名は payload に含めない。"""
     __tablename__ = "quiz_result_snapshots"
+    graded_conditions: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
     assignment_id: Mapped[str] = mapped_column(ForeignKey("assignments.id", ondelete="CASCADE"), primary_key=True)
     status: Mapped[str] = mapped_column(String(24), default="pending")
@@ -371,11 +373,15 @@ class Assignment(Base):
     # 小テストの種類。new（New Quizzes）/ classic（クラシッククイズ）/ none（小テストではない）。
     # NULL は、まだ詳細を取っていない（詳細を取る時に埋める）
     quiz_fingerprint: Mapped[str | None] = mapped_column(String(64))
+    quiz_conditions: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
     quiz_version: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
     quiz_kind: Mapped[str | None] = mapped_column(String(8))
     # 新着通知を出さない課題。メンバーが連携した直後の初回取得で見つかったもの
     # （連携した瞬間に全員へ新着通知が飛ぶのを防ぐ）
     no_new_notice: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+
+    def remember_quiz_conditions(self, detail: dict) -> None:
+        self.quiz_conditions = {k: detail.get(k) for k in ("allowed_attempts", "lock_at", "points_possible")}
 
 
 class UserAssignmentState(Base):

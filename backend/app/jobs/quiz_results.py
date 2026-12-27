@@ -56,6 +56,26 @@ def ensure_notice_start(factory, *, now=None):
 
 
 
+def revision(a):
+    return [a.quiz_kind, a.quiz_version, str(a.canvas_updated_at), str(a.due_at), str(a.unlock_at), a.quiz_conditions]
+
+
+def graded_conditions(a, result):
+    if not result.get("graded") or _number(result.get("grade_score", result.get("score"))) is None:
+        return None
+    conditions = a.quiz_conditions or {}
+    allowed = conditions.get("allowed_attempts")
+    attempts = result.get("attempts") or {}
+    remaining = attempts.get("remaining")
+    used = result.get("attempt")
+    if attempts.get("unlimited") or attempts.get("max") == -1:
+        remaining = None
+    elif remaining is None and type(allowed) is int and allowed > 0 and type(used) is int:
+        remaining = max(0, allowed - used)
+    lock = result.get("lock_at") or conditions.get("lock_at")
+    return {"revision": revision(a), "remaining": remaining, "lock_at": str(lock) if lock else None}
+
+
 def plan(factory, settings, now, assignment_id=None):
     with factory() as db:
         out = []
@@ -88,13 +108,22 @@ def plan(factory, settings, now, assignment_id=None):
                 .where(UserCourse.user_id == user.id, Assignment.quiz_kind.in_(("new", "classic")), Assignment.deleted_at.is_(None))
                 .order_by(Assignment.course_id, Assignment.id)).scalars()
             for a in assignments:
-                if a.id in completed or (assignment_id is not None and a.id != assignment_id):
+                if assignment_id is not None and a.id != assignment_id:
                     continue
                 prefix, _, number = a.id.partition(":")
                 if prefix not in ("assignment", "quiz") or not number.isdigit():
                     continue
                 row = db.get(QuizResultSnapshot, (user.id, a.id))
-                if row:
+                changed = False
+                if row and row.graded_conditions and assignment_id is None:
+                    graded = row.graded_conditions
+                    changed = graded["revision"] != revision(a)
+                    lock = parse_dt(graded["lock_at"])
+                    if not changed and (graded["remaining"] == 0 or (lock and lock < now)):
+                        continue
+                if a.id in completed and not changed:
+                    continue
+                if row and not changed:
                     if assignment_id is None and row.status == "excluded":
                         continue
                     # Explicit refresh bypasses classification delays, but not auth/rate-limit backoff.
@@ -118,13 +147,15 @@ def _number(value):
 
 def store_result(factory, uid, aid, result, now):
     with factory() as db:
-        if db.get(User, uid) is None or db.get(Assignment, aid) is None:
+        a = db.get(Assignment, aid)
+        if db.get(User, uid) is None or a is None:
             return
         row = db.get(QuizResultSnapshot, (uid, aid))
         if row is None:
             row = QuizResultSnapshot(user_id=uid, assignment_id=aid, fail_count=0)
             db.add(row)
         status = result["status"]
+        row.graded_conditions = graded_conditions(a, result)
         row.status, row.checked_at = status, now
         row.payload = json.dumps(result.get("answers", []), ensure_ascii=False)
         row.monitor_reason = result.get("monitor_reason")
@@ -187,6 +218,7 @@ async def run_quiz_results_job(factory, *, now=None, settings=None, client_facto
                             # 新しい受験や未提出の回答には触れない。
                             if kind == "classic":
                                 result = await read_classic_result(client, cid, aid)
+                                result["grade_score"] = result.get("score")
                                 if not settings.quiz_answer_sharing_enabled:
                                     for k in ("responses", "score", "points_possible"):
                                         result.pop(k, None)
@@ -199,7 +231,9 @@ async def run_quiz_results_job(factory, *, now=None, settings=None, client_facto
                             else:
                                 result = await result_reader.read(client, cid, number, token,
                                     attempt=(sub.get("attempt"), sub.get("submitted_at")))
-                                result = {**result, "submitted_at": sub.get("submitted_at")}
+                                result = {**result, "submitted_at": sub.get("submitted_at"),
+                                          "graded": sub.get("workflow_state") == "graded",
+                                          "grade_score": sub.get("score"), "attempt": sub.get("attempt")}
                             if not settings.quiz_answer_sharing_enabled:
                                 for k in ("responses", "score", "points_possible"):
                                     result.pop(k, None)

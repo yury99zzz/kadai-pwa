@@ -156,7 +156,8 @@ def get_assignment(
         current_quarter_from_db(db),
     )
     return AssignmentDetailOut(
-        **base.model_dump(), description=assignment.description, accepts_upload=_accepts_upload(assignment)
+        **base.model_dump(), quiz_version=assignment.quiz_version, canvas_updated_at=assignment.canvas_updated_at,
+        description=assignment.description, accepts_upload=_accepts_upload(assignment)
     )
 
 

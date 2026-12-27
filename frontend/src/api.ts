@@ -346,6 +346,8 @@ export type QuizLaunch = {
 }
 
 export type AssignmentDetail = Assignment & {
+  quiz_version?: number
+  canvas_updated_at?: string | null
   description: string | null
   // ファイルのアップロードで提出する課題か（アプリから PDF を提出できるか）。まだ分からなければ null
   accepts_upload: boolean | null
@@ -479,6 +481,7 @@ async function toFile(res: Response, name: string): Promise<File> {
 
 // Canvas での自分の提出（本人の分だけ）。見られない時は available が false
 export type MySubmission = {
+  graded?: boolean
   available: boolean
   submitted_at: string | null
   attempt: number | null
@@ -816,7 +819,8 @@ export const api = {
   classicSession: (id: string) => request<import('./quiz/classic').ClassicSession>(`/api/assignments/${encodeURIComponent(id)}/classic-session`),
   classicStart: (id: string) => request<import('./quiz/classic').ClassicSession>(`/api/assignments/${encodeURIComponent(id)}/classic-start`, { method: 'POST' }),
   classicSubmit: (id: string, body: unknown) => request<import('./quiz/classic').ClassicSession>(`/api/assignments/${encodeURIComponent(id)}/classic-submit`, { method: 'POST', body: JSON.stringify(body) }),
-  quizInfo: (id: string) => request<QuizInfo>(`/api/assignments/${encodeURIComponent(id)}/quiz-info`),
+  quizInfo: (id: string, refresh = false) =>
+    request<QuizInfo>(`/api/assignments/${encodeURIComponent(id)}/quiz-info${refresh ? '?refresh=true' : ''}`),
   quizAnswers: (id: string) => request<SharedAnswers>(`/api/assignments/${encodeURIComponent(id)}/quiz-answers`),
   patchNotes: () => request<PatchNote[]>('/api/patch-notes'),
   quizVerifiedAnswers: (id: string) => request<import('./quiz/classicAutofill').VerifiedAnswers>(`/api/assignments/${encodeURIComponent(id)}/quiz-responses/verified`),

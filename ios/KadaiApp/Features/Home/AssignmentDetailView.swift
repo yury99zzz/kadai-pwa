@@ -29,7 +29,7 @@ struct AssignmentDetailView: View {
 
     private var quizInApp: Bool? {
         if unpublished || fixed || quizFailed || quizInfo?.reason == "locked" { return false }
-        return quizInfo.map { $0.inApp == true }
+        return quizInfo.map { $0.inApp == true && !QuizDetailCache.isClosed($0, now: Date()) }
     }
 
     @State private var materialsCourse: CourseInfo?
@@ -145,7 +145,7 @@ struct AssignmentDetailView: View {
             }
         }
         if let kind = a.quizKind, kind == "new" || kind == "classic" {
-            QuizCard(quizKind: kind, unpublished: unpublished, info: quizInfo,
+            QuizCard(quizKind: kind, unpublished: unpublished, info: quizInfo, submission: submission,
                      failed: quizFailed, fixed: fixed, refresh: {
                 forceRefresh = true
                 refreshCount += 1

@@ -550,3 +550,69 @@ def test_all_correct_requires_every_question_to_yield_an_answer():
         "interaction_data": {"choices": {"a": {"id": "a", "item_body": "A"}}}}}
     assert extract_answers([item(), ordering], [result(True), {"position": 2, "scored_data": {"correct": True, "value": {"a": {}}}}])[1] is False
     assert extract_answers([item(), matching_item()], [result(True), matching_result()])[1] is True
+
+
+@pytest.mark.parametrize("graded,score,unlimited,left,days,final", [
+    (True, 0, False, 0, 1, True),
+    (True, 8, True, 0, 1, False),
+    (True, 8, True, None, -1, True),
+    (True, 8, False, 1, 1, False),
+    (False, 8, False, 0, -1, False),
+    (True, None, False, 0, -1, False),
+])
+def test_graded_recheck(db, setup, session_factory, graded, score, unlimited, left, days, final):
+    from app.jobs.quiz_results import plan
+    uid = setup[0].id
+    aid = "assignment:10"
+    store_result(session_factory, uid, aid, {
+        "status": "available", "graded": graded, "score": score,
+        "attempts": {"unlimited": unlimited, "remaining": left},
+        "lock_at": (NOW + timedelta(days=days)).isoformat(),
+    }, NOW)
+
+    def planned(target=None):
+        return {u for u, _, _ in plan(session_factory, settings(), NOW, target)}
+
+    assert (uid not in planned()) == final
+    assert setup[1].id in planned()
+    assert uid in planned(aid)
+    db.get(Assignment, aid).quiz_version += 1
+    db.commit()
+    assert uid in planned()
+
+
+def test_monitor_remembers_limit_without_sharing_scores(db, setup, session_factory):
+    aid = "assignment:10"
+    assignment = db.get(Assignment, aid)
+    assignment.remember_quiz_conditions({"allowed_attempts": 1})
+    db.commit()
+    calls = []
+
+    class Client:
+        def __init__(self, base, token): pass
+        async def __aenter__(self): return self
+        async def __aexit__(self, *args): pass
+
+        async def fetch_my_submission(self, cid, number):
+            calls.append(number)
+            return {"workflow_state": "graded", "submitted_at": NOW.isoformat(), "attempt": 1, "score": 0}
+
+    class Reader:
+        async def read(self, *args, **kwargs):
+            return {"status": "available", "responses": [], "score": 0}
+
+    def check(target=None):
+        asyncio.run(run_quiz_results_job(session_factory, settings=settings(), now=NOW,
+                    assignment_id=target, client_factory=Client, result_reader=Reader()))
+
+    check()
+    check()
+    assert len(calls) == 3
+    assert db.get(QuizResultSnapshot, (setup[0].id, aid)).score is None
+    check(aid)
+    assert len(calls) == 6
+    assignment.remember_quiz_conditions({"allowed_attempts": 2})
+    db.commit()
+    check()
+    check()
+    assert len(calls) == 12

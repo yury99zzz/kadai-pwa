@@ -7,7 +7,7 @@ import time
 import httpx
 
 from .client import CanvasClient, CanvasError, CanvasRateLimited, next_link
-from .new_quizzes import allowed_origin, launch_new_quizzes
+from .new_quizzes import allowed_origin, launch_new_quizzes, normalize_new
 from ..locks import canvas_request_lock
 from ..quiz_answers import extract_answers
 from ..quiz_responses import new_quiz_responses
@@ -58,11 +58,13 @@ class ResultReader:
 
             access = (await get(f"{launch['lti_origin']}/api/participant_sessions/{launch['participant_session_id']}/results",
                 {"Authorization": f"Bearer {launch['access_token']}", "X-Domain": launch["account_uuid"]})).json()
+            info = normalize_new(access, {}, launch.get("participant_params"))
+            conditions = {"attempts": info["attempts"], "lock_at": info["lock_at"]}
             permissions = (access.get("participant_session") or {}).get("view_permissions") or {}
             if (not access.get("host") or not access.get("token") or permissions.get("result_view_restricted")
                     or permissions.get("can_see_results_items") is False
                     or permissions.get("can_see_results_page") is False):
-                return {"status": "restricted", "answers": [], "all_correct": False, "monitor_reason": "results_hidden"}
+                return {**conditions, "status": "restricted", "answers": [], "all_correct": False, "monitor_reason": "results_hidden"}
             host = allowed_origin(access["host"])
             qid = str(access["quiz_api_quiz_session_id"])
             if not qid or not all(c.isalnum() or c == '-' for c in qid):
@@ -105,7 +107,7 @@ class ResultReader:
             answers, all_correct = extract_answers(items, results)
             all_correct = all_correct and type(expected) is int and expected > 0 and expected == len(items)
             authoritative = session.get("authoritative_result") or {}
-            return {"status": "available" if answers else "no_answers", "answers": answers, "all_correct": all_correct,
+            return {**conditions, "status": "available" if answers else "no_answers", "answers": answers, "all_correct": all_correct,
                     "monitor_reason": None if answers else "no_visible_answers",
                     "responses": new_quiz_responses(items, results),
                     "score": authoritative.get("score"), "points_possible": authoritative.get("points_possible")}
