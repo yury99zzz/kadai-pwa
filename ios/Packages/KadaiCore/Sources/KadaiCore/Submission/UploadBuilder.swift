@@ -42,6 +42,19 @@ public enum UploadBuilder {
         return files
     }
 
+    /// 受け取った写真を、抱えておける大きさにする。画像でなければ nil。
+    /// 小さいものはそのまま、大きいものは提出に使う大きさの JPEG にする（共有拡張はメモリが少ないため）。
+    public static func shrinkPhoto(_ data: Data, threshold: Int = 3_000_000, maxSide: Int = 3508) -> Data? {
+        autoreleasepool { () -> Data? in
+            guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+                  CGImageSourceCopyPropertiesAtIndex(source, 0, nil) != nil else { return nil }
+            if data.count <= threshold { return data }
+            guard let image = downsampled(data, maxSide: maxSide) else { return nil }
+            // 透けた所は白にしてから JPEG にする
+            return SubmissionPDFBuilder.normalizeImage(image).jpegData(compressionQuality: 0.9)
+        }
+    }
+
     /// 原寸を丸ごと展開せず、必要な大きさで読み込む（向きも正す）。
     static func downsampled(_ data: Data, maxSide: Int) -> UIImage? {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }

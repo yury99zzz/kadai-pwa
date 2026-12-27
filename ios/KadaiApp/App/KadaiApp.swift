@@ -1,4 +1,5 @@
 import BackgroundTasks
+import CoreSpotlight
 import SwiftUI
 import KadaiCore
 
@@ -37,7 +38,7 @@ struct KadaiApp: App {
 
     init() {
         NotificationHandler.shared.registerCategories()
-        MarkAssignmentDoneIntent.inApp = { id in await AppModel.shared.perform(.done, assignmentId: id) }
+        MarkAssignmentDoneIntent.inApp = { id, action in await AppModel.shared.perform(action, assignmentId: id) }
         #if DEBUG
         if let link = DemoMode.startLink { AppModel.shared.route(link) }
         #endif
@@ -50,6 +51,12 @@ struct KadaiApp: App {
                 .onOpenURL { url in
                     // 通知タップ・ショートカットなどから来る kadai:// を行き先に変える
                     if let link = DeepLink.parse(url) { model.route(link) }
+                }
+                // iPhone の検索で課題を選んだ時は、その詳細へ
+                .onContinueUserActivity(CSSearchableItemActionType) { activity in
+                    if let id = activity.userInfo?[CSSearchableItemActivityIdentifier] as? String {
+                        model.route(.assignment(id: id))
+                    }
                 }
                 .onChange(of: scenePhase) { _, phase in
                     if phase == .active, model.loggedIn {

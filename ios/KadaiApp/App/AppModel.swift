@@ -59,6 +59,8 @@ final class AppModel: ObservableObject {
     private init() {
         loggedIn = AppServices.shared.session.isLoggedIn
         reload()
+        // 前に消し切れなかった検索の項目を残さない
+        if !loggedIn { Task { await SpotlightIndex.clear() } }
     }
 
     /// 端末内 DB から表示用の状態を読み直す（通信はしない。圏外でも 0.0 秒で出る）。
@@ -103,11 +105,14 @@ final class AppModel: ObservableObject {
         clearSystemSurfaces()
     }
 
-    /// ウィジェットとロック画面に、ログアウトした後の課題が残らないようにする
+    /// ウィジェット・ロック画面・検索に、ログアウトした後の課題が残らないようにする
     private func clearSystemSurfaces() {
         WidgetStore.clear()
         WidgetCenter.shared.reloadAllTimelines()
-        Task { await DeadlineActivity.endAll() }
+        Task {
+            await DeadlineActivity.endAll()
+            await SpotlightIndex.clear()
+        }
     }
 
     func logout() {
@@ -265,6 +270,8 @@ final class AppModel: ObservableObject {
             outcome = try await engine.perform(action, assignmentId: assignmentId) { @MainActor in
                 self.reload()
                 self.feedbackTick += 1
+                // 提出済み・ミュートのカウントダウンは、送信や同期を待たずに消す（通知の操作からも同じ）
+                await DeadlineActivity.update(assignments: self.assignments, startUrgent: false)
             }
         } catch let e as KadaiAPIError where e == .unauthorized {
             handleUnauthorized()

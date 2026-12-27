@@ -1,3 +1,4 @@
+import AppIntents
 import KadaiCore
 import SwiftUI
 import UIKit
@@ -59,10 +60,12 @@ struct NotifySettingsView: View {
             if DeadlineActivity.isSupported {
                 Section {
                     Toggle("締切の3時間前から出す", isOn: $countdownAuto)
+                    // 「ショートカット」の、このアプリの操作の一覧を開く
+                    ShortcutsLink()
                 } header: {
                     SectionTitle("ロック画面のカウントダウン")
                 } footer: {
-                    Text("アプリを開いた時に出します。「ショートカット」の時刻のオートメーションに「締切が近い課題を出す」を入れると、開かなくても出せます。")
+                    Text("アプリを開いた時に出します。Siri に「課題リマインダーで締切が近い課題を出す」と頼んでも出せます。開かなくても出すには、「ショートカット」アプリの「オートメーション」で時刻を選び、「締切が近い課題を出す」を追加します。")
                 }
                 .kadaiRow()
             }

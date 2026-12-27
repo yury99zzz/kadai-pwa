@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import KadaiCore
 
 struct AssignmentDetailView: View {
@@ -10,6 +11,7 @@ struct AssignmentDetailView: View {
     @State private var opening = false
     @State private var takingQuiz = false
     @State private var countingDown = false
+    @State private var countdownProblem: CountdownStart?
 
     enum LoadState { case idle, loading, failed }
 
@@ -79,6 +81,7 @@ struct AssignmentDetailView: View {
         .task(id: "\(assignmentId)|\(canSubmitDirectly)") { await loadSubmission() }
         .task(id: "upload|\(assignmentId)|\(canSubmitDirectly)") { await loadAcceptsUpload() }
         .onAppear { countingDown = DeadlineActivity.isShowing(assignmentId) }
+        .modifier(CountdownProblemAlert(problem: $countdownProblem))
         .sensoryFeedback(.success, trigger: model.feedbackTick)
         .sensoryFeedback(.error, trigger: model.errorTick)
     }
@@ -93,13 +96,17 @@ struct AssignmentDetailView: View {
         } label: {
             Label(a.status == .muted ? "ミュートを外す" : "ミュートする", systemImage: a.status == .muted ? "bell" : "bell.slash")
         }
-        if DeadlineActivity.isSupported, a.status == .pending, let due = a.dueAt, due > Date() {
+        // ロック画面の表示は8時間で打ち切られるので、締切が近い時だけ出す
+        if DeadlineActivity.isSupported, a.status == .pending,
+           countingDown || DeadlineCountdown.canStart(due: a.dueAt, now: Date()) {
             Button {
                 if countingDown {
                     countingDown = false
                     Task { await DeadlineActivity.end(a.id) }
                 } else {
-                    countingDown = DeadlineActivity.start(a)
+                    let result = DeadlineActivity.start(a)
+                    countingDown = result == .shown
+                    if result != .shown { countdownProblem = result }
                 }
             } label: {
                 Label(countingDown ? "ロック画面のカウントダウンを消す" : "ロック画面にカウントダウンを出す", systemImage: "timer")
@@ -327,5 +334,28 @@ struct AssignmentDetailView: View {
             return
         }
         if let s = a.htmlUrl, let url = URL(string: s) { web = WebTarget(url: url) }
+    }
+}
+
+/// カウントダウンを出せなかった時に、理由を知らせる
+private struct CountdownProblemAlert: ViewModifier {
+    @Binding var problem: CountdownStart?
+    @Environment(\.openURL) private var openURL
+
+    private var isPresented: Binding<Bool> {
+        Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })
+    }
+
+    func body(content: Content) -> some View {
+        content.alert("カウントダウンを出せません", isPresented: isPresented, presenting: problem) { shownProblem in
+            if shownProblem == .disabled {
+                Button("設定を開く") {
+                    if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+                }
+            }
+            Button("閉じる", role: .cancel) {}
+        } message: { shownProblem in
+            Text(shownProblem.message)
+        }
     }
 }

@@ -61,6 +61,7 @@ final class AppServices: @unchecked Sendable {
             if WidgetStore.remove(ids: Set(list.filter { $0.status != .pending }.map(\.id))) {
                 WidgetCenter.shared.reloadAllTimelines()
             }
+            await SpotlightIndex.update(list)
         }
         // ログアウトした後に、実行中だった同期が前の人の内容を書き戻さないようにする
         let e = SyncEngine(api: api, db: db, hooks: hooks, stillValid: { session.token == token })

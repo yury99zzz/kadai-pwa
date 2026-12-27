@@ -684,11 +684,11 @@ WidgetKit のメモリ上限（30MB）と高速描画を守るため、**2KB 未
   - 抽出済み `form_urls`（Google Forms / Microsoft Forms）は操作のいちばん上のボタンにする（未提出なら塗り）。
   - 「Canvas で開く」ボタン：連携済み・運用者の場合は `POST /api/assignments/{id}/canvas-open` を呼んでワンタイム自動ログイン URL を取得し、`SFSafariViewController` で開く（失敗時は通常の `html_url` にフォールバック）。
   - 「Canvas での提出」カード：連携済みの場合は詳細表示時に `GET /api/assignments/{id}/my-submission` を非同期取得し、提出済みファイル名（命名ミスにすぐ気づけるよう等幅・折り返し表示）・提出日時・試行回数・採点スコア・先生からのコメント直近5件を表示。
-  - 「Dynamic Island にピン留め」ボタン：この課題の Live Activity を即座にローカル起動する。
+  - 「Dynamic Island にピン留め」ボタン：この課題の Live Activity を即座にローカル起動する。Live Activity は8時間で打ち切られるため、締切まで8時間以内の課題にだけ出し、出せなかった時は理由を知らせる（オフなら「設定を開く」を付ける）。
 
 - **他の授業のファイル提出（2026-12-27 決定）**：詳細 API の `accepts_upload` が真で Canvas 連携済みなら、ファイルや写真を選んでアプリ内で提出まで行う（`spec.md` の同じ機能と合わせる。名前の決まりはない）。
 - **App Icon（2026-12-27 決定）**：今の青いアイコンから作り直す。
-- **Spotlight（2026-12-27 決定）**：まず作って試す。
+- **Spotlight（2026-12-27 決定）**：まず作って試す。Core Spotlight で未提出の課題だけを索引し（題名・科目・締切）、選ぶと詳細を開く。提出済み・ミュート・ログアウト・401 で消す（`App/SpotlightIndex.swift`、載せる内容は `KadaiCore/Lists/SpotlightPlan.swift`）。
 
 ### 5.3 提出用 PDF スタジオ ＆ 構造力学ファイル名生成（`SubmissionNaming.swift`）
 
@@ -721,6 +721,7 @@ iOS の「写真」アプリや外部スキャナアプリ、「ファイル」�
 1. `SharedStorage.shared` から Bearer トークンと `student_number_v2` を読み取る（未ログインなら案内を表示）。
 2. `GET /api/ios/widget-summary`（または `/api/assignments?status=pending`）で提出可能な構造力学等の未提出課題リストを即座に取得してピッカー表示。
 3. 課題を選ぶと自動で `31356－第２回.pdf` 等の名前を付与してプレビュー表示し、Share Extension シート内から直接 `POST /api/assignments/{id}/submit`（ロック中なら `schedule-submit`）へアップロードして完了ハプティクスを鳴らす。メインアプリを起動し直す手間すら不要。
+4. 候補に出るのは画像と PDF だけの時（合わせて20件まで）。混ざっていれば PDF だけを使って知らせる。写真は圧縮したまま持ち（大きいものは縮める）、送信中は閉じられない。提出できた課題はウィジェットの要約から外す。
 
 ### 5.5 授業資料・解答表示版・バックアップ・教科書 `PDFKit` ビューア
 
@@ -805,7 +806,9 @@ iOS の「写真」アプリや外部スキャナアプリ、「ファイル」�
 3. **ロック画面ウィジェット（`accessoryRectangular`, `accessoryInline`, `accessoryCircular`）**：
    - 時計の下に `構造力学Ⅱ あと2時間15分` または `次 3限: 39202 (変更)` をコンパクトに表示。
 
-> 実装（2026-12-27）：丸ボタンの `MarkAssignmentDoneIntent` は `LiveActivityIntent` にして、アプリのプロセスで動かす（端末の DB・通知の組み直し・圏外の再送をそのまま使える）。ウィジェットの締切は、古くならないよう残り時間ではなく日時で出す。締切のカウントダウンは、同じ課題を自動では 1 回だけ出す（本人が消したものをまた出さない）。固定の Bundle ID の証明書では署名時に拡張（`PlugIns`）が外れるため、ウィジェットとカウントダウンは使えない（アプリ側はカウントダウンのボタンと設定を隠す）。
+> 実装（2026-12-27）：丸ボタンの `MarkAssignmentDoneIntent` は `LiveActivityIntent` にして、アプリのプロセスで動かす（端末の DB・通知の組み直し・圏外の再送をそのまま使える）。ウィジェットの締切は、古くならないよう残り時間ではなく日時で出す。締切のカウントダウンは、同じ課題を自動では 1 回だけ出す（本人が消したものをまた出さない。ショートカットや Siri で頼んだ時は出し直し、結果を言葉で返す）。締切を過ぎた表示は `isStale` で灰色の「締切を過ぎました」にする。固定の Bundle ID の証明書では署名時に拡張（`PlugIns`）が外れるため、ウィジェットとカウントダウンは使えない（アプリ側はカウントダウンのボタンと設定を隠す。CI の `ci_prepare_signing.py` は拡張を外すことになったら失敗する。承知で外す時は `--allow-missing-extensions`）。
+>
+> 丸ボタンで提出済みにした後は、5分間「元に戻す」の行を出す。要約が3時間より古い時は「○時点」を添え、授業の情報が生成日の翌日を過ぎていれば「授業はありません」と断定しない。締切を過ぎて一覧から外れた未提出が残る時は件数を出して「アプリで確認してください」とする。タップすると課題・時間割の画面を開く。判断は `KadaiCore/Widgets/WidgetPresentation.swift`。
 
 ### 7.2 Dynamic Island & Live Activity（`DeadlineLiveActivity.swift`）
 

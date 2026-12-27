@@ -26,7 +26,63 @@ final class WidgetStoreTests: XCTestCase {
         XCTAssertEqual(s.assignments(at: now).map(\.id), ["assignment:1", "assignment:2"])
         XCTAssertEqual(s.classes(at: now).map(\.name), ["休講", "次"])
         XCTAssertEqual(s.nextClass(at: now)?.name, "次")
-        XCTAssertEqual(s.boundaries(after: now).count, 2)
+        // 古くなる時刻（15:00）と、2つの授業の終わり
+        XCTAssertEqual(
+            s.boundaries(after: now, within: 6 * 3600),
+            ["15:00", "15:05", "17:00"].map { WidgetText.date(day: "2026-12-27", time: $0)! }
+        )
+        // 日付の変わり目も入る
+        XCTAssertTrue(s.boundaries(after: now).contains(WidgetText.date(day: "2026-12-28")!))
+    }
+
+    func testStaleAndEmptyTexts() {
+        var s = summary()
+        XCTAssertNil(s.staleNote(at: now))
+        XCTAssertEqual(s.staleNote(at: WidgetText.date(day: "2026-12-27", time: "15:00")!), "12:00時点")
+        XCTAssertEqual(s.emptyClassesText(at: now), "今日と明日の授業はありません")
+        XCTAssertEqual(
+            s.emptyClassesText(at: WidgetText.date(day: "2026-12-29", time: "08:00")!),
+            "授業の情報が古くなっています\nアプリを開いてください"
+        )
+        XCTAssertEqual(s.hiddenPendingText, "未提出 3件\nアプリで確認してください")
+        s.pendingTotal = 0
+        XCTAssertNil(s.hiddenPendingText)
+    }
+
+    func testUrgentCountFollowsTime() {
+        let s = summary()
+        XCTAssertEqual(s.urgentCount(at: now), 1)
+        // 締切を過ぎたら数えず、24時間以内に入った分を数える
+        XCTAssertEqual(s.urgentCount(at: WidgetText.date(day: "2026-12-28", time: "00:00")!), 0)
+        XCTAssertEqual(s.urgentCount(at: WidgetText.date(day: "2026-12-30", time: "12:00")!), 1)
+    }
+
+    func testInlinePrefersDeadlineWithinDay() {
+        let s = summary()
+        guard case .assignment(let a) = s.inlineItem(at: now) else { return XCTFail("締切が先") }
+        XCTAssertEqual(a.id, "assignment:1")
+        // 24時間より先の締切しかなければ、次の授業
+        let later = s.removing(["assignment:1"], now: now)
+        guard case .nextClass(let c) = later.inlineItem(at: now) else { return XCTFail("授業が先") }
+        XCTAssertEqual(c.name, "次")
+    }
+
+    func testUndoRestoresRemovedItem() {
+        let storage = SharedStorage(service: "widget-test-\(UUID().uuidString)", useKeychain: false)
+        let item = summary().upcomingAssignments[0]
+        WidgetStore.save(summary(), storage, now: now)
+        WidgetStore.rememberDone(item, storage, now: now)
+        // 一覧にある間は出さない
+        XCTAssertNil(WidgetStore.recentDone(storage, now: now))
+        WidgetStore.remove(ids: [item.id], storage, now: now)
+        XCTAssertEqual(WidgetStore.recentDone(storage, now: now)?.item.id, item.id)
+        XCTAssertNil(WidgetStore.recentDone(storage, now: now.addingTimeInterval(WidgetUndo.lifetime)))
+        WidgetStore.restoreDone(id: item.id, storage, now: now)
+        let restored = WidgetStore.load(storage)
+        XCTAssertEqual(restored?.upcomingAssignments.map(\.id).contains(item.id), true)
+        XCTAssertEqual(restored?.pendingTotal, 3)
+        XCTAssertNil(WidgetStore.recentDone(storage, now: now))
+        WidgetStore.clear(storage)
     }
 
     func testRemoveAdjustsCounts() {

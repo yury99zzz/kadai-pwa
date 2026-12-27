@@ -105,9 +105,16 @@ targets:
           NSExtensionPointIdentifier: com.apple.share-services
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController
           NSExtensionAttributes:
-            NSExtensionActivationRule:
-              NSExtensionActivationSupportsImageWithMaxCount: 20
-              NSExtensionActivationSupportsFileWithMaxCount: 20
+            # 画像と PDF だけ（合わせて 20 件まで）の時に、共有先の候補に出す
+            NSExtensionActivationRule: >-
+              SUBQUERY(extensionItems, $extensionItem,
+              SUBQUERY($extensionItem.attachments, $attachment,
+              ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "com.adobe.pdf"
+              OR ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "public.image"
+              ).@count == $extensionItem.attachments.@count
+              AND $extensionItem.attachments.@count >= 1
+              AND $extensionItem.attachments.@count <= 20
+              ).@count >= 1
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: jp.ac.nu.cit.kadai.app.share
@@ -117,6 +124,7 @@ targets:
       - package: KadaiCore
       - sdk: UniformTypeIdentifiers.framework
       - sdk: PDFKit.framework
+      - sdk: WidgetKit.framework
 
 schemes:
   KadaiApp:

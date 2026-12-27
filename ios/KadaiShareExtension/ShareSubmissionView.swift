@@ -1,12 +1,35 @@
 import SwiftUI
 import UIKit
+import WidgetKit
 import KadaiCore
 
+/// 結果の色。素の赤・橙は明るい地の小さい字が読みにくいので、明暗で変える（本体の Theme と同じ値）
+private enum ShareTint {
+    static let danger = dynamic(light: 0xC4261C, dark: 0xFF6B5E)
+    static let warning = dynamic(light: 0x945500, dark: 0xF0B429)
+
+    private static func dynamic(light: UInt32, dark: UInt32) -> Color {
+        Color(uiColor: UIColor { trait in
+            let hex = trait.userInterfaceStyle == .dark ? dark : light
+            return UIColor(
+                red: CGFloat((hex >> 16) & 0xFF) / 255,
+                green: CGFloat((hex >> 8) & 0xFF) / 255,
+                blue: CGFloat(hex & 0xFF) / 255,
+                alpha: 1
+            )
+        })
+    }
+}
+
 struct ShareSubmissionView: View {
-    let loadSharedItems: () async -> ShareViewController.SharedPayload
+    let loadSharedItems: () async -> ShareViewController.SharedInput
+    let onBusyChange: (Bool) -> Void
     let onClose: () -> Void
 
     @State private var payload: ShareViewController.SharedPayload = .empty
+    @State private var notice: String?
+    /// 提出・予約が済むたびに増やす（触覚）
+    @State private var successTick = 0
     @State private var loading = true
     @State private var loggedIn = false
     @State private var canSubmitDirectly = false
@@ -43,7 +66,7 @@ struct ShareSubmissionView: View {
 
     private var sourceCount: Int {
         switch payload {
-        case .images(let imgs, _): return imgs.count
+        case .photos(let list, _): return list.count
         case .pdfs(let list, _): return list.count
         case .empty: return 0
         }
@@ -51,7 +74,7 @@ struct ShareSubmissionView: View {
 
     private var sourceNames: [String] {
         switch payload {
-        case .images(_, let names), .pdfs(_, let names): return names
+        case .photos(_, let names), .pdfs(_, let names): return names
         case .empty: return []
         }
     }
@@ -80,57 +103,13 @@ struct ShareSubmissionView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                if loading {
-                    Section {
-                        HStack(spacing: 10) {
-                            ProgressView()
-                            Text("読み込み中…")
-                        }
-                    }
-                } else if !loggedIn {
-                    Section {
-                        Text("先に「課題リマインダー」アプリでログインしてください。")
-                            .foregroundStyle(.secondary)
-                    }
-                } else if sourceCount == 0 {
-                    Section {
-                        Text("画像または PDF を読み込めませんでした。")
-                            .foregroundStyle(.secondary)
-                    }
-                } else if !canSubmitDirectly {
-                    Section {
-                        Text("直接提出を使うには、アプリの設定画面から Canvas と連携してください。")
-                            .foregroundStyle(.secondary)
-                    }
-                } else if candidates.isEmpty {
-                    Section {
-                        Text("ファイルを提出できる未提出の課題が見つかりません。")
-                            .foregroundStyle(.secondary)
-                    }
-                } else {
-                    assignmentSection
-                    filesSection
-                    actionSection
-                }
-
-                if let errorMessage {
-                    Section {
-                        Text(errorMessage).foregroundStyle(.red).font(.footnote)
-                    }
-                }
-                if let successMessage {
-                    Section {
-                        Text(successMessage).foregroundStyle(.green).font(.subheadline.weight(.semibold))
-                    }
-                }
-                if unconfirmedSince != nil { unconfirmedSection }
-            }
+            form
             .navigationTitle("課題に提出")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("閉じる") { onClose() }
+                        .disabled(submitting)
                 }
             }
             .task { await initialize() }
@@ -158,6 +137,72 @@ struct ShareSubmissionView: View {
                 Text(confirmMessage)
             }
         }
+    }
+
+    private var form: some View {
+        Form {
+            stateSections
+            resultSections
+        }
+        .interactiveDismissDisabled(submitting)
+        .onChange(of: submitting) { _, busy in onBusyChange(busy) }
+        .sensoryFeedback(.success, trigger: successTick)
+    }
+
+    @ViewBuilder
+    private var stateSections: some View {
+        if loading {
+            Section {
+                HStack(spacing: 10) {
+                    ProgressView()
+                    Text("読み込み中…")
+                }
+            }
+        } else if !loggedIn {
+            messageSection("先に「課題リマインダー」アプリでログインしてください。")
+        } else if sourceCount == 0 {
+            messageSection("画像または PDF を読み込めませんでした。")
+        } else if !canSubmitDirectly {
+            messageSection("直接提出を使うには、アプリの設定画面から Canvas と連携してください。")
+        } else if candidates.isEmpty {
+            messageSection("ファイルを提出できる未提出の課題が見つかりません。")
+        } else {
+            assignmentSection
+            filesSection
+            actionSection
+        }
+    }
+
+    private func messageSection(_ text: String) -> some View {
+        Section {
+            Text(text).foregroundStyle(.secondary)
+        }
+    }
+
+    @ViewBuilder
+    private var resultSections: some View {
+        if let notice {
+            Section {
+                Label(notice, systemImage: "info.circle")
+                    .font(.footnote)
+                    .foregroundStyle(ShareTint.warning)
+            }
+        }
+        if let errorMessage {
+            Section {
+                Label(errorMessage, systemImage: "exclamationmark.triangle.fill")
+                    .font(.footnote)
+                    .foregroundStyle(ShareTint.danger)
+            }
+        }
+        if let successMessage {
+            Section {
+                Label(successMessage, systemImage: "checkmark.circle.fill")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.primary)
+            }
+        }
+        if unconfirmedSince != nil { unconfirmedSection }
     }
 
     private var unconfirmedSection: some View {
@@ -188,6 +233,7 @@ struct ShareSubmissionView: View {
             case .arrived:
                 unconfirmedSince = nil
                 submitted = true
+                markSubmitted(item.id)
                 successMessage = "提出されていました（「閉じる」で戻れます）"
             case .notArrived:
                 unconfirmedSince = nil
@@ -256,7 +302,7 @@ struct ShareSubmissionView: View {
             if sourceCount > maxCount {
                 Text("この課題は最大 \(maxCount) 枚までなので先頭 \(maxCount) 枚のみ使います。")
                     .font(.caption)
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(ShareTint.warning)
             }
 
             ForEach(generatedNames, id: \.self) { name in
@@ -319,8 +365,9 @@ struct ShareSubmissionView: View {
         loading = true
         defer { loading = false }
 
-        let loadedPayload = await loadSharedItems()
-        payload = loadedPayload
+        let input = await loadSharedItems()
+        payload = input.payload
+        notice = input.notice
 
         guard let api = makeAPI() else {
             loggedIn = false
@@ -370,27 +417,31 @@ struct ShareSubmissionView: View {
         StudentNumberStore.shared.save(studentNumber)
         let names = generatedNames
 
+        let sources: [UploadSource]
+        switch payload {
+        case .photos(let list, _):
+            sources = list.prefix(names.count).map { UploadSource.photo($0) }
+        case .pdfs(let list, _):
+            sources = list.prefix(names.count).map { UploadSource.pdf($0) }
+        case .empty:
+            return
+        }
+
         do {
-            switch payload {
-            case .images(let imgs, _):
-                let slice = Array(imgs.prefix(names.count))
-                let built = try await Task.detached(priority: .userInitiated) {
-                    try SubmissionPDFBuilder.buildPDFs(from: slice, fileNames: names)
-                }.value
-                pdfs = built
-                showPreview = true
-            case .pdfs(let rawList, _):
-                let slice = Array(rawList.prefix(names.count))
-                let built = zip(names, slice).map { PDFUploadFile(name: $0, data: $1) }
-                try MultipartFormData.validate(built)
-                pdfs = built
-                showPreview = true
-            case .empty:
-                break
-            }
+            pdfs = try await Task.detached(priority: .userInitiated) {
+                try UploadBuilder.build(sources, names: names)
+            }.value
+            showPreview = true
         } catch {
             errorMessage = error.localizedDescription
         }
+    }
+
+    /// 提出できた課題は、アプリを開く前にウィジェットの一覧から外す
+    private func markSubmitted(_ assignmentId: String) {
+        WidgetStore.remove(ids: [assignmentId])
+        WidgetCenter.shared.reloadAllTimelines()
+        successTick += 1
     }
 
     private func submit(scheduled: Bool) async {
@@ -405,10 +456,13 @@ struct ShareSubmissionView: View {
             if scheduled {
                 _ = try await api.createSchedule(assignmentId: item.id, files: pdfs)
                 submitted = true
+                // 予約はまだ提出していないので、一覧には残す
+                successTick += 1
                 successMessage = "自動提出を予約しました（「閉じる」で戻れます）"
             } else {
                 let res = try await api.submitAssignmentPDFs(assignmentId: item.id, files: pdfs)
                 submitted = true
+                markSubmitted(item.id)
                 successMessage = "Canvas に \(res.submittedFiles) ファイルを提出しました（「閉じる」で戻れます）"
             }
         } catch let e as SubmissionAPIError where !scheduled && e.mayHaveBeenSubmitted {

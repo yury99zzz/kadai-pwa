@@ -6,8 +6,9 @@ struct KadaiEntry: TimelineEntry {
     let date: Date
     let summary: WidgetSummary?
     let loggedIn: Bool
+    var undo: WidgetUndo? = nil
 
-    var content: WidgetContent { WidgetContent(summary: summary, loggedIn: loggedIn, now: date) }
+    var content: WidgetContent { WidgetContent(summary: summary, loggedIn: loggedIn, now: date, undo: undo) }
 }
 
 /// 要約はアプリが保存したものを使い、30分より古ければここでも取りに行く。
@@ -34,9 +35,12 @@ struct KadaiProvider: TimelineProvider {
                 }
             }
             if !session.isLoggedIn { summary = nil }
-            // 授業の終わりや締切で表示が切り替わるようにする
-            let dates = [now] + (summary?.boundaries(after: now).prefix(8).map { $0 } ?? [])
-            let entries = dates.map { KadaiEntry(date: $0, summary: summary, loggedIn: session.isLoggedIn) }
+            // 授業の終わり・締切・日付の変わり目などで表示が切り替わるようにする
+            let undo = session.isLoggedIn ? WidgetStore.recentDone(now: now) : nil
+            var times = Set(summary?.boundaries(after: now).prefix(16).map { $0 } ?? [])
+            if let undo { times.insert(undo.expiresAt) }
+            let dates = [now] + times.sorted()
+            let entries = dates.map { KadaiEntry(date: $0, summary: summary, loggedIn: session.isLoggedIn, undo: undo) }
             completion(Timeline(entries: entries, policy: .after(now.addingTimeInterval(1800))))
         }
     }

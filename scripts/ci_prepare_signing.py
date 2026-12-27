@@ -79,6 +79,7 @@ def prepare_signed_bundle(
 
     plugins_dir = app_dir / "PlugIns"
     kept_extensions: list[str] = []
+    removed_extensions: list[str] = []
     profiles = dict(extension_profiles or {})
 
     def sign_extension(appex: Path, ext_bid: str, profile_path: Path, profile) -> None:
@@ -103,6 +104,7 @@ def prepare_signed_bundle(
             else:
                 # 単一 Explicit App ID プロファイルでは別 Bundle ID を持つ .appex を署名できないため除外する
                 shutil.rmtree(appex)
+                removed_extensions.append(appex.name)
         if not any(plugins_dir.iterdir()):
             plugins_dir.rmdir()
     if profiles:
@@ -114,6 +116,7 @@ def prepare_signed_bundle(
         "main_bundle_id": main_bid,
         "is_wildcard": summary.is_wildcard,
         "kept_extensions": kept_extensions,
+        "removed_extensions": removed_extensions,
     }
 
 
@@ -129,6 +132,11 @@ def main(argv: list[str] | None = None) -> int:
         metavar="NAME=PROFILE",
         help="拡張ごとのプロファイル（例: KadaiWidgets=widgets.mobileprovision）",
     )
+    parser.add_argument(
+        "--allow-missing-extensions",
+        action="store_true",
+        help="署名できない拡張を外したまま続ける（ウィジェットと共有が使えない版になる）",
+    )
     args = parser.parse_args(argv)
     extensions = {name: Path(path) for name, path in (item.split("=", 1) for item in args.extension)}
     info = prepare_signed_bundle(
@@ -138,6 +146,16 @@ def main(argv: list[str] | None = None) -> int:
         f"Prepared bundle: team={info['team_id']} bundle_id={info['main_bundle_id']} "
         f"wildcard={info['is_wildcard']} extensions={info['kept_extensions']}"
     )
+    removed = info["removed_extensions"]
+    if removed:
+        # 黙って機能の欠けた版を配らないように止める。"::" で始まる行は GitHub Actions の注記になる
+        level = "warning" if args.allow_missing_extensions else "error"
+        print(
+            f"::{level}::署名できない拡張を外しました: {', '.join(removed)}"
+            "（ウィジェット・カウントダウン・共有からの提出が使えません）"
+        )
+        if not args.allow_missing_extensions:
+            return 1
     return 0
 
 
