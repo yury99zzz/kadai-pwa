@@ -495,6 +495,15 @@ def encrypt_bark_payload(inner: dict[str, object], key_32: str, iv_16: str | Non
 3. **`backend/app/api/me.py` と `backend/app/api/admin.py`**：
    - `push_count` の集計に有効な `IosDevice` の件数を加算する（管理画面の「通知オフ」警告が iOS 専用ユーザーに誤表示されないようにし、`last_push_at` も `last_success_at` と比較して最新方を表示する）。
 
+### 3.5b APNs（ネイティブアプリへの直接の通知、2026-12-27 追加）
+
+自分の Apple Developer 登録と Ad Hoc 署名にしたので、アプリの Bundle ID へ直接 APNs を送る（0章の「書かない」は購入署名が前提の古い決まり）。運用者は Bark を使わない。
+
+- 端末：通知を許可していれば `registerForRemoteNotifications` し、端末トークンを `PUT /api/ios/devices/me` の `apns_token` で送る（許可していなければ空文字で消す）。署名の entitlements に `aps-environment`（プロファイルに入っている時だけ）
+- サーバー：`backend/app/apns_push.py`。`.env` の `APNS_KEY_P8_BASE64`・`APNS_KEY_ID`・`APNS_TEAM_ID` が揃っている時だけ送る。APNs の通知先がある端末は Bark より優先。410・`BadDeviceToken` で通知先を消す。ログアウトした端末には送らない。同じトークンは最後に登録した行だけが持つ
+- 本文に `url`（kadai://）、課題1件なら `assignment_id` と長押し操作のカテゴリ
+- `apns_active` の端末は、「Canvasでは未提出」の端末通知を予約しない（サーバーから届くため）
+
 ### 3.6 Bark ワンタップ・ペアリング UX（手入力ゼロの連携フロー）
 
 iOS アプリの設定画面（および初回オンボーディング）でユーザーがやる操作を極限まで簡単にする：

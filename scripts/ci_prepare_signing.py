@@ -66,6 +66,9 @@ def prepare_signed_bundle(
             ):
                 if prov_ent.get(opt_key) is True:
                     ent[opt_key] = True
+            # 通知（APNs）。プロファイルに入っている時だけ付ける
+            if prov_ent.get("aps-environment"):
+                ent["aps-environment"] = prov_ent["aps-environment"]
         out_path.write_bytes(plistlib.dumps(ent, fmt=plistlib.FMT_XML))
 
     out_certs_dir.mkdir(parents=True, exist_ok=True)

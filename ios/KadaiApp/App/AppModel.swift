@@ -162,12 +162,24 @@ final class AppModel: ObservableObject {
         let horizon = DeviceSettings.localHorizonAt.map { KadaiDate.format($0) }
         // 端末で通知できない時は、締切通知をサーバーに任せる（ハッシュを空で送ると、受け持ちなしになる）
         if horizon == nil { hash = nil }
-        _ = try? await api.updateDevice(DeviceUpdate(
+        // 通知を許可していない端末の宛先は送らない（サーバーが送ったつもりになり、Web の通知も止まるため）
+        let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+        let allowed = status == .authorized || status == .ephemeral
+        let info = try? await api.updateDevice(DeviceUpdate(
             notifMode: DeviceSettings.notifMode,
             appVersion: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
             localStateHash: hash ?? "",
-            localHorizonAt: hash == nil ? nil : horizon
+            localHorizonAt: hash == nil ? nil : horizon,
+            apnsToken: allowed ? DeviceSettings.apnsToken : ""
         ))
+        if let info { DeviceSettings.serverPush = info.apnsActive ?? false }
+    }
+
+    /// APNs の端末トークンが届いた。変わった時だけサーバーに知らせる。
+    func apnsTokenReceived(_ token: String) async {
+        let changed = DeviceSettings.apnsToken != token
+        DeviceSettings.apnsToken = token
+        if loggedIn, changed || !DeviceSettings.serverPush { await reportLocalState() }
     }
 
     /// 通知の設定を変える。圏外などで変えられなければ false（端末の表示も元のまま）。
@@ -216,6 +228,8 @@ final class AppModel: ObservableObject {
         let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
         notificationsAllowed = status == .authorized || status == .ephemeral || status == .provisional
         notificationsUnasked = status == .notDetermined
+        // サーバーからの通知の宛先をもらう（何度呼んでもよい）
+        if notificationsAllowed, loggedIn { UIApplication.shared.registerForRemoteNotifications() }
     }
 
     /// 通知を許可する。すでに断っている時は、iPhone の設定を開く（アプリからはもう聞けないため）

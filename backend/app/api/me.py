@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from ..apns_push import push_target_filter
 from .. import scheduled
 from ..config import get_settings
 from ..db import get_db
@@ -38,9 +39,7 @@ def build_me(db: Session, user: User) -> MeOut:
         .select_from(IosDevice)
         .where(
             IosDevice.user_id == user.id,
-            IosDevice.bark_enabled.is_(True),
-            IosDevice.bark_device_key_enc.is_not(None),
-            IosDevice.bark_cipher_key_enc.is_not(None),
+            push_target_filter(),
         )
     ).scalar_one()
     push_count = web_push_count + ios_push_count

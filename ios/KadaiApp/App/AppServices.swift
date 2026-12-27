@@ -88,6 +88,18 @@ enum DeviceSettings {
         set { UserDefaults.standard.set(newValue?.timeIntervalSince1970 ?? 0, forKey: "local_horizon_at") }
     }
 
+    /// APNs の端末トークン（16進）。
+    static var apnsToken: String? {
+        get { UserDefaults.standard.string(forKey: "apns_token") }
+        set { UserDefaults.standard.set(newValue, forKey: "apns_token") }
+    }
+
+    /// サーバーから APNs で通知が届く状態か（サーバーの返事で決まる）。
+    static var serverPush: Bool {
+        get { UserDefaults.standard.bool(forKey: "server_push") }
+        set { UserDefaults.standard.set(newValue, forKey: "server_push") }
+    }
+
     /// Bark に設定する暗号鍵。サーバーは鍵を返さないので、後から何度でも見せられるよう端末に残す。
     static var barkCipherKey: String {
         if let k = SharedStorage.shared.getString(forKey: "bark_cipher_key"), BarkPairing.isValidCipherKey(k) { return k }
@@ -112,7 +124,8 @@ enum NotificationScheduler {
             assignments: assignments,
             settings: NotificationSettings(me: me),
             mode: DeviceSettings.notifMode,
-            limit: limit
+            limit: limit,
+            serverPush: DeviceSettings.serverPush
         )
         DeviceSettings.localHorizonAt = horizon(plan: plan, assignments: assignments, limit: limit, now: now)
         let keep = Set(plan.map(\.id))

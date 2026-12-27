@@ -22,9 +22,10 @@ from typing import Any, Literal
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
+from .. import apns_push
 from ..bark_push import is_valid_bark_cipher_key, send_bark_one
 from ..canvas.token_crypto import TokenCryptoUnavailable, encrypt_token
 from ..config import get_settings
@@ -83,6 +84,8 @@ class IosDeviceOut(BaseModel):
     notif_mode: NotifMode
     bark_enabled: bool
     has_bark_keys: bool
+    # サーバーから APNs で通知を送れる状態（鍵が設定済みで、この端末の通知先がある）
+    apns_active: bool = False
     mute_web_push: bool
     bark_server_url: str
     local_horizon_at: datetime | None
@@ -290,6 +293,7 @@ def _device_to_out(dev: IosDevice | None) -> IosDeviceOut:
         notif_mode=dev.notif_mode,  # type: ignore[arg-type]
         bark_enabled=dev.bark_enabled and has_keys,
         has_bark_keys=has_keys,
+        apns_active=apns_push.uses_apns(dev),
         mute_web_push=dev.mute_web_push,
         bark_server_url=_bark_public_url(),
         local_horizon_at=dev.local_horizon_at,
@@ -384,6 +388,20 @@ async def upsert_my_ios_device(
         else:
             raise HTTPException(status_code=400, detail="local_horizon_at の形式が不正です")
 
+    if "apns_token" in body:
+        val = body["apns_token"]
+        if val is None or val == "":
+            updates["apns_token"] = None
+        elif isinstance(val, str) and re.fullmatch(r"[0-9a-fA-F]{64,200}", val):
+            updates["apns_token"] = val.lower()
+            # 同じ iPhone で別の人・別のログインに替わった時、前の行に送り続けない
+            stale = update(IosDevice).where(IosDevice.apns_token == val.lower())
+            if dev is not None:
+                stale = stale.where(IosDevice.id != dev.id)
+            db.execute(stale.values(apns_token=None))
+        else:
+            raise HTTPException(status_code=400, detail="通知の宛先の形式が正しくありません")
+
     settings = get_settings()
     next_dk = dev.bark_device_key_enc if dev is not None else None
     next_ck = dev.bark_cipher_key_enc if dev is not None else None
@@ -445,8 +463,19 @@ def test_my_ios_bark_push(
     dev = db.execute(
         select(IosDevice).where(IosDevice.user_id == user.id, IosDevice.session_id == session_row.id)
     ).scalar_one_or_none()
+    if dev is not None and apns_push.uses_apns(dev):
+        ok, _disabled = apns_push.send_apns_one(
+            dev,
+            title="テスト通知",
+            body="サーバーからの通知が届いています。",
+            url="/settings",
+            tag=TAG_TEST,
+            ttl=3600,
+        )
+        db.commit()
+        return {"sent": 1 if ok else 0}
     if dev is None or not (dev.bark_enabled and dev.bark_device_key_enc and dev.bark_cipher_key_enc):
-        raise HTTPException(status_code=400, detail="Bark 通知がまだ有効になっていません")
+        raise HTTPException(status_code=400, detail="サーバーからの通知がまだ有効になっていません")
 
     ok, _disabled = send_bark_one(
         db,

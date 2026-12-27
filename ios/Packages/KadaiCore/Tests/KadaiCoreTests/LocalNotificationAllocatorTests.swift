@@ -98,6 +98,7 @@ final class LocalNotificationAllocatorTests: XCTestCase {
         let plan = LocalNotificationAllocator.plan(now: now, assignments: [a], settings: settings, mode: .hybrid)
         XCTAssertEqual(plan.map(\.kind), [.mismatch])
         XCTAssertEqual(plan.map(\.fireAt), [jst(2026, 12, 17, 15)])
+        XCTAssertTrue(LocalNotificationAllocator.plan(now: now, assignments: [a], settings: settings, mode: .hybrid, serverPush: true).isEmpty)
     }
 
     func testBarkAllSafetyNetIsAtLeastTwoHoursAhead() {

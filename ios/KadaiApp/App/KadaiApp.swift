@@ -1,8 +1,17 @@
 import SwiftUI
 import KadaiCore
 
+/// APNs の端末トークンを受け取る。
+final class PushRegistrationDelegate: NSObject, UIApplicationDelegate {
+    func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+        let token = deviceToken.map { String(format: "%02x", $0) }.joined()
+        Task { @MainActor in await AppModel.shared.apnsTokenReceived(token) }
+    }
+}
+
 @main
 struct KadaiApp: App {
+    @UIApplicationDelegateAdaptor(PushRegistrationDelegate.self) private var pushDelegate
     @StateObject private var model = AppModel.shared
     @Environment(\.scenePhase) private var scenePhase
 

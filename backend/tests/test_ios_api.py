@@ -21,6 +21,7 @@ from app.models import (
     Assignment,
     Course,
     Invite,
+    IosDevice,
     PortalClassNotice,
     QuarterPeriod,
     SyllabusCourse,
@@ -310,3 +311,19 @@ def test_ios_sync_widget_summary_and_syllabus_bundle_use_db_only(
     repo_ok = client.get("/api/ios/gbox-repo.json?key=secret-repo-token-123")
     assert repo_ok.status_code == 200
     assert repo_ok.json()["apps"][0]["bundleIdentifier"] == "jp.ac.nu.cit.kadai.app"
+
+
+def test_apns_token_is_saved_once_per_iphone(client: TestClient, db: Session) -> None:
+    db.add(Invite(code="IOS234", max_uses=3))
+    db.commit()
+    first = client.post("/api/ios/register", json={"invite_code": "ios234", "display_name": "A"}).json()
+    second = client.post("/api/ios/register", json={"invite_code": "ios234", "display_name": "B"}).json()
+    client.cookies.clear()
+    token = "CD" * 32
+    for session in (first, second):
+        auth = {"Authorization": f"Bearer {session['session_token']}"}
+        assert client.put("/api/ios/devices/me", json={"apns_token": token}, headers=auth).status_code == 200
+    saved = [d.apns_token for d in db.query(IosDevice).order_by(IosDevice.id)]
+    assert saved == [None, token.lower()]
+    bad = client.put("/api/ios/devices/me", json={"apns_token": "../x"}, headers=auth)
+    assert bad.status_code == 400

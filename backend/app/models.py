@@ -927,6 +927,7 @@ class IosDevice(Base):
     bark_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     bark_device_key_enc: Mapped[str | None] = mapped_column(Text)
     bark_cipher_key_enc: Mapped[str | None] = mapped_column(Text)
+    apns_token: Mapped[str | None] = mapped_column(String(200))
     mute_web_push: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     local_horizon_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
     local_state_hash: Mapped[str | None] = mapped_column(String(64))

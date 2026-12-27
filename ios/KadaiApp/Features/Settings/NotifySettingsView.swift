@@ -6,6 +6,7 @@ import UserNotifications
 /// 設定「通知」。いちばん上に、この端末に届くかどうかを置く。
 struct NotifySettingsView: View {
     @EnvironmentObject private var model: AppModel
+    @State private var serverTestMessage: String?
     @State private var mode: NotifMode = DeviceSettings.notifMode
     /// 保存中だけ使う、変えたあとの設定（返事を待つ間にスイッチが戻って見えないようにする）
     @State private var draft: MeInfo?
@@ -75,12 +76,24 @@ struct NotifySettingsView: View {
 
             Section {
                 Picker("通知のしかた", selection: $mode) {
-                    Text("Bark と端末の通知（おすすめ）").tag(NotifMode.hybrid)
-                    Text("Bark を中心に").tag(NotifMode.barkAll)
+                    Text("サーバーと端末の通知（おすすめ）").tag(NotifMode.hybrid)
+                    Text("サーバーを中心に").tag(NotifMode.barkAll)
                     Text("端末の通知だけ").tag(NotifMode.localOnly)
                 }
                 .pickerStyle(.inline)
                 .labelsHidden()
+                if DeviceSettings.serverPush {
+                    Button(serverTestMessage ?? "サーバーからテスト通知を送る") {
+                        Task {
+                            do {
+                                try await model.services.api()?.sendTestPush()
+                                serverTestMessage = "送りました。数秒で届きます"
+                            } catch {
+                                serverTestMessage = model.message(for: error)
+                            }
+                        }
+                    }
+                }
                 NavigationLink("Bark の連携") { BarkPairingView() }
             } header: {
                 SectionTitle("通知の受け取り方")

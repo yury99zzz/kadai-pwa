@@ -14,6 +14,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from ..apns_push import push_target_filter
 from .. import scheduled
 from ..canvas.client import CanvasAuthError, CanvasClient, CanvasError
 from ..canvas.token_crypto import TokenDecryptError, decrypt_token
@@ -130,9 +131,7 @@ def get_status(db: Session = Depends(get_db)) -> AdminStatusOut:
                 select(func.count())
                 .select_from(IosDevice)
                 .where(
-                    IosDevice.bark_enabled.is_(True),
-                    IosDevice.bark_device_key_enc.is_not(None),
-                    IosDevice.bark_cipher_key_enc.is_not(None),
+                    push_target_filter(),
                 )
             ).scalar_one()
         ),
@@ -289,9 +288,7 @@ def list_users(db: Session = Depends(get_db)) -> list[AdminUserOut]:
     for uid, cnt, mx in db.execute(
         select(IosDevice.user_id, func.count(), func.max(IosDevice.last_push_at))
         .where(
-            IosDevice.bark_enabled.is_(True),
-            IosDevice.bark_device_key_enc.is_not(None),
-            IosDevice.bark_cipher_key_enc.is_not(None),
+            push_target_filter(),
         )
         .group_by(IosDevice.user_id)
     ).all():

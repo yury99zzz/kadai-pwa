@@ -72,7 +72,8 @@ public enum LocalNotificationAllocator {
         assignments: [LocalAssignment],
         settings: NotificationSettings,
         mode: NotifMode,
-        limit: Int = LocalNotificationAllocator.limit
+        limit: Int = LocalNotificationAllocator.limit,
+        serverPush: Bool = false
     ) -> [PlannedNotification] {
         var raw: [PlannedNotification] = []
         var due: [String: Date] = [:]
@@ -125,7 +126,8 @@ public enum LocalNotificationAllocator {
         }
 
         // 出したつもり：提出済みにしたのに Canvas では未提出の課題を、締切の 3 時間前に知らせる
-        for a in assignments where a.status == .done && a.mismatch {
+        // サーバーから通知が届く端末では、同じ知らせがサーバーから来るので予約しない
+        for a in assignments where a.status == .done && a.mismatch && !serverPush {
             guard let d = a.dueAt, d > now else { continue }
             let fire = d.addingTimeInterval(-3 * 3600)
             if fire <= now {

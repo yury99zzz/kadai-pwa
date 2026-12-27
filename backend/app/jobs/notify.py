@@ -32,6 +32,7 @@ from typing import Any, Callable, Literal
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from ..apns_push import push_target_filter
 from ..config import get_settings
 from ..models import (
     Assignment,
@@ -608,9 +609,7 @@ def notify_once(
     web_targets = set(db.execute(select(PushSubscription.user_id).distinct()).scalars())
     ios_rows = db.execute(
         select(IosDevice).where(
-            IosDevice.bark_enabled.is_(True),
-            IosDevice.bark_device_key_enc.is_not(None),
-            IosDevice.bark_cipher_key_enc.is_not(None),
+            push_target_filter(),
         )
     ).scalars().all()
     ios_by_user: dict[int, list[IosDevice]] = {}
@@ -864,9 +863,7 @@ def has_push_targets(db: Session) -> bool:
         db.execute(
             select(IosDevice)
             .where(
-                IosDevice.bark_enabled.is_(True),
-                IosDevice.bark_device_key_enc.is_not(None),
-                IosDevice.bark_cipher_key_enc.is_not(None),
+                push_target_filter(),
             )
             .limit(1)
         )

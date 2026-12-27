@@ -48,6 +48,8 @@ public final class NotificationHandler: NSObject, UNUserNotificationCenterDelega
         let action = response.actionIdentifier
         let assignmentId = response.notification.request.content.userInfo["assignment_id"] as? String
         let stamp = ISO8601DateFormatter().string(from: Date())
+        // サーバーからの通知は、行き先を kadai:// で持つ
+        let pushURL = response.notification.request.content.userInfo["url"] as? String
         let finish = completionHandler
 
         Task {
@@ -69,7 +71,9 @@ public final class NotificationHandler: NSObject, UNUserNotificationCenterDelega
                 }
             case UNNotificationDefaultActionIdentifier:
                 summary = "通知本体をタップして起動 (\(stamp))"
-                if let id = assignmentId {
+                if let link = pushURL.flatMap({ URL(string: $0) }).flatMap({ DeepLink.parse($0) }) {
+                    await MainActor.run { AppModel.shared.route(link) }
+                } else if let id = assignmentId {
                     await MainActor.run { AppModel.shared.route(.assignment(id: id)) }
                 }
             default:

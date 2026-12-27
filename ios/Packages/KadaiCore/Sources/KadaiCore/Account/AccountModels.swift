@@ -13,6 +13,8 @@ public struct IosDeviceInfo: Codable, Sendable, Equatable {
     public var hasBarkKeys: Bool
     public var muteWebPush: Bool
     public var barkServerUrl: String
+    /// サーバーから APNs で通知を送れる状態か（古いサーバーは返さない）
+    public var apnsActive: Bool?
     public var appVersion: String?
 }
 
@@ -30,12 +32,15 @@ public struct DeviceUpdate: Encodable, Sendable, Equatable {
     public var localStateHash: String?
     /// ISO 8601（UTC）。この時刻までに締切が来る課題の通知は端末が受け持つ。
     public var localHorizonAt: String?
+    /// APNs の端末トークン（16進）。空文字はサーバーの登録を消す。
+    public var apnsToken: String?
 
     public init(
         deviceName: String? = nil, notifMode: NotifMode? = nil, muteWebPush: Bool? = nil,
         barkDeviceKey: String? = nil, barkCipherKey: String? = nil, barkEnabled: Bool? = nil, appVersion: String? = nil,
-        localStateHash: String? = nil, localHorizonAt: String? = nil
+        localStateHash: String? = nil, localHorizonAt: String? = nil, apnsToken: String? = nil
     ) {
+        self.apnsToken = apnsToken
         self.localStateHash = localStateHash
         self.localHorizonAt = localHorizonAt
         self.deviceName = deviceName
@@ -57,6 +62,7 @@ public struct DeviceUpdate: Encodable, Sendable, Equatable {
         case appVersion = "app_version"
         case localStateHash = "local_state_hash"
         case localHorizonAt = "local_horizon_at"
+        case apnsToken = "apns_token"
     }
 }
 

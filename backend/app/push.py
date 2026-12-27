@@ -16,7 +16,8 @@ from requests.exceptions import RequestException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .bark_push import active_ios_devices, send_bark_one
+from . import apns_push
+from .bark_push import send_bark_one
 from .config import get_settings
 from .models import PushSubscription
 
@@ -110,7 +111,7 @@ def send_to_user(
     subs = db.execute(
         select(PushSubscription).where(PushSubscription.user_id == user_id)
     ).scalars().all()
-    ios_devs = active_ios_devices(db, user_id)
+    ios_devs = apns_push.ios_targets(db, user_id)
     suppress_web_push = any(d.mute_web_push for d in ios_devs)
 
     payload: dict[str, object] = {"title": title, "body": body, "url": url, "tag": tag}
@@ -130,9 +131,15 @@ def send_to_user(
 
     for dev in ios_devs:
         try:
-            ok, disabled = send_bark_one(db, dev, title=title, body=body, url=url, tag=tag)
+            # ネイティブアプリの通知先（APNs）がある端末は、Bark ではなくそちらへ送る
+            if apns_push.uses_apns(dev):
+                ok, disabled = apns_push.send_apns_one(
+                    dev, title=title, body=body, url=url, tag=tag, ttl=ttl, urgent=urgent
+                )
+            else:
+                ok, disabled = send_bark_one(db, dev, title=title, body=body, url=url, tag=tag)
         except Exception as e:  # noqa: BLE001 - 1台のせいでほかの人の通知を止めない
-            logger.warning("Bark の送信に失敗（想定外）: id=%s %s", dev.id, type(e).__name__)
+            logger.warning("iOS への送信に失敗（想定外）: id=%s %s", dev.id, type(e).__name__)
             continue
         if ok:
             sent += 1
