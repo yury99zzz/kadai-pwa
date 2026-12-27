@@ -61,8 +61,7 @@ extension URLSessionKadaiAPI {
             throw SubmissionAPIError.validation(err)
         }
 
-        let encoded = assignmentId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? assignmentId
-        var req = makeRequest(path: "api/assignments/\(encoded)/submit", method: "POST")
+        var req = makeRequest(path: "api/assignments/\(assignmentId)/submit", method: "POST")
         req.timeoutInterval = 60
         req.setValue(contentType, forHTTPHeaderField: "Content-Type")
         req.httpBody = body
@@ -72,8 +71,7 @@ extension URLSessionKadaiAPI {
     }
 
     public func fetchSchedule(assignmentId: String) async throws -> ScheduleState {
-        let encoded = assignmentId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? assignmentId
-        let data = try await performChecked(makeRequest(path: "api/assignments/\(encoded)/schedule-submit"))
+        let data = try await performChecked(makeRequest(path: "api/assignments/\(assignmentId)/schedule-submit"))
         return try decodeSubmission(ScheduleState.self, from: data)
     }
 
@@ -85,8 +83,7 @@ extension URLSessionKadaiAPI {
             throw SubmissionAPIError.validation(err)
         }
 
-        let encoded = assignmentId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? assignmentId
-        var req = makeRequest(path: "api/assignments/\(encoded)/schedule-submit", method: "POST")
+        var req = makeRequest(path: "api/assignments/\(assignmentId)/schedule-submit", method: "POST")
         req.timeoutInterval = 60
         req.setValue(contentType, forHTTPHeaderField: "Content-Type")
         req.httpBody = body
@@ -96,8 +93,7 @@ extension URLSessionKadaiAPI {
     }
 
     public func cancelSchedule(assignmentId: String) async throws -> ScheduleState {
-        let encoded = assignmentId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? assignmentId
-        let req = makeRequest(path: "api/assignments/\(encoded)/schedule-submit", method: "DELETE")
+        let req = makeRequest(path: "api/assignments/\(assignmentId)/schedule-submit", method: "DELETE")
         let data = try await performChecked(req)
         return try decodeSubmission(ScheduleState.self, from: data)
     }
@@ -108,8 +104,7 @@ extension URLSessionKadaiAPI {
             var accepts: Bool?
             enum CodingKeys: String, CodingKey { case accepts = "acceptsUpload" }
         }
-        let encoded = assignmentId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? assignmentId
-        let data = try await performChecked(makeRequest(path: "api/assignments/\(encoded)"))
+        let data = try await performChecked(makeRequest(path: "api/assignments/\(assignmentId)"))
         return try decodeSubmission(Detail.self, from: data).accepts ?? false
     }
 

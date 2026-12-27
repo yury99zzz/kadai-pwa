@@ -99,8 +99,7 @@ public struct URLSessionKadaiAPI: KadaiAPI {
         }
         let suffix = route.0
         let method = route.1
-        let encoded = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
-        let (_, http) = try await perform(makeRequest(path: "api/assignments/\(encoded)/\(suffix)", method: method))
+        let (_, http) = try await perform(makeRequest(path: "api/assignments/\(id)/\(suffix)", method: method))
         try check(http)
     }
 

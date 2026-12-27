@@ -54,16 +54,14 @@ extension URLSessionKadaiAPI {
     }
 
     public func fetchMySubmission(assignmentId: String) async throws -> MySubmission {
-        let encoded = assignmentId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? assignmentId
-        let (data, http) = try await perform(makeRequest(path: "api/assignments/\(encoded)/my-submission"))
+        let (data, http) = try await perform(makeRequest(path: "api/assignments/\(assignmentId)/my-submission"))
         try check(http)
         return try decode(MySubmission.self, from: data)
     }
 
     /// ログイン済みの直リンク（1 回限り・短時間で切れる）。保存・ログ出力しない。
     public func canvasOpenURL(assignmentId: String) async throws -> URL? {
-        let encoded = assignmentId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? assignmentId
-        let data = try await sendJSON(path: "api/assignments/\(encoded)/canvas-open", method: "POST", body: Optional<String>.none)
+        let data = try await sendJSON(path: "api/assignments/\(assignmentId)/canvas-open", method: "POST", body: Optional<String>.none)
         return URL(string: try decode(CanvasOpenResponse.self, from: data).url)
     }
 
