@@ -178,3 +178,36 @@ def test_エラーの種類を見分ける(status: int, body: str, expected: typ
                 await client.fetch_planner_items()
 
     asyncio.run(run())
+
+
+@pytest.mark.parametrize("classic", [True, False])
+def test_小テストの条件一覧のページ送り(classic: bool) -> None:
+    calls = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        calls.append(request.url.path)
+        if request.url.params.get("page") == "2":
+            return httpx.Response(200, json=[{"id": 2}])
+        link = f'<https://nu.instructure.com{request.url.path}?page=2>; rel="next"'
+        return httpx.Response(200, headers={"Link": link}, json=[{"id": 1}])
+
+    client = _client(httpx.MockTransport(handle))
+    assignments, quizzes = asyncio.run(client.fetch_quiz_conditions(10, classic))
+    assert assignments == [{"id": 1}, {"id": 2}]
+    assert quizzes == (assignments if classic else [])
+    assert calls == ["/api/v1/courses/10/assignments"] * 2 + ["/api/v1/courses/10/quizzes"] * (2 if classic else 0)
+
+
+@pytest.mark.parametrize("status", [401, 403, 404, 429, 500])
+def test_quiz_list_failure(status):
+    def handle(request):
+        if request.url.path.endswith("/assignments"):
+            return httpx.Response(200, json=[{"id": 1}])
+        return httpx.Response(status, text="disabled")
+
+    client = _client(httpx.MockTransport(handle))
+    if status in (401, 429):
+        with pytest.raises(CanvasAuthError if status == 401 else CanvasRateLimited):
+            asyncio.run(client.fetch_quiz_conditions(10, True))
+    else:
+        assert asyncio.run(client.fetch_quiz_conditions(10, True)) == ([{"id": 1}], [])

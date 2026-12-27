@@ -229,7 +229,7 @@ def delete_link(db: Session = Depends(get_db), user: User = Depends(get_current_
 async def refresh(
     request: Request, force: bool = False, user: User = Depends(get_current_user)
 ) -> CanvasRefreshOut:
-    """アプリを開いた時・引っ張って更新した時に、自分の分だけすぐ取る（2分に1回まで）。
+    """アプリを開いた時・引っ張って更新した時に、自分の分だけすぐ取る（1分に1回まで）。
 
     force=true は提出した直後用で、間隔を10秒に縮める（提出済みをすぐ反映するため）。
     """

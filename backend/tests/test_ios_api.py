@@ -224,6 +224,8 @@ def test_ios_sync_widget_summary_and_syllabus_bundle_use_db_only(
             type="assignment",
             title="第０８回授業内演習",
             description="<p>演習問題を解いて提出</p>",
+            canvas_updated_at=NOW,
+            quiz_version=3,
             due_at=datetime.now(timezone.utc) + timedelta(hours=5),
             first_seen_at=NOW,
         )
@@ -272,6 +274,8 @@ def test_ios_sync_widget_summary_and_syllabus_bundle_use_db_only(
     assert sync_res.status_code == 200
     sync_data = sync_res.json()
     assert len(sync_data["assignments"]) == 1
+    assert sync_data["assignments"][0]["quiz_version"] == 3
+    assert datetime.fromisoformat(sync_data["assignments"][0]["canvas_updated_at"]) == NOW
     assert sync_data["assignments"][0]["status"] == "pending"
     assert "演習問題" in (sync_data["assignments"][0]["description"] or "")
     assert len(sync_data["class_notices"]) == 1

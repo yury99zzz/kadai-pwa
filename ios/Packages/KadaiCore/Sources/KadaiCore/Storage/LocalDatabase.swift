@@ -8,10 +8,12 @@ public struct LocalAssignment: Sendable, Equatable {
     public var courseName: String
     public var type: String
     public var quizKind: String?
+    public var quizVersion: Int?
     public var title: String
     public var descriptionHtml: String?
     public var dueAt: Date?
     public var unlockAt: Date?
+    public var canvasUpdatedAt: Date?
     public var htmlUrl: String?
     public var formUrls: [String]
     public var status: AssignmentStatus
@@ -23,8 +25,9 @@ public struct LocalAssignment: Sendable, Equatable {
 
     public init(
         id: String, courseId: Int = 0, courseName: String = "", type: String = "assignment",
-        quizKind: String? = nil, title: String, descriptionHtml: String? = nil,
-        dueAt: Date? = nil, unlockAt: Date? = nil, htmlUrl: String? = nil, formUrls: [String] = [],
+        quizKind: String? = nil, quizVersion: Int? = nil, title: String, descriptionHtml: String? = nil,
+        dueAt: Date? = nil, unlockAt: Date? = nil, canvasUpdatedAt: Date? = nil,
+        htmlUrl: String? = nil, formUrls: [String] = [],
         status: AssignmentStatus = .pending, doneSource: String? = nil, mismatch: Bool = false,
         isPast: Bool = false, scheduledStatus: String? = nil, updatedAt: Date? = nil
     ) {
@@ -33,10 +36,12 @@ public struct LocalAssignment: Sendable, Equatable {
         self.courseName = courseName
         self.type = type
         self.quizKind = quizKind
+        self.quizVersion = quizVersion
         self.title = title
         self.descriptionHtml = descriptionHtml
         self.dueAt = dueAt
         self.unlockAt = unlockAt
+        self.canvasUpdatedAt = canvasUpdatedAt
         self.htmlUrl = htmlUrl
         self.formUrls = formUrls
         self.status = status
@@ -170,6 +175,12 @@ public final class LocalDatabase: @unchecked Sendable {
                 )
             }
         }
+        m.registerMigration("v3_assignment_canvas_updated_at") { db in
+            try db.execute(sql: "ALTER TABLE assignments ADD COLUMN canvas_updated_at REAL")
+        }
+        m.registerMigration("v4_quiz_version") { db in
+            try db.execute(sql: "ALTER TABLE assignments ADD COLUMN quiz_version INTEGER")
+        }
         return m
     }
 
@@ -178,6 +189,12 @@ public final class LocalDatabase: @unchecked Sendable {
     public func meta(_ key: String) throws -> String? {
         try writer.read { db in
             try String.fetchOne(db, sql: "SELECT value FROM sync_meta WHERE key = ?", arguments: [key])
+        }
+    }
+
+    public func removeMeta(_ key: String) throws {
+        try writer.write { db in
+            try db.execute(sql: "DELETE FROM sync_meta WHERE key = ?", arguments: [key])
         }
     }
 
@@ -214,6 +231,7 @@ public final class LocalDatabase: @unchecked Sendable {
 
     static func assignment(from row: Row) -> LocalAssignment {
         let dueStr: String? = row["due_at"]
+        let canvasTime: Double? = row["canvas_updated_at"]
         let unlockStr: String? = row["unlock_at"]
         let updatedStr: String? = row["updated_at"]
         let formJson: String = row["form_urls_json"]
@@ -227,10 +245,12 @@ public final class LocalDatabase: @unchecked Sendable {
             courseName: row["course_name"],
             type: row["type"],
             quizKind: row["quiz_kind"],
+            quizVersion: row["quiz_version"],
             title: row["title"],
             descriptionHtml: row["description_html"],
             dueAt: dueStr.flatMap { KadaiDate.parse($0) },
             unlockAt: unlockStr.flatMap { KadaiDate.parse($0) },
+            canvasUpdatedAt: canvasTime.map { Date(timeIntervalSince1970: $0) },
             htmlUrl: row["html_url"],
             formUrls: forms,
             status: AssignmentStatus(rawValue: statusStr) ?? .pending,
@@ -259,14 +279,15 @@ public final class LocalDatabase: @unchecked Sendable {
                 let doneSource: String? = a.done ? (a.doneByCanvas ? "canvas" : "manual") : nil
                 try db.execute(
                     sql: """
-                    INSERT INTO assignments (id, course_id, course_name, type, quiz_kind, title, description_html,
-                        due_at, unlock_at, html_url, form_urls_json, status, done_source, mismatch, is_past,
+                    INSERT INTO assignments (id, course_id, course_name, type, quiz_kind, quiz_version, title, description_html,
+                        due_at, unlock_at, canvas_updated_at, html_url, form_urls_json, status, done_source, mismatch, is_past,
                         scheduled_status, updated_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     arguments: [
-                        a.id, a.courseId, a.courseName, a.type, a.quizKind, a.title, a.description,
-                        a.dueAt.map(KadaiDate.format), a.unlockAt.map(KadaiDate.format), a.htmlUrl, forms,
+                        a.id, a.courseId, a.courseName, a.type, a.quizKind, a.quizVersion, a.title, a.description,
+                        a.dueAt.map(KadaiDate.format), a.unlockAt.map(KadaiDate.format),
+                        a.canvasUpdatedAt?.timeIntervalSince1970, a.htmlUrl, forms,
                         a.status.rawValue, doneSource, a.canvasUnsubmitted ? 1 : 0, a.isPast ? 1 : 0,
                         a.scheduledStatus, now,
                     ]

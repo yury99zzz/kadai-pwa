@@ -234,6 +234,7 @@ async def my_submission(
         ],
         grade=sub.get("grade") if posted else None,
         score=sub.get("score") if posted else None,
+        graded=sub.get("workflow_state") == "graded",
         comments=[
             SubmissionCommentOut(
                 author=c.get("author_name") or "",
@@ -241,5 +242,5 @@ async def my_submission(
                 created_at=parse_dt(c.get("created_at")),
             )
             for c in (sub.get("submission_comments") or [])
-        ][-5:],
+        ],
     )

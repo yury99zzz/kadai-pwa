@@ -472,6 +472,7 @@ class MySubmissionOut(BaseModel):
     # 採点結果（公開されている時だけ）
     grade: str | None = None
     score: float | None = None
+    graded: bool = False
     comments: list[SubmissionCommentOut] = []
 
 

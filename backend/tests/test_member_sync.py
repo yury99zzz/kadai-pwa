@@ -73,6 +73,7 @@ class FakeCanvas:
     def __init__(self) -> None:
         self.courses: dict[str, list[dict]] = {}
         self.planner: dict[str, list[PlannerItem]] = {}
+        self.conditions = {}
         self.undated: dict[tuple[str, int], list[PlannerItem]] = {}
         self.errors: dict[str, Exception] = {}
         self.expires: dict[str, str] = {}
@@ -112,6 +113,13 @@ class FakeClient:
             self.c.planner_days_back.append(days_back)
         items = self.c.planner.get(self.token, [])
         return [i for i in items if course_ids is None or i.course_id in course_ids]
+
+    async def fetch_quiz_conditions(self, course_id, classic):
+        self._check("conditions", (course_id, classic))
+        result = self.c.conditions[course_id]
+        if isinstance(result, Exception):
+            raise result
+        return result
 
     async def fetch_undated_items(self, course_id: int) -> list[PlannerItem]:
         self._check("undated", course_id)
@@ -523,7 +531,7 @@ def test_締切のない課題の確認では他の課題を消さない(
 # --- アプリを開いた時の取得 ---
 
 
-def test_開いた時の取得は2分に1回まで(db: Session, session_factory: sessionmaker, canvas: FakeCanvas, base: dict) -> None:
+def test_開いた時の取得は1分に1回まで(db: Session, session_factory: sessionmaker, canvas: FakeCanvas, base: dict) -> None:
     uid = base["a"]
     link(db, uid, "tok-a")
     canvas.courses["tok-a"] = [raw_course(X, 3)]
@@ -532,8 +540,8 @@ def test_開いた時の取得は2分に1回まで(db: Session, session_factory:
         return asyncio.run(sync_member_now(session_factory, uid, t, client_factory=canvas.factory))
 
     assert now_sync(NOW) is not None
-    assert now_sync(NOW + timedelta(seconds=90)) is None
-    assert now_sync(NOW + timedelta(minutes=2)) is not None
+    assert now_sync(NOW + timedelta(seconds=59)) is None
+    assert now_sync(NOW + timedelta(seconds=60)) is not None
     # 連携していない人は何もしない
     assert asyncio.run(sync_member_now(session_factory, base["b"], NOW, client_factory=canvas.factory)) is None
 
@@ -569,3 +577,81 @@ def test_受講をやめたコースは外し_終わったQのコースは残す
     left = db.execute(select(UserCourse.course_id).where(UserCourse.user_id == user.id)).scalars()
     assert set(left) == {X, OLD}
 
+
+
+def test_小テストの条件を代表だけが確認する(db, session_factory, canvas, base):
+    from app.api.quiz import _info_cache
+
+    add_course(db, X)
+    add_course(db, OLD, 1)
+    for name in ("a", "b"):
+        link(db, base[name], name, synced=True, courses=(X, OLD))
+    for cid, aid, kind, due in [
+        (X, "assignment:11", "new", None),
+        (ADMIN_COURSE, "quiz:22", "classic", NOW + timedelta(days=1)),
+        (OLD, "assignment:33", "new", None),
+        (X, "assignment:44", "classic", NOW),
+    ]:
+        db.add(Assignment(id=aid, course_id=cid, type=aid.split(":")[0], quiz_kind=kind, title=aid, due_at=due))
+    db.commit()
+    canvas.conditions[X] = ([{"id": 11, "allowed_attempts": 1}], [])
+    canvas.conditions[ADMIN_COURSE] = ([{"id": 12, "quiz_id": 22}], [{"id": 22, "time_limit": 10}])
+    run(session_factory, canvas)
+    assert sorted((t, arg) for t, name, arg in canvas.calls if name == "conditions") == [
+        ("a", (X, False)), ("admin-token", (ADMIN_COURSE, True))]
+    db.expire_all()
+    assert db.get(Assignment, "quiz:22").quiz_version == 0
+    for uid in (1, 2):
+        _info_cache[uid, "assignment:11"] = (0, {}, 0)
+    canvas.conditions[X][0][0]["allowed_attempts"] = 2
+    canvas.conditions[ADMIN_COURSE][1][0]["time_limit"] = 20
+    run(session_factory, canvas, NOW + timedelta(minutes=1))
+    run(session_factory, canvas, NOW + timedelta(minutes=2))
+    db.expire_all()
+    assert db.get(Assignment, "quiz:22").quiz_version == 1
+    assert db.get(Assignment, "assignment:11").quiz_version == 1
+    assert not any(key[1] == "assignment:11" for key in _info_cache)
+    canvas.conditions[X] = CanvasAuthError("401")
+    run(session_factory, canvas, NOW + timedelta(minutes=3))
+    canvas.conditions[X] = ([], [])
+    run(session_factory, canvas, NOW + timedelta(minutes=4))
+    db.expire_all()
+    assert ("b", "conditions", (X, False)) in canvas.calls
+    assert db.get(Assignment, "assignment:11").quiz_version == 1
+
+
+def test_partial_quiz_conditions():
+    row = Assignment(id="quiz:22", type="quiz", quiz_kind="classic", quiz_version=0)
+    item = {"id": 1, "quiz_id": 22}
+    quiz = {"id": 22}
+
+    def check(quizzes):
+        return member_sync._quiz_changes([row], [item], quizzes)
+
+    assert check([]) == []
+    item["allowed_attempts"] = 2
+    assert check([]) == [row.id]
+    assert check([quiz]) == []
+    assert check([{"id": 33}]) == []
+    assert check([quiz]) == []
+    for key, value in [("access_code", "secret"), ("one_question_at_a_time", True),
+                       ("ip_filter", "restricted"), ("question_count", 10)]:
+        assert check([]) == []
+        quiz[key] = value
+        assert check([quiz]) == [row.id]
+    quiz.update(access_code="replaced", ip_filter="changed")
+    assert check([quiz]) == []
+    assert row.quiz_version == 5
+
+
+def test_course_error_does_not_pause_conditions(db, session_factory, canvas, base):
+    add_course(db, X)
+    link(db, base["a"], "a", synced=True, courses=(X,))
+    for cid in (X, ADMIN_COURSE):
+        db.add(Assignment(id=f"quiz:{cid}", course_id=cid, type="quiz", title="quiz"))
+        canvas.conditions[cid] = CanvasForbidden("403")
+    db.commit()
+    run(session_factory, canvas)
+    db.expire_all()
+    assert db.get(CanvasLink, base["a"]).last_error is None
+    assert member_sync.state.may_run(db, NOW)

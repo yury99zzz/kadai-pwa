@@ -3,19 +3,21 @@ import SwiftUI
 
 /// 課題の詳細の「小テスト」欄：受験前の条件と、アプリで受けるボタン。条件は読み取りだけで、受験は始めない。
 struct QuizCard: View {
-    let assignmentId: String
     let quizKind: String
-    /// アプリで受けられるかを呼び元に伝える（分かるまでは nil。読めなければ false）
-    @Binding var inApp: Bool?
+    let unpublished: Bool
+    let info: QuizInfo?
+    let failed: Bool
+    let fixed: Bool
+    let refresh: () -> Void
     let open: () -> Void
-    @EnvironmentObject private var model: AppModel
-    @State private var info: QuizInfo?
-    @State private var failed = false
-    @State private var attempt = 0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("小テスト（\(quizKind == "new" ? "New Quizzes" : "クラシッククイズ")）").font(.headline)
+            if unpublished {
+                Text("まだ公開されていません。公開時に条件を再確認します。")
+                    .font(.subheadline).foregroundStyle(Theme.muted)
+            }
             if info == nil && !failed {
                 Text("条件を確認中…").font(.subheadline).foregroundStyle(Theme.muted)
             }
@@ -23,7 +25,7 @@ struct QuizCard: View {
                 Text("条件を読み込めませんでした。受ける前に、Canvasの画面で回数と制限時間を確認してください。")
                     .font(.subheadline)
                     .foregroundStyle(Theme.muted)
-                Button("もう一度") { attempt += 1 }.buttonStyle(.kadaiSecondary).controlSize(.small)
+                Button(unpublished ? "もう一度確認" : "もう一度", action: refresh).buttonStyle(.kadaiSecondary).controlSize(.small)
             }
             if let info {
                 if info.available {
@@ -35,7 +37,12 @@ struct QuizCard: View {
                 } else {
                     Text(info.unavailableText).font(.subheadline).foregroundStyle(Theme.muted)
                 }
-                if info.inApp == true {
+                if fixed {
+                    Text("点数は確定しています").font(.subheadline)
+                    Button("最新を確認", action: refresh).buttonStyle(.kadaiSecondary).controlSize(.small)
+                } else if unpublished || info.reason == "locked" {
+                    Button("もう一度確認", action: refresh).buttonStyle(.kadaiSecondary).controlSize(.small)
+                } else if info.inApp == true {
                     Button(action: open) {
                         Label("アプリで受ける", systemImage: "pencil.and.list.clipboard").frame(maxWidth: .infinity)
                     }
@@ -47,22 +54,6 @@ struct QuizCard: View {
             }
         }
         .fullCard()
-        .task(id: "\(assignmentId)|\(attempt)") {
-            guard let api = model.services.api() else { return }
-            failed = false
-            do {
-                info = try await api.fetchQuizInfo(assignmentId: assignmentId)
-                inApp = info?.inApp == true
-                #if DEBUG
-                if DemoMode.isOn, UserDefaults.standard.string(forKey: "kadai-quiz") != nil, info?.inApp == true { open() }
-                #endif
-            } catch {
-                if !Task.isCancelled {
-                    failed = true
-                    inApp = false
-                }
-            }
-        }
     }
 }
 

@@ -2,12 +2,31 @@
 import Foundation
 import KadaiCore
 
-/// DemoMode の小テスト（クラシッククイズの見本。本物の New Quizzes には通信しないので作れない）。
+/// 受験はクラシックの見本だけ。New の表示も端末内で完結する。
 extension DemoServer {
-    nonisolated(unsafe) private static var quizState = "none"
+    nonisolated(unsafe) private static var quizStates: [String: String] = [:]
 
     static func quizRespond(method: String, path: String) -> Any? {
+        let id = String(path.split(separator: "/").dropLast().last ?? "")
+        let quizState = quizStates[id] ?? "none"
+        let final = id == "assignment:13"
+        let locked = id == "assignment:10" || id == "assignment:11"
+        if path.hasSuffix("/my-submission"), locked || final || id == "assignment:12" {
+            var sub: [String: Any] = ["available": true, "graded": final, "files": [Any](), "comments": [Any]()]
+            if final {
+                sub["submitted_at"] = iso(days: -1, 12, 0)
+                sub["attempt"] = 1
+                sub["score"] = 8
+                sub["grade"] = "8"
+            }
+            return sub
+        }
         if path.hasSuffix("/quiz-info") {
+            if locked { return ["kind": "new", "available": false, "reason": "locked", "in_app": false] as [String: Any] }
+            if final {
+                return ["kind": "new", "available": true, "in_app": false, "points_possible": 10,
+                        "attempts": ["unlimited": false, "max": 1, "completed": 1, "remaining": 0] as [String: Any]] as [String: Any]
+            }
             return [
                 "kind": "classic", "available": true, "in_app": true, "question_count": 5, "points_possible": 10,
                 "attempts": ["unlimited": false, "max": 2, "completed": quizState == "done" ? 1 : 0,
@@ -15,14 +34,14 @@ extension DemoServer {
                 "time_limit_seconds": NSNull(), "one_at_a_time": false,
             ] as [String: Any]
         }
-        if path.hasSuffix("/classic-session") { return quizState == "none" ? empty : session() }
+        if path.hasSuffix("/classic-session") { return quizState == "none" ? empty : session(done: quizState == "done") }
         if path.hasSuffix("/classic-start") {
-            quizState = "taking"
-            return session()
+            quizStates[id] = "taking"
+            return session(done: false)
         }
         if path.hasSuffix("/classic-submit") {
-            quizState = "done"
-            return session()
+            quizStates[id] = "done"
+            return session(done: true)
         }
         return nil
     }
@@ -31,8 +50,7 @@ extension DemoServer {
         ["submission": NSNull(), "items": [Any](), "responses": [String: Any](), "fingerprint": ""]
     }
 
-    private static func session() -> [String: Any] {
-        let done = quizState == "done"
+    private static func session(done: Bool) -> [String: Any] {
         return [
             "submission": ["id": 1, "attempt": 1, "workflow_state": done ? "complete" : "untaken"] as [String: Any],
             "items": done ? [Any]() : [

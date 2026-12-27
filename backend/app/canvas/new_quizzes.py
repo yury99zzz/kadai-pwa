@@ -114,6 +114,9 @@ def normalize_classic(detail: dict[str, Any], submission: dict[str, Any] | None)
     remaining = None
     if submission:
         completed = submission.get("attempt")
+        # 受験中の attempt は今回の番号。提出済み回数には含めない。
+        if submission.get("workflow_state") == "untaken" and isinstance(completed, int):
+            completed = max(0, completed - 1)
         left = submission.get("attempts_left")
         if isinstance(left, int) and left >= 0:
             remaining = left

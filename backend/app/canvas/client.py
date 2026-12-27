@@ -527,6 +527,19 @@ class CanvasClient:
             raise CanvasError("提出の応答の形が想定と違う")
         return body
 
+    async def fetch_quiz_conditions(self, course_id: int, classic: bool) -> tuple[list[dict], list[dict]]:
+        path = f"/api/v1/courses/{course_id}"
+        assignments = await self._get_all_pages(f"{path}/assignments", {"per_page": 100})
+        quizzes = []
+        if classic:
+            try:
+                quizzes = await self._get_all_pages(f"{path}/quizzes", {"per_page": 100})
+            except (CanvasAuthError, CanvasRateLimited):
+                raise
+            except CanvasError as exc:
+                logger.warning("クイズ一覧を取得できず課題のみ確認: course=%s %s", course_id, type(exc).__name__)
+        return assignments, quizzes
+
     async def fetch_undated_items(self, course_id: int) -> list[PlannerItem]:
         """締切のない課題。Planner には締切のない課題が出てこないので、コースごとに取る。"""
         raw = await self._get_all_pages(

@@ -62,6 +62,100 @@ final class QuizTests: XCTestCase {
         XCTAssertEqual(answers.first?["answer"] as? Int, 11)
     }
 
+    private func wire(_ body: [String: Any]) throws -> JSONValue {
+        try JSONDecoder().decode(JSONValue.self, from: JSONSerialization.data(withJSONObject: body))
+    }
+
+    func testSampleItemFormats() throws {
+        let choices = #"{"choices":[{"id":"1"},{"id":"2"}]}"#
+        let cases: [(String, String, JSONValue, String)] = [
+            ("choice", choices, .string("1"), #""1""#),
+            ("multi-answer", choices, QuizAnswers.toggleMulti(nil, "2"), #"["2"]"#),
+            ("true-false", #"{"true_choice":"T","false_choice":"F"}"#, .bool(false), "false"),
+            ("ordering", #"{"choices":{"1":{"id":"1"},"2":{"id":"2"}},"shuffled_order":["2","1"]}"#,
+             .array(QuizAnswers.move(["2", "1"], 1, -1).map { .string($0) }), #"["1","2"]"#),
+            ("matching", #"{"questions":[{"id":"q"}],"answers":["A"]}"#,
+             QuizAnswers.setMatch(nil, "q", "A"), #"{"q":"A"}"#),
+            ("categorization", #"{"category_order":["c"],"categories":{"c":{"id":"c"}},"distractors":{"d":{"id":"d"}}}"#,
+             QuizAnswers.setCategory(nil, order: ["c"], item: "d", to: "c"),
+             #"[{"id":"c","type":"ArrayText","value":["d"]}]"#),
+            ("rich-fill-blank", #"{"blanks":[{"id":"b","answer_type":"dropdown","choices":[{"id":"1"}]}]}"#,
+             QuizAnswers.setBlank(nil, "b", "1"), #"[{"id":"b","type":"Text","value":"1"}]"#),
+            ("fill-blank", #"{"blanks":[{"id":"b","answer_type":"openEntry"}]}"#,
+             QuizAnswers.setBlank(nil, "b", "X"), #"[{"id":"b","type":"Text","value":"X"}]"#),
+            ("numeric", "{}", .string("0"), #""0""#),
+            ("formula", "{}", .string("1"), #""1""#),
+            ("essay", #"{"rce":true}"#, .string(QuizAnswers.textToHTML("X")), #""<p>X</p>""#),
+            ("hot-spot", #"{"image_url":"https://example.invalid/x","hotspots_count":1}"#,
+             QuizAnswers.addPoint(nil, .init(x: 0.25, y: 0.5), count: 1), #"{"x":0.25,"y":0.5}"#)
+        ]
+        for (slug, data, value, expected) in cases {
+            let q = try question("""
+            {"position":3,"stimulus":{"title":"共通","body":"本文"},"item":{"id":"7",
+             "interaction_type":{"slug":"\(slug)"},"interaction_data":\(data)}}
+            """)
+            XCTAssertEqual(q.slug, slug)
+            XCTAssertEqual(q.stimulusBody, "本文")
+            XCTAssertTrue(q.isAnswerable, slug)
+            switch slug {
+            case "choice", "multi-answer": XCTAssertEqual(q.choices.map(\.id), ["1", "2"])
+            case "ordering": XCTAssertEqual(q.choices.map(\.id), ["2", "1"])
+            case "true-false": XCTAssertEqual(q.falseLabel, "F")
+            case "matching": XCTAssertEqual(q.matchingAnswers, ["A"])
+            case "categorization": XCTAssertEqual(q.distractors.first?.id, "d")
+            case "rich-fill-blank": XCTAssertEqual(q.blanks.first?.choices.first?.id, "1")
+            case "fill-blank": XCTAssertEqual(q.blanks.first?.answerType, "openEntry")
+            case "hot-spot": XCTAssertEqual(q.imageURL, "https://example.invalid/x")
+            default: break
+            }
+            XCTAssertTrue(QuizAnswers.hasResponse(q, value), slug)
+            let body = QuizAnswers.submitBody([q], [3: value], quizSessionId: "1", browserSessionId: "s", nowMilliseconds: 0)
+            let response = try XCTUnwrap(try wire(body)["session_item_responses"]?.arrayValue?.first)
+            XCTAssertEqual(response["userResponse"]?["value"], try JSONValue.parse(expected), slug)
+        }
+        for slug in ["file-upload", "brand-new-type"] {
+            let q = try question("""
+            {"position":0,"item":{"id":"7","interaction_type":{"slug":"\(slug)"}}}
+            """)
+            XCTAssertEqual(QuizAnswers.unsupported([q]).map(\.slug), [slug])
+        }
+    }
+
+    func testClassicFormats() throws {
+        let blank = QuizAnswers.setBlank(nil, "b", "11")
+        let cases: [(String, String, JSONValue, String)] = [
+            ("multiple_choice", "choice", .string("11"), "11"),
+            ("true_false", "choice", .string("11"), "11"),
+            ("multiple_answers", "multi-answer", .array([.string("11"), .string("12")]), "[11,12]"),
+            ("numerical", "numeric", .string("0"), #""0""#),
+            ("short_answer", "essay", .string("X"), #""X""#),
+            ("essay", "essay", .string("<p>X</p>"), #""<p>X</p>""#),
+            ("fill_in_multiple_blanks", "rich-fill-blank", blank, #"{"b":"11"}"#),
+            ("multiple_dropdowns", "rich-fill-blank", blank, #"{"b":11}"#),
+            ("text_only", "no-interaction", .null, "null")
+        ]
+        for (kind, slug, value, expected) in cases {
+            let session = ClassicQuizSession(try JSONValue.parse("""
+            {"submission":{"id":5,"attempt":1},"items":[{"position":0,"item":{"id":"7",
+             "interaction_type":{"slug":"\(slug)"},"properties":{"classic_type":"\(kind)_question"},
+             "interaction_data":{"choices":[{"id":"11"},{"id":"12"}],"blanks":[{"id":"b"}]}}}]}
+            """))
+            let q = try XCTUnwrap(session.questions.first)
+            XCTAssertEqual(q.classicType, kind + "_question")
+            XCTAssertEqual(q.slug, slug)
+            XCTAssertTrue(q.isAnswerable, kind)
+            XCTAssertEqual(q.isQuestion, kind != "text_only")
+            let body = session.submitBody(q.isQuestion ? [0: value] : [:])
+            let answers = try XCTUnwrap(try wire(body)["answers"]?.arrayValue)
+            if q.isQuestion {
+                XCTAssertTrue(QuizAnswers.hasResponse(q, value), kind)
+                XCTAssertEqual(answers.first?["answer"], try JSONValue.parse(expected), kind)
+            } else {
+                XCTAssertTrue(answers.isEmpty)
+            }
+        }
+    }
+
     func testIdentityIgnoresImageSignatures() throws {
         let a = try choice(body: "<img src='https://x.cloudfront.net/i.png?Signature=1&Expires=2'>")
         let b = try choice(body: "<img src='https://x.cloudfront.net/i.png?Signature=9&Expires=8'>")

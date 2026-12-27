@@ -370,6 +370,8 @@ class Assignment(Base):
     submission_types: Mapped[str | None] = mapped_column(Text)
     # 小テストの種類。new（New Quizzes）/ classic（クラシッククイズ）/ none（小テストではない）。
     # NULL は、まだ詳細を取っていない（詳細を取る時に埋める）
+    quiz_fingerprint: Mapped[str | None] = mapped_column(String(64))
+    quiz_version: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
     quiz_kind: Mapped[str | None] = mapped_column(String(8))
     # 新着通知を出さない課題。メンバーが連携した直後の初回取得で見つかったもの
     # （連携した瞬間に全員へ新着通知が飛ぶのを防ぐ）

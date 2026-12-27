@@ -331,7 +331,7 @@ def test_未登録では使えない(client: TestClient) -> None:
     assert client.put("/api/me/canvas", json={"token": TOKEN}).status_code == 401
 
 
-def test_開いた時の取得は2分に1回まで(client: TestClient, canvas: FakeCanvas, started: list[int]) -> None:
+def test_開いた時の取得は1分に1回まで(client: TestClient, canvas: FakeCanvas, started: list[int]) -> None:
     register(client)
     client.put("/api/me/canvas", json={"token": TOKEN})
     assert client.post("/api/me/canvas/refresh").json() == {"refreshed": True}

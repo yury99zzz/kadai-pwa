@@ -182,7 +182,8 @@ Canvasのドメインとトークンは環境変数（`CANVAS_BASE_URL`、`CANVA
 | --- | --- | --- |
 | 有効かの確認 | `GET /api/v1/users/self` | 連携時だけ |
 | 運用者が受講していないコースの課題（高速取得） | `GET /api/v1/planner/items?context_codes[]=course_<id>…`（そのコースだけに絞る） | 1分ごと。1つのコースを取るのは代表の1人だけ |
-| 課題と提出状況（通常取得） | `GET /api/v1/planner/items`（運用者と同じ） | 各人15分ごと（`MEMBER_SYNC_INTERVAL_SEC`、初期値900）。本人がアプリを開いた時・引っ張って更新した時はすぐ（同じ人は2分に1回まで） |
+| 小テストの条件変更 | `GET /api/v1/courses/:id/assignments`、クラシックがあれば `GET /api/v1/courses/:id/quizzes` も | 毎分、今のQで締切前・締切なしの小テストがある科目ごとに代表1人が各一覧を全ページ取得。New Quizzes は起動しない |
+| 課題と提出状況（通常取得） | `GET /api/v1/planner/items`（運用者と同じ） | 各人15分ごと（`MEMBER_SYNC_INTERVAL_SEC`、初期値900）。本人がアプリを開いた時・引っ張って更新した時はすぐ（同じ人は1分に1回まで） |
 | コース一覧 | `GET /api/v1/courses?enrollment_state=active&include[]=term` | 各人1時間ごと |
 | 課題の詳細 | 運用者と同じ | DBにまだ説明文がない課題だけ（運用者側で取れていれば取らない） |
 
@@ -542,7 +543,7 @@ DBはSQLiteで始める（1台のVMで完結し、バックアップはファイ
 | POST | `/api/assignments/{id}/schedule-submit` | 解放されたら自動で提出する予約（PDFを預かる）。ロック中の課題だけ。本人のみ |
 | GET | `/api/assignments/{id}/schedule-submit` | 自分の予約の状態（予約中・提出済み・失敗など）。ファイルの中身は返さない |
 | DELETE | `/api/assignments/{id}/schedule-submit` | 予約を取り消す（PDFをすぐ削除） |
-| POST | `/api/me/canvas/refresh` | アプリを開いた時・引っ張って更新した時に、自分の分だけすぐ取得する（2分に1回まで） |
+| POST | `/api/me/canvas/refresh` | アプリを開いた時・引っ張って更新した時に、自分の分だけすぐ取得する（1分に1回まで） |
 | GET | `/api/admin/status` | 運用者のみ：最終取得時刻、エラー、登録者数、Canvas連携の人数と切れている人数 |
 | GET / PUT | `/api/admin/quarters` | 運用者のみ：年度ごとのQの期間の確認・入力 |
 | GET | `/api/admin/courses` | 運用者のみ：全コース（非表示を含む）と選択人数 |
@@ -751,7 +752,7 @@ MVPが安定してから、効果の大きい順に足す。
    - **導線と受験前カード（実装済み。2026-11-26）：** 受験や提出はしない。読み取りと、Canvasを開く直リンクだけ。
      - 種類の保存：`assignments.quiz_kind`（`new`／`classic`／`none`。NULL＝未取得。マイグレーション0015）。詳細取得の対象にNULLを含め、既存の課題は少しずつ埋まる。一覧に「小テスト」の印を出す
      - `POST /api/assignments/{id}/canvas-open`：本人のトークンで`/login/session_token`から1回限りのログイン済みURLを作って返す。保存・ログ出力しない（`no-store`）。行き先はCanvasのホストに限る。失敗時は通常のCanvasのリンクで開く
-     - `GET /api/assignments/{id}/quiz-info`：受験前の条件（回数・制限時間・問題数・戻れるか・アクセスコード・IP制限・複数セッション検出）。5分キャッシュ、失敗と公開前（`locked`）は30秒（公開時刻を過ぎても「まだ受けられない」と出続けないように。2026-12-24）。クラシックをアプリで開始・提出した時は捨てる。IP制限は**有無だけ**を出し、許可されているかは言わない。`reason`は`locked`／`unavailable`／`no_token`
+     - `GET /api/assignments/{id}/quiz-info`：受験前の条件（回数・制限時間・問題数・戻れるか・アクセスコード・IP制限・複数セッション検出）。1分キャッシュ、失敗と公開前（`locked`）は30秒（公開時刻を過ぎても「まだ受けられない」と出続けないように。2026-12-24）。クラシックをアプリで開始・提出した時は捨てる。IP制限は**有無だけ**を出し、許可されているかは言わない。`reason`は`locked`／`unavailable`／`no_token`
      - 画面：課題の詳細に小テスト欄。1回のみ・残り1回は強い警告。クラシックの提出済みの点数は既存の提出欄に出す
    - **実測（2026-11-27。第３回演習で、受験開始から提出・結果まで記録。4/4点）：** `docs/reference/new-quizzes-api/taking-flow.md` §12 と `captures/2026-11-27/`。
      提出は `submit` に全問の答えを載せる1回だけ（本文の形も実測）。答えの自動保存は AWS Kinesis で、アプリ内受験では**送らない**（`submit` だけで通るかは最初の実使用で確かめる）。

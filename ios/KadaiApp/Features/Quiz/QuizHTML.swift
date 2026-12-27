@@ -111,6 +111,7 @@ private struct QuizWebText: UIViewRepresentable {
         """
     }
 
+    @MainActor
     final class Coordinator: NSObject, WKNavigationDelegate {
         var loaded: String?
         var observation: NSKeyValueObservation?
@@ -123,7 +124,7 @@ private struct QuizWebText: UIViewRepresentable {
                 return .allow
             }
             if action.navigationType == .linkActivated, let url = action.request.url, url.scheme == "https" {
-                _ = await UIApplication.shared.open(url)
+                if await UIApplication.shared.open(url) { AppModel.shared.noteExternalLink(url) }
             }
             return .cancel
         }

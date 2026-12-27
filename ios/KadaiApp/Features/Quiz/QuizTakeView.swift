@@ -100,7 +100,9 @@ struct QuizTakeView: View {
         withFeedback
             .task { await start() }
             .onDisappear { quiz.close() }
-            .sheet(item: $web) { target in SafariView(url: target.url).ignoresSafeArea() }
+            .sheet(item: $web, onDismiss: { Task { await app.refreshAfterAction() } }) { target in
+                SafariView(url: target.url).ignoresSafeArea()
+            }
     }
 
     private var withAlerts: some View {

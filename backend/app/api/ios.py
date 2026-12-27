@@ -95,6 +95,8 @@ class IosDeviceOut(BaseModel):
 
 
 class IosAssignmentItem(AssignmentOut):
+    quiz_version: int = 0
+    canvas_updated_at: datetime | None = None
     status: Literal["pending", "done", "muted"]
     description: str | None = None
     scheduled_status: str | None = None
@@ -550,6 +552,8 @@ def build_ios_sync(
                 **base.model_dump(),
                 status=item_status,
                 description=assignment.description if include_descriptions else None,
+                canvas_updated_at=assignment.canvas_updated_at,
+                quiz_version=assignment.quiz_version,
                 scheduled_status=sched_map.get(assignment.id),
             )
         )

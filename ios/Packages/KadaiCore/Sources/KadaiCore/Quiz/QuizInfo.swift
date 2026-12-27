@@ -33,6 +33,8 @@ public struct QuizInfo: Codable, Sendable, Equatable {
     public var kind: String
     public var available: Bool
     public var reason: String?
+    public var unlockAt: Date?
+    public var lockAt: Date?
     public var pointsPossible: Double?
     public var questionCount: Int?
     public var attempts: Attempts?

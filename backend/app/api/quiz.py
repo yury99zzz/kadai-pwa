@@ -124,11 +124,11 @@ canvas_open_limiter = RateLimiter(max_calls=20)
 quiz_info_limiter = RateLimiter(max_calls=30)
 quiz_launch_limiter = RateLimiter(max_calls=10)
 
-# 受験前の条件は5分間覚えておく（New Quizzes は Canvas への問い合わせが5回前後かかる）。失敗は30秒だけ
-INFO_TTL_SEC = 300
+# 受験前の条件は1分間覚えておく（New Quizzes は Canvas への問い合わせが5回前後かかる）。失敗は30秒だけ
+INFO_TTL_SEC = 60
 INFO_FAIL_TTL_SEC = 30
 INFO_CACHE_MAX = 500
-_info_cache: dict[tuple[int, str], tuple[float, dict[str, Any]]] = {}
+_info_cache: dict[tuple[int, str], tuple[float, dict[str, Any], int]] = {}
 
 
 def _own_assignment(db: Session, user: User, assignment_id: str) -> Assignment:
@@ -205,14 +205,20 @@ def _with_in_app(info: dict[str, Any], user: User) -> QuizInfoOut:
     return QuizInfoOut(**out)
 
 
-def _remember(key: tuple[int, str], info: dict[str, Any], ttl: int) -> None:
+def invalidate_quiz_info(assignment_id: str) -> None:
+    for key in list(_info_cache):
+        if key[1] == assignment_id:
+            _info_cache.pop(key, None)
+
+
+def _remember(key: tuple[int, str], info: dict[str, Any], ttl: int, version: int) -> None:
     if len(_info_cache) >= INFO_CACHE_MAX:
         now = time.monotonic()
-        for k in [k for k, (until, _) in _info_cache.items() if until <= now]:
+        for k in [k for k, (until, _, _) in _info_cache.items() if until <= now]:
             _info_cache.pop(k, None)
         if len(_info_cache) >= INFO_CACHE_MAX:
             _info_cache.clear()
-    _info_cache[key] = (time.monotonic() + ttl, info)
+    _info_cache[key] = (time.monotonic() + ttl, info, version)
 
 
 def forget_info(user_id: int, assignment_id: str) -> None:
@@ -227,6 +233,7 @@ async def quiz_info(
     response: Response,
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
+    refresh: bool = False,
 ) -> QuizInfoOut:
     """小テストの受験前の条件（回数・制限時間・戻れるか・1問ずつか・アクセスコード・IP制限）。読み取りだけ。"""
     quiz_info_limiter.check(f"user:{user.id}")
@@ -238,8 +245,9 @@ async def quiz_info(
     response.headers["Cache-Control"] = "no-store"
 
     key = (user.id, assignment_id)
-    cached = _info_cache.get(key)
-    if cached is not None and cached[0] > time.monotonic():
+    version = assignment.quiz_version
+    cached = None if refresh else _info_cache.get(key)
+    if cached is not None and cached[0] > time.monotonic() and cached[2] == version:
         return _with_in_app(cached[1], user)
 
     token, link = _own_token(db, user, settings)
@@ -274,12 +282,12 @@ async def quiz_info(
         # 条件が読めないだけ。画面は「Canvasで確認してください」を出す（ここでエラーにはしない）
         logger.warning("小テストの条件を読めなかった: user_id=%s assignment=%s: %s", user.id, assignment_id, type(e).__name__)
         info = new_quizzes.unavailable(kind, "unavailable")
-        _remember(key, info, INFO_FAIL_TTL_SEC)
+        _remember(key, info, INFO_FAIL_TTL_SEC, version)
         return _with_in_app(info, user)
 
     # 公開前（locked）は短く。長く覚えると、公開時刻を過ぎても「まだ受けられない」と出続ける
     settled = info.get("available") and info.get("reason") != "locked"
-    _remember(key, info, INFO_TTL_SEC if settled else INFO_FAIL_TTL_SEC)
+    _remember(key, info, INFO_TTL_SEC if settled else INFO_FAIL_TTL_SEC, version)
     return _with_in_app(info, user)
 
 

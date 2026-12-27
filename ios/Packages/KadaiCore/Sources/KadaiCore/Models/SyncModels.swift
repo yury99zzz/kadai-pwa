@@ -74,6 +74,8 @@ public struct AssignmentItem: Codable, Sendable, Equatable {
     public var title: String
     public var dueAt: Date?
     public var unlockAt: Date?
+    public var canvasUpdatedAt: Date?
+    public var quizVersion: Int?
     public var htmlUrl: String?
     public var formUrls: [String]
     public var done: Bool

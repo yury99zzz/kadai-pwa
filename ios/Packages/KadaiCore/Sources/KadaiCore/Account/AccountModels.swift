@@ -87,6 +87,7 @@ public struct MySubmission: Codable, Sendable, Equatable {
     public var files: [SubmittedFile]
     public var grade: String?
     public var score: Double?
+    public var graded: Bool?
     public var comments: [SubmissionComment]
 }
 

@@ -15,6 +15,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -23,7 +25,7 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..canvas.client import CanvasAuthError, CanvasClient, CanvasError, PlannerItem
+from ..canvas.client import CanvasAuthError, CanvasClient, CanvasError, CanvasRateLimited, PlannerItem
 from ..canvas.token_crypto import TokenDecryptError, decrypt_token, is_available
 from ..config import Settings, get_settings
 from ..course_selection import auto_select_for_user
@@ -66,8 +68,8 @@ RETRY_MAX_SEC = 2 * 60 * 60  # 2時間
 COURSES_SYNC_INTERVAL = timedelta(hours=1)
 # 連携した人の過去の課題の提出状況を、1回だけさかのぼって反映する日数（1学期分より長く）
 BACKFILL_DAYS = 120
-# アプリを開いた時の取得は、同じ人について2分に1回まで
-ON_DEMAND_MIN_INTERVAL = timedelta(minutes=2)
+# アプリを開いた時の取得は、同じ人について1分に1回まで
+ON_DEMAND_MIN_INTERVAL = timedelta(minutes=1)
 # 提出した直後の即時取得（force）の最短間隔。連打で Canvas に負荷をかけないための下限
 FORCE_MIN_INTERVAL = timedelta(seconds=10)
 # 締切のない課題の確認で、最後に見たコースID
@@ -549,6 +551,111 @@ async def check_undated(
         db.commit()
 
 
+def _condition_hash(values: list) -> str:
+    # 64文字の列に課題とクイズの指紋を区切って格納する。
+    return hashlib.sha256(json.dumps(values).encode()).hexdigest()[:31]
+
+
+def _quiz_changes(rows: list[Assignment], assignments: list[dict], quizzes: list[dict]) -> list[str]:
+    by_id = {f"assignment:{a['id']}": a for a in assignments if a.get("id")}
+    by_id.update({f"quiz:{a['quiz_id']}": a for a in assignments if a.get("quiz_id")})
+    classic = {q["id"]: q for q in quizzes if q.get("id")}
+    for q in classic.values():
+        if q.get("assignment_id"):
+            a = by_id.get(f"assignment:{q['assignment_id']}")
+            if a and not a.get("quiz_id"):
+                a["quiz_id"] = q["id"]
+                by_id[f"quiz:{q['id']}"] = a
+
+    changed = []
+    for row in rows:
+        item = by_id.get(row.id)
+        if not item:
+            continue
+        values = [item.get(k) for k in ("allowed_attempts", "lock_at", "unlock_at", "due_at", "points_possible")]
+        old_item, separator, old_quiz = (row.quiz_fingerprint or "").partition(":")
+        quiz_hash = ""
+        if row.quiz_kind == "classic" or row.type == "quiz":
+            quiz = classic.get(item.get("quiz_id"))
+            quiz_hash = old_quiz
+            if quiz:
+                quiz_hash = _condition_hash([
+                    quiz.get("time_limit"), quiz.get("allowed_attempts"), bool(quiz.get("access_code")),
+                    quiz.get("one_question_at_a_time"), bool(quiz.get("ip_filter")), quiz.get("question_count"),
+                ])
+        else:
+            # New は一覧に制限時間が出ない場合も課題の更新を検出する。
+            values.extend([item.get("time_limit"), item.get("updated_at")])
+        item_hash = _condition_hash(values)
+        # 一覧の初取得は比較対象がない。欠落時は最後に取得できた値を残す。
+        if separator and (old_item != item_hash or (old_quiz and old_quiz != quiz_hash)):
+            row.quiz_version += 1
+            changed.append(row.id)
+        row.quiz_fingerprint = f"{item_hash}:{quiz_hash}"
+    return changed
+
+
+async def check_quiz_conditions(
+    db: Session, now: datetime, cur: CurrentQuarter | None, settings: Settings,
+    client_factory: ClientFactory, out: MemberSyncResult, *, member_enabled: bool, admin_down: bool,
+) -> None:
+    if cur is None:
+        return
+    groups: dict[int, list[Assignment]] = {}
+    for row, course in db.execute(
+        select(Assignment, Course).join(Course).where(
+            Course.is_active.is_(True), Course.is_hidden.is_(False), Assignment.deleted_at.is_(None),
+            Assignment.due_at.is_(None) | (Assignment.due_at > now),
+            Assignment.quiz_kind.in_(("new", "classic")) | (Assignment.type == "quiz"),
+        )
+    ):
+        if is_in_quarter(course_term(course), cur):
+            groups.setdefault(course.id, []).append(row)
+    if not groups:
+        return
+
+    plan = plan_fast_fetch(db, now, cur, include_admin_courses=admin_down) if member_enabled else {}
+    reps = {cid: uid for uid, ids in plan.items() for cid in ids}
+    for cid, rows in groups.items():
+        link = None
+        if db.get(Course, cid).admin_enrolled and not admin_down:
+            if not state.may_run(db, now):
+                continue
+            token = settings.canvas_token
+        elif cid in reps:
+            link = db.get(CanvasLink, reps[cid])
+            if not _usable(link, now):
+                continue
+            token = _decrypt(link, settings, out)
+            if not token:
+                db.commit()
+                continue
+        else:
+            continue
+        classic = any(a.quiz_kind == "classic" or a.type == "quiz" for a in rows)
+        try:
+            async with client_factory(settings.canvas_base_url_clean, token) as client:
+                data = await client.fetch_quiz_conditions(cid, classic)
+        except CanvasError as e:
+            if not isinstance(e, (CanvasAuthError, CanvasRateLimited)):
+                logger.warning("小テストの条件確認をスキップ: course=%s %s", cid, type(e).__name__)
+            elif link is not None:
+                _handle_error(link, now, e, out)
+            else:
+                if isinstance(e, CanvasAuthError):
+                    state.mark_token_invalid(db, True)
+                state.record_failure(db, now, settings.sync_interval_sec, str(e))
+            db.commit()
+            continue
+        changed = _quiz_changes(rows, *data)
+        db.commit()
+        if changed:
+            from ..api.quiz import invalidate_quiz_info
+
+            for assignment_id in changed:
+                invalidate_quiz_info(assignment_id)
+
+
 async def run_member_sync(
     session_factory: Callable[[], Session],
     now: datetime | None = None,
@@ -582,6 +689,11 @@ async def run_member_sync(
         )
         db.commit()
 
+        await check_quiz_conditions(
+            db, now, cur, settings, client_factory, out,
+            member_enabled=member_enabled, admin_down=admin_down,
+        )
+
         if member_enabled:
             link = pick_due_link(db, now)
             if link is not None:
@@ -599,10 +711,10 @@ async def sync_member_now(
     client_factory: ClientFactory = _default_client,
     force: bool = False,
 ) -> MemberSyncResult | None:
-    """本人がアプリを開いた時・引っ張って更新した時に、その人の分だけすぐ取る（2分に1回まで）。
+    """本人がアプリを開いた時・引っ張って更新した時に、その人の分だけすぐ取る（1分に1回まで）。
 
     連携直後の初回取得にも使う。取らなかった時は None。
-    force=True は提出した直後用で、2分の間隔を短い間隔（FORCE_MIN_INTERVAL）に縮める。
+    force=True は提出した直後用で、1分の間隔を短い間隔（FORCE_MIN_INTERVAL）に縮める。
     """
     settings = get_settings()
     if not settings.canvas_base_url or not is_available(settings.canvas_token_key):

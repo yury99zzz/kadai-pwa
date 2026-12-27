@@ -51,7 +51,7 @@ extension URLSessionKadaiAPI {
         return (try? decode(Result.self, from: data))?.sent ?? 1
     }
 
-    /// Canvas から最新を取り直す（連携済みの時だけ。サーバー側に 2 分の制限がある）。
+    /// Canvas から最新を取り直す（連携済みの時だけ。サーバー側に 1 分の制限がある）。
     public func refreshCanvas() async throws -> Bool {
         let data = try await sendJSON(path: "api/me/canvas/refresh", method: "POST", body: Optional<String>.none)
         return try decode(CanvasRefreshResponse.self, from: data).refreshed

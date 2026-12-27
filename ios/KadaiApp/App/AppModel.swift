@@ -158,6 +158,7 @@ final class AppModel: ObservableObject {
         services.resetEngine()
         LoginHint.current = .expired
         navigationHolds = []
+        resetCanvasRefresh()
         loggedIn = false
         // 使えなくなった端末に、課題名の通知を残さない
         UNUserNotificationCenterHelper.removeAll()
@@ -199,6 +200,7 @@ final class AppModel: ObservableObject {
         UserDefaults.standard.removeObject(forKey: "home.tab")
         lastSyncSucceededAt = nil
         banner = nil
+        resetCanvasRefresh()
         loggedIn = false
         reload()
         clearSystemSurfaces()
@@ -234,9 +236,9 @@ final class AppModel: ObservableObject {
     }
 
     /// 同期する。実行中に頼んだ分は捨てずに、終わった後にもう 1 回走らせて待つ
-    func sync(refreshCanvas: Bool = false) async {
-        await syncRunner.run(flag: refreshCanvas) { [weak self] canvas in
-            await self?.runSync(refreshCanvas: canvas)
+    func sync() async {
+        await syncRunner.run(flag: false) { [weak self] _ in
+            await self?.runSync()
         }
     }
 
@@ -262,14 +264,102 @@ final class AppModel: ObservableObject {
         await sync()
     }
 
-    private func runSync(refreshCanvas: Bool) async {
+    @Published private(set) var submissionRefresh = 0
+    private var canvasGate = CanvasRefreshGate()
+    private var canvasTask: Task<Void, Never>?
+    private var deferredCanvas: Task<Void, Never>?
+    private var externalCanvas = false
+
+    private func resetCanvasRefresh() {
+        canvasTask?.cancel()
+        deferredCanvas?.cancel()
+        canvasTask = nil
+        deferredCanvas = nil
+        externalCanvas = false
+        canvasGate = CanvasRefreshGate()
+    }
+
+    func noteExternalLink(_ url: URL) {
+        guard canvasLinked, let host = url.host?.lowercased() else { return }
+        if host.hasSuffix(".instructure.com") || host == "forms.gle"
+            || host == "forms.office.com" || host == "forms.microsoft.com"
+            || (host == "docs.google.com" && url.path.hasPrefix("/forms"))
+            || assignments.contains(where: { $0.formUrls.contains(url.absoluteString)
+                || $0.htmlUrl.flatMap({ URL(string: $0)?.host }) == host }) {
+            externalCanvas = true
+        }
+    }
+
+    func returnedToForeground() async {
+        let refresh = externalCanvas
+        externalCanvas = false
+        if refresh && canvasLinked { await refreshAfterAction() }
+        await syncIfStale()
+    }
+
+    private func scheduleCanvasRefresh(after seconds: TimeInterval, retry: Bool) {
+        guard deferredCanvas == nil else { return }
+        deferredCanvas = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(seconds)) } catch { return }
+            guard let self, !Task.isCancelled else { return }
+            self.deferredCanvas = nil
+            await self.refreshAfterAction(retry: retry)
+        }
+    }
+
+    /// 閉じた直後の操作は制限が明けるまで一件だけ残す。手動更新は同期だけでもすぐ行う。
+    func refreshAfterAction(manual: Bool = false, retry: Bool = false) async {
+        #if DEBUG
+        if DemoMode.isOn {
+            if manual { await sync() }
+            return
+        }
+        #endif
+        guard loggedIn, canvasLinked, let api = services.api() else {
+            if manual { await sync() }
+            return
+        }
+        if let canvasTask {
+            canvasGate.requestFollowUp()
+            await canvasTask.value
+            return
+        }
+        let delay = canvasGate.reserve(at: ProcessInfo.processInfo.systemUptime)
+        if delay > 0 {
+            if !manual { scheduleCanvasRefresh(after: delay, retry: retry) }
+            if manual { await sync() }
+            return
+        }
+        deferredCanvas?.cancel()
+        deferredCanvas = nil
+        let task = Task { @MainActor in
+            defer {
+                if !Task.isCancelled {
+                    canvasTask = nil
+                    if let delay = canvasGate.takeFollowUp(at: ProcessInfo.processInfo.systemUptime) {
+                        scheduleCanvasRefresh(after: delay, retry: false)
+                    }
+                }
+            }
+            guard !Task.isCancelled else { return }
+            let refreshed = try? await api.refreshCanvas()
+            guard !Task.isCancelled else { return }
+            await sync()
+            guard !Task.isCancelled, canvasLinked else { return }
+            submissionRefresh += 1
+            // 別端末・提出直後など、サーバー側だけ制限中の場合も一度だけ再試行する。
+            if refreshed == false && !manual && !retry {
+                scheduleCanvasRefresh(after: 60, retry: true)
+            }
+        }
+        canvasTask = task
+        await task.value
+    }
+
+    private func runSync() async {
         guard let engine = services.engine else { return }
         isSyncing = true
         defer { isSyncing = false }
-        if refreshCanvas, canvasLinked, let api = services.api() {
-            // 連携済みの時だけ Canvas から取り直す。サーバー側の制限（2 分）などで失敗しても同期は続ける
-            _ = try? await api.refreshCanvas()
-        }
         // 初回の取得が終わったかは同期の前に見る（後に見ると、終わる前の一覧を「取得済み」にしうる）
         var firstSync: CanvasLinkInfo?
         if awaitingFirstSync, let api = services.api() {

@@ -53,6 +53,10 @@ struct KadaiApp: App {
         WindowGroup {
             RootView()
                 .environmentObject(model)
+                .environment(\.openURL, OpenURLAction { url in
+                    model.noteExternalLink(url)
+                    return .systemAction
+                })
                 .onOpenURL { url in
                     // 通知タップ・ショートカットなどから来る kadai:// を行き先に変える
                     if let link = DeepLink.parse(url) { model.route(link) }
@@ -67,7 +71,7 @@ struct KadaiApp: App {
                     if phase == .active, model.loggedIn {
                         Task {
                             await model.refreshNotificationStatus()
-                            await model.syncIfStale()
+                            await model.returnedToForeground()
                         }
                     }
                     if phase == .background, model.loggedIn { BackgroundRefresh.schedule() }

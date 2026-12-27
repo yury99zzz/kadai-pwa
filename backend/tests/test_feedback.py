@@ -328,6 +328,23 @@ def test_一覧と詳細に出したつもりの印が付く(client: TestClient,
     assert client.get("/api/assignments/assignment:1").json()["canvas_unsubmitted"] is False
 
 
+@pytest.mark.parametrize(("state", "graded"), [("graded", True), ("submitted", False), (None, False)])
+def test_採点状態は点数と独立(client: TestClient, db: Session, state: str | None, graded: bool) -> None:
+    uid = client.uid  # type: ignore[attr-defined]
+    db.add(CanvasLink(user_id=uid, token_enc=encrypt_token("tok", KEY), canvas_user_id=9))
+    db.flush()
+    sub = {
+        "grade": "0", "score": 0,
+        "submission_comments": [{"author_name": "先生", "comment": str(i)} for i in range(6)],
+    }
+    if state is not None:
+        sub["workflow_state"] = state
+    client.canvas.sub = sub  # type: ignore[attr-defined]
+    got = client.get("/api/assignments/assignment:1/my-submission").json()
+    assert got["graded"] is graded and got["score"] == 0
+    assert [c["comment"] for c in got["comments"]] == [str(i) for i in range(6)]
+
+
 def test_自分の提出を見られる_採点は公開されてから(client: TestClient, db: Session) -> None:
     uid = client.uid  # type: ignore[attr-defined]
     assert client.get("/api/assignments/assignment:1/my-submission").json()["available"] is False

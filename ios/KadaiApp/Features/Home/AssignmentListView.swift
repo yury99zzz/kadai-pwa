@@ -44,7 +44,7 @@ struct AssignmentListView: View {
                         ProgressView()
                     } else {
                         Button {
-                            Task { await model.sync(refreshCanvas: true) }
+                            Task { await model.refreshAfterAction(manual: true) }
                         } label: {
                             Image(systemName: "arrow.clockwise")
                         }
@@ -117,7 +117,7 @@ struct AssignmentListView: View {
             if phase == .interacting { entrance.finish() }
         }
         .animation(Motion.quick, value: model.banner)
-        .refreshable { await model.sync(refreshCanvas: true) }
+        .refreshable { await model.refreshAfterAction(manual: true) }
         .safeAreaBar(edge: .top, spacing: 0) {
             Picker("表示する課題", selection: $tab) {
                 Text("未提出").tag(AssignmentTab.pending)

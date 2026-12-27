@@ -207,6 +207,11 @@ final class DemoServer: URLProtocol {
             // 「24 時間以内」（赤）が、何時に起動しても必ず 1 件出るようにする
             task(1, 101, "構造力学及び演習Ⅱ(4Q)", "第13回 授業内演習", due: KadaiDate.format(Date().addingTimeInterval(3 * 3600 + 1200))),
             task(2, 102, "測量学(4Q)", "第6回 小テスト", due: iso(days: 1, 23, 59), quiz: "classic"),
+            task(10, 102, "測量学(4Q)", "仮の小テスト・公開前", due: iso(days: 3, 18, 0), quiz: "new",
+                 unlock: iso(days: 1, 9, 0)),
+            task(11, 102, "測量学(4Q)", "仮の小テスト・前提条件でロック", due: iso(days: 3, 18, 0), quiz: "new"),
+            task(12, 102, "測量学(4Q)", "仮の小テスト・公開中", due: iso(days: 3, 18, 0), quiz: "classic"),
+            task(13, 102, "測量学(4Q)", "仮の小テスト・点数固定", due: iso(days: 3, 18, 0), quiz: "new"),
             task(3, 103, "英語コミュニケーション(4Q)", "Unit 9 のふりかえり（授業のあとにフォームから出す）", due: iso(days: 2, 18, 0),
                  forms: ["https://forms.office.com/r/demo"]),
             task(4, 101, "構造力学及び演習Ⅱ(4Q)", "レポート：トラスの部材力", due: iso(days: 6, 17, 0), mismatch: true),
@@ -220,13 +225,13 @@ final class DemoServer: URLProtocol {
 
     private static func task(
         _ n: Int, _ courseId: Int, _ course: String, _ title: String, due: String?, quiz: String? = nil,
-        forms: [String] = [], mismatch: Bool = false, past: Bool = false, status: String = "pending"
+        unlock: String? = nil, forms: [String] = [], mismatch: Bool = false, past: Bool = false, status: String = "pending"
     ) -> [String: Any] {
         let id = "assignment:\(n)"
         let now = statuses[id] ?? status
         return [
             "id": id, "course_id": courseId, "course_name": course, "type": quiz == nil ? "assignment" : "quiz",
-            "title": title, "due_at": (due as Any?) ?? NSNull(), "unlock_at": NSNull(), "html_url": "https://\(host)/a/\(n)",
+            "title": title, "due_at": (due as Any?) ?? NSNull(), "unlock_at": (unlock as Any?) ?? NSNull(), "html_url": "https://\(host)/a/\(n)",
             "form_urls": forms, "done": now == "done", "done_by_canvas": now == "done" && status == "done",
             "canvas_unsubmitted": mismatch, "muted": now == "muted", "is_past": past, "quiz_kind": (quiz as Any?) ?? NSNull(),
             "status": now, "scheduled_status": NSNull(),

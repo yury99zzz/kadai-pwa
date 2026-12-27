@@ -57,8 +57,9 @@ extension URLSessionKadaiAPI {
         }
     }
 
-    public func fetchQuizInfo(assignmentId: String) async throws -> QuizInfo {
-        try await get(QuizInfo.self, "api/assignments/\(assignmentId)/quiz-info", timeout: 45)
+    public func fetchQuizInfo(assignmentId: String, refresh: Bool = false) async throws -> QuizInfo {
+        try await get(QuizInfo.self, "api/assignments/\(assignmentId)/quiz-info",
+                      query: refresh ? [URLQueryItem(name: "refresh", value: "true")] : [], timeout: 45)
     }
 
     public func launchQuiz(assignmentId: String) async throws -> QuizLaunch {

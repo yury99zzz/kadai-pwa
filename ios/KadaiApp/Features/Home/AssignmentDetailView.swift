@@ -13,7 +13,18 @@ struct AssignmentDetailView: View {
     @State private var countingDown = false
     @State private var countdownProblem: CountdownStart?
     /// この小テストがアプリ内で受けられるか。分かるまでは nil
-    @State private var quizInApp: Bool?
+    @State private var quizInfo: QuizInfo?
+    @State private var quizFailed = false
+    @State private var fixed = false
+    @State private var refreshCount = 0
+    @State private var forceRefresh = false
+    @State private var unpublished = false
+
+    private var quizInApp: Bool? {
+        if unpublished || fixed || quizFailed || quizInfo?.reason == "locked" { return false }
+        return quizInfo.map { $0.inApp == true }
+    }
+
     @State private var materialsCourse: CourseInfo?
     /// 説明の HTML を解析した結果。画面を描き直すたびに解析しない
     @State private var descriptionCache = DescriptionCache()
@@ -52,7 +63,11 @@ struct AssignmentDetailView: View {
                         }
                     }
                     if let kind = a.quizKind, kind == "new" || kind == "classic" {
-                        QuizCard(assignmentId: a.id, quizKind: kind, inApp: $quizInApp) { takingQuiz = true }
+                        QuizCard(quizKind: kind, unpublished: unpublished, info: quizInfo,
+                                 failed: quizFailed, fixed: fixed, refresh: {
+                            forceRefresh = true
+                            refreshCount += 1
+                        }) { takingQuiz = true }
                     }
                     actions(a)
                     materialsButton(a)
@@ -87,7 +102,7 @@ struct AssignmentDetailView: View {
                 }
             }
         }
-        .sheet(item: $web) { target in
+        .sheet(item: $web, onDismiss: { Task { await model.refreshAfterAction() } }) { target in
             SafariView(url: target.url).ignoresSafeArea()
         }
         .sheet(isPresented: materialsPresented) {
@@ -99,7 +114,13 @@ struct AssignmentDetailView: View {
             if let a = assignment { QuizTakeView(assignment: a, app: model) }
         }
         // 開いた後に Canvas との連携が分かった時（通知から起動した直後など）も、読み直す
-        .task(id: "\(assignmentId)|\(canSubmitDirectly)") { await loadSubmission() }
+        .task(id: DetailRequest(id: assignmentId, linked: canSubmitDirectly,
+                                revision: assignment.map(QuizRevision.init), refresh: refreshCount)) {
+            await loadDetail()
+        }
+        .onChange(of: model.submissionRefresh) { _, _ in
+            Task { await loadSubmission(force: true) }
+        }
         .task(id: "upload|\(assignmentId)|\(canSubmitDirectly)") { await loadAcceptsUpload() }
         .onAppear { countingDown = DeadlineActivity.isShowing(assignmentId) }
         .modifier(CountdownProblemAlert(problem: $countdownProblem))
@@ -287,12 +308,12 @@ struct AssignmentDetailView: View {
                         Text("提出日時 \(Self.dateText(at))").font(.subheadline).monospacedDigit()
                     }
                     if let n = s.attempt { Text("\(n)回目の提出").font(.subheadline).foregroundStyle(Theme.muted) }
-                    ForEach(s.files, id: \.name) { f in
+                    ForEach(Array(s.files.enumerated()), id: \.offset) { _, f in
                         Text(f.name).font(.system(.footnote, design: .monospaced)).textSelection(.enabled)
                     }
                     if let score = s.score { Text("得点 \(Self.scoreText(score))").font(.subheadline.weight(.semibold)) }
-                    else if let g = s.grade { Text("評価 \(g)").font(.subheadline.weight(.semibold)) }
-                    ForEach(Array(s.comments.suffix(5).enumerated()), id: \.offset) { _, c in
+                    if let g = s.grade { Text("評価 \(g)").font(.subheadline.weight(.semibold)) }
+                    ForEach(Array(s.comments.enumerated()), id: \.offset) { _, c in
                         VStack(alignment: .leading, spacing: 2) {
                             Text(c.author).font(.caption.weight(.semibold))
                             Text(c.comment).font(.subheadline)
@@ -367,16 +388,112 @@ struct AssignmentDetailView: View {
         }
     }
 
-    private func loadSubmission() async {
+    private struct DetailRequest: Equatable {
+        let id: String
+        let linked: Bool
+        let revision: QuizRevision?
+        let refresh: Int
+    }
+
+    private var cacheKey: String { "quiz_detail:\(assignmentId)" }
+
+    private func loadDetail() async {
+        guard let a = assignment else { return }
+        var demo = false
+        #if DEBUG
+        demo = DemoMode.isOn
+        #endif
+        guard !Task.isCancelled else { return }
+        guard a.quizKind == "new" || a.quizKind == "classic" else {
+            unpublished = false
+            fixed = false
+            await loadSubmission()
+            return
+        }
+        let start = Date()
+        unpublished = QuizDetailCache.unpublished(a, now: start)
+        await loadQuiz(a, demo: demo, start: start)
+        guard !Task.isCancelled, !demo, let unlock = a.unlockAt, start < unlock else { return }
+        while unlock > Date() {
+            do { try await Task.sleep(for: .seconds(max(0, unlock.timeIntervalSinceNow))) }
+            catch { return }
+        }
+        guard !Task.isCancelled else { return }
+        unpublished = false
+        await loadQuiz(a, demo: false, start: Date(), justUnlocked: true)
+    }
+
+    private func loadQuiz(_ a: LocalAssignment, demo: Bool, start: Date, justUnlocked: Bool = false) async {
+        quizInfo = nil
+        quizFailed = false
+        fixed = false
+        submission = nil
+        submissionState = .idle
+        let db = model.services.db
+        var fetchedAt = start
+        let bypassCache = forceRefresh || justUnlocked
+        forceRefresh = false
+        let stored = demo ? nil : try? db.meta(cacheKey)
+        if !bypassCache, let value = stored,
+           let entry = try? JSONDecoder().decode(SavedQuizDetail.self, from: Data(value.utf8)),
+           let saved = entry.cached(for: a, now: start) {
+            quizInfo = saved.info
+            if let result = saved.submission {
+                submission = result
+                if case .finalScore = saved { fixed = true }
+                return
+            }
+            if case let .locked(_, date) = saved { fetchedAt = date }
+        }
+
+        if stored != nil && quizInfo == nil { try? db.removeMeta(cacheKey) }
+        async let submitting: Void = loadSubmission()
+        if quizInfo == nil {
+            let response = try? await model.services.api()?.fetchQuizInfo(
+                assignmentId: assignmentId, refresh: bypassCache || stored != nil
+            )
+            guard !Task.isCancelled else { return }
+            quizInfo = response
+            quizFailed = quizInfo == nil
+            #if DEBUG
+            if demo, UserDefaults.standard.string(forKey: "kadai-quiz") != nil, quizInfo?.inApp == true {
+                takingQuiz = true
+            }
+            #endif
+        }
+        await submitting
+        guard !Task.isCancelled, let info = quizInfo else { return }
+        saveQuizResult(a, info: info, fetchedAt: fetchedAt, demo: demo)
+    }
+
+    private func saveQuizResult(_ a: LocalAssignment, info: QuizInfo, fetchedAt: Date, demo: Bool) {
+        let saved = QuizDetailCache.result(info: info, fetchedAt: fetchedAt, submission: submission,
+                                           now: Date(), unlockAt: a.unlockAt)
+        if case .finalScore? = saved { fixed = true } else { fixed = false }
+        guard !demo else { return }
+        try? model.services.db.saveQuizDetail(saved, for: a)
+    }
+
+    private func loadSubmission(force: Bool = false) async {
+        guard force || !fixed else { return }
         guard (model.canvasLinked || model.me?.isAdmin == true), let api = model.services.api() else { return }
+        let revision = assignment.map(QuizRevision.init)
         submissionState = .loading
         do {
-            submission = try await api.fetchMySubmission(assignmentId: assignmentId)
+            let result = try await api.fetchMySubmission(assignmentId: assignmentId)
+            guard !Task.isCancelled, revision == assignment.map(QuizRevision.init) else { return }
+            submission = result
             submissionState = .idle
+            if fixed, let a = assignment, let info = quizInfo {
+                #if DEBUG
+                if DemoMode.isOn { return }
+                #endif
+                saveQuizResult(a, info: info, fetchedAt: Date(), demo: false)
+            }
         } catch let e as KadaiAPIError where e == .unauthorized {
             model.handleUnauthorized()
         } catch {
-            submissionState = .failed
+            if !Task.isCancelled { submissionState = .failed }
         }
     }
 

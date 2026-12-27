@@ -161,6 +161,7 @@ def client(db: Session, session_factory: object, world: World, monkeypatch: pyte
     quiz.canvas_open_limiter.reset()
     quiz.quiz_info_limiter.reset()
     quiz.quiz_launch_limiter.reset()
+    submit.my_submission_limiter.reset()
     quiz._info_cache.clear()
     db.add(Invite(code="ABC123", max_uses=10))
     db.flush()
@@ -403,7 +404,7 @@ def test_小テストでない課題は404_連携がなければ読めないと�
     assert body["available"] is False and body["reason"] == "no_token"
 
 
-def test_条件は5分覚えていて_2回目はCanvasに問い合わせない(client: TestClient, db: Session, world: World) -> None:
+def test_条件は1分覚えていて_2回目はCanvasに問い合わせない(client: TestClient, db: Session, world: World) -> None:
     uid = register(client)
     setup(db, uid)
     client.get("/api/assignments/assignment:10/quiz-info")
@@ -411,6 +412,8 @@ def test_条件は5分覚えていて_2回目はCanvasに問い合わせない(c
     assert n > 0
     client.get("/api/assignments/assignment:10/quiz-info")
     assert len(world.calls) == n
+    assert client.get("/api/assignments/assignment:10/quiz-info?refresh=true").status_code == 200
+    assert len(world.calls) > n
 
 
 def test_クラシッククイズの点数も自分の提出として読める(client: TestClient, db: Session, world: World) -> None:
@@ -573,7 +576,161 @@ def test_公開前の条件は短く覚え_公開後はすぐ受けられるよ�
     world.classic["locked_for_user"] = False
     clock[0] += quiz.INFO_FAIL_TTL_SEC + 1
     assert client.get(url).json()["reason"] is None
-    # 公開後の条件は、これまでどおり5分覚える
+    # 公開後の条件は1分覚える
     n = len(world.calls)
-    clock[0] += quiz.INFO_TTL_SEC - 1
+    clock[0] += 59
     assert client.get(url).status_code == 200 and len(world.calls) == n
+    clock[0] += 1
+    assert client.get(url).status_code == 200 and len(world.calls) > n
+
+
+# 状態、上限、完了数、採点済み、端末で保存する種類
+STATES = [
+    ("future", 2, 0, False, "beforeUnlock"),
+    ("locked", 2, 0, False, "locked"),
+    ("open", 2, 0, False, "none"),
+    ("taking", 2, 0, False, "none"),
+    ("retry", 2, 1, True, "none"),
+    ("unlimited", -1, 1, True, "none"),
+    ("final", 1, 1, True, "finalScore"),
+    ("pending", 1, 1, False, "none"),
+    ("late", 2, 1, True, "none"),
+    ("closed", 2, 1, True, "finalScore"),
+    ("undated", 2, 0, False, "none"),
+    ("disconnected", 2, 0, False, "none"),
+    ("error", 2, 0, False, "none"),
+]
+
+
+@pytest.mark.parametrize("kind", ["new", "classic"])
+@pytest.mark.parametrize("state,limit,done,graded,cache", STATES)
+def test_quiz_matrix(client, db, world, monkeypatch, kind, state, limit, done, graded, cache):
+    from pathlib import Path
+
+    uid = register_friend(client)
+    aid = "quiz:5" if kind == "classic" else "assignment:10"
+    setup(db, uid, aid=aid, kind=kind)
+    past, future = "2026-01-01T00:00:00Z", "2099-01-01T00:00:00Z"
+    due = None if state == "undated" else past if state in ("late", "closed") else future
+    unlock = future if state == "future" else None
+    dates = dict(due_at=due, unlock_at=unlock, lock_at=past if state == "closed" else None)
+    row = db.get(Assignment, aid)
+    row.unlock_at = datetime.fromisoformat(unlock) if unlock else None
+    row.due_at = datetime.fromisoformat(due) if due else None
+    db.flush()
+    locked = state in ("future", "locked")
+    taking = state == "taking"
+    remaining = None if limit == -1 else limit - done
+    world.participant_params = dates
+    world.qs["due_at"] = due
+    world.ps = ps_payload(max_attempts=limit, completed_attempt_count=done,
+                          multiple_attempts={"enabled": True, "is_attempt_limited": limit != -1},
+                          participant_session={"status": "started" if taking else "graded" if graded else "submitted" if done else "untaken"})
+    if locked:
+        world.launch_status = 403
+    world.classic.update(**dates, allowed_attempts=limit, locked_for_user=locked)
+    world.classic_submission = (dict(attempt=1, attempts_left=remaining,
+                                     workflow_state="untaken" if taking else "complete") if taking or done else None)
+    canvas = world.canvas
+
+    def respond(request):
+        if state == "disconnected":
+            return httpx.Response(401, json={})
+        if state == "error":
+            return httpx.Response(422, json={})
+        if request.url.path.endswith("/submissions/self"):
+            return httpx.Response(200, json=dict(workflow_state="graded" if graded else "submitted" if done else "unsubmitted",
+                                                 submitted_at=past if done else None, attempt=done or None,
+                                                 posted_at=past if graded else None, score=0 if graded else None))
+        return canvas(request)
+
+    monkeypatch.setattr(world, "canvas", respond)
+    url = f"/api/assignments/{aid}"
+    if state == "disconnected":
+        assert client.get(url + "/quiz-info").status_code == 400
+        assert db.get(CanvasLink, uid).status == "invalid"
+    info = client.get(url + "/quiz-info").json()
+    response = client.get(url + "/my-submission")
+    synced = client.get("/api/ios/sync").json()["assignments"]
+    assert [(a["id"], a["quiz_version"]) for a in synced] == [(aid, 0)]
+    assert info["kind"] == kind
+    assert response.status_code == (502 if state == "error" else 200)
+    sub = None if state == "error" else response.json()
+    if sub:
+        assert sub["graded"] is graded
+        assert sub["available"] == (state != "disconnected")
+    if state in ("disconnected", "error"):
+        assert not info["available"]
+        assert info["reason"] == ("no_token" if state == "disconnected" else "unavailable")
+    elif locked:
+        assert info["reason"] == "locked"
+    else:
+        assert info["available"] and info["attempts"]["remaining"] == remaining
+        assert info["attempts"]["unlimited"] == (limit == -1)
+        assert bool(info["due_at"]) == bool(due)
+    fixture = Path(__file__).resolve().parents[2] / "ios/Packages/KadaiCore/Tests/KadaiCoreTests/Fixtures/quiz-states.json"
+    data = dict(state=state, cache=cache, unlock_at=synced[0]["unlock_at"], info=info, submission=sub)
+    cases = json.loads(fixture.read_text(encoding="utf8"))
+    assert [r for r in cases if r["state"] == state and r["info"]["kind"] == kind] == [data]
+
+
+@pytest.mark.parametrize("kind", ["new", "classic"])
+def test_quiz_matrix_revision(client, db, world, kind):
+    from app.jobs.member_sync import _quiz_changes
+
+    classic = kind == "classic"
+    aid = "quiz:5" if classic else "assignment:10"
+    setup(db, register_friend(client), aid=aid, kind=kind)
+    row = db.get(Assignment, aid)
+    item = {"id": 10, "quiz_id": 5 if classic else None, "allowed_attempts": 1}
+    world.classic.update(id=5, allowed_attempts=1, time_limit=None)
+    world.classic_submission = None
+    world.participant_params = {}
+    world.qs["due_at"] = None
+    world.ps["completed_attempt_count"] = 0
+    url = f"/api/assignments/{aid}/quiz-info"
+
+    def watch():
+        changed = _quiz_changes([row], [item], [world.classic] if classic else [])
+        db.flush()
+        return changed
+
+    assert watch() == []
+    previous = client.get(url).json()
+    for version, (key, value) in enumerate([
+        ("time_limit", 12), ("allowed_attempts", 3),
+        ("due_at", "2099-02-01T00:00:00Z"), ("unlock_at", "2099-01-01T00:00:00Z"),
+    ], 1):
+        if not classic or key != "time_limit":
+            item[key] = value
+        world.classic[key] = value
+        if key == "time_limit":
+            world.qs = quiz_session(has_time_limit=True, session_time_limit_in_seconds=720)
+            world.qs["due_at"] = None
+        elif key == "allowed_attempts":
+            world.ps["max_attempts"] = value
+        else:
+            world.participant_params[key] = value
+        assert watch() == [aid]
+        assert watch() == []
+        assert client.get("/api/ios/sync").json()["assignments"][0]["quiz_version"] == version
+        calls = len(world.calls)
+        current = client.get(url).json()
+        assert len(world.calls) > calls and current != previous
+        assert current["time_limit_seconds"] == 720
+        if version >= 2:
+            assert current["attempts"]["max"] == 3
+        if key.endswith("_at"):
+            assert current[key] == value
+        calls = len(world.calls)
+        assert client.get(url).json() == current and len(world.calls) == calls
+        previous = current
+
+    if not classic:
+        # 制限時間を返さない一覧でも更新日時の変化を検知する。
+        item.pop("time_limit")
+        watch()
+        before = row.quiz_version
+        item["updated_at"] = "2026-02-01T00:00:00Z"
+        assert watch() == [aid]
+        assert row.quiz_version == before + 1
