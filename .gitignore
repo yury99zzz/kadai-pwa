@@ -76,3 +76,6 @@ ios/Packages/*/.swiftpm/
 
 # サーバーのバックアップ
 backups/
+
+# デザイン比較の撮影（scripts/capture_prototypes.sh の出力）
+captures/

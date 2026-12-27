@@ -51,7 +51,7 @@ struct KadaiApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RootView()
+            appRoot
                 .environmentObject(model)
                 .onOpenURL { url in
                     // 通知タップ・ショートカットなどから来る kadai:// を行き先に変える
@@ -76,5 +76,19 @@ struct KadaiApp: App {
         .backgroundTask(.appRefresh(BackgroundRefresh.identifier)) {
             await BackgroundRefresh.run()
         }
+    }
+
+    /// DEBUG ビルドで `-kadai-proto` を付けた時だけ、デザイン比較の試作を出す（本番の画面はそのまま）
+    @ViewBuilder
+    private var appRoot: some View {
+        #if DEBUG
+        if ProtoLaunch.variant != nil {
+            ProtoRootView()
+        } else {
+            RootView()
+        }
+        #else
+        RootView()
+        #endif
     }
 }
