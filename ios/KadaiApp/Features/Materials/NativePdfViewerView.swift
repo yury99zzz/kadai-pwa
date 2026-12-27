@@ -378,15 +378,15 @@ struct NativePdfViewerView: View {
         .task(id: ref.id) {
             isPinned = model.services.materialCache.entry(for: ref)?.isPinned ?? false
             if canStream {
-                // 従量制の回線では全部は取らず、読む所だけを取る
+                // 従量制の回線では大きいものは全部は取らず、読む所だけを取る
                 let cache = model.services.materialCache
                 if cache.cachedFileURL(for: ref) != nil {
                     var hold = false
                     if cache.isOutdated(for: ref) {
-                        hold = !(await TextbookPrefetcher.onUnmeteredNetwork())
+                        hold = !ref.savesOnOpen(unmetered: await TextbookPrefetcher.onUnmeteredNetwork())
                     }
                     startDownload(holdsLargeDownloads: hold)
-                } else if await TextbookPrefetcher.onUnmeteredNetwork() {
+                } else if ref.savesOnOpen(unmetered: await TextbookPrefetcher.onUnmeteredNetwork()) {
                     startDownload()
                 }
             } else {
@@ -507,15 +507,15 @@ struct NativePdfViewerView: View {
         .padding(.vertical, 6)
     }
 
-    /// 教科書は大きいので、保存を待たずに開く
-    private var canStream: Bool { ref.kind == .textbook && ref.isPDF && (ref.size ?? 0) > 0 }
+    /// 保存を待たずに開く
+    private var canStream: Bool { ref.opensByPages }
 
     @ViewBuilder
     private var streamingView: some View {
-        if let api = model.services.api(), let size = ref.size {
+        if let api = model.services.api() {
             VStack(spacing: 0) {
                 saveStatusBar
-                StreamingPDFView(request: api.materialDownloadRequest(for: ref), size: size, page: $streamPage)
+                StreamingPDFView(request: api.materialDownloadRequest(for: ref), size: ref.size ?? 0, page: $streamPage)
             }
         }
     }
@@ -540,7 +540,7 @@ struct NativePdfViewerView: View {
         HStack(spacing: 12) {
             if case .downloading(let fraction, _, _) = downloader.state {
                 ProgressView(value: fraction ?? 0).frame(width: 80)
-                Text("端末に保存中\(fraction.map { " \(Int($0 * 100))%" } ?? "…")。終わると検索と目次も使えます。")
+                Text("このまま読めます。裏で保存中\(fraction.map { " \(Int($0 * 100))%" } ?? "…")（終わると検索と目次も使えます）")
                     .frame(maxWidth: .infinity, alignment: .leading)
             } else if case .failed(let message) = downloader.state {
                 Text(message).frame(maxWidth: .infinity, alignment: .leading)

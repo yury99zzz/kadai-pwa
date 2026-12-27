@@ -157,6 +157,24 @@ final class MaterialViewingTests: XCTestCase {
         XCTAssertEqual(PDFSearchPlan.countText(active: 0, total: 500, truncated: true), "1/500件以上")
     }
 
+    func testOpensByPages() {
+        let big = 200 * 1024 * 1024
+        let backup = MaterialDocumentRef(kind: .backup, remoteId: 1, name: "本.pdf", size: big)
+        let live = MaterialDocumentRef(kind: .material, remoteId: 2, name: "本.pdf", size: big)
+        let slides = MaterialDocumentRef(kind: .backup, remoteId: 3, name: "講義.pptx", size: 100)
+        XCTAssertTrue(backup.opensByPages)
+        XCTAssertTrue(MaterialDocumentRef(kind: .unblocked, remoteId: 4, name: "解答").opensByPages)
+        XCTAssertFalse(live.opensByPages)
+        XCTAssertFalse(slides.opensByPages)
+        XCTAssertFalse(backup.savesOnOpen(unmetered: false))
+        XCTAssertTrue(backup.savesOnOpen(unmetered: true))
+        XCTAssertTrue(MaterialDocumentRef(kind: .backup, remoteId: 5, name: "小.pdf", size: 1024).savesOnOpen(unmetered: false))
+        XCTAssertFalse(MaterialDocumentRef(kind: .textbook, name: "本", size: 1024).savesOnOpen(unmetered: false))
+        XCTAssertEqual(MaterialDocumentRef.totalSize(contentRange: "bytes 0-0/12345"), 12345)
+        XCTAssertNil(MaterialDocumentRef.totalSize(contentRange: "bytes 0-0/*"))
+        XCTAssertNil(MaterialDocumentRef.totalSize(contentRange: nil))
+    }
+
     func testSubmissionRules() {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         XCTAssertEqual(SubmissionRules.sanitizeStudentNumber("3１3a5 6789"), "33567")

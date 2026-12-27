@@ -1,3 +1,4 @@
+import KadaiCore
 import PDFKit
 import SwiftUI
 import UIKit
@@ -32,7 +33,7 @@ final class RemotePDF: @unchecked Sendable {
     func pageCount() async -> Int {
         await withCheckedContinuation { done in
             queue.async {
-                if self.document == nil { self.document = self.source.makeDocument() }
+                if self.document == nil, self.source.resolveSize() { self.document = self.source.makeDocument() }
                 done.resume(returning: self.document?.numberOfPages ?? 0)
             }
         }
@@ -74,7 +75,7 @@ final class RemotePDF: @unchecked Sendable {
         private static let keep = 96
 
         private let request: URLRequest
-        private let size: Int
+        private var size: Int
         private let session: URLSession
         private var blocks: [Int: Data] = [:]
         private var order: [Int] = []
@@ -91,6 +92,24 @@ final class RemotePDF: @unchecked Sendable {
         }
 
         deinit { session.invalidateAndCancel() }
+
+        /// 実際の大きさをサーバーに聞く。一覧の大きさは無いことや、バックアップより新しい Canvas の値のことがあり、
+        /// ずれると PDF が開けない。聞けなければ一覧の値を使う
+        func resolveSize() -> Bool {
+            var req = request
+            req.timeoutInterval = 30
+            req.setValue("bytes=0-0", forHTTPHeaderField: "Range")
+            let box = ResultBox()
+            let wait = DispatchSemaphore(value: 0)
+            session.dataTask(with: req) { _, response, _ in
+                let header = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Content-Range")
+                box.total = MaterialDocumentRef.totalSize(contentRange: header)
+                wait.signal()
+            }.resume()
+            wait.wait()
+            if let total = box.total { size = total }
+            return size > 0
+        }
 
         func makeDocument() -> CGPDFDocument? {
             var callbacks = CGDataProviderDirectCallbacks(
@@ -154,6 +173,7 @@ final class RemotePDF: @unchecked Sendable {
 
         private final class ResultBox: @unchecked Sendable {
             var data: Data?
+            var total: Int?
         }
     }
 }

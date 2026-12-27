@@ -56,6 +56,23 @@ public struct MaterialDocumentRef: Codable, Sendable, Equatable, Hashable, Ident
         let lowerType = (contentType ?? "").lowercased()
         return lowerName.hasSuffix(".pdf") || lowerType.contains("pdf")
     }
+
+    /// 全部の保存を待たず、読むページから開けるか。サーバーが一部分だけの読み出し（Range）に応えるものだけ。
+    /// Canvas から直接流す資料（.material）は応えない。
+    public var opensByPages: Bool { kind != .material && isPDF }
+
+    /// 開いた時に、裏で全部を端末に保存するか。従量制の回線では、小さい資料だけ保存する
+    public func savesOnOpen(unmetered: Bool) -> Bool {
+        if unmetered { return true }
+        guard kind != .textbook, let size else { return false }
+        return size <= 20 * 1024 * 1024
+    }
+
+    /// Range 要求の返事の `Content-Range: bytes 0-0/12345` から、全体の大きさを読む
+    public static func totalSize(contentRange: String?) -> Int? {
+        guard let text = contentRange?.split(separator: "/").last, let total = Int(text), total > 0 else { return nil }
+        return total
+    }
 }
 
 public struct MaterialFile: Codable, Sendable, Equatable, Identifiable {
