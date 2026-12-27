@@ -20,18 +20,24 @@ final class HomeEntrance {
     /// true の間だけ、一覧の見出しと行を右下に隠しておく
     private(set) var waiting = !HomeEntrance.consumed
     private(set) var pulseID: String?
+    /// 全部の行が定位置に着いたら true。それまで区切り線は出さない
+    private(set) var settled = HomeEntrance.consumed
     /// 画面の操作などで打ち切られたら、残り時間の拡大もしない
     @ObservationIgnored private var cancelled = false
 
     func finish() {
         cancelled = true
         waiting = false
+        settled = true
         pulseID = nil
     }
 
     func start(allowed: Bool, hasData: () -> Bool, nearest: () -> String?) async {
         // どの経路で抜けても、行が隠れたままにならないようにする
-        defer { waiting = false }
+        defer {
+            waiting = false
+            settled = true
+        }
         guard !Self.consumed else { return }
         Self.consumed = true
         guard allowed, !cancelled else { return }
@@ -46,6 +52,7 @@ final class HomeEntrance {
             guard !cancelled, hasData() else { return }
             waiting = false
             try await Task.sleep(for: .seconds(Self.maxDelay + Self.duration))
+            settled = true
             guard !cancelled, let id = nearest() else { return }
             withAnimation(.easeOut(duration: Self.pulseDuration)) { pulseID = id }
             try await Task.sleep(for: .seconds(Self.pulseDuration))
@@ -70,7 +77,20 @@ struct HomeEntranceItem: ViewModifier {
             .offset(waiting ? HomeEntrance.offset : .zero)
             .opacity(waiting ? 0 : 1)
             .animation(HomeEntrance.curve.delay(delay), value: waiting)
-            // 位置は、ずらす前の枠で測る
-            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { top = $0 }
+            // 位置は、ずらす前の枠で測る。動き出した後は測らない（スクロールのたびに描き直さないため）
+            .onGeometryChange(for: CGFloat?.self) { proxy in
+                waiting ? proxy.frame(in: .global).minY : nil
+            } action: { new in
+                if let new { top = new }
+            }
+    }
+}
+
+extension View {
+    /// 一覧の行を、白い下地ごと滑り込ませる
+    func entranceRow(_ entrance: HomeEntrance) -> some View {
+        modifier(HomeEntranceItem(entrance: entrance))
+            .listRowBackground(Theme.card.modifier(HomeEntranceItem(entrance: entrance)))
+            .listRowSeparatorTint(entrance.settled ? Theme.line : Color.clear)
     }
 }

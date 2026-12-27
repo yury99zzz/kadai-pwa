@@ -94,7 +94,7 @@ struct AssignmentListView: View {
         return List {
             if tab == .pending, model.notificationsAllowed == false,
                !NotifyCard.isHidden(hiddenAt: notifyCardHiddenAt, now: now) {
-                Section { NotifyCard().modifier(HomeEntranceItem(entrance: entrance)) }.kadaiRow()
+                Section { NotifyCard().entranceRow(entrance) }.kadaiRow()
             }
 
             statusSection(now: now)
@@ -174,6 +174,8 @@ struct AssignmentListView: View {
                         .modifier(HomeEntranceItem(entrance: entrance))
                 }
             }
+            .listRowBackground(Theme.card.modifier(HomeEntranceItem(entrance: entrance)))
+            .listRowSeparatorTint(entrance.settled ? Theme.line : Color.clear)
             .kadaiRow()
         }
     }
@@ -258,8 +260,7 @@ struct AssignmentListView: View {
         }
         .buttonStyle(RowPressStyle())
         .accessibilityHint("カレンダーの今日を開きます")
-        .modifier(HomeEntranceItem(entrance: entrance))
-        .kadaiRow()
+        .entranceRow(entrance)
     }
 
     private func emptySection(_ sections: AssignmentSections) -> some View {
@@ -313,20 +314,28 @@ struct AssignmentListView: View {
     private func foldSections(_ sections: AssignmentSections, now: Date) -> some View {
         if !sections.overdue.isEmpty {
             Section {
-                DisclosureGroup("締切を過ぎた未提出（\(sections.overdue.count)件）", isExpanded: $overdueOpen) {
+                DisclosureGroup(isExpanded: $overdueOpen) {
                     ForEach(sections.overdue, id: \.id) { row($0, now: now) }
+                } label: {
+                    Text("締切を過ぎた未提出（\(sections.overdue.count)件）")
+                        .modifier(HomeEntranceItem(entrance: entrance))
                 }
                 .foregroundStyle(.primary)
             }
+            .listRowBackground(Theme.card.modifier(HomeEntranceItem(entrance: entrance)))
             .kadaiRow()
         }
         if !sections.past.isEmpty {
             Section {
-                DisclosureGroup("\(sections.pastLabel)（\(sections.past.count)件）", isExpanded: $pastOpen) {
+                DisclosureGroup(isExpanded: $pastOpen) {
                     ForEach(sections.past, id: \.id) { row($0, now: now) }
+                } label: {
+                    Text("\(sections.pastLabel)（\(sections.past.count)件）")
+                        .modifier(HomeEntranceItem(entrance: entrance))
                 }
                 .foregroundStyle(.primary)
             }
+            .listRowBackground(Theme.card.modifier(HomeEntranceItem(entrance: entrance)))
             .kadaiRow()
         }
     }
@@ -364,8 +373,8 @@ struct AssignmentListView: View {
         .modifier(HomeEntranceItem(entrance: entrance))
         // ズームの元は、入場の変形より外側に付ける
         .matchedTransitionSource(id: a.id, in: rows)
-        .listRowBackground(rowBackground(a.id))
-        .listRowSeparatorTint(Theme.line)
+        .listRowBackground(rowBackground(a.id).modifier(HomeEntranceItem(entrance: entrance)))
+        .listRowSeparatorTint(entrance.settled ? Theme.line : Color.clear)
         .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: a.status == .pending ? 4 : 16))
         .swipeActions(edge: .leading, allowsFullSwipe: true) {
             Button {
