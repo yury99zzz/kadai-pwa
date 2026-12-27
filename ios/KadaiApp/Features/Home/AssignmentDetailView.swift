@@ -4,6 +4,13 @@ import KadaiCore
 
 struct AssignmentDetailView: View {
     let assignmentId: String
+    var titleOrigin: CGPoint? = nil
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var appeared = false
+
+    private var starting: Bool {
+        titleOrigin != nil && !appeared && !reduceMotion && !UIAccessibility.isReduceMotionEnabled
+    }
     @EnvironmentObject private var model: AppModel
     @State private var submission: MySubmission?
     @State private var submissionState: LoadState = .idle
@@ -46,37 +53,15 @@ struct AssignmentDetailView: View {
                     TimelineView(.everyMinute) { context in
                         header(a, now: context.date)
                     }
-                    if acceptsFiles(a) {
-                        FileSubmissionEntry(assignment: a) {
-                            Task {
-                                await model.sync()
-                                await loadSubmission()
-                            }
-                        }
-                    }
-                    if let subKind = submissionKind(a) {
-                        SubmissionStudioCard(assignment: a, kind: subKind, submitsDirectly: canSubmitDirectly) {
-                            Task {
-                                await model.sync()
-                                await loadSubmission()
-                            }
-                        }
-                    }
-                    if let kind = a.quizKind, kind == "new" || kind == "classic" {
-                        QuizCard(quizKind: kind, unpublished: unpublished, info: quizInfo,
-                                 failed: quizFailed, fixed: fixed, refresh: {
-                            forceRefresh = true
-                            refreshCount += 1
-                        }) { takingQuiz = true }
-                    }
-                    actions(a)
-                    materialsButton(a)
-                    // 提出したあとは「何を出したか」を説明より先に、まだの時は説明を先に出す
-                    if a.status == .done && canSubmitDirectly { submissionCard }
-                    description(a)
-                    if a.status != .done && canSubmitDirectly { submissionCard }
+                    cards(a)
                 }
                 .padding(16)
+                .task {
+                    guard starting else { return }
+                    // 標準の遷移を止めたトランザクションから分ける。
+                    try? await Task.sleep(for: .milliseconds(20))
+                    appeared = true
+                }
             } else {
                 ContentUnavailableView("課題が見つかりません", systemImage: "questionmark.folder")
                     .padding(.top, 60)
@@ -129,6 +114,51 @@ struct AssignmentDetailView: View {
         .sensoryFeedback(.error, trigger: model.errorTick)
     }
 
+    private func cards(_ a: LocalAssignment) -> some View {
+        Group(subviews: cardContent(a)) { cards in
+            ForEach(Array(cards.enumerated()), id: \.element.id) { index, card in
+                card
+                    .scaleEffect(starting ? 0.94 : 1)
+                    .offset(y: starting ? 46 : 0)
+                    .opacity(starting ? 0 : 1)
+                    .animation(reduceMotion ? nil : HomeMotion.spring(0.52).delay(0.30 + Double(index) * 0.09), value: starting)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func cardContent(_ a: LocalAssignment) -> some View {
+        if acceptsFiles(a) {
+            FileSubmissionEntry(assignment: a) {
+                Task {
+                    await model.sync()
+                    await loadSubmission()
+                }
+            }
+        }
+        if let subKind = submissionKind(a) {
+            SubmissionStudioCard(assignment: a, kind: subKind, submitsDirectly: canSubmitDirectly) {
+                Task {
+                    await model.sync()
+                    await loadSubmission()
+                }
+            }
+        }
+        if let kind = a.quizKind, kind == "new" || kind == "classic" {
+            QuizCard(quizKind: kind, unpublished: unpublished, info: quizInfo,
+                     failed: quizFailed, fixed: fixed, refresh: {
+                forceRefresh = true
+                refreshCount += 1
+            }) { takingQuiz = true }
+        }
+        actions(a)
+        materialsButton(a)
+        // 提出したあとは「何を出したか」を説明より先に、まだの時は説明を先に出す
+        if a.status == .done && canSubmitDirectly { submissionCard }
+        description(a)
+        if a.status != .done && canSubmitDirectly { submissionCard }
+    }
+
     /// 上の帯には授業名を出し、本文の題名が隠れたら課題名に替える
     private var barTitle: String {
         guard let a = assignment else { return "" }
@@ -177,28 +207,34 @@ struct AssignmentDetailView: View {
     private func header(_ a: LocalAssignment, now: Date) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(a.title).font(.title3.weight(.semibold))
-            Text(headline(a, now: now))
-                .font(.title.weight(.bold))
-                .monospacedDigit()
-                .foregroundStyle(headlineColor(a, now: now))
-            if let due = a.dueAt {
-                Text("\(Self.dateText(due)) 締切").font(.body).monospacedDigit()
-            }
-            Text(a.courseName).font(.subheadline).foregroundStyle(Theme.muted)
-            if a.type == "quiz" || a.quizKind != nil || a.status == .muted || a.mismatch {
-                HStack(spacing: 4) {
-                    if a.type == "quiz" || a.quizKind != nil { TagLabel("小テスト") }
-                    if a.status == .muted { TagLabel("ミュート中") }
-                    if a.mismatch { TagLabel("Canvasでは未提出", .red) }
+                .modifier(DetailTitleMotion(origin: starting ? titleOrigin : nil))
+                .zIndex(1)
+            Group {
+                Text(headline(a, now: now))
+                    .font(.title.weight(.bold))
+                    .monospacedDigit()
+                    .foregroundStyle(headlineColor(a, now: now))
+                if let due = a.dueAt {
+                    Text("\(Self.dateText(due)) 締切").font(.body).monospacedDigit()
+                }
+                Text(a.courseName).font(.subheadline).foregroundStyle(Theme.muted)
+                if a.type == "quiz" || a.quizKind != nil || a.status == .muted || a.mismatch {
+                    HStack(spacing: 4) {
+                        if a.type == "quiz" || a.quizKind != nil { TagLabel("小テスト") }
+                        if a.status == .muted { TagLabel("ミュート中") }
+                        if a.mismatch { TagLabel("Canvasでは未提出", .red) }
+                    }
+                }
+                if a.mismatch {
+                    Text("提出済みにしていますが、Canvasでは未提出のままです。提出できているか確認してください。")
+                        .font(.subheadline)
+                }
+                if let u = a.unlockAt, u > now {
+                    Text("\(Self.dateText(u)) に公開").font(.subheadline).monospacedDigit()
                 }
             }
-            if a.mismatch {
-                Text("提出済みにしていますが、Canvasでは未提出のままです。提出できているか確認してください。")
-                    .font(.subheadline)
-            }
-            if let u = a.unlockAt, u > now {
-                Text("\(Self.dateText(u)) に公開").font(.subheadline).monospacedDigit()
-            }
+            .opacity(starting ? 0 : 1)
+            .animation(reduceMotion ? nil : .linear(duration: 0.26), value: starting)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -553,5 +589,25 @@ private struct CountdownProblemAlert: ViewModifier {
         } message: { shownProblem in
             Text(shownProblem.message)
         }
+    }
+}
+
+/// 見出し自体を動かし、読み上げ対象の複製を作らない。
+private struct DetailTitleMotion: ViewModifier {
+    let origin: CGPoint?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ScaledMetric(relativeTo: .body) private var bodySize: CGFloat = 17
+    @ScaledMetric(relativeTo: .title3) private var titleSize: CGFloat = 20
+
+    func body(content: Content) -> some View {
+        let start = origin
+        let scale = start == nil ? 1 : bodySize / titleSize
+        content
+            .visualEffect { view, proxy in
+                let end = proxy.frame(in: .global).origin
+                return view.scaleEffect(x: scale, y: scale, anchor: .topLeading)
+                    .offset(x: (start?.x ?? end.x) - end.x, y: (start?.y ?? end.y) - end.y)
+            }
+            .animation(reduceMotion ? nil : HomeMotion.spring(0.56), value: start)
     }
 }

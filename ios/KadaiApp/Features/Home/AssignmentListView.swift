@@ -1,11 +1,20 @@
 import SwiftUI
+import UIKit
 import KadaiCore
 
 struct AssignmentListView: View {
     @EnvironmentObject private var model: AppModel
     let entrance: HomeEntrance
-    @Namespace private var rows
-    @State private var zoomID: String?
+    @State private var titles = HomeTitleFrames()
+    @State private var source: (id: String, origin: CGPoint)?
+    @State private var completing: [String: CompletingRow] = [:]
+    @State private var selected: AssignmentTab = .pending
+    @State private var exitOffset: CGFloat = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var animate: Bool {
+        !reduceMotion && !UIAccessibility.isReduceMotionEnabled && !voiceOver && !switchControl
+    }
     @State private var tab: AssignmentTab = .pending
     @State private var path: [String] = []
     /// 提出済み・ミュートにした直後の「元に戻す」（押し間違いをその場で戻せるようにする）
@@ -31,12 +40,7 @@ struct AssignmentListView: View {
             .navigationTitle("課題")
             .toolbarTitleDisplayMode(.inlineLarge)
             .navigationDestination(for: String.self) { id in
-                if zoomID == id {
-                    AssignmentDetailView(assignmentId: id)
-                        .navigationTransition(.zoom(sourceID: id, in: rows))
-                } else {
-                    AssignmentDetailView(assignmentId: id)
-                }
+                AssignmentDetailView(assignmentId: id, titleOrigin: source?.id == id ? source?.origin : nil)
             }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -68,7 +72,16 @@ struct AssignmentListView: View {
             try? await Task.sleep(for: .seconds(6))
             if !Task.isCancelled { closeUndo() }
         }
-        .onChange(of: tab) { _, _ in entrance.finish() }
+        .task(id: selected) { await switchFilter(to: selected) }
+        .onChange(of: animate) { _, enabled in
+            if !enabled {
+                completing.removeAll()
+                entrance.finish()
+                entrance.filterOffset = 0
+                exitOffset = 0
+                tab = selected
+            }
+        }
         .onChange(of: model.pendingTarget) { _, target in openIfNeeded(target) }
         .onAppear { openIfNeeded(model.pendingTarget) }
         .task(id: model.awaitingFirstSync) { await waitForFirstSync() }
@@ -89,8 +102,38 @@ struct AssignmentListView: View {
 
     // MARK: - 一覧
 
+    private func switchFilter(to next: AssignmentTab) async {
+        guard !Task.isCancelled, selected == next else { return }
+        guard next != tab, animate else {
+            if next != tab { entrance.finish() }
+            tab = next
+            entrance.filterOffset = 0
+            exitOffset = 0
+            return
+        }
+        entrance.finish()
+        let order = AssignmentTab.allCases
+        let direction: CGFloat = (order.firstIndex(of: next) ?? 0) > (order.firstIndex(of: tab) ?? 0) ? 1 : -1
+        withAnimation(.linear(duration: 0.15)) { exitOffset = -60 * direction }
+        do {
+            try await Task.sleep(for: .milliseconds(150))
+            guard animate, selected == next else { return }
+            completing.removeAll()
+            tab = next
+            exitOffset = 0
+            entrance.filterOffset = 90 * direction
+            // 新しい行が配置されてから表示する。
+            try await Task.sleep(for: .milliseconds(32))
+            entrance.filterOffset = 0
+        } catch {
+            // 次の選択の task が表示状態を決める。
+        }
+    }
+
     private func list(now: Date) -> some View {
-        let sections = AssignmentListBuilder.build(model.assignments, tab: tab, now: now)
+        let snapshots = completing
+        let items = snapshots.isEmpty ? model.assignments : model.assignments.map { snapshots[$0.id]?.item ?? $0 }
+        let sections = AssignmentListBuilder.build(items, tab: tab, now: now)
         return List {
             if tab == .pending, model.notificationsAllowed == false,
                !NotifyCard.isHidden(hiddenAt: notifyCardHiddenAt, now: now) {
@@ -117,9 +160,11 @@ struct AssignmentListView: View {
             if phase == .interacting { entrance.finish() }
         }
         .animation(Motion.quick, value: model.banner)
+        .offset(x: exitOffset)
+        .opacity(exitOffset == 0 ? 1 : 0)
         .refreshable { await model.refreshAfterAction(manual: true) }
         .safeAreaBar(edge: .top, spacing: 0) {
-            Picker("表示する課題", selection: $tab) {
+            Picker("表示する課題", selection: $selected) {
                 Text("未提出").tag(AssignmentTab.pending)
                 Text("提出済み").tag(AssignmentTab.done)
                 Text("ミュート").tag(AssignmentTab.muted)
@@ -297,6 +342,7 @@ struct AssignmentListView: View {
                         .frame(maxWidth: .infinity)
                 }
             }
+            .modifier(HomeEntranceItem(entrance: entrance))
             .listRowBackground(Color.clear)
         }
     }
@@ -353,17 +399,19 @@ struct AssignmentListView: View {
     private func row(
         _ a: LocalAssignment, now: Date, timeOnly: Bool = false, line: VerticalAlignment?
     ) -> some View {
-        HStack(spacing: 4) {
+        let progress = completing[a.id]
+        return HStack(spacing: 4) {
             Button {
                 entrance.finish()
-                zoomID = a.id
+                source = animate ? titles.origins[a.id].map { (id: a.id, origin: $0) } : nil
                 openedId = a.id
-                path.append(a.id)
+                push([a.id], immediately: source != nil || reduceMotion || UIAccessibility.isReduceMotionEnabled)
             } label: {
                 AssignmentRow(
                     assignment: a, now: now,
                     dot: Theme.courseDot(a.courseId, among: model.courses.filter(\.selected).map(\.id)),
-                    timeOnly: timeOnly, pulse: entrance.pulseID == a.id
+                    timeOnly: timeOnly, pulse: entrance.pulseID == a.id,
+                    struck: progress?.struck == true, titles: titles
                 )
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
@@ -374,9 +422,7 @@ struct AssignmentListView: View {
                 Button {
                     act(.done, on: a)
                 } label: {
-                    Circle()
-                        .strokeBorder(Theme.accent, lineWidth: 1.5)
-                        .frame(width: 28, height: 28)
+                    CompletionCircle(progress: progress)
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }
@@ -385,9 +431,12 @@ struct AssignmentListView: View {
             }
         }
         .modifier(HomeEntranceItem(entrance: entrance))
-        // ズームの元は、入場の変形より外側に付ける
-        .matchedTransitionSource(id: a.id, in: rows)
-        .listRowBackground(EntranceRowBackground(entrance: entrance, line: line, leading: 16) { rowBackground(a.id) })
+        .completionExit(progress?.leaving == true)
+        .disabled(progress != nil)
+        .listRowBackground(
+            EntranceRowBackground(entrance: entrance, line: line, leading: 16) { rowBackground(a.id) }
+                .completionExit(progress?.leaving == true)
+        )
         .listRowSeparator(.hidden)
         .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: a.status == .pending ? 4 : 16))
         .swipeActions(edge: .leading, allowsFullSwipe: true) {
@@ -427,12 +476,39 @@ struct AssignmentListView: View {
     // MARK: - 元に戻す
 
     private func act(_ action: MutationAction, on a: LocalAssignment) {
+        guard completing[a.id] == nil else { return }
+        if action == .done, a.status == .pending, animate {
+            let row = CompletingRow(item: a)
+            withAnimation(HomeMotion.spring(0.16)) { completing[a.id] = row }
+            Task { await finishRow(row) }
+        }
         let offer = UndoOffer(action: action, assignmentId: a.id, title: a.title, previous: a.status)
         withAnimation(Motion.quick) { undo = offer }
         if let offer {
             AccessibilityNotification.Announcement("\(offer.message)画面の下の「元に戻す」で戻せます。").post()
         }
         Task { await model.perform(action, assignmentId: a.id) }
+    }
+
+    private func finishRow(_ row: CompletingRow) async {
+        let id = row.item.id
+        // 取り消して再度完了した時、前の演出で新しい行を消さない。
+        func active() -> Bool { completing[id]?.token == row.token }
+        try? await Task.sleep(for: .milliseconds(80))
+        guard active() else { return }
+        withAnimation(.linear(duration: 0.18)) { completing[id]?.checked = true }
+        try? await Task.sleep(for: .milliseconds(80))
+        guard active() else { return }
+        withAnimation(HomeMotion.spring(0.16)) { completing[id]?.bounced = true }
+        try? await Task.sleep(for: .milliseconds(60))
+        guard active() else { return }
+        withAnimation(.linear(duration: 0.26)) { completing[id]?.struck = true }
+        try? await Task.sleep(for: .milliseconds(340))
+        guard active() else { return }
+        withAnimation(.timingCurve(0.5, 0, 0.8, 0.4, duration: 0.36)) { completing[id]?.leaving = true }
+        try? await Task.sleep(for: .milliseconds(360))
+        guard active() else { return }
+        withAnimation(HomeMotion.spring(0.42)) { completing[id] = nil }
     }
 
     private func closeUndo() {
@@ -465,6 +541,7 @@ struct AssignmentListView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             Button {
                 closeUndo()
+                completing[offer.assignmentId] = nil
                 Task { await model.perform(offer.undoAction, assignmentId: offer.assignmentId) }
             } label: {
                 Text("元に戻す")
@@ -486,12 +563,19 @@ struct AssignmentListView: View {
         }
     }
 
+    private func push(_ destination: [String], immediately: Bool) {
+        // 開く時だけ横移動を止め、戻る操作は NavigationStack に任せる。
+        var transaction = Transaction()
+        transaction.disablesAnimations = immediately
+        withTransaction(transaction) { path = destination }
+    }
+
     private func openIfNeeded(_ target: RouteTarget?) {
         guard case .assignment(let id) = target else { return }
         // 通知からは、折りたたみの中など一覧に見えていない課題も直接開く。
         entrance.finish()
-        zoomID = nil
-        path = [id]
+        source = nil
+        push([id], immediately: reduceMotion || UIAccessibility.isReduceMotionEnabled)
         model.pendingTarget = nil
     }
 }
@@ -503,6 +587,8 @@ struct AssignmentRow: View {
     /// 日ごとの一覧では日付が見出しにあるので、左は時刻だけにする
     var timeOnly = false
     var pulse = false
+    var struck = false
+    let titles: HomeTitleFrames
     @Environment(\.dynamicTypeSize) private var typeSize
 
     /// 提出済みのものは、締切が近くても急がせる色を付けない
@@ -542,6 +628,14 @@ struct AssignmentRow: View {
             Text(assignment.title)
                 .font(.body.weight(.semibold))
                 .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+                .overlay {
+                    Rectangle().fill(Theme.accent).frame(height: 2)
+                        .scaleEffect(x: struck ? 1 : 0, y: 1, anchor: .leading)
+                        .accessibilityHidden(true)
+                }
+                .onGeometryChange(for: CGPoint.self) { $0.frame(in: .global).origin } action: { point in
+                    titles.origins[assignment.id] = point
+                }
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 // 科目名は文字でも出ているので、色印は読み上げない
                 Capsule()

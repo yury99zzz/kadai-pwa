@@ -3,6 +3,9 @@ import SwiftUI
 @MainActor
 @Observable
 final class HomeEntrance {
+    // 絞り込みの切り替え時だけ、新しい行とその下地を同じ側に待機させる。
+    var filterOffset: CGFloat = 0
+
     static let dataWaitLimit = 1.5
     static let layoutWait = 0.25
     static let interval = 0.08
@@ -63,6 +66,8 @@ struct HomeEntranceItem: ViewModifier {
 
     func body(content: Content) -> some View {
         let waiting = entrance.waiting
+        let shift = entrance.filterOffset
+        let stagger = min(8, max(0, Double(top - 120) / 70).rounded()) * 0.07
         // 約 70pt を 1 段として、段ごとに遅らせる
         let delay = min(max(0, Double(top - 120) / 70) * HomeEntrance.interval, HomeEntrance.maxDelay)
         content
@@ -70,9 +75,12 @@ struct HomeEntranceItem: ViewModifier {
             .offset(waiting ? HomeEntrance.offset : .zero)
             .opacity(waiting ? 0 : 1)
             .animation(HomeEntrance.curve.delay(delay), value: waiting)
+            .offset(x: shift)
+            .opacity(shift == 0 ? 1 : 0)
+            .animation(shift == 0 ? HomeMotion.spring(0.46).delay(stagger) : nil, value: shift)
             // 位置は、ずらす前の枠で測る。動き出した後は測らない（スクロールのたびに描き直さないため）
             .onGeometryChange(for: CGFloat?.self) { proxy in
-                waiting ? proxy.frame(in: .global).minY : nil
+                waiting || shift != 0 ? proxy.frame(in: .global).minY : nil
             } action: { new in
                 if let new { top = new }
             }
