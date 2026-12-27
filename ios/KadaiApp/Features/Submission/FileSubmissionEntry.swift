@@ -17,7 +17,7 @@ struct FileSubmissionEntry: View {
     @State private var confirmsCancel = false
     @State private var errorMessage: String?
 
-    private var locked: Bool { (assignment.unlockAt ?? .distantPast) > Date() }
+    private var locked: Bool { SubmissionRules.isLocked(unlockAt: assignment.unlockAt, now: Date()) }
 
     private var title: String {
         if locked { return "公開されたら提出する" }
@@ -151,7 +151,7 @@ struct FileSubmissionSheet: View {
         }
     }
 
-    private var locked: Bool { (assignment.unlockAt ?? .distantPast) > Date() }
+    private var locked: Bool { SubmissionRules.isLocked(unlockAt: assignment.unlockAt, now: Date()) }
     private var names: [String] { PlainFileNaming.names(items.map(\.originalName)) }
     private var totalBytes: Int { items.reduce(0) { $0 + $1.source.byteCount } }
     private var busy: Bool { phase == .preparing || phase == .sending }
@@ -224,7 +224,7 @@ struct FileSubmissionSheet: View {
         var lines = ["「\(assignment.title)」", assignment.courseName, ""]
         lines += prepared.map(\.name)
         lines.append("")
-        if let due = assignment.dueAt, due <= Date() { lines.append("この課題は締切を過ぎています。") }
+        if SubmissionRules.isOverdue(dueAt: assignment.dueAt, now: Date()) { lines.append(SubmissionRules.overdueWarning) }
         lines.append("提出は取り消せません。出し直しはできます。")
         return lines.joined(separator: "\n")
     }
@@ -256,7 +256,7 @@ struct FileSubmissionSheet: View {
                 } label: {
                     Image(systemName: "trash").frame(width: 44, height: 44)
                 }
-                .accessibilityLabel("\(item.originalName)を外す")
+                .accessibilityLabel("\(index + 1)件目の\(item.originalName)を外す")
                 .disabled(busy)
             }
             .card()
@@ -461,16 +461,16 @@ struct FileSubmissionSheet: View {
         defer { checking = false }
         do {
             let s = try await api.fetchMySubmission(assignmentId: assignment.id)
-            // 端末とサーバーの時計のずれを 2 分まで見込む
-            if s.available, let at = s.submittedAt, at >= sentAt.addingTimeInterval(-120) {
+            switch s.check(sentAt: sentAt) {
+            case .arrived:
                 phase = .finished("提出されていました")
                 message = nil
                 successTick += 1
                 onSubmitted()
-            } else if s.available {
+            case .notArrived:
                 phase = .editing
                 message = "今の提出は届いていませんでした。もう一度提出できます。"
-            } else {
+            case .unreadable:
                 message = "Canvas の提出状況を読めませんでした。Canvas で確認してください。"
                 phase = .editing
             }

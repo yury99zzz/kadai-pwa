@@ -69,34 +69,5 @@ public enum SubmissionPDFBuilder {
             }
         }
     }
-
-    /// 複数画像をそれぞれ 1 ファイルの PDF に変換する。合計 20MB を超える場合は品質を下げて再圧縮する。
-    public static func buildPDFs(from images: [UIImage], fileNames: [String]) throws -> [PDFUploadFile] {
-        guard images.count == fileNames.count else { throw PDFBuildError.countMismatch }
-
-        let qualities: [CGFloat] = [0.82, 0.62, 0.45]
-        var lastBuilt: [PDFUploadFile] = []
-
-        for quality in qualities {
-            var current: [PDFUploadFile] = []
-            current.reserveCapacity(images.count)
-            var totalBytes = 0
-            for (img, name) in zip(images, fileNames) {
-                guard let data = makeSinglePagePDF(from: img, jpegQuality: quality) else {
-                    throw PDFBuildError.renderFailed(name: name)
-                }
-                totalBytes += data.count
-                current.append(PDFUploadFile(name: name, data: data))
-            }
-            lastBuilt = current
-            if totalBytes <= MultipartFormData.maxTotalBytes {
-                try MultipartFormData.validate(current)
-                return current
-            }
-        }
-
-        try MultipartFormData.validate(lastBuilt)
-        return lastBuilt
-    }
 }
 #endif

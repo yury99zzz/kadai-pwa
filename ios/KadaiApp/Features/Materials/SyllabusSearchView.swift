@@ -10,6 +10,13 @@ struct SyllabusSearchView: View {
     @State private var items: [SyllabusItem] = []
     @State private var total = 0
     @State private var hasLoaded = false
+    /// いま出している結果の条件（続きを足す時も同じ条件で引く）
+    @State private var applied = SearchKey()
+
+    private struct SearchKey: Equatable {
+        var query = ""
+        var filter = SyllabusSearchFilter()
+    }
 
     let onSelect: (SyllabusItem) -> Void
 
@@ -84,8 +91,8 @@ struct SyllabusSearchView: View {
         .navigationTitle("シラバス検索")
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $query, prompt: "科目名・教員名・授業内容など")
-        .onChange(of: query) { _, _ in resetSearch() }
-        .onChange(of: filter) { _, _ in resetSearch() }
+        // 打っている間は待ち、画面の処理と別の所で引く
+        .task(id: SearchKey(query: query, filter: filter)) { await searchAfterPause() }
         .onAppear {
             if !hasLoaded {
                 loadOptionsAndReset()
@@ -214,12 +221,30 @@ struct SyllabusSearchView: View {
     private func resetSearch() {
         let res = (try? model.services.db.searchSyllabus(query: query, filter: filter, limit: pageSize, offset: 0))
             ?? SyllabusSearchResult(total: 0, items: [])
+        applied = SearchKey(query: query, filter: filter)
+        total = res.total
+        items = res.items
+    }
+
+    private func searchAfterPause() async {
+        let key = SearchKey(query: query, filter: filter)
+        guard hasLoaded, key != applied else { return }
+        try? await Task.sleep(for: .milliseconds(250))
+        if Task.isCancelled { return }
+        let db = model.services.db
+        let limit = pageSize
+        let res = await Task.detached(priority: .userInitiated) {
+            (try? db.searchSyllabus(query: key.query, filter: key.filter, limit: limit, offset: 0))
+                ?? SyllabusSearchResult(total: 0, items: [])
+        }.value
+        if Task.isCancelled { return }
+        applied = key
         total = res.total
         items = res.items
     }
 
     private func loadMore() {
-        let res = (try? model.services.db.searchSyllabus(query: query, filter: filter, limit: pageSize, offset: items.count))
+        let res = (try? model.services.db.searchSyllabus(query: applied.query, filter: applied.filter, limit: pageSize, offset: items.count))
             ?? SyllabusSearchResult(total: total, items: [])
         items.append(contentsOf: res.items)
         total = res.total

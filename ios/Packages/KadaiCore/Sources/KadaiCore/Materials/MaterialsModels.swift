@@ -18,6 +18,8 @@ public struct MaterialDocumentRef: Codable, Sendable, Equatable, Hashable, Ident
     public var name: String
     public var size: Int?
     public var contentType: String?
+    /// 一覧が示す中身の更新日時。保存した版が古いかを見るのに使う（分からなければ nil）
+    public var updatedAt: Date?
 
     public var id: String { cacheKey }
 
@@ -26,13 +28,15 @@ public struct MaterialDocumentRef: Codable, Sendable, Equatable, Hashable, Ident
         remoteId: Int? = nil,
         name: String,
         size: Int? = nil,
-        contentType: String? = nil
+        contentType: String? = nil,
+        updatedAt: Date? = nil
     ) {
         self.kind = kind
         self.remoteId = remoteId
         self.name = name
         self.size = size
         self.contentType = contentType
+        self.updatedAt = updatedAt
     }
 
     public var cacheKey: String {
@@ -97,7 +101,8 @@ public struct MaterialFile: Codable, Sendable, Equatable, Identifiable {
                 remoteId: backupId,
                 name: name,
                 size: size,
-                contentType: contentType
+                contentType: contentType,
+                updatedAt: updatedAt
             )
         }
         return MaterialDocumentRef(
@@ -105,7 +110,8 @@ public struct MaterialFile: Codable, Sendable, Equatable, Identifiable {
             remoteId: id,
             name: name,
             size: size,
-            contentType: contentType
+            contentType: contentType,
+            updatedAt: updatedAt
         )
     }
 }
@@ -139,7 +145,8 @@ public struct UnblockedMaterial: Codable, Sendable, Equatable, Identifiable {
             remoteId: id,
             name: name,
             size: size,
-            contentType: "application/pdf"
+            contentType: "application/pdf",
+            updatedAt: updatedAt
         )
     }
 }
@@ -163,7 +170,8 @@ public struct BackupMaterial: Codable, Sendable, Equatable, Identifiable {
             remoteId: id,
             name: name,
             size: size,
-            contentType: name.lowercased().hasSuffix(".pdf") ? "application/pdf" : nil
+            contentType: name.lowercased().hasSuffix(".pdf") ? "application/pdf" : nil,
+            updatedAt: backedUpAt
         )
     }
 }
@@ -177,7 +185,9 @@ public struct LatestMaterial: Codable, Sendable, Equatable {
 
     /// サーバーは PDF だけを返す。大きさは分からないので付けない
     public func toDocumentRef() -> MaterialDocumentRef {
-        MaterialDocumentRef(kind: .backup, remoteId: id, name: name, contentType: "application/pdf")
+        MaterialDocumentRef(
+            kind: .backup, remoteId: id, name: name, contentType: "application/pdf", updatedAt: backedUpAt
+        )
     }
 }
 

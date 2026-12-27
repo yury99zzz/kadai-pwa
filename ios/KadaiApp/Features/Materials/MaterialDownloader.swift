@@ -11,7 +11,19 @@ final class MaterialDownloader: ObservableObject {
         case failed(String)
     }
 
+    /// 保存してある版を出している時の、新しい版の扱い
+    enum Refresh: Equatable {
+        case none
+        /// 新しい版があるが、まだ取っていない
+        case available
+        case updating(Double?)
+        case failed(String)
+    }
+
     @Published private(set) var state: State = .idle
+    @Published private(set) var refresh: Refresh = .none
+    /// 同じ URL の中身が差し替わったことを表示へ伝える
+    @Published private(set) var revision = 0
 
     private let holder = SessionHolder()
     private var activeRef: MaterialDocumentRef?
@@ -38,21 +50,57 @@ final class MaterialDownloader: ObservableObject {
         }
     }
 
-    func start(ref: MaterialDocumentRef, api: URLSessionKadaiAPI?, cache: MaterialCacheStore, forceRefresh: Bool = false) {
-        if !forceRefresh, let cached = cache.cachedFileURL(for: ref) {
-            state = .ready(cached)
-            return
+    private var isUpdating: Bool {
+        if case .updating = refresh { return true }
+        return false
+    }
+
+    func start(
+        ref: MaterialDocumentRef,
+        api: URLSessionKadaiAPI?,
+        cache: MaterialCacheStore,
+        forceRefresh: Bool = false,
+        holdsLargeDownloads: Bool = false
+    ) {
+        // 取り直している最中に画面が出直しても、やり直さない
+        if isUpdating, !forceRefresh, activeRef == ref { return }
+        let copy = cache.cachedFileURL(for: ref)
+        let action = MaterialUpdatePolicy.action(
+            hasCopy: copy != nil,
+            outdated: cache.isOutdated(for: ref),
+            force: forceRefresh,
+            holdsLargeDownloads: holdsLargeDownloads
+        )
+        if let copy {
+            // 保存してある版は、取り直すかどうかに関係なく先に出す
+            state = .ready(copy)
+            if action == .useCopy {
+                refresh = .none
+                return
+            }
+            if action == .showCopyAndOffer {
+                refresh = .available
+                return
+            }
         }
         guard let api else {
-            state = .failed("サーバー設定が見つかりません。いったんログアウトして入り直してください。")
+            let message = "サーバー設定が見つかりません。いったんログアウトして入り直してください。"
+            if copy == nil { state = .failed(message) } else { refresh = .failed(message) }
             return
         }
 
-        cancel(resetState: false)
+        holder.cancel()
         activeRef = ref
-        state = .downloading(fraction: nil, receivedBytes: 0, expectedBytes: Int64(ref.size ?? -1))
+        if copy == nil {
+            refresh = .none
+            state = .downloading(fraction: nil, receivedBytes: 0, expectedBytes: Int64(ref.size ?? -1))
+        } else {
+            refresh = .updating(nil)
+        }
 
-        let delegate = DownloadDelegate(ref: ref, cache: cache) { [weak self] event in
+        let session = AppServices.shared.session
+        let token = session.token
+        let delegate = DownloadDelegate(ref: ref, cache: cache, stillValid: { session.token == token }) { [weak self] event in
             Task { @MainActor [weak self] in
                 self?.handle(event: event)
             }
@@ -65,11 +113,15 @@ final class MaterialDownloader: ObservableObject {
         t.resume()
     }
 
-    func cancel(resetState: Bool = true) {
+    /// ピン留めで置き場が変わった時に、表示が指す場所を合わせる
+    func relocated(to url: URL) {
+        if case .ready = state { state = .ready(url) }
+    }
+
+    func cancel() {
         holder.cancel()
-        if resetState {
-            state = .idle
-        }
+        refresh = .none
+        state = .idle
     }
 
     private enum Event: Sendable {
@@ -84,18 +136,29 @@ final class MaterialDownloader: ObservableObject {
         case .progress(let received, let expected):
             let effectiveExpected = expected > 0 ? expected : Int64(activeRef?.size ?? -1)
             let fraction = effectiveExpected > 0 ? min(1.0, Double(received) / Double(effectiveExpected)) : nil
-            state = .downloading(fraction: fraction, receivedBytes: received, expectedBytes: effectiveExpected)
+            if isUpdating {
+                refresh = .updating(fraction)
+            } else {
+                state = .downloading(fraction: fraction, receivedBytes: received, expectedBytes: effectiveExpected)
+            }
         case .ready(let url):
             holder.finish()
+            if isUpdating { revision += 1 }
+            refresh = .none
             state = .ready(url)
         case .unauthorized:
             holder.finish()
-            state = .failed("認証が切れました。ログインし直してください。")
+            fail("認証が切れました。ログインし直してください。")
             AppModel.shared.handleUnauthorized()
         case .failed(let message):
             holder.finish()
-            state = .failed(message)
+            fail(message)
         }
+    }
+
+    private func fail(_ message: String) {
+        // 取り直しに失敗しても、保存してある版は出したままにする
+        if isUpdating { refresh = .failed(message) } else { state = .failed(message) }
     }
 
     private final class DownloadDelegate: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
@@ -105,13 +168,21 @@ final class MaterialDownloader: ObservableObject {
 
         let ref: MaterialDocumentRef
         let cache: MaterialCacheStore
+        /// ログアウトした後に、前の人の資料を書き戻さない
+        let stillValid: @Sendable () -> Bool
         let onEvent: @Sendable (Event) -> Void
         private let lock = NSLock()
         private var finishedDownloading = false
 
-        init(ref: MaterialDocumentRef, cache: MaterialCacheStore, onEvent: @escaping @Sendable (Event) -> Void) {
+        init(
+            ref: MaterialDocumentRef,
+            cache: MaterialCacheStore,
+            stillValid: @escaping @Sendable () -> Bool,
+            onEvent: @escaping @Sendable (Event) -> Void
+        ) {
             self.ref = ref
             self.cache = cache
+            self.stillValid = stillValid
             self.onEvent = onEvent
         }
 
@@ -130,7 +201,8 @@ final class MaterialDownloader: ObservableObject {
             finishedDownloading = true
             lock.unlock()
 
-            let status = (downloadTask.response as? HTTPURLResponse)?.statusCode ?? 0
+            let http = downloadTask.response as? HTTPURLResponse
+            let status = http?.statusCode ?? 0
             if status == 401 {
                 onEvent(.unauthorized)
                 return
@@ -140,6 +212,13 @@ final class MaterialDownloader: ObservableObject {
                 onEvent(.failed(message))
                 return
             }
+            // 圧縮して送られた時は、届いた長さと中身の長さが合わないので比べない
+            let expected = http?.value(forHTTPHeaderField: "Content-Encoding") == nil ? http?.expectedContentLength : nil
+            guard MaterialFileCheck.isAcceptable(fileAt: location, isPDF: ref.isPDF, expectedBytes: expected) else {
+                onEvent(.failed("受け取ったファイルが壊れていました。もう一度取り直してください。"))
+                return
+            }
+            guard stillValid() else { return }
             do {
                 let savedURL = try cache.storeFile(from: location, for: ref)
                 onEvent(.ready(savedURL))

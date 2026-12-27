@@ -26,11 +26,18 @@ final class PDFViewerController: ObservableObject {
     @Published var isSearching = false
     @Published var searchMatches: [PDFSelection] = []
     @Published var activeMatchIndex: Int = 0
+    /// 検索し終えた（0 件の知らせを出すため）
+    @Published var hasSearched = false
+    /// 一致が多すぎて打ち切った
+    @Published var isTruncated = false
+    /// PDF として開けなかった
+    @Published var loadFailed = false
 
     weak var pdfView: PDFView?
     var onDocumentLoaded: (() -> Void)?
-    /// 保存が終わって表示を切り替えた時に、読んでいたページへ戻す
-    var pendingPage: Int?
+    /// 読んでいたページを覚える資料。開き直している間は nil にして、1 ページ目を覚えないようにする
+    var documentKey: String?
+    private var searchActive = false
 
     func goToPage(oneBased: Int) {
         guard let pdfView, let doc = pdfView.document, doc.pageCount > 0 else { return }
@@ -68,6 +75,9 @@ final class PDFViewerController: ObservableObject {
             return
         }
         isSearching = true
+        searchActive = true
+        hasSearched = false
+        isTruncated = false
         searchMatches = []
         activeMatchIndex = 0
         pdfView?.highlightedSelections = nil
@@ -75,8 +85,11 @@ final class PDFViewerController: ObservableObject {
     }
 
     func clearSearch() {
+        searchActive = false
         pdfView?.document?.cancelFindString()
         isSearching = false
+        hasSearched = false
+        isTruncated = false
         searchMatches = []
         activeMatchIndex = 0
         pdfView?.highlightedSelections = nil
@@ -97,25 +110,33 @@ final class PDFViewerController: ObservableObject {
         focusMatch(at: activeMatchIndex + delta)
     }
 
-    func syncPageState() {
+    func syncPageState(remember: Bool = false) {
         guard let pdfView, let doc = pdfView.document else { return }
         totalPages = doc.pageCount
         if let page = pdfView.currentPage {
             currentPageNumber = doc.index(for: page) + 1
             let raw = page.label?.trimmingCharacters(in: .whitespacesAndNewlines)
             currentPageLabel = (raw?.isEmpty == false) ? raw : String(currentPageNumber)
+            if remember, let documentKey {
+                ReadingPositionStore().save(currentPageNumber, for: documentKey)
+            }
         }
     }
 
-    func finishSearch(with matches: [PDFSelection]) {
+    func finishSearch(with matches: [PDFSelection], truncated: Bool) {
+        guard searchActive, let doc = pdfView?.document else { return }
         isSearching = false
+        hasSearched = true
+        isTruncated = truncated
         for s in matches {
             s.color = .systemYellow
         }
         searchMatches = matches
         pdfView?.highlightedSelections = matches
         if !matches.isEmpty {
-            focusMatch(at: 0)
+            // 読んでいる所より後ろの一致から見せる
+            let pages = matches.map { match in match.pages.first.map { doc.index(for: $0) } ?? 0 }
+            focusMatch(at: PDFSearchPlan.startIndex(matchPages: pages, currentPage: currentPageNumber - 1))
         }
     }
 
@@ -145,6 +166,9 @@ final class PDFViewerController: ObservableObject {
 
 private struct PDFKitDocumentView: UIViewRepresentable {
     let url: URL
+    /// 同じ URL の中身が差し替わった回数
+    let revision: Int
+    let documentKey: String
     @ObservedObject var controller: PDFViewerController
 
     func makeCoordinator() -> Coordinator {
@@ -158,13 +182,13 @@ private struct PDFKitDocumentView: UIViewRepresentable {
         view.displayDirection = .vertical
         view.usePageViewController(false)
         view.backgroundColor = .secondarySystemBackground
-        context.coordinator.attach(to: view, url: url)
+        context.coordinator.attach(to: view, url: url, revision: revision, documentKey: documentKey)
         return view
     }
 
     func updateUIView(_ uiView: PDFView, context: Context) {
-        if context.coordinator.loadedURL != url {
-            context.coordinator.attach(to: uiView, url: url)
+        if context.coordinator.loadedURL != url || context.coordinator.loadedRevision != revision {
+            context.coordinator.attach(to: uiView, url: url, revision: revision, documentKey: documentKey)
         }
     }
 
@@ -172,9 +196,11 @@ private struct PDFKitDocumentView: UIViewRepresentable {
         private weak var controller: PDFViewerController?
         private var observer: NSObjectProtocol?
         var loadedURL: URL?
+        var loadedRevision = 0
 
         private let matchLock = NSLock()
         private var collectedMatches: [PDFSelection] = []
+        private var overflowed = false
 
         init(controller: PDFViewerController) {
             self.controller = controller
@@ -187,9 +213,11 @@ private struct PDFKitDocumentView: UIViewRepresentable {
         }
 
         @MainActor
-        func attach(to view: PDFView, url: URL) {
+        func attach(to view: PDFView, url: URL, revision: Int, documentKey: String) {
             loadedURL = url
+            loadedRevision = revision
             controller?.pdfView = view
+            controller?.documentKey = nil
 
             if let observer {
                 NotificationCenter.default.removeObserver(observer)
@@ -201,7 +229,7 @@ private struct PDFKitDocumentView: UIViewRepresentable {
                 queue: .main
             ) { [weak controller] _ in
                 Task { @MainActor in
-                    controller?.syncPageState()
+                    controller?.syncPageState(remember: true)
                 }
             }
 
@@ -215,22 +243,29 @@ private struct PDFKitDocumentView: UIViewRepresentable {
             }
             controller?.syncPageState()
             controller?.onDocumentLoaded?()
-            if let page = controller?.pendingPage {
-                controller?.pendingPage = nil
-                Task { @MainActor [weak controller] in controller?.goToPage(oneBased: page) }
+            let resume = ReadingPositionStore().page(for: documentKey)
+            let failed = doc == nil
+            Task { @MainActor [weak controller] in
+                controller?.loadFailed = failed
+                if let resume { controller?.goToPage(oneBased: resume) }
+                controller?.documentKey = documentKey
+                controller?.syncPageState()
             }
         }
 
         func documentDidBeginDocumentFind(_ notification: Notification) {
             matchLock.lock()
             collectedMatches.removeAll()
+            overflowed = false
             matchLock.unlock()
         }
 
         func didMatchString(_ instance: PDFSelection) {
             matchLock.lock()
-            if collectedMatches.count < 500 {
+            if collectedMatches.count < PDFSearchPlan.limit {
                 collectedMatches.append(instance)
+            } else {
+                overflowed = true
             }
             matchLock.unlock()
         }
@@ -238,12 +273,13 @@ private struct PDFKitDocumentView: UIViewRepresentable {
         func documentDidEndDocumentFind(_ notification: Notification) {
             matchLock.lock()
             let results = collectedMatches
+            let truncated = overflowed
             collectedMatches.removeAll()
             matchLock.unlock()
 
             DispatchQueue.main.async { [weak controller] in
                 MainActor.assumeIsolated {
-                    controller?.finishSearch(with: results)
+                    controller?.finishSearch(with: results, truncated: truncated)
                 }
             }
         }
@@ -259,7 +295,8 @@ struct NativePdfViewerView: View {
     @StateObject private var controller = PDFViewerController()
 
     @State private var isPinned = false
-    @State private var streamPage = 1
+    @State private var streamPage: Int
+    @State private var confirmsRefetch = false
     @State private var answers: [String: [String: [String]]] = [:]
     @State private var showCompanion = true
     @State private var drawerHeight: CompanionDrawerHeight = .collapsed
@@ -285,6 +322,12 @@ struct NativePdfViewerView: View {
         }
     }
 
+    init(ref: MaterialDocumentRef) {
+        self.ref = ref
+        // 前に読んでいたページから始める
+        _streamPage = State(initialValue: ReadingPositionStore().page(for: ref.cacheKey) ?? 1)
+    }
+
     private var hasAnswers: Bool {
         !answers.isEmpty
     }
@@ -302,7 +345,15 @@ struct NativePdfViewerView: View {
         }
         .navigationTitle(ref.name)
         .navigationBarTitleDisplayMode(.inline)
+        // 読んでいる間は、紙面を広く取る
+        .toolbarVisibility(.hidden, for: .tabBar)
         .toolbar { toolbarContent }
+        .confirmationDialog("教科書を取り直しますか？", isPresented: $confirmsRefetch, titleVisibility: .visible) {
+            Button("取り直す") { startDownload(force: true) }
+            Button("やめる", role: .cancel) {}
+        } message: {
+            Text("\(TextbookAnswerHelper.formatByteSize(ref.size)) を通信して取り直します。")
+        }
         .sheet(item: $activeSheet) { sheet in
             switch sheet {
             case .outline:
@@ -328,9 +379,16 @@ struct NativePdfViewerView: View {
             isPinned = model.services.materialCache.entry(for: ref)?.isPinned ?? false
             if canStream {
                 // 従量制の回線では全部は取らず、読む所だけを取る
-                let cached = model.services.materialCache.cachedFileURL(for: ref) != nil
-                if cached { startDownload() }
-                else if await TextbookPrefetcher.onUnmeteredNetwork() { startDownload() }
+                let cache = model.services.materialCache
+                if cache.cachedFileURL(for: ref) != nil {
+                    var hold = false
+                    if cache.isOutdated(for: ref) {
+                        hold = !(await TextbookPrefetcher.onUnmeteredNetwork())
+                    }
+                    startDownload(holdsLargeDownloads: hold)
+                } else if await TextbookPrefetcher.onUnmeteredNetwork() {
+                    startDownload()
+                }
             } else {
                 startDownload()
             }
@@ -338,10 +396,8 @@ struct NativePdfViewerView: View {
                 await loadTextbookAnswers()
             }
         }
-        .onChange(of: downloader.state) { _, state in
-            if case .ready = state, canStream, streamPage > 1 {
-                controller.pendingPage = streamPage
-            }
+        .onChange(of: streamPage) { _, page in
+            ReadingPositionStore().save(page, for: ref.cacheKey)
         }
         .onDisappear {
             controller.clearSearch()
@@ -362,37 +418,93 @@ struct NativePdfViewerView: View {
             } description: {
                 Text(message)
             } actions: {
-                Button("やり直す") {
-                    downloader.start(
-                        ref: ref,
-                        api: model.services.api(),
-                        cache: model.services.materialCache,
-                        forceRefresh: true
-                    )
-                }
-                .buttonStyle(.kadaiPrimary)
+                Button("やり直す") { startDownload(force: true) }
+                    .buttonStyle(.kadaiPrimary)
             }
         case .ready(let fileURL):
-            if ref.isPDF {
-                VStack(spacing: 0) {
-                    if showSearchBar {
-                        searchBar
-                    }
-                    ZStack(alignment: .topTrailing) {
-                        PDFKitDocumentView(url: fileURL, controller: controller)
-                            .ignoresSafeArea(edges: .bottom)
-
-                        if controller.totalPages > 0 {
-                            pageBadge
-                                .padding(.top, 10)
-                                .padding(.trailing, 12)
-                        }
-                    }
+            VStack(spacing: 0) {
+                refreshBar
+                if ref.isPDF {
+                    pdfReadyView(fileURL: fileURL)
+                } else {
+                    nonPDFReadyView(fileURL: fileURL)
                 }
-            } else {
-                nonPDFReadyView(fileURL: fileURL)
             }
         }
+    }
+
+    private func pdfReadyView(fileURL: URL) -> some View {
+        VStack(spacing: 0) {
+            if showSearchBar {
+                searchBar
+                    .transition(.move(edge: .top).combined(with: .opacity))
+            }
+            ZStack(alignment: .topTrailing) {
+                PDFKitDocumentView(
+                    url: fileURL,
+                    revision: downloader.revision,
+                    documentKey: ref.cacheKey,
+                    controller: controller
+                )
+                .ignoresSafeArea(edges: .bottom)
+
+                if controller.loadFailed {
+                    brokenFileView
+                } else if controller.totalPages > 0 {
+                    pageBadge
+                        .padding(.top, 10)
+                        .padding(.trailing, 12)
+                }
+            }
+        }
+    }
+
+    private var brokenFileView: some View {
+        ContentUnavailableView {
+            Label("開けませんでした", systemImage: "exclamationmark.triangle")
+        } description: {
+            Text("保存したファイルが壊れているようです。電波の良い所で取り直してください。")
+        } actions: {
+            Button("取り直す") { startDownload(force: true) }
+                .buttonStyle(.kadaiPrimary)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Theme.bg)
+    }
+
+    /// 保存してある版を出している時の、新しい版の知らせ
+    @ViewBuilder
+    private var refreshBar: some View {
+        switch downloader.refresh {
+        case .none:
+            EmptyView()
+        case .available:
+            refreshRow("新しい版があります。従量制の回線なので、保存してある版を表示しています。", action: "取り直す")
+        case .updating(let fraction):
+            HStack(spacing: 12) {
+                ProgressView()
+                Text("新しく取り直しています\(fraction.map { " \(Int($0 * 100))%" } ?? "…")。保存してある版を表示中です。")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .font(.caption)
+            .foregroundStyle(Theme.muted)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 6)
+        case .failed(let message):
+            refreshRow("取り直せないので、保存してある版を表示しています。\(message)", action: "もう一度")
+        }
+    }
+
+    private func refreshRow(_ text: String, action: String) -> some View {
+        HStack(spacing: 12) {
+            Text(text).frame(maxWidth: .infinity, alignment: .leading)
+            Button(action) { startDownload(force: true) }
+                .buttonStyle(.kadaiSecondary)
+        }
+        .font(.caption)
+        .foregroundStyle(Theme.muted)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 6)
     }
 
     /// 教科書は大きいので、保存を待たずに開く
@@ -408,11 +520,20 @@ struct NativePdfViewerView: View {
         }
     }
 
-    private func startDownload() {
+    private func startDownload(force: Bool = false, holdsLargeDownloads: Bool = false) {
         // 裏の自動保存が同じ本を取っている最中なら、二重に取らない
         if TextbookPrefetcher.shared.activeId == ref.id { TextbookPrefetcher.shared.stop() }
-        controller.pendingPage = nil
-        downloader.start(ref: ref, api: model.services.api(), cache: model.services.materialCache)
+        downloader.start(
+            ref: ref,
+            api: model.services.api(),
+            cache: model.services.materialCache,
+            forceRefresh: force,
+            holdsLargeDownloads: holdsLargeDownloads
+        )
+    }
+
+    private func refetch() {
+        if ref.kind == .textbook { confirmsRefetch = true } else { startDownload(force: true) }
     }
 
     private var saveStatusBar: some View {
@@ -522,19 +643,35 @@ struct NativePdfViewerView: View {
                 Text("\(controller.currentPageNumber)/\(controller.totalPages)")
             }
             .font(.caption.monospacedDigit())
-            .padding(.horizontal, 10)
-            .padding(.vertical, 5)
-            .background(.ultraThinMaterial)
-            .clipShape(Capsule())
-            .overlay(Capsule().stroke(Theme.line, lineWidth: 1))
-            .frame(minWidth: 44, minHeight: 44)
+            .frame(minWidth: 44, minHeight: 30)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.glass)
         .accessibilityLabel("ページ移動（今は\(controller.currentPageNumber)ページ目、全\(controller.totalPages)ページ）")
     }
 
     private var searchBar: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            searchFieldRow
+            if controller.hasSearched && controller.searchMatches.isEmpty {
+                Text("見つかりません")
+                    .font(.caption)
+                    .foregroundStyle(Theme.muted)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(.regularMaterial)
+        .onChange(of: searchQuery) { _, _ in controller.hasSearched = false }
+    }
+
+    private func closeSearch() {
+        withAnimation(Motion.quick) { showSearchBar = false }
+        searchQuery = ""
+        controller.clearSearch()
+    }
+
+    private var searchFieldRow: some View {
         HStack(spacing: 8) {
             HStack(spacing: 6) {
                 Image(systemName: "magnifyingglass")
@@ -569,7 +706,11 @@ struct NativePdfViewerView: View {
                 ProgressView()
                     .controlSize(.small)
             } else if !controller.searchMatches.isEmpty {
-                Text("\(controller.activeMatchIndex + 1)/\(controller.searchMatches.count)")
+                Text(PDFSearchPlan.countText(
+                    active: controller.activeMatchIndex,
+                    total: controller.searchMatches.count,
+                    truncated: controller.isTruncated
+                ))
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(Theme.muted)
                 Button { controller.stepMatch(delta: -1) } label: {
@@ -582,16 +723,9 @@ struct NativePdfViewerView: View {
                 .accessibilityLabel("次の一致")
             }
 
-            Button("閉じる") {
-                showSearchBar = false
-                searchQuery = ""
-                controller.clearSearch()
-            }
-            .font(.subheadline)
+            Button("閉じる") { closeSearch() }
+                .font(.subheadline)
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .background(.regularMaterial)
     }
 
     @ViewBuilder
@@ -641,8 +775,11 @@ struct NativePdfViewerView: View {
                     }
 
                     Button {
-                        showSearchBar.toggle()
-                        if !showSearchBar { controller.clearSearch() }
+                        if showSearchBar {
+                            closeSearch()
+                        } else {
+                            withAnimation(Motion.quick) { showSearchBar = true }
+                        }
                     } label: {
                         Image(systemName: "magnifyingglass")
                     }
@@ -673,12 +810,17 @@ struct NativePdfViewerView: View {
                         Button {
                             activeSheet = .quickLook(fileURL)
                         } label: {
-                            Label("QuickLook（マークアップ）", systemImage: "pencil.tip.crop.circle")
+                            Label("QuickLook で表示", systemImage: "eye")
                         }
                         Button {
                             activeSheet = .share(fileURL)
                         } label: {
                             Label("共有・ファイルに保存", systemImage: "square.and.arrow.up")
+                        }
+                        Button {
+                            refetch()
+                        } label: {
+                            Label("取り直す", systemImage: "arrow.clockwise")
                         }
                     } label: {
                         Image(systemName: "ellipsis.circle")
@@ -691,11 +833,19 @@ struct NativePdfViewerView: View {
                     } label: {
                         Image(systemName: isPinned ? "pin.fill" : "pin")
                     }
+                    .accessibilityLabel(isPinned ? "オフラインピンを解除" : "オフラインにピン留め")
                     Button {
                         activeSheet = .share(fileURL)
                     } label: {
                         Image(systemName: "square.and.arrow.up")
                     }
+                    .accessibilityLabel("共有・ファイルに保存")
+                    Button {
+                        refetch()
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                    }
+                    .accessibilityLabel("取り直す")
                 }
             }
         }
@@ -706,6 +856,10 @@ struct NativePdfViewerView: View {
         do {
             try model.services.materialCache.setPinned(next, for: ref)
             isPinned = next
+            // 置き場が変わるので、表示と共有が指す場所を合わせる
+            if let url = model.services.materialCache.cachedFileURL(for: ref) {
+                downloader.relocated(to: url)
+            }
         } catch {
             // キャッシュ未保存時は無視
         }

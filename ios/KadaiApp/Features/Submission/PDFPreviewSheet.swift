@@ -6,18 +6,27 @@ import KadaiCore
 struct NativePDFView: UIViewRepresentable {
     let data: Data
 
+    /// 表示中の中身。毎回 PDF を書き出して比べないために持つ
+    final class Coordinator {
+        var data: Data?
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
     func makeUIView(context: Context) -> PDFView {
         let view = PDFView()
         view.autoScales = true
         view.displayMode = .singlePageContinuous
         view.displayDirection = .vertical
         view.backgroundColor = .secondarySystemBackground
+        context.coordinator.data = data
         view.document = PDFDocument(data: data)
         return view
     }
 
     func updateUIView(_ view: PDFView, context: Context) {
-        if view.document?.dataRepresentation() != data {
+        if context.coordinator.data != data {
+            context.coordinator.data = data
             view.document = PDFDocument(data: data)
         }
     }
@@ -33,6 +42,8 @@ struct PDFPreviewSheet: View {
     var onConfirm: (() -> Void)? = nil
 
     @State private var selectedIndex = 0
+    /// ファイルごとのページ数（body のたびに PDF を解析しない）
+    @State private var pageCounts: [Int: Int] = [:]
     @Environment(\.dismiss) private var dismiss
 
     private var currentFile: PDFUploadFile? {
@@ -60,7 +71,7 @@ struct PDFPreviewSheet: View {
                         Text(file.name)
                             .font(.system(.footnote, design: .monospaced).weight(.semibold))
                             .textSelection(.enabled)
-                        Text("\(Self.sizeText(file.data.count)) · \(Self.pageCount(file.data)) ページ")
+                        Text("\(Self.sizeText(file.data.count))\(pageCounts[selectedIndex].map { " · \($0) ページ" } ?? "")")
                             .font(.caption)
                             // 共有の拡張でも使うので Theme を使わない。`.secondary` より濃くする
                             .foregroundStyle(Color.primary.opacity(0.7))
@@ -94,6 +105,11 @@ struct PDFPreviewSheet: View {
                     }
                     .padding(16)
                     .background(.regularMaterial)
+                }
+            }
+            .task(id: selectedIndex) {
+                if pageCounts[selectedIndex] == nil, let file = currentFile {
+                    pageCounts[selectedIndex] = Self.pageCount(file.data)
                 }
             }
             .navigationTitle(headerTitle)

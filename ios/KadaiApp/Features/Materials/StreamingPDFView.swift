@@ -7,6 +7,22 @@ final class RemotePDF: @unchecked Sendable {
     private let queue = DispatchQueue(label: "kadai.remote-pdf", qos: .userInitiated)
     private let source: Source
     private var document: CGPDFDocument? // queue の上だけで触る
+    private var pages: [Int: Data] = [:] // queue の上だけで触る
+    private let lock = NSLock()
+    private var wantedPage = 1 // lock で守る
+
+    /// 今見たいページ。ここから離れた順番待ちは、取りに行かない
+    func want(_ number: Int) {
+        lock.lock()
+        wantedPage = number
+        lock.unlock()
+    }
+
+    private var wanted: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return wantedPage
+    }
 
     init(request: URLRequest, size: Int) {
         source = Source(request: request, size: size)
@@ -26,7 +42,10 @@ final class RemotePDF: @unchecked Sendable {
     func pageData(_ number: Int) async -> Data? {
         await withCheckedContinuation { done in
             queue.async {
-                guard let page = self.document?.page(at: number) else { return done.resume(returning: nil) }
+                if let ready = self.pages[number] { return done.resume(returning: ready) }
+                guard abs(number - self.wanted) <= 1, let page = self.document?.page(at: number) else {
+                    return done.resume(returning: nil)
+                }
                 let box = page.getBoxRect(.cropBox)
                 let turned = page.rotationAngle % 180 != 0
                 let bounds = CGRect(origin: .zero, size: turned ? CGSize(width: box.height, height: box.width) : box.size)
@@ -40,7 +59,11 @@ final class RemotePDF: @unchecked Sendable {
                     c.drawPDFPage(page)
                 }
                 // 通信が切れたまま描くと欠けたページになるので、出さない
-                done.resume(returning: self.source.failed ? nil : data)
+                if self.source.failed { return done.resume(returning: nil) }
+                self.pages[number] = data
+                let center = self.wanted
+                self.pages = self.pages.filter { abs($0.key - center) <= 2 }
+                done.resume(returning: data)
             }
         }
     }
@@ -144,6 +167,8 @@ struct StreamingPDFView: View {
     @State private var pdf: RemotePDF?
     @State private var total = 0
     @State private var data: Data?
+    /// 次のページを取っている間（前のページは出したままにする）
+    @State private var loading = false
     @State private var failed = false
     @State private var attempt = 0
     @State private var askingPage = false
@@ -153,7 +178,13 @@ struct StreamingPDFView: View {
         VStack(spacing: 0) {
             ZStack {
                 if let data {
-                    SinglePageView(data: data)
+                    SinglePageView(data: data) { delta in turn(delta) }
+                }
+                if loading, data != nil {
+                    ProgressView()
+                        .padding(10)
+                        .background(.regularMaterial, in: Circle())
+                        .accessibilityLabel("ページを読み込み中")
                 }
                 if failed {
                     VStack(spacing: 12) {
@@ -162,6 +193,7 @@ struct StreamingPDFView: View {
                         Button("やり直す") {
                             pdf = nil
                             total = 0
+                            data = nil
                             attempt += 1
                         }
                         .buttonStyle(.kadaiPrimary)
@@ -209,6 +241,11 @@ struct StreamingPDFView: View {
         .accessibilityLabel(label)
     }
 
+    private func turn(_ delta: Int) {
+        let next = page + delta
+        if next >= 1, next <= total { page = next }
+    }
+
     private func open() async {
         failed = false
         let remote = pdf ?? RemotePDF(request: request, size: size)
@@ -222,26 +259,68 @@ struct StreamingPDFView: View {
 
     private func show() async {
         guard total > 0, let pdf else { return }
-        data = nil
+        let target = page
+        pdf.want(target)
         failed = false
-        let result = await pdf.pageData(page)
+        loading = true
+        let result = await pdf.pageData(target)
         if Task.isCancelled { return }
+        loading = false
         data = result
         failed = result == nil
+        // 前後の 1 ページを先に取っておく
+        for near in [target + 1, target - 1] where near >= 1 && near <= total {
+            if Task.isCancelled { return }
+            _ = await pdf.pageData(near)
+        }
     }
 }
 
 private struct SinglePageView: UIViewRepresentable {
     let data: Data
+    /// 横になぞった時（次は 1、前は -1）
+    let onSwipe: (Int) -> Void
+
+    @MainActor
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var data: Data?
+        var onSwipe: ((Int) -> Void)?
+
+        @objc func swiped(_ gesture: UISwipeGestureRecognizer) {
+            // 拡大して見ている時は、横の動きは表示の移動に使う
+            guard let view = gesture.view as? PDFView,
+                  view.scaleFactor <= view.scaleFactorForSizeToFit * 1.05 else { return }
+            onSwipe?(gesture.direction == .left ? 1 : -1)
+        }
+
+        func gestureRecognizer(
+            _ gestureRecognizer: UIGestureRecognizer,
+            shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
+        ) -> Bool {
+            true
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeUIView(context: Context) -> PDFView {
         let view = PDFView()
         view.displayMode = .singlePage
         view.backgroundColor = .secondarySystemBackground
+        for direction in [UISwipeGestureRecognizer.Direction.left, .right] {
+            let swipe = UISwipeGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.swiped(_:)))
+            swipe.direction = direction
+            swipe.delegate = context.coordinator
+            view.addGestureRecognizer(swipe)
+        }
         return view
     }
 
     func updateUIView(_ view: PDFView, context: Context) {
+        context.coordinator.onSwipe = onSwipe
+        // 中身が変わった時だけ差し替える（保存の進捗で拡大が戻らないようにする）
+        guard context.coordinator.data != data else { return }
+        context.coordinator.data = data
         view.document = PDFDocument(data: data)
         view.autoScales = true
     }

@@ -50,6 +50,8 @@ struct ShareSubmissionView: View {
     /// 応答が返らず、届いたか分からない提出を送った時刻。確かめるまで出し直せない（二重提出を防ぐ）
     @State private var unconfirmedSince: Date?
     @State private var checking = false
+    /// 選んでいる課題に、すでに自動提出の予約がある
+    @State private var hasActiveSchedule = false
 
     private let sessionStore = SessionStore()
 
@@ -58,7 +60,8 @@ struct ShareSubmissionView: View {
     }
 
     private var overdueWarning: String {
-        selectedAssignment?.isOverdue(now: Date()) == true ? "この課題は締切を過ぎています。\n" : ""
+        SubmissionRules.isOverdue(dueAt: selectedAssignment?.dueAt, now: Date())
+            ? SubmissionRules.overdueWarning + "\n" : ""
     }
 
     private var validNumber: Bool {
@@ -86,8 +89,15 @@ struct ShareSubmissionView: View {
     }
 
     private var isLocked: Bool {
-        guard let u = selectedAssignment?.unlockAt else { return false }
-        return u > Date()
+        SubmissionRules.isLocked(unlockAt: selectedAssignment?.unlockAt, now: Date())
+    }
+
+    private func loadActiveSchedule() async {
+        hasActiveSchedule = false
+        guard isLocked, let item = selectedAssignment, let api = makeAPI() else { return }
+        let state = try? await api.fetchSchedule(assignmentId: item.id)
+        if Task.isCancelled { return }
+        hasActiveSchedule = state?.status.isActive == true
     }
 
     private var generatedNames: [String] {
@@ -114,6 +124,7 @@ struct ShareSubmissionView: View {
                 }
             }
             .task { await initialize() }
+            .task(id: selectedId) { await loadActiveSchedule() }
             .sheet(isPresented: $showPreview) {
                 PDFPreviewSheet(files: pdfs)
             }
@@ -295,7 +306,7 @@ struct ShareSubmissionView: View {
         TextField("学生番号（下5桁・半角数字）", text: $studentNumber)
             .keyboardType(.numberPad)
             .onChange(of: studentNumber) { _, newValue in
-                let filtered = String(newValue.filter(\.isASCII).filter(\.isNumber).prefix(5))
+                let filtered = SubmissionRules.sanitizeStudentNumber(newValue)
                 if filtered != newValue { studentNumber = filtered }
                 if SubmissionNaming.isStudentNumber(filtered) {
                     StudentNumberStore.shared.save(filtered)
@@ -343,7 +354,12 @@ struct ShareSubmissionView: View {
                             Text("解放されたら自動で提出する")
                         }
                     }
-                    .disabled(submitting || submitted)
+                    .disabled(submitting || submitted || hasActiveSchedule)
+                    if hasActiveSchedule {
+                        Text("すでに予約中です。作り直す時は、アプリで予約を取り消してください。")
+                            .font(.footnote)
+                            .foregroundStyle(ShareTint.muted)
+                    }
                 } else {
                     Button {
                         showConfirmSubmit = true
@@ -481,8 +497,6 @@ struct ShareSubmissionView: View {
     }
 
     private func unlockTimeText() -> String {
-        guard let u = selectedAssignment?.unlockAt else { return "公開時刻" }
-        let p = JSTFormat.dueParts(u.addingTimeInterval(5))
-        return "\(p.date)(\(p.weekday)) \(p.time)"
+        SubmissionRules.scheduledTimeText(unlockAt: selectedAssignment?.unlockAt)
     }
 }

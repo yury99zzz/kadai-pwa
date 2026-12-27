@@ -85,6 +85,7 @@ final class AppModel: ObservableObject {
         // 認証切れの後に別の人がログインした時は、前の人の内容と未送信の操作を消す
         if let previous = try? services.db.me(), previous.id != me.id {
             try? services.db.wipeAccountData()
+            clearPersonalFiles()
         }
         try? services.session.save(token: token, serverURL: serverURL)
         services.resetEngine()
@@ -125,6 +126,7 @@ final class AppModel: ObservableObject {
         services.session.clearToken()
         services.resetEngine()
         try? services.db.wipeAccountData()
+        clearPersonalFiles()
         UNUserNotificationCenterHelper.removeAll()
         DeviceSettings.serverPush = false
         DeviceSettings.localHorizonAt = nil
@@ -133,6 +135,21 @@ final class AppModel: ObservableObject {
         loggedIn = false
         reload()
         clearSystemSurfaces()
+    }
+
+    /// 次に使う人に、保存した資料・解答・読んでいたページ・学生番号・開いた添付が残らないようにする。
+    /// 認証切れ（同じ人が入り直す）では呼ばない
+    private func clearPersonalFiles() {
+        TextbookPrefetcher.shared.stop()
+        services.materialCache.removeEverything()
+        ReadingPositionStore().removeAll()
+        StudentNumberStore.shared.save("")
+        let fm = FileManager.default
+        let temporary = fm.temporaryDirectory
+        for name in (try? fm.contentsOfDirectory(atPath: temporary.path)) ?? []
+        where name == "notices" || name.hasPrefix("kadai-share-") {
+            try? fm.removeItem(at: temporary.appendingPathComponent(name))
+        }
     }
 
     /// ウィジェットの要約を取り直して保存する（確認用のダミーでは、本物の置き場に書かない）

@@ -3,6 +3,18 @@ import SwiftUI
 import UIKit
 import KadaiCore
 
+/// 選んだ写真。原寸は持たず、提出に使う大きさに縮めたものと一覧用の小さい画像を持つ
+private struct PickedPhoto: Identifiable, Sendable {
+    let id = UUID()
+    let data: Data
+    let thumbnail: UIImage
+
+    static func make(_ raw: Data) -> PickedPhoto? {
+        guard let data = UploadBuilder.shrinkPhoto(raw), let thumbnail = UploadBuilder.thumbnail(data) else { return nil }
+        return PickedPhoto(data: data, thumbnail: thumbnail)
+    }
+}
+
 struct SubmissionStudioCard: View {
     let assignment: LocalAssignment
     let kind: SubmissionKind
@@ -12,10 +24,12 @@ struct SubmissionStudioCard: View {
 
     @EnvironmentObject private var model: AppModel
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     @State private var open = false
     @State private var studentNumber = StudentNumberStore.shared.load()
-    @State private var images: [UIImage] = []
+    @State private var photos: [PickedPhoto] = []
+    @State private var loadingPhotos = false
     @State private var pickerItems: [PhotosPickerItem] = []
     @State private var pdfs: [PDFUploadFile] = []
 
@@ -45,18 +59,21 @@ struct SubmissionStudioCard: View {
     private var now: Date { Date() }
     private var limit: Int { SubmissionNaming.maxPhotos(kind) }
     private var validNumber: Bool { SubmissionNaming.isStudentNumber(studentNumber) }
-    private var locked: Bool {
-        guard let u = assignment.unlockAt else { return false }
-        return u > now
-    }
+    private var locked: Bool { SubmissionRules.isLocked(unlockAt: assignment.unlockAt, now: now) }
     private var entryTitle: String {
         if !submitsDirectly { return "提出用PDFを作る" }
         if locked { return "公開されたら提出する" }
         return assignment.status == .done ? "もう一度提出する" : "提出する"
     }
     private var fileNames: [String] {
-        guard validNumber, !images.isEmpty else { return [] }
-        return SubmissionNaming.buildPDFFileNames(studentNumber: studentNumber, kind: kind, count: images.count)
+        guard validNumber, !photos.isEmpty else { return [] }
+        return SubmissionNaming.buildPDFFileNames(studentNumber: studentNumber, kind: kind, count: photos.count)
+    }
+
+    private var confirmText: String {
+        let warning = SubmissionRules.isOverdue(dueAt: assignment.dueAt, now: now)
+            ? SubmissionRules.overdueWarning + "\n" : ""
+        return warning + "\(assignment.title)\n" + pdfs.map(\.name).joined(separator: "\n")
     }
 
     var body: some View {
@@ -117,7 +134,7 @@ struct SubmissionStudioCard: View {
         }
         .sheet(isPresented: $showScanner) {
             DocumentScannerView { scanned in
-                appendImages(scanned)
+                Task { await appendScanned(scanned) }
             }
             .ignoresSafeArea()
         }
@@ -146,7 +163,7 @@ struct SubmissionStudioCard: View {
             }
             Button("キャンセル", role: .cancel) {}
         } message: {
-            Text("\(assignment.title)\n" + pdfs.map(\.name).joined(separator: "\n"))
+            Text(confirmText)
         }
         .alert("自動提出の予約を取り消しますか？", isPresented: $showCancelScheduleConfirm) {
             Button("予約を取り消す", role: .destructive) {
@@ -173,7 +190,7 @@ struct SubmissionStudioCard: View {
                     .textFieldStyle(.roundedBorder)
                     .accessibilityLabel("学生番号（下5桁）")
                     .onChange(of: studentNumber) { _, newValue in
-                        let digitsOnly = String(newValue.filter(\.isASCII).filter(\.isNumber).prefix(5))
+                        let digitsOnly = SubmissionRules.sanitizeStudentNumber(newValue)
                         if digitsOnly != newValue {
                             studentNumber = digitsOnly
                         }
@@ -196,13 +213,15 @@ struct SubmissionStudioCard: View {
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.kadaiSecondary)
-                    .disabled(images.count >= limit && limit > 1)
+                    .disabled(loadingPhotos || (photos.count >= limit && limit > 1))
                 }
 
-                let remainingSlots = limit == 1 ? 1 : max(1, limit - images.count)
+                let remainingSlots = limit == 1 ? 1 : max(1, limit - photos.count)
                 PhotosPicker(
                     selection: $pickerItems,
                     maxSelectionCount: remainingSlots,
+                    // 選んだ順がそのまま No. になる
+                    selectionBehavior: .ordered,
                     matching: .images,
                     photoLibrary: .shared()
                 ) {
@@ -210,64 +229,20 @@ struct SubmissionStudioCard: View {
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.kadaiSecondary)
-                .disabled(images.count >= limit && limit > 1)
+                .disabled(loadingPhotos || (photos.count >= limit && limit > 1))
             }
 
-            if !images.isEmpty {
+            if loadingPhotos {
+                ProgressView("写真を読み込んでいます…").frame(maxWidth: .infinity)
+            }
+
+            if !photos.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("選択した写真（\(images.count) / \(limit) 枚）")
+                    Text("選択した写真（\(photos.count) / \(limit) 枚）")
                         .font(.subheadline.weight(.semibold))
 
-                    ForEach(Array(images.enumerated()), id: \.offset) { idx, img in
-                        HStack(spacing: 10) {
-                            Image(uiImage: img)
-                                .resizable()
-                                .scaledToFill()
-                                .frame(width: 48, height: 60)
-                                .clipShape(RoundedRectangle(cornerRadius: Theme.tagRadius, style: .continuous))
-
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("\(idx + 1)枚目")
-                                    .font(.caption.weight(.semibold))
-                                if idx < fileNames.count {
-                                    Text(fileNames[idx])
-                                        .font(.system(.caption2, design: .monospaced))
-                                        .foregroundStyle(Theme.muted)
-                                        .lineLimit(2)
-                                } else {
-                                    Text("学生番号を入力するとファイル名が出ます")
-                                        .font(.caption2)
-                                        .foregroundStyle(Theme.muted)
-                                }
-                            }
-                            Spacer()
-
-                            if limit > 1 {
-                                Button {
-                                    moveImage(at: idx, offset: -1)
-                                } label: {
-                                    Image(systemName: "arrow.up").frame(width: 44, height: 44).contentShape(Rectangle())
-                                }
-                                .disabled(idx == 0)
-
-                                Button {
-                                    moveImage(at: idx, offset: 1)
-                                } label: {
-                                    Image(systemName: "arrow.down").frame(width: 44, height: 44).contentShape(Rectangle())
-                                }
-                                .disabled(idx == images.count - 1)
-                            }
-
-                            Button(role: .destructive) {
-                                removeImage(at: idx)
-                            } label: {
-                                Image(systemName: "trash").frame(width: 44, height: 44).contentShape(Rectangle())
-                            }
-                        }
-                        .buttonStyle(.borderless)
-                        .padding(8)
-                        .background(Theme.bg)
-                        .clipShape(RoundedRectangle(cornerRadius: Theme.controlRadius, style: .continuous))
+                    ForEach(Array(photos.enumerated()), id: \.element.id) { idx, photo in
+                        photoRow(idx, photo)
                     }
                 }
             }
@@ -283,7 +258,7 @@ struct SubmissionStudioCard: View {
             }
             .buttonStyle(.kadaiPrimary)
             .controlSize(.large)
-            .disabled(building || images.isEmpty || !validNumber)
+            .disabled(building || loadingPhotos || photos.isEmpty || !validNumber)
 
             if !pdfs.isEmpty {
                 VStack(alignment: .leading, spacing: 10) {
@@ -313,6 +288,73 @@ struct SubmissionStudioCard: View {
             }
         }
         .padding(.top, 4)
+    }
+
+    /// 写真 1 枚の行。大きい文字では、操作を下の段に置く
+    private func photoRow(_ idx: Int, _ photo: PickedPhoto) -> some View {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 10))
+        return layout {
+            HStack(spacing: 10) {
+                Image(uiImage: photo.thumbnail)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: 48, height: 60)
+                    .clipShape(RoundedRectangle(cornerRadius: Theme.tagRadius, style: .continuous))
+                    .accessibilityHidden(true)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("\(idx + 1)枚目")
+                        .font(.caption.weight(.semibold))
+                    if idx < fileNames.count {
+                        Text(fileNames[idx])
+                            .font(.system(.caption2, design: .monospaced))
+                            .foregroundStyle(Theme.muted)
+                            .lineLimit(2)
+                    } else {
+                        Text("学生番号を入力するとファイル名が出ます")
+                            .font(.caption2)
+                            .foregroundStyle(Theme.muted)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
+            photoButtons(idx)
+        }
+        .buttonStyle(.borderless)
+        .padding(8)
+        .background(Theme.bg)
+        .clipShape(RoundedRectangle(cornerRadius: Theme.controlRadius, style: .continuous))
+    }
+
+    private func photoButtons(_ idx: Int) -> some View {
+        HStack(spacing: 4) {
+            if limit > 1 {
+                Button {
+                    movePhoto(at: idx, offset: -1)
+                } label: {
+                    Image(systemName: "arrow.up").frame(width: 44, height: 44).contentShape(Rectangle())
+                }
+                .disabled(idx == 0)
+                .accessibilityLabel("\(idx + 1)枚目を上へ")
+
+                Button {
+                    movePhoto(at: idx, offset: 1)
+                } label: {
+                    Image(systemName: "arrow.down").frame(width: 44, height: 44).contentShape(Rectangle())
+                }
+                .disabled(idx == photos.count - 1)
+                .accessibilityLabel("\(idx + 1)枚目を下へ")
+            }
+
+            Button(role: .destructive) {
+                removePhoto(at: idx)
+            } label: {
+                Image(systemName: "trash").frame(width: 44, height: 44).contentShape(Rectangle())
+            }
+            .accessibilityLabel("\(idx + 1)枚目を外す")
+        }
     }
 
     private var unconfirmedBox: some View {
@@ -502,43 +544,63 @@ struct SubmissionStudioCard: View {
         }
     }
 
-    private func appendImages(_ added: [UIImage]) {
+    private func appendPhotos(_ added: [PickedPhoto]) {
         guard !added.isEmpty else { return }
         if limit == 1 {
-            images = Array(added.prefix(1))
+            photos = Array(added.prefix(1))
         } else {
-            images = Array((images + added).prefix(limit))
+            photos = Array((photos + added).prefix(limit))
         }
         resetGeneratedPDFs()
     }
 
-    private func moveImage(at index: Int, offset: Int) {
+    private func movePhoto(at index: Int, offset: Int) {
         let dest = index + offset
-        guard images.indices.contains(index), images.indices.contains(dest) else { return }
-        images.swapAt(index, dest)
+        guard photos.indices.contains(index), photos.indices.contains(dest) else { return }
+        photos.swapAt(index, dest)
         resetGeneratedPDFs()
     }
 
-    private func removeImage(at index: Int) {
-        guard images.indices.contains(index) else { return }
-        images.remove(at: index)
+    private func removePhoto(at index: Int) {
+        guard photos.indices.contains(index) else { return }
+        photos.remove(at: index)
         resetGeneratedPDFs()
+    }
+
+    private func appendScanned(_ scanned: [UIImage]) async {
+        loadingPhotos = true
+        defer { loadingPhotos = false }
+        let added = await Task.detached(priority: .userInitiated) {
+            scanned.compactMap { image in
+                image.jpegData(compressionQuality: 0.9).flatMap { PickedPhoto.make($0) }
+            }
+        }.value
+        appendPhotos(added)
     }
 
     private func importPickedPhotos(_ items: [PhotosPickerItem]) async {
-        var loaded: [UIImage] = []
-        for item in items {
-            if let data = try? await item.loadTransferable(type: Data.self),
-               let img = UIImage(data: data) {
-                loaded.append(img)
-            }
+        loadingPhotos = true
+        errorMessage = nil
+        defer {
+            loadingPhotos = false
+            pickerItems = []
         }
-        pickerItems = []
-        appendImages(loaded)
+        var loaded: [PickedPhoto] = []
+        for item in items {
+            guard let data = try? await item.loadTransferable(type: Data.self) else { continue }
+            let photo = await Task.detached(priority: .userInitiated) { PickedPhoto.make(data) }.value
+            if let photo { loaded.append(photo) }
+        }
+        // 一部だけ追加すると、番号が詰まって、抜けたまま提出してしまう
+        guard loaded.count == items.count else {
+            errorMessage = "写真を\(items.count - loaded.count)枚読み込めませんでした。電波の良い所で、もう一度選んでください。"
+            return
+        }
+        appendPhotos(loaded)
     }
 
     private func generatePDFs() async {
-        guard validNumber, !images.isEmpty else { return }
+        guard validNumber, !photos.isEmpty else { return }
         building = true
         errorMessage = nil
         noticeMessage = nil
@@ -546,11 +608,11 @@ struct SubmissionStudioCard: View {
 
         StudentNumberStore.shared.save(studentNumber)
         let names = fileNames
-        let sourceImages = images
+        let sources = photos.map { UploadSource.photo($0.data) }
 
         do {
             let built = try await Task.detached(priority: .userInitiated) {
-                try SubmissionPDFBuilder.buildPDFs(from: sourceImages, fileNames: names)
+                try UploadBuilder.build(sources, names: names)
             }.value
             pdfs = built
             submittedThisSet = false
@@ -647,8 +709,6 @@ struct SubmissionStudioCard: View {
     }
 
     private func unlockTimeText() -> String {
-        guard let u = assignment.unlockAt else { return "公開時刻" }
-        let p = JSTFormat.dueParts(u.addingTimeInterval(5))
-        return "\(p.date)(\(p.weekday)) \(p.time)"
+        SubmissionRules.scheduledTimeText(unlockAt: assignment.unlockAt)
     }
 }

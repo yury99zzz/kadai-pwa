@@ -101,7 +101,7 @@ struct AccountSettingsView: View {
             Button("ログアウト", role: .destructive) { Task { await logoutHere() } }
             Button("やめる", role: .cancel) {}
         } message: {
-            Text("この端末の通知予約を消します。もう一度使うには、ほかの端末か運用者に発行してもらうコードが必要です。")
+            Text("この端末の通知予約と、保存した資料・学生番号を消します。もう一度使うには、ほかの端末か運用者に発行してもらうコードが必要です。")
         }
         .alert("サーバーに届きませんでした", isPresented: $confirmOfflineLogout) {
             Button("この端末だけログアウト", role: .destructive) { model.logout() }

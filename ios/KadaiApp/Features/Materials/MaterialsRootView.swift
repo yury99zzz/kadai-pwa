@@ -6,6 +6,12 @@ struct MaterialsRootView: View {
     @State private var path: [MaterialsDestination] = []
     @State private var textbooks: [TextbookInfo] = []
     @State private var cachedEntries: [CachedMaterialEntry] = []
+    /// 保存済みの資料の鍵。行ごとにディスクを読まないようにする
+    @State private var savedKeys: Set<String> = []
+    /// 取り直せず、端末に残した一覧を出している時の、その一覧を取った時刻
+    @State private var textbooksStaleAt: Date?
+    @State private var courseStaleAt: [Int: Date] = [:]
+    @State private var isOffline = false
     @State private var expandedCourseIds: Set<Int> = []
     @State private var courseMaterials: [Int: CourseMaterialsResponse] = [:]
     @State private var courseErrors: [Int: String] = [:]
@@ -34,9 +40,11 @@ struct MaterialsRootView: View {
         NavigationStack(path: $path) {
             // 教科書を一番上に、次に今の授業の資料。たまに使うシラバスは下に置く
             List {
+                // 圏外では、開ける保存済みを先に出す
+                if isOffline { savedSection }
                 textbookSection
                 currentSection
-                savedSection
+                if !isOffline { savedSection }
                 pastSection
                 linkSection
             }
@@ -64,8 +72,12 @@ struct MaterialsRootView: View {
             .refreshable {
                 await refreshAll()
             }
+            .onReceive(NotificationCenter.default.publisher(for: .materialCacheDidChange).receive(on: RunLoop.main)) { _ in
+                reloadCachedEntries()
+            }
             .onAppear {
                 reloadCachedEntries()
+                restoreLists()
                 #if DEBUG
                 demoOpenTextbook()
                 #endif
@@ -147,6 +159,10 @@ struct MaterialsRootView: View {
                 }
             } header: {
                 sectionTitle("教科書")
+            } footer: {
+                if let textbooksStaleAt {
+                    Text(staleListText(textbooksStaleAt))
+                }
             }
             .kadaiRow()
         }
@@ -213,6 +229,8 @@ struct MaterialsRootView: View {
             response: courseMaterials[course.id],
             isLoading: loadingCourses.contains(course.id),
             errorMessage: courseErrors[course.id],
+            staleText: courseStaleAt[course.id].map(staleListText),
+            savedKeys: savedKeys,
             onOpenDocument: { path.append(.viewer($0)) },
             onRetry: { Task { await loadCourseMaterials(courseId: course.id) } }
         )
@@ -308,7 +326,7 @@ struct MaterialsRootView: View {
 
     private func textbookRow(book: TextbookInfo, label: String) -> some View {
         let ref = book.toDocumentRef()
-        let isCached = model.services.materialCache.cachedFileURL(for: ref) != nil
+        let isCached = savedKeys.contains(ref.cacheKey)
         return Button {
             path.append(.viewer(ref))
         } label: {
@@ -357,6 +375,18 @@ struct MaterialsRootView: View {
 
     private func reloadCachedEntries() {
         cachedEntries = model.services.materialCache.allEntries()
+        savedKeys = Set(cachedEntries.map(\.key))
+    }
+
+    /// 前に取った一覧を先に出す（圏外で開き直しても、教科書と資料の一覧が消えないように）
+    private func restoreLists() {
+        let cache = model.services.materialCache
+        if textbooks.isEmpty, let saved = cache.loadList([TextbookInfo].self, named: "textbooks") {
+            textbooks = saved.value
+        }
+        if latest.isEmpty, let saved = cache.loadList([LatestMaterial].self, named: "latest") {
+            latest = Dictionary(saved.value.map { ($0.courseId, $0) }, uniquingKeysWith: { first, _ in first })
+        }
     }
 
     private func refreshAll() async {
@@ -378,12 +408,18 @@ struct MaterialsRootView: View {
         if !force, isFresh(textbooksFetchedAt) { return }
         guard let api = model.services.api() else { return }
         do {
-            textbooks = try await api.fetchTextbooks()
+            let fresh = try await api.fetchTextbooks()
+            textbooks = fresh
             textbooksFetchedAt = Date()
+            textbooksStaleAt = nil
+            isOffline = false
+            if model.loggedIn { model.services.materialCache.saveList(fresh, named: "textbooks") }
         } catch let e as KadaiAPIError where e == .unauthorized {
             model.handleUnauthorized()
         } catch {
-            // 圏外時は一覧が空でも保存済みセクションから開ける
+            // 端末に残した一覧を出したままにする
+            textbooksStaleAt = model.services.materialCache.loadList([TextbookInfo].self, named: "textbooks")?.savedAt
+            if let e = error as? KadaiAPIError, e == .network { isOffline = true }
         }
         TextbookPrefetcher.shared.start(services: model.services, books: textbooks)
     }
@@ -394,6 +430,7 @@ struct MaterialsRootView: View {
         guard let list = try? await model.services.api()?.fetchLatestMaterials() else { return }
         latestFetchedAt = Date()
         latest = Dictionary(list.map { ($0.courseId, $0) }, uniquingKeysWith: { first, _ in first })
+        if model.loggedIn { model.services.materialCache.saveList(list, named: "latest") }
     }
 
     private func loadCourseMaterials(courseId: Int) async {
@@ -401,14 +438,28 @@ struct MaterialsRootView: View {
         loadingCourses.insert(courseId)
         courseErrors[courseId] = nil
         defer { loadingCourses.remove(courseId) }
+        let name = CourseMaterialsScreen.listName(courseId)
         do {
-            courseMaterials[courseId] = try await api.fetchCourseMaterials(courseId: courseId)
+            let fresh = try await api.fetchCourseMaterials(courseId: courseId)
+            courseMaterials[courseId] = fresh
+            courseStaleAt[courseId] = nil
+            if model.loggedIn { model.services.materialCache.saveList(fresh, named: name) }
         } catch let e as KadaiAPIError where e == .unauthorized {
             model.handleUnauthorized()
         } catch {
-            courseErrors[courseId] = "授業資料を読み込めませんでした。"
+            if let saved = model.services.materialCache.loadList(CourseMaterialsResponse.self, named: name) {
+                courseMaterials[courseId] = saved.value
+                courseStaleAt[courseId] = saved.savedAt
+            } else {
+                courseErrors[courseId] = "授業資料を読み込めませんでした。"
+            }
         }
     }
+}
+
+/// 端末に残した一覧を出している時の断り書き
+private func staleListText(_ date: Date) -> String {
+    "取り直せないため、\(JSTFormat.full(date))に取得した一覧です。"
 }
 
 /// 「開く」「取り出す」の小さな札。行全体が押せることを、枠で示す
@@ -436,6 +487,11 @@ struct CourseMaterialsScreen: View {
     @State private var isLoading = false
     @State private var errorMessage: String?
     @State private var opened: MaterialDocumentRef?
+    @State private var staleText: String?
+    @State private var savedKeys: Set<String> = []
+
+    /// 端末に残す一覧の名前
+    static func listName(_ courseId: Int) -> String { "course-\(courseId)" }
 
     var body: some View {
         NavigationStack {
@@ -445,6 +501,8 @@ struct CourseMaterialsScreen: View {
                         response: response,
                         isLoading: isLoading,
                         errorMessage: errorMessage,
+                        staleText: staleText,
+                        savedKeys: savedKeys,
                         onOpenDocument: { opened = $0 },
                         onRetry: { Task { await load() } }
                     )
@@ -462,8 +520,16 @@ struct CourseMaterialsScreen: View {
             .navigationDestination(item: $opened) { ref in
                 NativePdfViewerView(ref: ref)
             }
+            .onAppear { reloadSavedKeys() }
+            .onReceive(NotificationCenter.default.publisher(for: .materialCacheDidChange).receive(on: RunLoop.main)) { _ in
+                reloadSavedKeys()
+            }
             .task { await load() }
         }
+    }
+
+    private func reloadSavedKeys() {
+        savedKeys = Set(model.services.materialCache.allEntries().map(\.key))
     }
 
     private func load() async {
@@ -471,12 +537,22 @@ struct CourseMaterialsScreen: View {
         isLoading = true
         errorMessage = nil
         defer { isLoading = false }
+        let cache = model.services.materialCache
+        let name = Self.listName(courseId)
         do {
-            response = try await api.fetchCourseMaterials(courseId: courseId)
+            let fresh = try await api.fetchCourseMaterials(courseId: courseId)
+            response = fresh
+            staleText = nil
+            if model.loggedIn { cache.saveList(fresh, named: name) }
         } catch let e as KadaiAPIError where e == .unauthorized {
             model.handleUnauthorized()
         } catch {
-            errorMessage = "授業資料を読み込めませんでした。"
+            if let saved = cache.loadList(CourseMaterialsResponse.self, named: name) {
+                response = saved.value
+                staleText = staleListText(saved.savedAt)
+            } else {
+                errorMessage = "授業資料を読み込めませんでした。"
+            }
         }
     }
 }
@@ -486,6 +562,8 @@ private struct CourseFilesList: View {
     let response: CourseMaterialsResponse?
     let isLoading: Bool
     let errorMessage: String?
+    let staleText: String?
+    let savedKeys: Set<String>
     let onOpenDocument: (MaterialDocumentRef) -> Void
     let onRetry: () -> Void
 
@@ -509,6 +587,11 @@ private struct CourseFilesList: View {
                     .buttonStyle(.kadaiSecondary)
             }
         } else if let response {
+            if let staleText {
+                Text(staleText)
+                    .font(.footnote)
+                    .foregroundStyle(Theme.muted)
+            }
             files(response)
         }
     }
@@ -633,6 +716,11 @@ private struct CourseFilesList: View {
                                 .foregroundStyle(badgeColor)
                                 .clipShape(Capsule())
                         }
+                        if savedKeys.contains(ref.cacheKey) {
+                            Label("保存済み", systemImage: "checkmark.circle.fill")
+                                .font(.caption2)
+                                .foregroundStyle(Theme.accent)
+                        }
                     }
                 }
                 Spacer()
@@ -656,6 +744,8 @@ private struct CourseMaterialsSectionView: View {
     let response: CourseMaterialsResponse?
     let isLoading: Bool
     let errorMessage: String?
+    let staleText: String?
+    let savedKeys: Set<String>
     let onOpenDocument: (MaterialDocumentRef) -> Void
     let onRetry: () -> Void
 
@@ -668,6 +758,8 @@ private struct CourseMaterialsSectionView: View {
                 response: response,
                 isLoading: isLoading,
                 errorMessage: errorMessage,
+                staleText: staleText,
+                savedKeys: savedKeys,
                 onOpenDocument: onOpenDocument,
                 onRetry: onRetry
             )

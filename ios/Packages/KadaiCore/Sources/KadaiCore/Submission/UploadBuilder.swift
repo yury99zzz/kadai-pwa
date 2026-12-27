@@ -55,6 +55,11 @@ public enum UploadBuilder {
         }
     }
 
+    /// 一覧に出す小さい画像（向きは正してある）。画像でなければ nil
+    public static func thumbnail(_ data: Data, maxSide: Int = 240) -> UIImage? {
+        autoreleasepool { downsampled(data, maxSide: maxSide) }
+    }
+
     /// 原寸を丸ごと展開せず、必要な大きさで読み込む（向きも正す）。
     static func downsampled(_ data: Data, maxSide: Int) -> UIImage? {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }

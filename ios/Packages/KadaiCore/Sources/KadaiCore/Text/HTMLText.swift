@@ -29,6 +29,11 @@ public enum HTMLBlock: Sendable, Equatable {
 /// NSAttributedString の HTML 取り込みは WebKit に依存して遅くメインスレッド限定なので使わず、必要なタグだけ自前で読む。
 /// 読むタグ：p / div / br / h1〜h6 / ul / ol / li / strong・b / em・i / a(href)。script・style の中身は捨てる。
 public enum HTMLText {
+    /// リンクごとに作り直さない
+    private static let hrefPattern = try? NSRegularExpression(
+        pattern: #"href\s*=\s*(?:"([^"]*)"|'([^']*)')"#, options: [.caseInsensitive]
+    )
+
     public static func parse(_ html: String) -> [HTMLBlock] {
         var p = Parser()
         p.run(html)
@@ -179,7 +184,7 @@ public enum HTMLText {
         }
 
         func href(in tag: String) -> String? {
-            guard let re = try? NSRegularExpression(pattern: #"href\s*=\s*(?:"([^"]*)"|'([^']*)')"#, options: [.caseInsensitive]) else { return nil }
+            guard let re = HTMLText.hrefPattern else { return nil }
             let range = NSRange(tag.startIndex..., in: tag)
             guard let m = re.firstMatch(in: tag, options: [], range: range) else { return nil }
             for g in 1...2 {

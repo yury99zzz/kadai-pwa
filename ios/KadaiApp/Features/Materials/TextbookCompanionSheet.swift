@@ -111,6 +111,10 @@ struct TextbookCompanionSheet: View {
                 }
             }
             Spacer()
+            // ドラッグを使えなくても、最大まで広げられるようにする
+            if !isCollapsed {
+                expandButton
+            }
             Button {
                 withAnimation(Motion.quick) {
                     drawerHeight = isCollapsed ? .medium : .collapsed
@@ -134,6 +138,21 @@ struct TextbookCompanionSheet: View {
                 }
             }
         }
+    }
+
+    private var expandButton: some View {
+        let isExpanded = drawerHeight == .expanded
+        return Button {
+            withAnimation(Motion.quick) {
+                drawerHeight = isExpanded ? .medium : .expanded
+            }
+        } label: {
+            Image(systemName: isExpanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+                .foregroundStyle(Theme.accent)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel(isExpanded ? "単語・解答を小さくする" : "単語・解答を大きくする")
     }
 
     private var pageChipBar: some View {

@@ -39,7 +39,7 @@ struct StorageSettingsView: View {
                         .foregroundStyle(Theme.muted)
                 }
             } footer: {
-                Text("ピン留めしたファイルは、一時キャッシュを消去しても残ります。")
+                Text("ピン留めしたファイルは、一時キャッシュを消去しても残ります。ピン留めしていないファイルは、端末の空きが少なくなると自動で消えることがあります。")
             }
             .kadaiRow()
         }

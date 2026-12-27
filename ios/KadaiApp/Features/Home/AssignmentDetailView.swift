@@ -15,6 +15,8 @@ struct AssignmentDetailView: View {
     /// この小テストがアプリ内で受けられるか。分かるまでは nil
     @State private var quizInApp: Bool?
     @State private var materialsCourse: CourseInfo?
+    /// 説明の HTML を解析した結果。画面を描き直すたびに解析しない
+    @State private var descriptionCache = DescriptionCache()
 
     enum LoadState { case idle, loading, failed }
 
@@ -299,7 +301,7 @@ struct AssignmentDetailView: View {
     }
 
     private func description(_ a: LocalAssignment) -> some View {
-        let blocks = HTMLText.parse(a.descriptionHtml ?? "")
+        let blocks = descriptionCache.blocks(for: a.descriptionHtml ?? "")
         return VStack(alignment: .leading, spacing: 8) {
             Text("説明").font(.headline)
             if blocks.isEmpty {
@@ -314,16 +316,16 @@ struct AssignmentDetailView: View {
     }
 
     @ViewBuilder
-    private func blockView(_ block: HTMLBlock) -> some View {
-        switch block {
-        case .heading(let level, let spans):
-            Text(Self.attributed(spans)).font(level <= 2 ? .title3.bold() : .headline)
-        case .paragraph(let spans):
-            Text(Self.attributed(spans)).font(.body)
-        case .listItem(let marker, let spans):
+    private func blockView(_ rendered: DescriptionCache.Block) -> some View {
+        switch rendered.block {
+        case .heading(let level, _):
+            Text(rendered.text).font(level <= 2 ? .title3.bold() : .headline)
+        case .paragraph:
+            Text(rendered.text).font(.body)
+        case .listItem(let marker, _):
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(marker).font(.body)
-                Text(Self.attributed(spans)).font(.body)
+                Text(rendered.text).font(.body)
             }
         }
     }
@@ -375,6 +377,26 @@ struct AssignmentDetailView: View {
             return
         }
         if let s = a.htmlUrl, let url = URL(string: s) { web = WebTarget(url: url) }
+    }
+}
+
+/// 説明の解析結果を、同じ HTML の間だけ覚える（表示の更新は起こさない）
+private final class DescriptionCache {
+    struct Block {
+        var block: HTMLBlock
+        var text: AttributedString
+    }
+
+    private var html: String?
+    private var cached: [Block] = []
+
+    @MainActor
+    func blocks(for html: String) -> [Block] {
+        if html != self.html {
+            self.html = html
+            cached = HTMLText.parse(html).map { Block(block: $0, text: AssignmentDetailView.attributed($0.spans)) }
+        }
+        return cached
     }
 }
 
