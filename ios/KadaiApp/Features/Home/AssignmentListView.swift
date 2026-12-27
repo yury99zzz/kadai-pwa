@@ -175,7 +175,6 @@ struct AssignmentListView: View {
                 }
             }
             .listRowBackground(Theme.card.modifier(HomeEntranceItem(entrance: entrance)))
-            .listRowSeparatorTint(entrance.settled ? Theme.line : Color.clear)
             .kadaiRow()
         }
     }
@@ -374,7 +373,7 @@ struct AssignmentListView: View {
         // ズームの元は、入場の変形より外側に付ける
         .matchedTransitionSource(id: a.id, in: rows)
         .listRowBackground(rowBackground(a.id).modifier(HomeEntranceItem(entrance: entrance)))
-        .listRowSeparatorTint(entrance.settled ? Theme.line : Color.clear)
+        .listRowSeparatorTint(Theme.line)
         .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: a.status == .pending ? 4 : 16))
         .swipeActions(edge: .leading, allowsFullSwipe: true) {
             Button {

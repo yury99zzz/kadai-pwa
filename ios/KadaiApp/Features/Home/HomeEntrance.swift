@@ -20,24 +20,18 @@ final class HomeEntrance {
     /// true の間だけ、一覧の見出しと行を右下に隠しておく
     private(set) var waiting = !HomeEntrance.consumed
     private(set) var pulseID: String?
-    /// 全部の行が定位置に着いたら true。それまで区切り線は出さない
-    private(set) var settled = HomeEntrance.consumed
     /// 画面の操作などで打ち切られたら、残り時間の拡大もしない
     @ObservationIgnored private var cancelled = false
 
     func finish() {
         cancelled = true
         waiting = false
-        settled = true
         pulseID = nil
     }
 
     func start(allowed: Bool, hasData: () -> Bool, nearest: () -> String?) async {
         // どの経路で抜けても、行が隠れたままにならないようにする
-        defer {
-            waiting = false
-            settled = true
-        }
+        defer { waiting = false }
         guard !Self.consumed else { return }
         Self.consumed = true
         guard allowed, !cancelled else { return }
@@ -52,7 +46,6 @@ final class HomeEntrance {
             guard !cancelled, hasData() else { return }
             waiting = false
             try await Task.sleep(for: .seconds(Self.maxDelay + Self.duration))
-            settled = true
             guard !cancelled, let id = nearest() else { return }
             withAnimation(.easeOut(duration: Self.pulseDuration)) { pulseID = id }
             try await Task.sleep(for: .seconds(Self.pulseDuration))
@@ -91,6 +84,5 @@ extension View {
     func entranceRow(_ entrance: HomeEntrance) -> some View {
         modifier(HomeEntranceItem(entrance: entrance))
             .listRowBackground(Theme.card.modifier(HomeEntranceItem(entrance: entrance)))
-            .listRowSeparatorTint(entrance.settled ? Theme.line : Color.clear)
     }
 }
