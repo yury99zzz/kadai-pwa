@@ -68,6 +68,10 @@ final class AppModel: ObservableObject {
     @Published var notificationsAllowed: Bool?
     /// まだ一度も許可を聞いていないか（最初の流れで聞く画面を出す）
     @Published var notificationsUnasked = false
+    /// まだ開いていない「大学からのお知らせ」の番号（端末だけで数える）
+    @Published var unreadNoticeIds: Set<Int> = []
+
+    private static let seenNoticesKey = "notices.seenIds"
 
     /// 同時に頼まれた同期の合流
     private let syncRunner = CoalescingRunner()
@@ -98,6 +102,30 @@ final class AppModel: ObservableObject {
         } catch {
             Self.log.error("端末の読み出しに失敗: \(String(describing: error), privacy: .private)")
         }
+        if let messages = try? db.portalMessages() { refreshUnreadNotices(messages.map(\.id)) }
+    }
+
+    private var seenNoticeIds: Set<Int>? {
+        (UserDefaults.standard.array(forKey: Self.seenNoticesKey) as? [Int]).map { Set($0) }
+    }
+
+    private func refreshUnreadNotices(_ ids: [Int]) {
+        let seen = seenNoticeIds
+        // 初めて受け取った分は「新着」にしない
+        if seen == nil && !ids.isEmpty {
+            UserDefaults.standard.set(NoticeUnread.merged(seen: nil, adding: ids), forKey: Self.seenNoticesKey)
+        }
+        unreadNoticeIds = NoticeUnread.unread(ids: ids, seen: seen)
+    }
+
+    /// お知らせの一覧を出した。今回はじめて見た番号を返す
+    func markNoticesSeen(_ ids: [Int]) -> Set<Int> {
+        guard !ids.isEmpty else { return [] }
+        let seen = seenNoticeIds
+        let fresh = NoticeUnread.unread(ids: ids, seen: seen)
+        UserDefaults.standard.set(NoticeUnread.merged(seen: seen, adding: ids), forKey: Self.seenNoticesKey)
+        unreadNoticeIds.subtract(ids)
+        return fresh
     }
 
     func didLogin(token: String, serverURL: URL, me: MeInfo) {
@@ -167,6 +195,8 @@ final class AppModel: ObservableObject {
         UNUserNotificationCenterHelper.removeAll()
         DeviceSettings.serverPush = false
         DeviceSettings.localHorizonAt = nil
+        // 次にログインした時は、課題のタブから始める
+        UserDefaults.standard.removeObject(forKey: "home.tab")
         lastSyncSucceededAt = nil
         banner = nil
         loggedIn = false
@@ -181,6 +211,7 @@ final class AppModel: ObservableObject {
         services.materialCache.removeEverything()
         ReadingPositionStore().removeAll()
         StudentNumberStore.shared.save("")
+        UserDefaults.standard.removeObject(forKey: Self.seenNoticesKey)
         let fm = FileManager.default
         let temporary = fm.temporaryDirectory
         for name in (try? fm.contentsOfDirectory(atPath: temporary.path)) ?? []

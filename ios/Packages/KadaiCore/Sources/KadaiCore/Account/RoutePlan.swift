@@ -1,7 +1,7 @@
 import Foundation
 
-/// 下のタブ
-public enum AppTab: Hashable, Sendable {
+/// 下のタブ（端末に覚えるので、値は名前の文字列）
+public enum AppTab: String, Hashable, Sendable {
     case assignments, calendar, materials, menu
 }
 

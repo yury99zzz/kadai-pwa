@@ -177,7 +177,8 @@ final class DemoServer: URLProtocol {
             "server_now": KadaiDate.format(Date()), "me": me, "canvas_linked": true, "canvas_status": "ok",
             "pending_state_hash": "demo", "courses": courses, "assignments": assignments(),
             "timetable": [String: Any](), "calendar_days": syncDays(), "class_notices": classNotices(),
-            "portal_messages": [Any](), "patch_notes": [Any](), "syllabus_etag": "demo",
+            "portal_messages": noticeRespond(method: "GET", path: "/api/portal/messages", sent: [:]) ?? [Any](),
+            "patch_notes": [Any](), "syllabus_etag": "demo",
         ]
     }
 

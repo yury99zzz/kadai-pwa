@@ -11,6 +11,8 @@ struct NoticesView: View {
     @State private var errorText: String?
     @State private var preview: URL?
     @State private var downloading: String?
+    /// この画面を開いて、はじめて見たお知らせ（「新着」の札を付ける）
+    @State private var newIds: Set<Int> = []
     /// 日付の列。文字の大きさに合わせて広げる
     @ScaledMetric(relativeTo: .subheadline) private var dateWidth: CGFloat = 48
 
@@ -70,6 +72,7 @@ struct NoticesView: View {
                     .monospacedDigit()
                     .frame(width: dateWidth, alignment: .leading)
                     VStack(alignment: .leading, spacing: 2) {
+                        if newIds.contains(m.id) { TagLabel("新着", .blue) }
                         HStack(alignment: .firstTextBaseline, spacing: 4) {
                             Text(m.title).font(.subheadline.weight(.semibold))
                             if m.hasAttachments {
@@ -173,10 +176,15 @@ struct NoticesView: View {
 
     private func load() async {
         // 端末に残っている一覧を先に出す（圏外でも題名は見られる）
-        if items == nil, let saved = try? model.services.db.portalMessages(), !saved.isEmpty { items = saved }
+        if items == nil, let saved = try? model.services.db.portalMessages(), !saved.isEmpty {
+            items = saved
+            newIds.formUnion(model.markNoticesSeen(saved.map(\.id)))
+        }
         guard let api = model.services.api() else { return }
         do {
-            items = try await api.fetchPortalMessages()
+            let fresh = try await api.fetchPortalMessages()
+            items = fresh
+            newIds.formUnion(model.markNoticesSeen(fresh.map(\.id)))
             errorText = nil
         } catch {
             if Task.isCancelled { return }

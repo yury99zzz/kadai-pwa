@@ -6,9 +6,46 @@ struct TextbookCompanionSheet: View {
     let currentPageLabel: String?
     let answers: [String: [String: [String]]]
     @Binding var drawerHeight: CompanionDrawerHeight
+    /// 画面の高さ。引き出しの段の高さを決める
+    let maxHeight: CGFloat
     let onJumpToPageLabel: (String) -> Void
 
     @StateObject private var speech = EnglishSpeechPlayer()
+    /// 指で引いている量（下向きが正）
+    @State private var dragOffset: Double = 0
+    @GestureState private var isDragging = false
+
+    /// たたむ・中くらい・最大の順
+    private static let stops: [CompanionDrawerHeight] = [.collapsed, .medium, .expanded]
+
+    private var stopHeights: [Double] {
+        let total = Double(maxHeight)
+        return [64, min(360, max(240, total * 0.42)), max(320, total * 0.78)]
+    }
+
+    private var baseHeight: Double {
+        stopHeights[Self.stops.firstIndex(of: drawerHeight) ?? 0]
+    }
+
+    private var currentHeight: Double {
+        DrawerSnap.height(base: baseHeight, translation: dragOffset, in: stopHeights)
+    }
+
+    /// 指の動きに付いて高さを変え、離した位置と速さに近い段へ落ち着く
+    private var drag: some Gesture {
+        // 引くと見出しも動くので、画面の座標で測る
+        DragGesture(minimumDistance: 10, coordinateSpace: .global)
+            .updating($isDragging) { _, state, _ in state = true }
+            .onChanged { value in dragOffset = Double(value.translation.height) }
+            .onEnded { value in
+                let projected = baseHeight - Double(value.predictedEndTranslation.height)
+                let index = DrawerSnap.nearestIndex(to: projected, in: stopHeights)
+                withAnimation(Motion.quick) {
+                    drawerHeight = Self.stops[index]
+                    dragOffset = 0
+                }
+            }
+    }
 
     private var sortedLabels: [String] {
         TextbookAnswerHelper.sortedPageLabels(answers.keys)
@@ -37,6 +74,27 @@ struct TextbookCompanionSheet: View {
     }
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 28, style: .continuous)
+        return content
+            .frame(maxWidth: .infinity)
+            .frame(height: CGFloat(currentHeight), alignment: .top)
+            .clipShape(shape)
+            // 外側は iOS 26 のシートと同じガラス。開いた中身は、読めるように不透明の面にする
+            .glassEffect(.regular, in: shape)
+            .padding(.horizontal, 8)
+            .padding(.bottom, 4)
+            // 引いている途中で取り消された時も、元の段へ戻す
+            .onChange(of: isDragging) { _, dragging in
+                if !dragging && dragOffset != 0 {
+                    withAnimation(Motion.quick) { dragOffset = 0 }
+                }
+            }
+            .onDisappear {
+                speech.stop()
+            }
+    }
+
+    private var content: some View {
         VStack(spacing: 0) {
             VStack(spacing: 0) {
                 Capsule()
@@ -47,20 +105,9 @@ struct TextbookCompanionSheet: View {
                 headerBar
             }
             .contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 10)
-                    .onEnded { value in
-                        let dy = value.translation.height
-                        withAnimation(Motion.quick) {
-                            if dy < -30 {
-                                drawerHeight = drawerHeight == .collapsed ? .medium : .expanded
-                            } else if dy > 30 {
-                                drawerHeight = drawerHeight == .expanded ? .medium : .collapsed
-                            }
-                        }
-                    }
-            )
-            if !isCollapsed {
+            .gesture(drag)
+            // たたんだ状態から引き上げている間も、中身を見せる
+            if !isCollapsed || dragOffset != 0 {
                 Divider()
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
@@ -77,11 +124,8 @@ struct TextbookCompanionSheet: View {
                     .padding(.horizontal, 16)
                     .padding(.vertical, 12)
                 }
+                .background(Color(.systemGroupedBackground))
             }
-        }
-        .background(Color(.systemGroupedBackground))
-        .onDisappear {
-            speech.stop()
         }
     }
 

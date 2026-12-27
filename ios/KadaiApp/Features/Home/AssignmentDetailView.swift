@@ -17,6 +17,8 @@ struct AssignmentDetailView: View {
     @State private var materialsCourse: CourseInfo?
     /// 説明の HTML を解析した結果。画面を描き直すたびに解析しない
     @State private var descriptionCache = DescriptionCache()
+    /// 本文の題名が上へ隠れたら、上の帯に題名を出す
+    @State private var titleScrolledAway = false
 
     enum LoadState { case idle, loading, failed }
 
@@ -66,7 +68,12 @@ struct AssignmentDetailView: View {
             }
         }
         .background(Theme.bg)
-        .navigationTitle("課題の詳細")
+        .onScrollGeometryChange(for: Bool.self) { geometry in
+            geometry.contentOffset.y + geometry.contentInsets.top > 56
+        } action: { _, away in
+            titleScrolledAway = away
+        }
+        .navigationTitle(barTitle)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if let a = assignment {
@@ -99,6 +106,12 @@ struct AssignmentDetailView: View {
         .sensoryFeedback(.success, trigger: model.feedbackTick)
         .sensoryFeedback(.impact(weight: .light), trigger: model.impactTick)
         .sensoryFeedback(.error, trigger: model.errorTick)
+    }
+
+    /// 上の帯には授業名を出し、本文の題名が隠れたら課題名に替える
+    private var barTitle: String {
+        guard let a = assignment else { return "" }
+        return titleScrolledAway ? a.title : CalendarDates.shortName(a.courseName)
     }
 
     // MARK: - 部品

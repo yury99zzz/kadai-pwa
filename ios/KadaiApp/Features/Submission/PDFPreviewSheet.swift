@@ -86,27 +86,8 @@ struct PDFPreviewSheet: View {
                 } else {
                     ContentUnavailableView("PDF がありません", systemImage: "doc")
                 }
-
-                if let confirmMessage, let confirmButtonTitle, let onConfirm {
-                    VStack(spacing: 10) {
-                        Text(confirmMessage)
-                            .font(.subheadline)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        Button {
-                            dismiss()
-                            onConfirm()
-                        } label: {
-                            // 共有の拡張でも使うので、アプリの色の定義は使わずに白黒にする
-                            Text(confirmButtonTitle).frame(maxWidth: .infinity).foregroundStyle(Color(.systemBackground))
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .tint(Color.primary)
-                        .controlSize(.large)
-                    }
-                    .padding(16)
-                    .background(.regularMaterial)
-                }
             }
+            .safeAreaBar(edge: .bottom) { confirmBar }
             .task(id: selectedIndex) {
                 if pageCounts[selectedIndex] == nil, let file = currentFile {
                     pageCounts[selectedIndex] = Self.pageCount(file.data)
@@ -119,6 +100,29 @@ struct PDFPreviewSheet: View {
                     Button("閉じる") { dismiss() }
                 }
             }
+        }
+    }
+
+    /// 予約提出の確認。確認の指定がない時（プレビューだけ）は何も出さない
+    @ViewBuilder
+    private var confirmBar: some View {
+        if let confirmMessage, let confirmButtonTitle, let onConfirm {
+            VStack(spacing: 10) {
+                Text(confirmMessage)
+                    .font(.subheadline)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Button {
+                    dismiss()
+                    onConfirm()
+                } label: {
+                    // 共有の拡張でも使うので、アプリの色の定義は使わずに白黒にする
+                    Text(confirmButtonTitle).frame(maxWidth: .infinity).foregroundStyle(Color(.systemBackground))
+                }
+                .buttonStyle(.glassProminent)
+                .tint(Color.primary)
+                .controlSize(.large)
+            }
+            .padding(16)
         }
     }
 

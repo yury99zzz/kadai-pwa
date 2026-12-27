@@ -265,6 +265,18 @@ extension ButtonStyle where Self == KadaiButtonStyle {
     static var kadaiDanger: KadaiButtonStyle { KadaiButtonStyle(kind: .danger) }
 }
 
+/// 一覧の中の、行を開くボタン。押している間だけ地の色を変える
+struct RowPressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.background {
+            RoundedRectangle(cornerRadius: Theme.controlRadius, style: .continuous)
+                .fill(Theme.track)
+                .padding(-6)
+                .opacity(configuration.isPressed ? 1 : 0)
+        }
+    }
+}
+
 extension View {
     /// 1 画面に主ボタン（塗り）は 1 つ。どれを主にするかが場合で変わるボタンに使う。
     func prominent(_ isOn: Bool) -> some View { buttonStyle(KadaiButtonStyle(kind: isOn ? .primary : .secondary)) }

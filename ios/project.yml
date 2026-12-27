@@ -30,7 +30,9 @@ targets:
       path: Config/Generated/KadaiApp-Info.plist
       properties:
         CFBundleDisplayName: 課題リマインダー
-        UILaunchScreen: {}
+        # アプリの最初の色（ダーク）の下地に合わせる。端末がライトでも起動で白く光らせない
+        UILaunchScreen:
+          UIColorName: LaunchBackground
         NSSupportsLiveActivities: true
         ITSAppUsesNonExemptEncryption: false
         # 開いていない間の同期（通知の組み直し）。権限（entitlements）は増えない

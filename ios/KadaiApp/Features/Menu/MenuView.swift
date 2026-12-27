@@ -23,7 +23,7 @@ struct MenuView: View {
             List {
                 Section {
                     NavigationLink(value: MenuDestination.notices) {
-                        MenuRow(icon: "megaphone", title: "大学からのお知らせ", desc: "ポータルに届いたお知らせ（添付ファイルも見られます）")
+                        MenuRow(icon: "megaphone", title: "大学からのお知らせ", desc: noticesDesc, isAlert: !model.unreadNoticeIds.isEmpty)
                     }
                     .kadaiRow()
                 }
@@ -146,6 +146,11 @@ struct MenuView: View {
             .buttonStyle(.plain)
             .kadaiRow()
         }
+    }
+
+    private var noticesDesc: String {
+        let count = model.unreadNoticeIds.count
+        return count > 0 ? "新しいお知らせが\(count)件あります" : "ポータルに届いたお知らせ（添付ファイルも見られます）"
     }
 
     private var notifyDesc: String {

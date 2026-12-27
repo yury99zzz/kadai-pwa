@@ -3,7 +3,8 @@ import KadaiCore
 
 struct RootView: View {
     @EnvironmentObject private var model: AppModel
-    @State private var tab = AppTab.assignments
+    /// 起動し直しても同じタブを開く。通知などの行き先がある時は、そちらを優先する（openPendingLink）
+    @AppStorage("home.tab") private var tab = AppTab.assignments
     @AppStorage(Appearance.key) private var appearance = Appearance.dark
     @AppStorage("onboarding.notify.skipped") private var skippedNotify = false
     #if DEBUG
@@ -55,6 +56,8 @@ struct RootView: View {
             Tab("メニュー", systemImage: "line.3.horizontal", value: AppTab.menu) {
                 MenuView()
             }
+            // まだ開いていない「大学からのお知らせ」の数
+            .badge(model.unreadNoticeIds.count)
         }
     }
 

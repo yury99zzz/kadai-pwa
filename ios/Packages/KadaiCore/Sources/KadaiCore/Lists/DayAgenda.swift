@@ -185,6 +185,18 @@ public enum DayAgenda {
             .map { $0.element.row }
     }
 
+    /// 今日の「次に行く授業」（授業中ならその授業）。休講と終わった授業は除く
+    public static func nextClass(day: AgendaDay?, now: Date) -> (lesson: AgendaClass, isOngoing: Bool)? {
+        let nowMinutes = minutesInDay(now)
+        var best: (start: Int, lesson: AgendaClass)?
+        for c in day?.classes ?? [] where c.status != .cancelled {
+            guard let start = minutes(of: c.start), let end = minutes(of: c.end), end > nowMinutes else { continue }
+            if let current = best, current.start <= start { continue }
+            best = (start, c)
+        }
+        return best.map { ($0.lesson, $0.start <= nowMinutes) }
+    }
+
     private static func dateOf(_ day: String) -> Date? {
         let p = day.split(separator: "-").compactMap { Int($0) }
         guard p.count == 3 else { return nil }

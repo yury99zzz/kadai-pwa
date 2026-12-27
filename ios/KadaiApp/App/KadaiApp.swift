@@ -40,6 +40,11 @@ struct KadaiApp: App {
         NotificationHandler.shared.registerCategories()
         MarkAssignmentDoneIntent.inApp = { id, action in await AppModel.shared.perform(action, assignmentId: id) }
         #if DEBUG
+        // 画面の確認は、前回のタブや表示を引き継がずに始める
+        if DemoMode.isOn {
+            UserDefaults.standard.removeObject(forKey: "home.tab")
+            UserDefaults.standard.removeObject(forKey: "calendar.mode")
+        }
         if let link = DemoMode.startLink { AppModel.shared.route(link) }
         #endif
     }

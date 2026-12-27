@@ -1,7 +1,7 @@
 import KadaiCore
 import SwiftUI
 
-enum CalendarMode: Hashable { case day, week, month }
+enum CalendarMode: String, Hashable { case day, week, month }
 
 enum CalendarRoute: Hashable {
     case assignment(String)
@@ -21,7 +21,8 @@ struct CalendarView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var path: [CalendarRoute] = []
-    @State private var mode: CalendarMode = .week
+    /// 起動し直しても同じ表示を開く（日付は今日から）。行き先の指定がある時は、そちらが勝つ（consume）
+    @AppStorage("calendar.mode") private var mode: CalendarMode = .week
     @State private var selected = CalendarDates.today()
     @State private var showsQuarter = false
     @State private var quarter: Int?
@@ -60,7 +61,7 @@ struct CalendarView: View {
                     if showsQuarter {
                         QuarterTimetableView(quarter: $quarter) { showsQuarter = false }
                     } else {
-                        datedContent
+                        swipeableContent
                     }
                 }
                 .padding(16)
@@ -121,6 +122,19 @@ struct CalendarView: View {
 
     // MARK: - 日付のある表示
 
+    /// 日・週・月のどれでも、横に払うと前後へ移れる（上の矢印と同じ）
+    private var swipeableContent: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            datedContent
+        }
+        // 中身が少ない日でも、払える広さを残す
+        .frame(maxWidth: .infinity, minHeight: 360, alignment: .topLeading)
+        .contentShape(Rectangle())
+        .gesture(HorizontalSwipe { moved in
+            if let n = CalendarPresentation.swipeStep(dx: moved.width, dy: moved.height) { step(n) }
+        })
+    }
+
     @ViewBuilder
     private var datedContent: some View {
         navigationRow
@@ -143,8 +157,6 @@ struct CalendarView: View {
                 dayDetail(showsTitle: true)
             case .week:
                 WeekGridView(start: range.start, byDate: byDate, today: today) { pick($0) }
-                    .contentShape(Rectangle())
-                    .simultaneousGesture(weekSwipe)
                 WeekListView(
                     start: range.start, byDate: byDate, onPick: { pick($0) },
                     onEdit: { editing = EventEditing(day: $0.day, event: $0) }, onChanged: changed
@@ -236,14 +248,6 @@ struct CalendarView: View {
         if selected != today {
             Button("今日") { selected = today }
                 .buttonStyle(.kadaiSecondary)
-        }
-    }
-
-    /// 週の時間割は、横に払っても前後の週へ移れる
-    private var weekSwipe: some Gesture {
-        DragGesture(minimumDistance: 30).onEnded { value in
-            let moved = value.translation
-            if let n = CalendarPresentation.swipeStep(dx: moved.width, dy: moved.height) { step(n) }
         }
     }
 

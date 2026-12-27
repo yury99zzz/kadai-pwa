@@ -651,17 +651,19 @@ struct NativePdfViewerView: View {
     }
 
     private var searchBar: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            searchFieldRow
+        VStack(alignment: .leading, spacing: 4) {
+            // 帯には素材を敷かず、入力欄とボタンだけをガラスにする
+            GlassEffectContainer(spacing: 8) { searchFieldRow }
             if controller.hasSearched && controller.searchMatches.isEmpty {
                 Text("見つかりません")
                     .font(.caption)
                     .foregroundStyle(Theme.muted)
+                    .padding(.leading, 12)
             }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
-        .background(.regularMaterial)
+        .background(Theme.bg)
         .onChange(of: searchQuery) { _, _ in controller.hasSearched = false }
     }
 
@@ -696,11 +698,9 @@ struct NativePdfViewerView: View {
                     .accessibilityLabel("消去")
                 }
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 7)
+            .padding(.horizontal, 12)
             .frame(minHeight: 44)
-            .background(Color(.tertiarySystemFill))
-            .clipShape(RoundedRectangle(cornerRadius: Theme.controlRadius, style: .continuous))
+            .glassEffect(.regular.interactive(), in: Capsule())
 
             if controller.isSearching {
                 ProgressView()
@@ -713,44 +713,34 @@ struct NativePdfViewerView: View {
                 ))
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(Theme.muted)
-                Button { controller.stepMatch(delta: -1) } label: {
-                    Image(systemName: "chevron.up").frame(width: 44, height: 44).contentShape(Rectangle())
-                }
-                .accessibilityLabel("前の一致")
-                Button { controller.stepMatch(delta: 1) } label: {
-                    Image(systemName: "chevron.down").frame(width: 44, height: 44).contentShape(Rectangle())
-                }
-                .accessibilityLabel("次の一致")
+                searchButton("chevron.up", label: "前の一致") { controller.stepMatch(delta: -1) }
+                searchButton("chevron.down", label: "次の一致") { controller.stepMatch(delta: 1) }
             }
 
-            Button("閉じる") { closeSearch() }
-                .font(.subheadline)
+            searchButton("xmark", label: "検索を閉じる") { closeSearch() }
         }
     }
 
-    @ViewBuilder
-    private func companionDrawer(maxHeight: CGFloat) -> some View {
-        let targetHeight: CGFloat = {
-            switch drawerHeight {
-            case .collapsed: return 64
-            case .medium: return min(360, max(240, maxHeight * 0.42))
-            case .expanded: return max(320, maxHeight * 0.78)
-            }
-        }()
+    /// 検索欄の横の丸いガラスのボタン（余白を足して 44pt ほどになる）
+    private func searchButton(_ icon: String, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon).frame(width: 24, height: 30)
+        }
+        .buttonStyle(.glass)
+        .buttonBorderShape(.circle)
+        .accessibilityLabel(label)
+    }
 
+    private func companionDrawer(maxHeight: CGFloat) -> some View {
         TextbookCompanionSheet(
             currentPageLabel: controller.currentPageLabel,
             answers: answers,
             drawerHeight: $drawerHeight,
+            maxHeight: maxHeight,
             onJumpToPageLabel: { label in
                 controller.goToPageLabel(label)
             }
         )
-        .frame(maxWidth: .infinity)
-        .frame(height: targetHeight)
-        .background(.regularMaterial)
-        .clipShape(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
-        .shadow(color: Color.black.opacity(0.14), radius: 10, y: -2)
     }
 
     @ToolbarContentBuilder

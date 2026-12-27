@@ -9,6 +9,8 @@ struct AssignmentListView: View {
     @State private var undo: UndoOffer?
     @State private var showsCanvas = false
     @State private var firstSyncTimedOut = false
+    /// 開いた行の目印。詳細から戻ると、少し残してから消える
+    @State private var openedId: String?
     @AppStorage("home.overdueOpen") private var overdueOpen = false
     @AppStorage("home.notifyCardHiddenAt") private var notifyCardHiddenAt = 0.0
     @AppStorage("home.pastOpen") private var pastOpen = false
@@ -42,7 +44,8 @@ struct AssignmentListView: View {
                     }
                 }
             }
-            .safeAreaInset(edge: .bottom) { undoBar }
+            .safeAreaBar(edge: .bottom) { undoBar }
+            .onChange(of: path) { _, new in markOpened(new.last) }
             .sensoryFeedback(.success, trigger: model.feedbackTick)
             .sensoryFeedback(.impact(weight: .light), trigger: model.impactTick)
             .sensoryFeedback(.error, trigger: model.errorTick)
@@ -212,10 +215,17 @@ struct AssignmentListView: View {
     @ViewBuilder
     private func todayRow(_ item: TodayRow, now: Date) -> some View {
         switch item {
-        case .lesson(let c): dayLink(now: now) { AgendaClassRow(lesson: c) }
+        case .lesson(let c): dayLink(now: now) { AgendaClassRow(lesson: c, nextLabel: nextLabel(for: c, now: now)) }
         case .event(let e): dayLink(now: now) { AgendaEventRow(event: e) }
         case .task(let a): row(a, now: now, timeOnly: true)
         }
+    }
+
+    /// 次に行く授業（授業中ならその授業）にだけ付ける言葉
+    private func nextLabel(for lesson: AgendaClass, now: Date) -> String? {
+        let day = model.agendaDays[DayAgenda.dayKey(now)]
+        guard let next = DayAgenda.nextClass(day: day, now: now), next.lesson == lesson else { return nil }
+        return next.isOngoing ? "授業中" : "次の授業"
     }
 
     /// 今日の授業・予定の行。押すと、カレンダーの今日を開く
@@ -228,7 +238,7 @@ struct AssignmentListView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(RowPressStyle())
         .accessibilityHint("カレンダーの今日を開きます")
         .kadaiRow()
     }
@@ -307,13 +317,14 @@ struct AssignmentListView: View {
     private func row(_ a: LocalAssignment, now: Date, timeOnly: Bool = false) -> some View {
         HStack(spacing: 4) {
             Button {
+                openedId = a.id
                 path.append(a.id)
             } label: {
                 AssignmentRow(assignment: a, now: now, timeOnly: timeOnly)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(RowPressStyle())
 
             if a.status == .pending {
                 Button {
@@ -329,7 +340,8 @@ struct AssignmentListView: View {
                 .accessibilityLabel("「\(a.title)」を提出済みにする")
             }
         }
-        .kadaiRow()
+        .listRowBackground(rowBackground(a.id))
+        .listRowSeparatorTint(Theme.line)
         .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: a.status == .pending ? 4 : 16))
         .swipeActions(edge: .leading, allowsFullSwipe: true) {
             Button {
@@ -346,6 +358,22 @@ struct AssignmentListView: View {
                 Label(a.status == .muted ? "ミュート解除" : "ミュート", systemImage: a.status == .muted ? "bell" : "bell.slash")
             }
             .tint(.gray)
+        }
+    }
+
+    private func rowBackground(_ id: String) -> some View {
+        ZStack {
+            Theme.card
+            Theme.track.opacity(openedId == id ? 1 : 0)
+        }
+    }
+
+    /// 開いている間は目印を付け、一覧へ戻ったら色だけをゆっくり戻す（動きではないので、視差の設定に関係なく同じ）
+    private func markOpened(_ id: String?) {
+        if let id {
+            openedId = id
+        } else {
+            withAnimation(.easeOut(duration: 0.4).delay(0.3)) { openedId = nil }
         }
     }
 
@@ -367,8 +395,12 @@ struct AssignmentListView: View {
     @ViewBuilder
     private var undoBar: some View {
         if let offer = undo {
+            // 操作の層なので、内容のカードではなくガラスにする（中のボタンにはガラスを重ねない）
             undoContent(offer)
-                .card()
+                .padding(.leading, 16)
+                .padding(.trailing, 4)
+                .padding(.vertical, 4)
+                .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
                 .padding(.horizontal, 16)
                 .padding(.bottom, 8)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -383,11 +415,17 @@ struct AssignmentListView: View {
                 .font(.subheadline)
                 .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            Button("元に戻す") {
+            Button {
                 closeUndo()
                 Task { await model.perform(offer.undoAction, assignmentId: offer.assignmentId) }
+            } label: {
+                Text("元に戻す")
+                    .font(.subheadline.weight(.bold))
+                    .padding(.horizontal, 8)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
             }
-            .buttonStyle(.kadaiSecondary)
+            .buttonStyle(.plain)
             Button {
                 closeUndo()
             } label: {
@@ -484,6 +522,8 @@ struct AssignmentRow: View {
 /// 「今日」に混ぜる授業。課題と見分けられるように、細い字にして右のボタンを付けない
 private struct AgendaClassRow: View {
     let lesson: AgendaClass
+    /// 「次の授業」「授業中」。当てはまらない授業は nil
+    var nextLabel: String?
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
@@ -502,11 +542,15 @@ private struct AgendaClassRow: View {
                     .strikethrough(cancelled)
                     .foregroundStyle(cancelled ? Theme.muted : Color.primary)
                 details {
+                    // 黄色と赤は使わず、札の言葉と教室の大きさで目立たせる
+                    if let nextLabel { TagLabel(nextLabel, .blue) }
                     if cancelled { TagLabel("休講", .red) }
                     if lesson.status == .makeup { TagLabel("補講", .blue) }
                     if !cancelled && lesson.roomChanged { TagLabel("教室変更", .yellow) }
                     if lesson.periodNo > 0 { Text("\(lesson.periodNo)限").foregroundStyle(Theme.muted) }
-                    if !cancelled && !lesson.rooms.isEmpty { Text(lesson.rooms).fontWeight(.semibold) }
+                    if !cancelled && !lesson.rooms.isEmpty {
+                        Text(lesson.rooms).font(nextLabel == nil ? .subheadline.weight(.semibold) : .title3.weight(.bold))
+                    }
                 }
                 .font(.subheadline)
             }
