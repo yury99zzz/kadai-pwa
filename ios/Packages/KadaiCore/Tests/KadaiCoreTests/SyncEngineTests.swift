@@ -52,6 +52,15 @@ final class SyncEngineTests: XCTestCase {
         XCTAssertTrue(try db.pendingMutations().isEmpty)
     }
 
+    func testPerformReportsLocalChangeBeforeSending() async throws {
+        let db = try LocalDatabase.inMemory()
+        try db.apply(sync: makeSync([sample("a")]))
+        let api = FakeAPI(syncResponse: makeSync([sample("a")]))
+        let engine = SyncEngine(api: api, db: db)
+        _ = try await engine.perform(.done, assignmentId: "a") { api.calls.append("local") }
+        XCTAssertEqual(api.calls, ["local", "send:done:a"])
+    }
+
     func testOfflineKeepsPendingAndDoesNotRollBackDisplay() async throws {
         let db = try LocalDatabase.inMemory()
         try db.apply(sync: makeSync([sample("a")]))

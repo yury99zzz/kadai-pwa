@@ -111,8 +111,14 @@ public actor SyncEngine {
 
     /// 画面・通知の操作（提出済み・ミュートなど）。まず端末内を即更新して溜め、可能なら送る。
     /// 更新の後処理（Widget・通知の再計画）は送信の成否にかかわらず行う。
-    public func perform(_ action: MutationAction, assignmentId: String) async throws -> SyncOutcome {
+    /// `onLocalChange` は端末内を書き換えた直後（通信の前）に呼ぶ。画面はここで反映する。
+    public func perform(
+        _ action: MutationAction,
+        assignmentId: String,
+        onLocalChange: (@Sendable () async -> Void)? = nil
+    ) async throws -> SyncOutcome {
         try db.enqueue(action, assignmentId: assignmentId, at: now())
+        await onLocalChange?()
         await hooks.afterUpdate(try db.assignments())
         do {
             let remaining = try await flushMutations()

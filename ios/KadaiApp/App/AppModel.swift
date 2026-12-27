@@ -191,14 +191,17 @@ final class AppModel: ObservableObject {
     func perform(_ action: MutationAction, assignmentId: String) async {
         guard let engine = services.engine else { return }
         do {
-            let outcome = try await engine.perform(action, assignmentId: assignmentId)
+            // 通信を待たずに、端末内を書き換えた時点で画面と触覚に反映する
+            let outcome = try await engine.perform(action, assignmentId: assignmentId) { @MainActor in
+                self.reload()
+                self.feedbackTick += 1
+            }
             if case .pendingRemains(let n) = outcome { banner = "オフラインのため、\(n)件の操作はまだ送れていません" } else { banner = nil }
         } catch let e as KadaiAPIError where e == .unauthorized {
             handleUnauthorized()
         } catch {
             banner = "操作を送れませんでした。あとで自動的に再送します"
         }
-        feedbackTick += 1
         reload()
         await DeadlineActivity.update(assignments: assignments, startUrgent: false)
         // 「元に戻す」で戻った課題も、ウィジェットに出し直す

@@ -74,6 +74,22 @@ final class LocalNotificationAllocatorTests: XCTestCase {
         XCTAssertEqual(plan[0].assignmentId, "a")
     }
 
+    func testReplanDuringQuietHoursKeepsHeldNotification() {
+        // 締切 9:00。3h 前=6:00 は 7:00 に保留。6:30 に組み直しても残る
+        let now = jst(2026, 12, 17, 6, 30)
+        let s = NotificationSettings(notify24h: false)
+        let plan = LocalNotificationAllocator.plan(now: now, assignments: [assignment("a", due: jst(2026, 12, 17, 9))], settings: s, mode: .hybrid)
+        XCTAssertEqual(plan.map(\.fireAt), [jst(2026, 12, 17, 7), jst(2026, 12, 17, 8)])
+
+        // 締切 7:30 は、2 段階とも過ぎていても 7:00 の 1 件が残る
+        let early = LocalNotificationAllocator.plan(now: now, assignments: [assignment("b", due: jst(2026, 12, 17, 7, 30))], settings: s, mode: .hybrid)
+        XCTAssertEqual(early.map(\.fireAt), [jst(2026, 12, 17, 7)])
+
+        // 深夜が明けた後は、保留分を作り直さない（二度鳴らさない）
+        let after = LocalNotificationAllocator.plan(now: jst(2026, 12, 17, 7), assignments: [assignment("a", due: jst(2026, 12, 17, 9))], settings: s, mode: .hybrid)
+        XCTAssertEqual(after.map(\.fireAt), [jst(2026, 12, 17, 8)])
+    }
+
     func testBarkAllSafetyNetIsAtLeastTwoHoursAhead() {
         let now = jst(2026, 12, 17, 9)
         let due = jst(2026, 12, 17, 20)  // 24h 前・3h 前(17:00)・1h 前(19:00)

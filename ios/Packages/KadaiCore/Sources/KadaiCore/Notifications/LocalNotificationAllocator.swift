@@ -92,7 +92,14 @@ public enum LocalNotificationAllocator {
                         fire = max(fire, now.addingTimeInterval(barkSafetyDelay))
                         if fire >= d { continue }
                     }
-                    if fire <= now { continue }
+                    // 時刻を過ぎた段階は作らない。ただし深夜に保留して朝に回す分は、朝がまだ先なら残す
+                    // （残さないと、深夜や早朝にアプリを開いた時の組み直しで、予約済みの朝の通知が消える）
+                    if fire <= now {
+                        let heldForLater = QuietHours.isQuiet(fire, start: settings.quietStart, end: settings.quietEnd)
+                            && !QuietHours.mustSendDuringQuiet(fire, dueAt: d, end: settings.quietEnd)
+                            && QuietHours.endAt(fire, end: settings.quietEnd) > now
+                        if !heldForLater { continue }
+                    }
                     raw.append(PlannedNotification(
                         id: "due-\(a.id)-\(kind.rawValue)",
                         fireAt: fire,
