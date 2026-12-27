@@ -73,12 +73,10 @@ struct NoticesView: View {
                     .frame(width: dateWidth, alignment: .leading)
                     VStack(alignment: .leading, spacing: 2) {
                         if newIds.contains(m.id) { TagLabel("新着", .blue) }
-                        HStack(alignment: .firstTextBaseline, spacing: 4) {
-                            Text(m.title).font(.subheadline.weight(.semibold))
-                            if m.hasAttachments {
-                                Image(systemName: "paperclip").font(.footnote).accessibilityLabel("添付ファイルあり")
-                            }
-                        }
+                        // 添付の印は題名の最後の文字に続ける（横に並べると、折り返した題名の途中に見える）
+                        titleText(m.title, attached: m.hasAttachments)
+                            .font(.subheadline.weight(.semibold))
+                            .accessibilityLabel(m.hasAttachments ? "\(m.title)、添付ファイルあり" : m.title)
                         Text(m.sender).font(.footnote).foregroundStyle(Theme.muted)
                         // 端末に残した一覧には表示の設定がないので、取れた時だけ出す
                         if isAdmin && m.visible != nil { Text(adminLine(m)).font(.footnote).foregroundStyle(Theme.muted) }
@@ -165,6 +163,10 @@ struct NoticesView: View {
             get: { m.visibility ?? "auto" },
             set: { v in Task { await setVisibility(m.id, v) } }
         )
+    }
+
+    private func titleText(_ title: String, attached: Bool) -> Text {
+        attached ? Text("\(title) \(Image(systemName: "paperclip"))") : Text(verbatim: title)
     }
 
     private func adminLine(_ m: PortalMessage) -> String {

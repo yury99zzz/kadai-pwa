@@ -278,7 +278,7 @@ struct MonthGridView: View {
                     DoneBadge().padding(2)
                 }
             }
-            .opacity(CalendarDates.month(d) == CalendarDates.month(month) ? 1 : 0.45)
+            .opacity(CalendarDates.month(d) == CalendarDates.month(month) ? 1 : 0.65)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

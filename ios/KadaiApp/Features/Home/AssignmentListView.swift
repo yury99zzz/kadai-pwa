@@ -400,7 +400,8 @@ struct AssignmentListView: View {
                 .padding(.leading, 16)
                 .padding(.trailing, 4)
                 .padding(.vertical, 4)
-                .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
+                // 後ろの課題名が透けて帯の文字と重なるので、地の色を強めに乗せる
+                .glassEffect(.regular.tint(Theme.card.opacity(0.9)), in: RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
                 .padding(.horizontal, 16)
                 .padding(.bottom, 8)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
