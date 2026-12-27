@@ -3,6 +3,9 @@ import KadaiCore
 
 struct AssignmentListView: View {
     @EnvironmentObject private var model: AppModel
+    let entrance: HomeEntrance
+    @Namespace private var rows
+    @State private var zoomID: String?
     @State private var tab: AssignmentTab = .pending
     @State private var path: [String] = []
     /// 提出済み・ミュートにした直後の「元に戻す」（押し間違いをその場で戻せるようにする）
@@ -28,7 +31,12 @@ struct AssignmentListView: View {
             .navigationTitle("課題")
             .toolbarTitleDisplayMode(.inlineLarge)
             .navigationDestination(for: String.self) { id in
-                AssignmentDetailView(assignmentId: id)
+                if zoomID == id {
+                    AssignmentDetailView(assignmentId: id)
+                        .navigationTransition(.zoom(sourceID: id, in: rows))
+                } else {
+                    AssignmentDetailView(assignmentId: id)
+                }
             }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -60,6 +68,7 @@ struct AssignmentListView: View {
             try? await Task.sleep(for: .seconds(6))
             if !Task.isCancelled { closeUndo() }
         }
+        .onChange(of: tab) { _, _ in entrance.finish() }
         .onChange(of: model.pendingTarget) { _, target in openIfNeeded(target) }
         .onAppear { openIfNeeded(model.pendingTarget) }
         .task(id: model.awaitingFirstSync) { await waitForFirstSync() }
@@ -85,7 +94,7 @@ struct AssignmentListView: View {
         return List {
             if tab == .pending, model.notificationsAllowed == false,
                !NotifyCard.isHidden(hiddenAt: notifyCardHiddenAt, now: now) {
-                Section { NotifyCard() }.kadaiRow()
+                Section { NotifyCard().modifier(HomeEntranceItem(entrance: entrance)) }.kadaiRow()
             }
 
             statusSection(now: now)
@@ -102,6 +111,9 @@ struct AssignmentListView: View {
             foldSections(sections, now: now)
         }
         .kadaiList()
+        .onScrollPhaseChange { _, phase in
+            if phase == .interacting { entrance.finish() }
+        }
         .animation(Motion.quick, value: model.banner)
         .refreshable { await model.sync(refreshCanvas: true) }
         .safeAreaBar(edge: .top, spacing: 0) {
@@ -135,10 +147,12 @@ struct AssignmentListView: View {
                             .font(.footnote)
                             .buttonStyle(.borderless)
                     }
+                    .modifier(HomeEntranceItem(entrance: entrance))
                 }
                 if temporary {
                     Label("端末の保存領域を開けないため、一時的な保存で動いています。アプリを閉じると、まだ送れていない操作と小テストの下書きは消えます。", systemImage: "externaldrive.badge.exclamationmark")
                         .font(.footnote.weight(.semibold))
+                        .modifier(HomeEntranceItem(entrance: entrance))
                 }
                 if canvasBroken {
                     VStack(alignment: .leading, spacing: 8) {
@@ -148,13 +162,16 @@ struct AssignmentListView: View {
                             .buttonStyle(.kadaiSecondary)
                             .controlSize(.small)
                     }
+                    .modifier(HomeEntranceItem(entrance: entrance))
                 }
                 if let banner = model.banner {
                     Label(banner, systemImage: "exclamationmark.triangle")
                         .font(.footnote.weight(.semibold))
+                        .modifier(HomeEntranceItem(entrance: entrance))
                 }
                 if let note {
                     Text(note).font(.footnote).foregroundStyle(Theme.muted)
+                        .modifier(HomeEntranceItem(entrance: entrance))
                 }
             }
             .kadaiRow()
@@ -210,6 +227,7 @@ struct AssignmentListView: View {
         .textCase(nil)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
+        .modifier(HomeEntranceItem(entrance: entrance))
     }
 
     @ViewBuilder
@@ -240,6 +258,7 @@ struct AssignmentListView: View {
         }
         .buttonStyle(RowPressStyle())
         .accessibilityHint("カレンダーの今日を開きます")
+        .modifier(HomeEntranceItem(entrance: entrance))
         .kadaiRow()
     }
 
@@ -317,10 +336,12 @@ struct AssignmentListView: View {
     private func row(_ a: LocalAssignment, now: Date, timeOnly: Bool = false) -> some View {
         HStack(spacing: 4) {
             Button {
+                entrance.finish()
+                zoomID = a.id
                 openedId = a.id
                 path.append(a.id)
             } label: {
-                AssignmentRow(assignment: a, now: now, timeOnly: timeOnly)
+                AssignmentRow(assignment: a, now: now, timeOnly: timeOnly, pulse: entrance.pulseID == a.id)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
             }
@@ -340,6 +361,9 @@ struct AssignmentListView: View {
                 .accessibilityLabel("「\(a.title)」を提出済みにする")
             }
         }
+        .modifier(HomeEntranceItem(entrance: entrance, assignmentID: a.id))
+        // ズームの元は、入場の変形より外側に付ける
+        .matchedTransitionSource(id: a.id, in: rows)
         .listRowBackground(rowBackground(a.id))
         .listRowSeparatorTint(Theme.line)
         .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: a.status == .pending ? 4 : 16))
@@ -441,6 +465,9 @@ struct AssignmentListView: View {
 
     private func openIfNeeded(_ target: RouteTarget?) {
         guard case .assignment(let id) = target else { return }
+        // 通知からは、折りたたみの中など一覧に見えていない課題も直接開く。
+        entrance.finish()
+        zoomID = nil
         path = [id]
         model.pendingTarget = nil
     }
@@ -451,6 +478,7 @@ struct AssignmentRow: View {
     let now: Date
     /// 日ごとの一覧では日付が見出しにあるので、左は時刻だけにする
     var timeOnly = false
+    var pulse = false
     @Environment(\.dynamicTypeSize) private var typeSize
 
     /// 提出済みのものは、締切が近くても急がせる色を付けない
@@ -500,6 +528,7 @@ struct AssignmentRow: View {
                     .font(.subheadline.weight(urgency == .normal ? .regular : .semibold))
                     .monospacedDigit()
                     .foregroundStyle(Theme.color(for: urgency))
+                    .scaleEffect(pulse ? HomeEntrance.pulseScale : 1, anchor: .leading)
             }
         }
     }

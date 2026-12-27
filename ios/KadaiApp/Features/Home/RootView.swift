@@ -3,6 +3,10 @@ import KadaiCore
 
 struct RootView: View {
     @EnvironmentObject private var model: AppModel
+    @State private var entrance = HomeEntrance()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @Environment(\.scenePhase) private var phase
     /// 起動し直しても同じタブを開く。通知などの行き先がある時は、そちらを優先する（openPendingLink）
     @AppStorage("home.tab") private var tab = AppTab.assignments
     @AppStorage(Appearance.key) private var appearance = Appearance.dark
@@ -37,6 +41,20 @@ struct RootView: View {
             }
         }
         .toggleStyle(KadaiToggleStyle())
+        .task {
+            // 通知の許可を聞く画面に切り替わるかが分かってから決める
+            await model.refreshNotificationStatus()
+            let allowed = model.loggedIn && model.me?.canvasRequired != true && !asksNotify
+                && tab == .assignments && model.deepLink == nil && model.pendingTarget == nil
+                && !reduceMotion && !voiceOver && phase != .background
+            let nearest = allowed
+                ? AssignmentListBuilder.build(model.assignments, tab: .pending, now: Date()).upcoming.first?.id
+                : nil
+            await entrance.start(allowed: allowed, nearest: nearest)
+        }
+        .onChange(of: tab) { _, _ in entrance.finish() }
+        .onChange(of: phase) { _, new in if new == .background { entrance.finish() } }
+        .onChange(of: reduceMotion || voiceOver) { _, enabled in if enabled { entrance.finish() } }
         .task { await model.refreshNotificationStatus() }
         .onAppear { Appearance.apply(appearance) }
         .onChange(of: appearance) { _, new in Appearance.apply(new) }
@@ -45,7 +63,7 @@ struct RootView: View {
     private var tabs: some View {
         TabView(selection: $tab) {
             Tab("課題", systemImage: "list.clipboard", value: AppTab.assignments) {
-                AssignmentListView()
+                AssignmentListView(entrance: entrance)
             }
             Tab("カレンダー", systemImage: "calendar", value: AppTab.calendar) {
                 CalendarView()
@@ -70,6 +88,7 @@ struct RootView: View {
 
     private func openPendingLink() {
         guard model.navigationHolds.isEmpty, let link = model.deepLink else { return }
+        entrance.finish()
         let plan = RoutePlan(link, isAdmin: model.me?.isAdmin)
         tab = plan.tab
         if let target = plan.target { model.pendingTarget = target }
