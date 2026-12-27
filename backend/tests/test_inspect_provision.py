@@ -223,3 +223,73 @@ def test_ci_prepare_signing_wildcard_keeps_widgets(tmp_path: Path) -> None:
     assert ext_plist["CFBundleIdentifier"] == "jp.ac.nu.cit.kadai.app.widgets"
     ext_ent = plistlib.loads((out_certs / "KadaiWidgets.entitlements").read_bytes())
     assert "T123456789.kadai.shared" in ext_ent["keychain-access-groups"]
+
+
+def test_prepare_signed_bundle_with_per_extension_profiles(tmp_path: Path) -> None:
+    """固定型のプロファイルを本体と拡張ごとに渡すと、拡張が残り、それぞれの Bundle ID と App Group になる。"""
+    from scripts.ci_prepare_signing import prepare_signed_bundle
+
+    now = dt.datetime(2026, 12, 27, 3, 0, tzinfo=dt.timezone.utc)
+    cert_der, _ = _make_cert_and_p12(base_now=now)
+
+    def profile(name: str, bundle_id: str) -> Path:
+        path = tmp_path / f"{name}.mobileprovision"
+        path.write_bytes(
+            _wrap_cms(
+                {
+                    "Name": name,
+                    "UUID": name,
+                    "TeamName": "Team",
+                    "TeamIdentifier": ["T123456789"],
+                    "CreationDate": now,
+                    "ExpirationDate": now + dt.timedelta(days=300),
+                    "DeveloperCertificates": [cert_der],
+                    "Entitlements": {
+                        "application-identifier": f"T123456789.{bundle_id}",
+                        "com.apple.security.application-groups": ["group.com.example.app"],
+                    },
+                }
+            )
+        )
+        return path
+
+    app_dir = tmp_path / "Payload" / "KadaiApp.app"
+    widgets = app_dir / "PlugIns" / "KadaiWidgets.appex"
+    share = app_dir / "PlugIns" / "KadaiShareExtension.appex"
+    for directory in (widgets, share):
+        directory.mkdir(parents=True)
+        (directory / "Info.plist").write_bytes(plistlib.dumps({"CFBundleIdentifier": "orig"}))
+    (app_dir / "Info.plist").write_bytes(plistlib.dumps({"CFBundleIdentifier": "orig"}))
+
+    out_certs = tmp_path / "out_certs"
+    res = prepare_signed_bundle(
+        profile("main", "com.example.app"),
+        app_dir,
+        out_certs,
+        extension_profiles={"KadaiWidgets": profile("widgets", "com.example.app.widgets")},
+    )
+
+    # プロファイルを渡さなかった拡張は、固定型では署名できないので外れる
+    assert res["kept_extensions"] == ["KadaiWidgets.appex"]
+    assert not share.exists()
+    ext_plist = plistlib.loads((widgets / "Info.plist").read_bytes())
+    assert ext_plist["CFBundleIdentifier"] == "com.example.app.widgets"
+    ext_ent = plistlib.loads((out_certs / "KadaiWidgets.entitlements").read_bytes())
+    assert ext_ent["application-identifier"] == "T123456789.com.example.app.widgets"
+    assert ext_ent["com.apple.security.application-groups"] == ["group.com.example.app"]
+
+    # 本体の下にない Bundle ID や、対応する拡張がないプロファイルは止める
+    with pytest.raises(ValueError):
+        prepare_signed_bundle(
+            profile("main", "com.example.app"),
+            app_dir,
+            out_certs,
+            extension_profiles={"KadaiWidgets": profile("other", "com.other.widgets")},
+        )
+    with pytest.raises(ValueError):
+        prepare_signed_bundle(
+            profile("main", "com.example.app"),
+            app_dir,
+            out_certs,
+            extension_profiles={"Missing": profile("widgets", "com.example.app.widgets")},
+        )

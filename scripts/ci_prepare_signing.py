@@ -21,6 +21,7 @@ def prepare_signed_bundle(
     out_certs_dir: Path,
     *,
     default_bundle_id: str = "jp.ac.nu.cit.kadai.app",
+    extension_profiles: dict[str, Path] | None = None,
 ) -> dict[str, object]:
     """プロファイルの Team ID・Wildcard/Explicit・App Groups に合わせて Info.plist と署名用 entitlements を生成する。"""
     prov_bytes = provision_path.read_bytes()
@@ -46,15 +47,17 @@ def prepare_signed_bundle(
         data["CFBundleIdentifier"] = new_bid
         plist_path.write_bytes(plistlib.dumps(data, fmt=plistlib.FMT_XML))
 
-    def write_entitlements(out_path: Path, bid: str, *, is_main_app: bool = False) -> None:
+    def write_entitlements(
+        out_path: Path, bid: str, *, is_main_app: bool = False, profile=summary
+    ) -> None:
         ent: dict[str, object] = {
             "application-identifier": f"{team}.{bid}",
             "com.apple.developer.team-identifier": team,
             "keychain-access-groups": [f"{team}.kadai.shared", f"{team}.{bid}"],
         }
-        if summary.has_app_groups:
-            ent["com.apple.security.application-groups"] = summary.app_groups
-        if summary.profile_kind == "development":
+        if profile.has_app_groups:
+            ent["com.apple.security.application-groups"] = profile.app_groups
+        if profile.profile_kind == "development":
             ent["get-task-allow"] = True
         if is_main_app:
             for opt_key in (
@@ -73,18 +76,35 @@ def prepare_signed_bundle(
 
     plugins_dir = app_dir / "PlugIns"
     kept_extensions: list[str] = []
+    profiles = dict(extension_profiles or {})
+
+    def sign_extension(appex: Path, ext_bid: str, profile_path: Path, profile) -> None:
+        patch_info_plist(appex / "Info.plist", ext_bid)
+        shutil.copyfile(profile_path, appex / "embedded.mobileprovision")
+        write_entitlements(out_certs_dir / f"{appex.stem}.entitlements", ext_bid, profile=profile)
+        kept_extensions.append(appex.name)
+
     if plugins_dir.is_dir():
-        if summary.is_wildcard:
-            for appex in sorted(plugins_dir.glob("*.appex")):
+        for appex in sorted(plugins_dir.glob("*.appex")):
+            ext_path = profiles.pop(appex.stem, None)
+            if ext_path is not None:
+                ext_summary = summarize_provision(extract_plist_from_mobileprovision(ext_path.read_bytes()))
+                ext_bid = ext_summary.bundle_id_pattern
+                # 拡張の Bundle ID は、本体の Bundle ID の下（本体.◯◯）でないと iOS が入れない
+                if ext_summary.team_id != team or ext_summary.is_wildcard or not ext_bid.startswith(f"{main_bid}."):
+                    raise ValueError(f"{appex.stem} のプロファイルが本体と合いません: {ext_bid}")
+                sign_extension(appex, ext_bid, ext_path, ext_summary)
+            elif summary.is_wildcard:
                 suffix = appex.stem.lower().replace("kadai", "") or "ext"
-                ext_bid = f"{main_bid}.{suffix}"
-                patch_info_plist(appex / "Info.plist", ext_bid)
-                shutil.copyfile(provision_path, appex / "embedded.mobileprovision")
-                write_entitlements(out_certs_dir / f"{appex.stem}.entitlements", ext_bid)
-                kept_extensions.append(appex.name)
-        else:
-            # 単一 Explicit App ID プロファイルでは別 Bundle ID を持つ .appex を署名できないため除外する
-            shutil.rmtree(plugins_dir)
+                sign_extension(appex, f"{main_bid}.{suffix}", provision_path, summary)
+            else:
+                # 単一 Explicit App ID プロファイルでは別 Bundle ID を持つ .appex を署名できないため除外する
+                shutil.rmtree(appex)
+        if not any(plugins_dir.iterdir()):
+            plugins_dir.rmdir()
+    if profiles:
+        # プロファイルを渡したのに拡張が無いのは、ビルドの取りこぼし。黙って外さず止める
+        raise ValueError(f"プロファイルに対応する拡張がありません: {', '.join(sorted(profiles))}")
 
     return {
         "team_id": team,
@@ -99,8 +119,18 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("provision", type=Path)
     parser.add_argument("app_dir", type=Path)
     parser.add_argument("out_certs_dir", type=Path)
+    parser.add_argument(
+        "--extension",
+        action="append",
+        default=[],
+        metavar="NAME=PROFILE",
+        help="拡張ごとのプロファイル（例: KadaiWidgets=widgets.mobileprovision）",
+    )
     args = parser.parse_args(argv)
-    info = prepare_signed_bundle(args.provision, args.app_dir, args.out_certs_dir)
+    extensions = {name: Path(path) for name, path in (item.split("=", 1) for item in args.extension)}
+    info = prepare_signed_bundle(
+        args.provision, args.app_dir, args.out_certs_dir, extension_profiles=extensions
+    )
     print(
         f"Prepared bundle: team={info['team_id']} bundle_id={info['main_bundle_id']} "
         f"wildcard={info['is_wildcard']} extensions={info['kept_extensions']}"
