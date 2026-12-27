@@ -544,10 +544,11 @@ struct AssignmentRow: View {
                 .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 // 科目名は文字でも出ているので、色印は読み上げない
-                Circle()
+                Capsule()
                     .fill(dot)
-                    .frame(width: 7, height: 7)
-                    .alignmentGuide(.firstTextBaseline) { $0[.bottom] + 1 }
+                    .frame(width: 3, height: 13)
+                    // 下端を基線の少し下に置き、文字の高さの中央にそろえる
+                    .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 2 }
                     .accessibilityHidden(true)
                 Text(assignment.courseName)
                     .font(.subheadline)
