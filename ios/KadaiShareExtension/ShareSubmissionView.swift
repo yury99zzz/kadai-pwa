@@ -248,7 +248,10 @@ struct ShareSubmissionView: View {
         do {
             let submission = try await api.fetchMySubmission(assignmentId: item.id)
             errorMessage = nil
-            switch submission.check(sentAt: sentAt) {
+            let sizes = UnconfirmedSubmission.load(assignmentId: item.id)?.sizes ?? []
+            let outcome = submission.check(sentAt: sentAt, sizes: sizes)
+            if outcome != .unreadable { UnconfirmedSubmission.clear(assignmentId: item.id) }
+            switch outcome {
             case .arrived:
                 unconfirmedSince = nil
                 submitted = true
@@ -293,8 +296,9 @@ struct ShareSubmissionView: View {
             submitted = false
             errorMessage = nil
             successMessage = nil
-            unconfirmedSince = nil
+            unconfirmedSince = UnconfirmedSubmission.load(assignmentId: selectedId)?.sentAt
         }
+        .onAppear { unconfirmedSince = UnconfirmedSubmission.load(assignmentId: selectedId)?.sentAt }
     }
 
     private func pickerLabel(_ item: PendingAssignmentSummary) -> String {
@@ -490,6 +494,7 @@ struct ShareSubmissionView: View {
             }
         } catch let e as SubmissionAPIError where !scheduled && e.mayHaveBeenSubmitted {
             unconfirmedSince = sentAt
+            UnconfirmedSubmission(sentAt: sentAt, sizes: pdfs.map(\.data.count)).save(assignmentId: item.id)
             errorMessage = e.errorDescription
         } catch {
             errorMessage = UserMessage.text(for: error)

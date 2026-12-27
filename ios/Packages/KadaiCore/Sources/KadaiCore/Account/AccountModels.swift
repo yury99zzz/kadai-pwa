@@ -96,11 +96,17 @@ public enum SubmissionCheck: Sendable, Equatable {
 }
 
 extension MySubmission {
-    public func check(sentAt: Date) -> SubmissionCheck {
+    /// `sizes` は今送ったファイルの大きさ。直前の別の提出を「届いた」と取り違えないために比べる
+    public func check(sentAt: Date, sizes: [Int] = []) -> SubmissionCheck {
         guard available else { return .unreadable }
         // 端末とサーバーの時計のずれを 2 分まで見込む
-        if let at = submittedAt, at >= sentAt.addingTimeInterval(-120) { return .arrived }
-        return .notArrived
+        guard let at = submittedAt, at >= sentAt.addingTimeInterval(-120) else { return .notArrived }
+        if !sizes.isEmpty {
+            if files.count != sizes.count { return .notArrived }
+            let remote = files.compactMap(\.size)
+            if remote.count == files.count, remote.sorted() != sizes.sorted() { return .notArrived }
+        }
+        return .arrived
     }
 }
 

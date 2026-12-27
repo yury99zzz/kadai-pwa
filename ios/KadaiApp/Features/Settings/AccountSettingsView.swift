@@ -22,6 +22,12 @@ struct AccountSettingsView: View {
 
     private var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
 
+    private var logoutMessage: String {
+        let text = "この端末の通知予約と、保存した資料・学生番号を消します。もう一度使うには、ほかの端末か運用者に発行してもらうコードが必要です。"
+        if model.pendingCount == 0 { return text }
+        return "まだ送れていない操作\(model.pendingCount)件（提出済み・ミュートなど）も消えます。" + text
+    }
+
     var body: some View {
         List {
             if let notice {
@@ -116,7 +122,7 @@ struct AccountSettingsView: View {
             Button("ログアウト", role: .destructive) { Task { await logoutHere() } }
             Button("やめる", role: .cancel) {}
         } message: {
-            Text("この端末の通知予約と、保存した資料・学生番号を消します。もう一度使うには、ほかの端末か運用者に発行してもらうコードが必要です。")
+            Text(logoutMessage)
         }
         .alert("サーバーに届きませんでした", isPresented: $confirmOfflineLogout) {
             Button("この端末だけログアウト", role: .destructive) { model.logout() }

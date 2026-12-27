@@ -116,6 +116,7 @@ struct SubmissionStudioCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .modifier(SubmissionFeedback(success: successTick, failure: errorMessage, notice: noticeMessage))
         .task(id: assignment.id) {
+            restoreUnconfirmed()
             await loadSchedule()
         }
         .onChange(of: open) { _, isOpen in
@@ -517,6 +518,10 @@ struct SubmissionStudioCard: View {
         noticeMessage = nil
     }
 
+    private func restoreUnconfirmed() {
+        unconfirmedSince = UnconfirmedSubmission.load(assignmentId: assignment.id)?.sentAt
+    }
+
     private func checkSubmission() async {
         guard let sentAt = unconfirmedSince, let api = model.services.api() else { return }
         checking = true
@@ -524,7 +529,10 @@ struct SubmissionStudioCard: View {
         do {
             let submission = try await api.fetchMySubmission(assignmentId: assignment.id)
             errorMessage = nil
-            switch submission.check(sentAt: sentAt) {
+            let sizes = UnconfirmedSubmission.load(assignmentId: assignment.id)?.sizes ?? []
+            let outcome = submission.check(sentAt: sentAt, sizes: sizes)
+            if outcome != .unreadable { UnconfirmedSubmission.clear(assignmentId: assignment.id) }
+            switch outcome {
             case .arrived:
                 unconfirmedSince = nil
                 submittedThisSet = true
@@ -663,6 +671,7 @@ struct SubmissionStudioCard: View {
             model.handleUnauthorized()
         } catch let e as SubmissionAPIError where e.mayHaveBeenSubmitted {
             unconfirmedSince = sentAt
+            UnconfirmedSubmission(sentAt: sentAt, sizes: pdfs.map(\.data.count)).save(assignmentId: assignment.id)
             errorMessage = e.errorDescription
         } catch {
             errorMessage = UserMessage.text(for: error)

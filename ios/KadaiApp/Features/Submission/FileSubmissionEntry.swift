@@ -187,6 +187,7 @@ struct FileSubmissionSheet: View {
             }
         }
         .modifier(SubmissionFeedback(success: successTick, failure: message, notice: resultText))
+        .onAppear(perform: restoreUnconfirmed)
         // 選んだファイルを、下へのスワイプで失わないようにする
         .interactiveDismissDisabled(busy || phase == .unknown || (phase == .editing && !items.isEmpty))
         .fileImporter(isPresented: $importsFiles, allowedContentTypes: [.pdf, .image], allowsMultipleSelection: true) { result in
@@ -447,6 +448,7 @@ struct FileSubmissionSheet: View {
         } catch SubmissionAPIError.unauthorized {
             model.handleUnauthorized()
         } catch let e as SubmissionAPIError where e.mayHaveBeenSubmitted {
+            UnconfirmedSubmission(sentAt: sentAt, sizes: prepared.map(\.data.count)).save(assignmentId: assignment.id)
             phase = .unknown
             message = e.errorDescription
         } catch {
@@ -455,13 +457,22 @@ struct FileSubmissionSheet: View {
         }
     }
 
+    private func restoreUnconfirmed() {
+        guard let saved = UnconfirmedSubmission.load(assignmentId: assignment.id) else { return }
+        sentAt = saved.sentAt
+        phase = .unknown
+    }
+
     private func checkSubmission() async {
         guard let api = model.services.api() else { return }
         checking = true
         defer { checking = false }
         do {
             let s = try await api.fetchMySubmission(assignmentId: assignment.id)
-            switch s.check(sentAt: sentAt) {
+            let sizes = UnconfirmedSubmission.load(assignmentId: assignment.id)?.sizes ?? []
+            let outcome = s.check(sentAt: sentAt, sizes: sizes)
+            UnconfirmedSubmission.clear(assignmentId: assignment.id)
+            switch outcome {
             case .arrived:
                 phase = .finished("提出されていました")
                 message = nil
