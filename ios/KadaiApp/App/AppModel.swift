@@ -205,6 +205,8 @@ final class AppModel: ObservableObject {
             banner = "操作を送れませんでした。あとで自動的に再送します"
         }
         reload()
+        // Canvas で未提出かどうかはサーバーが判定する。取り込んで、確認の通知を端末に予約する
+        if action == .done { await sync() }
         await DeadlineActivity.update(assignments: assignments, startUrgent: false)
         // 「元に戻す」で戻った課題も、ウィジェットに出し直す
         await refreshWidgets()

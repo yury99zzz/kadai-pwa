@@ -86,5 +86,7 @@ public final class NotificationHandler: NSObject, UNUserNotificationCenterDelega
     private static func perform(_ action: MutationAction, id: String, services: AppServices) async {
         guard let engine = services.engine else { return }
         _ = try? await engine.perform(action, assignmentId: id)
+        // 「提出済みにする」の後は、Canvas で未提出かどうかを取り込んで確認の通知を予約する
+        if action == .done { _ = try? await engine.sync() }
     }
 }

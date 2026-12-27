@@ -90,6 +90,16 @@ final class LocalNotificationAllocatorTests: XCTestCase {
         XCTAssertEqual(after.map(\.fireAt), [jst(2026, 12, 17, 8)])
     }
 
+    func testMismatchIsRemindedThreeHoursBeforeDue() {
+        let now = jst(2026, 12, 17, 9)
+        var a = assignment("a", due: jst(2026, 12, 17, 18), status: .done)
+        XCTAssertTrue(LocalNotificationAllocator.plan(now: now, assignments: [a], settings: settings, mode: .hybrid).isEmpty)
+        a.mismatch = true
+        let plan = LocalNotificationAllocator.plan(now: now, assignments: [a], settings: settings, mode: .hybrid)
+        XCTAssertEqual(plan.map(\.kind), [.mismatch])
+        XCTAssertEqual(plan.map(\.fireAt), [jst(2026, 12, 17, 15)])
+    }
+
     func testBarkAllSafetyNetIsAtLeastTwoHoursAhead() {
         let now = jst(2026, 12, 17, 9)
         let due = jst(2026, 12, 17, 20)  // 24h 前・3h 前(17:00)・1h 前(19:00)

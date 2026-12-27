@@ -29,7 +29,7 @@ public struct NotificationSettings: Sendable, Equatable {
 /// 端末に予約するローカル通知 1 件。UNNotificationRequest への変換はアプリ側で行う（ここは純粋な計算だけ）。
 public struct PlannedNotification: Sendable, Equatable {
     public enum Kind: String, Sendable, Equatable {
-        case due24h, due3h, due1h, unlock, digest
+        case due24h, due3h, due1h, unlock, digest, mismatch
     }
 
     public var id: String
@@ -122,6 +122,29 @@ public enum LocalNotificationAllocator {
                     assignmentIds: [a.id]
                 ))
             }
+        }
+
+        // 出したつもり：提出済みにしたのに Canvas では未提出の課題を、締切の 3 時間前に知らせる
+        for a in assignments where a.status == .done && a.mismatch {
+            guard let d = a.dueAt, d > now else { continue }
+            let fire = d.addingTimeInterval(-3 * 3600)
+            if fire <= now {
+                // 締切の通知と同じく、朝に回した分だけは残す
+                let heldForLater = QuietHours.isQuiet(fire, start: settings.quietStart, end: settings.quietEnd)
+                    && !QuietHours.mustSendDuringQuiet(fire, dueAt: d, end: settings.quietEnd)
+                    && QuietHours.endAt(fire, end: settings.quietEnd) > now
+                if !heldForLater { continue }
+            }
+            due[a.id] = d
+            raw.append(PlannedNotification(
+                id: "due-\(a.id)-mismatch",
+                fireAt: fire,
+                title: "【Canvasでは未提出】\(a.title)",
+                body: "\(a.courseName)：提出できているか確認してください",
+                kind: .mismatch,
+                assignmentId: a.id,
+                assignmentIds: [a.id]
+            ))
         }
 
         // bark_all で同じ時刻に折り畳まれた同一課題の重複を除く
