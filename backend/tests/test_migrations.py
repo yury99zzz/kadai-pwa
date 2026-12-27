@@ -250,3 +250,23 @@ def test_0025_ios_devices_can_be_added_and_rolled_back(tmp_path: Path) -> None:
     assert "ios_devices" not in inspect(engine).get_table_names()
     engine.dispose()
     _alembic(path, "upgrade", "head")
+
+
+def test_0031_reindexes_existing_syllabus(tmp_path: Path) -> None:
+    from datetime import datetime, timezone
+
+    from sqlalchemy.orm import Session
+
+    from app.models import SyllabusCourse
+    from app.syllabus import SearchParams, search
+
+    path = tmp_path / "syllabus.db"
+    _alembic(path, "upgrade", "0030")
+    engine = create_engine(f"sqlite:///{path.as_posix()}")
+    with Session(engine) as db:
+        db.add(SyllabusCourse(year=2026, code="a", name="演習Ⅱ", grade="１年", fetched_at=datetime.now(timezone.utc)))
+        db.commit()
+    _alembic_upgrade(path)
+    with Session(engine) as db:
+        assert search(db, SearchParams(q="演習II", grade="1年"))[0] == 1
+    engine.dispose()

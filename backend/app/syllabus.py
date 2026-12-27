@@ -1,7 +1,7 @@
 """シラバスの全文検索（SQLite FTS5 の trigram）と、検索用の索引の出し入れ。
 
 日本語は単語の区切りがないので、3 文字ずつに分けて引く（trigram）。そのため 3 文字未満の語は全文では引けず、
-科目名・教員名・科目コードの部分一致（LIKE）で探す。検索語はスペース区切りで AND。
+検索用の各列の部分一致（LIKE）で探す。検索語はスペース区切りで AND。
 """
 
 from __future__ import annotations
@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import re
 import unicodedata
+from bisect import bisect_left
 from dataclasses import dataclass
 
 from sqlalchemy import text
@@ -45,10 +46,44 @@ def body_text(row: SyllabusCourse) -> str:
 def fts_put(db: Session, row: SyllabusCourse) -> None:
     """索引に入れる（すでにあれば入れ替える）。row.id が決まっている（flush 済み）こと。"""
     fts_delete(db, row.id)
+    body = body_text(row)
     db.execute(
-        text("INSERT INTO syllabus_fts(rowid, name, teachers, body) VALUES (:id, :n, :t, :b)"),
-        {"id": row.id, "n": f"{row.name} {row.name_en} {row.code}", "t": row.teachers, "b": body_text(row)},
+        text("INSERT INTO syllabus_fts(rowid, name, teachers, body, dept, grade, original) "
+             "VALUES (:id, :name, :teachers, :body, :dept, :grade, :original)"),
+        dict(id=row.id, name=_nfkc(f"{row.name} {row.name_en} {row.code}"),
+             teachers=_nfkc(row.teachers), body=_nfkc(body), dept=_nfkc(row.dept),
+             grade=_nfkc(row.grade), original=body),
     )
+
+
+def _nfkc(value: str) -> str:
+    return unicodedata.normalize("NFKC", value)
+
+
+def _snippet(original: str, body: str, terms: list[str]) -> str:
+    # Ⅱ → II などで長さが変わるため、正規化後の一致位置を原文の境界へ戻す。
+    pattern = re.compile("|".join(map(re.escape, sorted(terms, key=len, reverse=True))), re.I)
+    hit = pattern.search(body)
+    if not hit:
+        return original[:26] + ("…" if len(original) > 26 else "")
+
+    def boundary(pos: int) -> int:
+        if original == body:
+            return pos
+        return bisect_left(range(len(original) + 1), pos, key=lambda i: len(_nfkc(original[:i])))
+
+    start = max(0, hit.start() - 10)
+    end = min(len(body), max(start + 26, hit.end() + 6))
+    cursor = boundary(start)
+    parts = ["…" if start else ""]
+    for match in pattern.finditer(body, hit.start(), end):
+        left, right = boundary(match.start() + 1) - 1, boundary(match.end())
+        if right <= cursor:
+            continue
+        parts.extend([original[cursor:left], SNIPPET_OPEN, original[max(cursor, left):right], SNIPPET_CLOSE])
+        cursor = right
+    parts.append(original[cursor:boundary(end)])
+    return "".join(parts) + ("…" if end < len(body) else "")
 
 
 def fts_delete(db: Session, row_id: int) -> None:
@@ -56,7 +91,7 @@ def fts_delete(db: Session, row_id: int) -> None:
 
 
 def split_terms(q: str) -> list[str]:
-    return [t for t in unicodedata.normalize("NFKC", q or "").split() if t]
+    return [t for t in _nfkc(q or "").split() if t]
 
 
 def _fts_quote(term: str) -> str:
@@ -94,38 +129,34 @@ def search(db: Session, p: SearchParams) -> tuple[int, list[dict]]:
         where.append("c.slot_keys LIKE :slot")
         args["slot"] = f"%|{q}{wd}{pr}|%"
     if p.grade:
-        where.append("c.grade LIKE :grade ESCAPE '\\'")
-        args["grade"] = f"%{_like_escape(unicodedata.normalize('NFKC', p.grade))}%"
+        where.append("f.grade LIKE :grade ESCAPE '\\'")
+        args["grade"] = f"%{_like_escape(_nfkc(p.grade))}%"
     if p.dept:
-        where.append("c.dept LIKE :dept ESCAPE '\\'")
-        args["dept"] = f"%{_like_escape(p.dept)}%"
+        where.append("f.dept LIKE :dept ESCAPE '\\'")
+        args["dept"] = f"%{_like_escape(_nfkc(p.dept))}%"
 
     terms = split_terms(p.q)
     long_terms = [t for t in terms if len(t) >= 3]
     short_terms = [t for t in terms if len(t) < 3]
     use_fts = bool(long_terms)
     for i, t in enumerate(short_terms):
-        # 3 文字未満は全文索引で引けないので、科目名・教員・コードの部分一致にする
         where.append(
-            f"(c.name LIKE :s{i} ESCAPE '\\' OR c.name_en LIKE :s{i} ESCAPE '\\' "
-            f"OR c.teachers LIKE :s{i} ESCAPE '\\' OR c.code LIKE :s{i} ESCAPE '\\')"
+            f"(f.name LIKE :s{i} ESCAPE '\\' OR f.teachers LIKE :s{i} ESCAPE '\\' "
+            f"OR f.dept LIKE :s{i} ESCAPE '\\' OR f.body LIKE :s{i} ESCAPE '\\')"
         )
         args[f"s{i}"] = f"%{_like_escape(t)}%"
     if use_fts:
         args["match"] = " ".join(_fts_quote(t) for t in long_terms)
 
-    cond = (" AND " + " AND ".join(where)) if where else ""
+    base = "FROM syllabus_courses c"
+    if terms or p.grade or p.dept:
+        base += " JOIN syllabus_fts f ON c.id = f.rowid"
     if use_fts:
-        base = (
-            "FROM syllabus_fts f JOIN syllabus_courses c ON c.id = f.rowid "
-            f"WHERE syllabus_fts MATCH :match{cond}"
-        )
-        order = "ORDER BY bm25(syllabus_fts, 8.0, 4.0, 1.0), c.code"
-        snippet = f", snippet(syllabus_fts, 2, '{SNIPPET_OPEN}', '{SNIPPET_CLOSE}', '…', 24) AS snip"
-    else:
-        base = f"FROM syllabus_courses c WHERE 1 = 1{cond}"
-        order = "ORDER BY c.code"
-        snippet = ", '' AS snip"
+        where.append("syllabus_fts MATCH :match")
+    if where:
+        base += " WHERE " + " AND ".join(where)
+    order = "ORDER BY bm25(syllabus_fts, 8.0, 4.0, 1.0, 1.0), c.code" if use_fts else "ORDER BY c.code"
+    snippet = ", f.original, f.body" if use_fts else ""
 
     total = db.execute(text(f"SELECT COUNT(*) {base}"), args).scalar_one()
     rows = db.execute(
@@ -137,5 +168,6 @@ def search(db: Session, p: SearchParams) -> tuple[int, list[dict]]:
     ).mappings()
     items = [dict(r) for r in rows]
     for it in items:
-        it["snippet"] = re.sub(r"\s+", " ", it.pop("snip") or "").strip()
+        excerpt = _snippet(it.pop("original"), it.pop("body"), long_terms) if use_fts else ""
+        it["snippet"] = re.sub(r"\s+", " ", excerpt).strip()
     return total, items

@@ -190,3 +190,14 @@ def test_detail_includes_classrooms_from_the_timetable(client: TestClient, db: S
     d = client.get("/api/syllabus/2026/1232018").json()
     assert [(c["slot"], c["rooms"]) for c in d["classrooms"]] == [("火1", "39号館308"), ("火2", "39号館308")]
     assert client.get("/api/syllabus/2026/1232020").json()["classrooms"] == []
+
+
+def test_nfkc_search_preserves_display(db: Session) -> None:
+    add(db, "123", "演習Ⅱ（建築）", teachers="ＡＢ先生", dept="ＣＤ学科", grade="１年",
+        purpose="第Ⅳ章でＥＦ法を学ぶ")
+    for term in ("演習II", "(建築)", "Ⅱ", "II", "AB先", "AB", "CD学", "CD", "EF法", "EF", "演習Ⅱ EF"):
+        assert codes(db, q=term, grade="1年", dept="CD") == ["123"]
+    _, items = search(db, SearchParams(q="EF法", grade="１年"))
+    assert items[0]["name"] == "演習Ⅱ（建築）"
+    assert items[0]["grade"] == "１年"
+    assert items[0]["snippet"] == "第Ⅳ章で【ＥＦ法】を学ぶ"

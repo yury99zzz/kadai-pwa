@@ -285,7 +285,7 @@ final class MaterialsAndSyllabusTests: XCTestCase {
         XCTAssertEqual(store.totalBytes(), 0)
     }
 
-    func testLocalDatabaseMigrationAndFilteredSyllabusSearch() throws {
+    private func migratedSyllabusDatabase() throws -> LocalDatabase {
         // v1 スキーマのみの DB を作ってデータを入れたあと、LocalDatabase を開いて v2 マイグレーションを検証する
         let queue = try DatabaseQueue()
         var v1 = DatabaseMigrator()
@@ -301,11 +301,12 @@ final class MaterialsAndSyllabusTests: XCTestCase {
             CREATE TABLE pending_mutations (id INTEGER PRIMARY KEY AUTOINCREMENT, assignment_id TEXT NOT NULL, action TEXT NOT NULL, created_at TEXT NOT NULL);
             CREATE TABLE quiz_drafts (assignment_id TEXT NOT NULL, quiz_kind TEXT NOT NULL, attempt_key TEXT NOT NULL, item_key TEXT NOT NULL, identity_hash TEXT NOT NULL, response_json TEXT NOT NULL, saved_at TEXT NOT NULL, PRIMARY KEY (assignment_id, attempt_key, item_key));
             """)
+            try db.execute(sql: "INSERT INTO sync_meta VALUES ('syllabus_etag', 'old')")
             let item = SyllabusItem(
-                year: 2026, code: "c200", name: "水理学演習", nameEn: "", teachers: "佐藤",
-                dept: "生産工学部 土木工学科", grade: "2", credits: "2",
+                year: 2026, code: "c200", name: "水理学演習Ⅱ（建築）", nameEn: "", teachers: "ＡＢ先生",
+                dept: "ＣＤ学科", grade: "１年", credits: "2",
                 termText: "第２クォーター", slotsText: "第２クォーター 火曜日 １時限", quarters: "2",
-                purpose: "流れの基礎", goals: "", grading: "", notes: "",
+                purpose: "ＥＦ法で流れの基礎", goals: "", grading: "", notes: "",
                 planJson: "[]", textbooksJson: "[]"
             )
             let payload = String(decoding: try KadaiJSON.encoder.encode(item), as: UTF8.self)
@@ -320,13 +321,37 @@ final class MaterialsAndSyllabusTests: XCTestCase {
         }
         try v1.migrate(queue)
 
-        let db = try LocalDatabase(writer: queue)
+        return try LocalDatabase(writer: queue)
+    }
+
+    func testLocalDatabaseMigrationAndFilteredSyllabusSearch() async throws {
+        let db = try migratedSyllabusDatabase()
         let migrated = try db.searchSyllabus(
             query: "",
             filter: SyllabusSearchFilter(quarter: 2, weekday: "火", period: 1)
         )
         XCTAssertEqual(migrated.total, 1)
         XCTAssertEqual(migrated.items.first?.code, "c200")
+
+        XCTAssertNil(try db.syllabusEtag())
+        let item = try XCTUnwrap(migrated.items.first)
+        let api = FakeAPI(syncResponse: makeSync([], etag: "old"))
+        api.bundle = SyllabusBundle(etag: "old", count: 1, items: [item])
+        let engine = SyncEngine(api: api, db: db)
+        for pass in 0...1 {
+            if pass == 1 {
+                _ = try await engine.sync()
+                XCTAssertEqual(api.bundleFetches, 1)
+                XCTAssertEqual(try db.syllabusEtag(), "old")
+                _ = try await engine.sync()
+                XCTAssertEqual(api.bundleFetches, 1)
+            }
+            for term in ["", "演習II", "(建築)", "Ⅱ", "II", "AB先", "AB", "CD学", "CD", "EF法", "EF", "演習Ⅱ EF"] {
+                let result = try db.searchSyllabus(query: term, filter: .init(grade: "1年", dept: "CD"))
+                XCTAssertEqual(result.items.first?.name, "水理学演習Ⅱ（建築）", term)
+                XCTAssertEqual(result.items.first?.grade, "１年")
+            }
+        }
 
         // 新規登録とページネーション・複合検索
         try db.replaceSyllabus(SyllabusBundle(etag: "e2", count: 3, items: [

@@ -181,6 +181,23 @@ public final class LocalDatabase: @unchecked Sendable {
         m.registerMigration("v4_quiz_version") { db in
             try db.execute(sql: "ALTER TABLE assignments ADD COLUMN quiz_version INTEGER")
         }
+        m.registerMigration("v5_syllabus_nfkc") { db in
+            try db.execute(sql: """
+                DROP TABLE syllabus_fts;
+                CREATE VIRTUAL TABLE syllabus_fts USING fts5(
+                    code, name, teachers, grading, search_body, dept, grade UNINDEXED,
+                    tokenize='trigram'
+                );
+                DELETE FROM sync_meta WHERE key = 'syllabus_etag';
+                """)
+            // 次の同期を待たず、オフラインでも検索できるようにする。
+            let decoder = KadaiJSON.decoder
+            for row in try Row.fetchAll(db, sql: "SELECT rowid, payload_json FROM syllabus_courses") {
+                let payload: String = row["payload_json"]
+                guard let item = try? decoder.decode(SyllabusItem.self, from: Data(payload.utf8)) else { continue }
+                try Self.indexSyllabus(item, rowID: row["rowid"], in: db)
+            }
+        }
         return m
     }
 
@@ -486,7 +503,6 @@ public final class LocalDatabase: @unchecked Sendable {
             try db.execute(sql: "DELETE FROM syllabus_courses")
             try db.execute(sql: "DELETE FROM syllabus_fts")
             let encoder = KadaiJSON.encoder
-            let planDecoder = JSONDecoder()
             for it in bundle.items {
                 let payload = String(decoding: try encoder.encode(it), as: UTF8.self)
                 let slotKeys = SyllabusHelper.computeSlotKeys(slotsText: it.slotsText)
@@ -500,27 +516,34 @@ public final class LocalDatabase: @unchecked Sendable {
                         it.slotsText, it.grading, it.quarters, slotKeys, payload,
                     ]
                 )
-                let planBodies: String
-                if let plans = try? planDecoder.decode([SyllabusPlanItem].self, from: Data(it.planJson.utf8)) {
-                    planBodies = plans.map { "\($0.no) \($0.body)" }.joined(separator: " ")
-                } else {
-                    planBodies = ""
-                }
-                let body = [it.name, it.nameEn, it.teachers, it.dept, it.termText, it.slotsText, it.purpose, it.goals, it.grading, it.notes, planBodies]
-                    .joined(separator: " ")
-                try db.execute(
-                    sql: """
-                    INSERT INTO syllabus_fts (rowid, code, name, teachers, grading, search_body)
-                    VALUES ((SELECT rowid FROM syllabus_courses WHERE year = ? AND code = ?), ?, ?, ?, ?, ?)
-                    """,
-                    arguments: [it.year, it.code, it.code, it.name, it.teachers, it.grading, body]
-                )
+                try Self.indexSyllabus(it, rowID: db.lastInsertedRowID, in: db)
             }
             try db.execute(
                 sql: "INSERT INTO sync_meta (key, value) VALUES ('syllabus_etag', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
                 arguments: [bundle.etag]
             )
         }
+    }
+
+    private static func indexSyllabus(_ it: SyllabusItem, rowID: Int64, in db: Database) throws {
+        let plans = try? JSONDecoder().decode([SyllabusPlanItem].self, from: Data(it.planJson.utf8))
+        let planBodies = plans?.map { "\($0.no) \($0.body)" }.joined(separator: " ") ?? ""
+        let books = try? JSONDecoder().decode([[String: String]].self, from: Data(it.textbooksJson.utf8))
+        let bookText = books?.flatMap { $0.values }.joined(separator: " ") ?? ""
+        let body = [it.nameEn, it.termText, it.slotsText, it.purpose, it.goals, it.notes, planBodies, bookText]
+            .joined(separator: " ")
+        try db.execute(
+            sql: """
+            INSERT INTO syllabus_fts (rowid, code, name, teachers, grading, search_body, dept, grade)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            arguments: [
+                rowID, it.code.precomposedStringWithCompatibilityMapping,
+                it.name.precomposedStringWithCompatibilityMapping, it.teachers.precomposedStringWithCompatibilityMapping,
+                it.grading.precomposedStringWithCompatibilityMapping, body.precomposedStringWithCompatibilityMapping,
+                it.dept.precomposedStringWithCompatibilityMapping, it.grade.precomposedStringWithCompatibilityMapping,
+            ]
+        )
     }
 
     private static func likeEscape(_ s: String) -> String {
@@ -530,7 +553,7 @@ public final class LocalDatabase: @unchecked Sendable {
     }
 
     /// 空白区切りの AND 検索。trigram は 3 文字未満の語ではヒットしないので、
-    /// どれか 1 語でも 3 文字未満なら LIKE で探す（2,400 件なら十分速い）。
+    /// 短い語だけ LIKE で探す。
     public func searchSyllabus(_ query: String, limit: Int = 200) throws -> [SyllabusItem] {
         let tokens = query
             .precomposedStringWithCompatibilityMapping
@@ -571,15 +594,15 @@ public final class LocalDatabase: @unchecked Sendable {
             filterArgs += ["%|\(q)\(wd)\(pr)|%"]
         }
         if let grade = filter.grade, !grade.isEmpty {
-            whereClauses.append("c.grade LIKE ? ESCAPE '\\'")
+            whereClauses.append("f.grade LIKE ? ESCAPE '\\'")
             filterArgs += ["%" + Self.likeEscape(grade.precomposedStringWithCompatibilityMapping) + "%"]
         }
         if let dept = filter.dept, !dept.isEmpty {
-            whereClauses.append("c.dept LIKE ? ESCAPE '\\'")
-            filterArgs += ["%" + Self.likeEscape(dept) + "%"]
+            whereClauses.append("f.dept LIKE ? ESCAPE '\\'")
+            filterArgs += ["%" + Self.likeEscape(dept.precomposedStringWithCompatibilityMapping) + "%"]
         }
         for t in shortTokens {
-            whereClauses.append("(c.name || ' ' || c.teachers || ' ' || c.code || ' ' || c.dept || ' ' || c.slots_text || ' ' || c.slot_keys) LIKE ? ESCAPE '\\'")
+            whereClauses.append("(f.name || ' ' || f.teachers || ' ' || f.code || ' ' || f.dept || ' ' || f.grading || ' ' || f.search_body || ' ' || c.slot_keys) LIKE ? ESCAPE '\\'")
             filterArgs += ["%" + Self.likeEscape(t) + "%"]
         }
 
@@ -607,7 +630,9 @@ public final class LocalDatabase: @unchecked Sendable {
                 orderSQL = "ORDER BY bm25(syllabus_fts, 2.0, 8.0, 4.0, 1.0, 1.0), c.year DESC, c.code"
             } else {
                 let cond = whereClauses.isEmpty ? "" : " WHERE " + whereClauses.joined(separator: " AND ")
-                baseSQL = "FROM syllabus_courses c\(cond)"
+                let join = shortTokens.isEmpty && filter.grade == nil && filter.dept == nil
+                    ? "" : " JOIN syllabus_fts f ON c.rowid = f.rowid"
+                baseSQL = "FROM syllabus_courses c\(join)\(cond)"
                 baseArgs = filterArgs
                 orderSQL = "ORDER BY c.year DESC, c.code"
             }
