@@ -111,22 +111,11 @@ struct AssignmentListView: View {
             exitOffset = 0
             return
         }
-        entrance.finish()
-        let order = AssignmentTab.allCases
-        let direction: CGFloat = (order.firstIndex(of: next) ?? 0) > (order.firstIndex(of: tab) ?? 0) ? 1 : -1
-        withAnimation(.linear(duration: 0.15)) { exitOffset = -60 * direction }
-        do {
-            try await Task.sleep(for: .milliseconds(150))
-            guard animate, selected == next else { return }
+        await entrance.slide(from: tab, to: next, order: AssignmentTab.allCases, exit: $exitOffset) {
+            guard animate, selected == next else { return false }
             completing.removeAll()
             tab = next
-            exitOffset = 0
-            entrance.filterOffset = 90 * direction
-            // 新しい行が配置されてから表示する。
-            try await Task.sleep(for: .milliseconds(32))
-            entrance.filterOffset = 0
-        } catch {
-            // 次の選択の task が表示状態を決める。
+            return true
         }
     }
 
@@ -367,9 +356,11 @@ struct AssignmentListView: View {
     private func foldSections(_ sections: AssignmentSections, now: Date) -> some View {
         if !sections.overdue.isEmpty {
             Section {
-                DisclosureGroup(isExpanded: $overdueOpen) {
+                MotionDisclosure(isExpanded: $overdueOpen) {
                     // 開いた中の行は、上に線を引く（見出しの行との境目にもなる）
-                    ForEach(sections.overdue, id: \.id) { row($0, now: now, line: .top) }
+                    ForEach(Array(sections.overdue.enumerated()), id: \.element.id) { index, item in
+                        row(item, now: now, line: .top).disclosureRow(index)
+                    }
                 } label: {
                     Text("締切を過ぎた未提出（\(sections.overdue.count)件）")
                         .modifier(HomeEntranceItem(entrance: entrance))
@@ -381,8 +372,10 @@ struct AssignmentListView: View {
         }
         if !sections.past.isEmpty {
             Section {
-                DisclosureGroup(isExpanded: $pastOpen) {
-                    ForEach(sections.past, id: \.id) { row($0, now: now, line: .top) }
+                MotionDisclosure(isExpanded: $pastOpen) {
+                    ForEach(Array(sections.past.enumerated()), id: \.element.id) { index, item in
+                        row(item, now: now, line: .top).disclosureRow(index)
+                    }
                 } label: {
                     Text("\(sections.pastLabel)（\(sections.past.count)件）")
                         .modifier(HomeEntranceItem(entrance: entrance))

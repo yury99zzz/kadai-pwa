@@ -3,6 +3,11 @@ import SwiftUI
 
 struct MaterialsRootView: View {
     @EnvironmentObject private var model: AppModel
+    private var motion = MotionSettings()
+    @State private var covers = CoverFrames()
+    @State private var opening: BookOpening?
+    @State private var enlarged = false
+    @State private var turned = false
     @State private var path: [MaterialsDestination] = []
     @State private var textbooks: [TextbookInfo] = []
     @State private var cachedEntries: [CachedMaterialEntry] = []
@@ -49,6 +54,8 @@ struct MaterialsRootView: View {
                 linkSection
             }
             .kadaiList()
+            .opacity(enlarged && !turned ? 0 : 1)
+            .allowsHitTesting(opening == nil)
             .listSectionSpacing(.compact)
             .alert("教室を保存できませんでした", isPresented: Binding(get: { roomError != nil }, set: { if !$0 { roomError = nil } })) {
                 Button("OK") { roomError = nil }
@@ -97,6 +104,84 @@ struct MaterialsRootView: View {
                 #endif
             }
         }
+        .overlay {
+            if let opening, motion.enabled {
+                GeometryReader { proxy in
+                    let start = opening.frame
+                    let bounds = proxy.frame(in: .global)
+                    let width = bounds.width * 260 / 300
+                    let height = bounds.height * 440 / 580
+                    BookCover()
+                        .frame(width: enlarged ? width : start.width, height: enlarged ? height : start.height)
+                        .rotation3DEffect(.degrees(turned ? -105 : 0), axis: (x: 0, y: 1, z: 0),
+                                          anchor: .leading, perspective: 0.5)
+                        .opacity(turned ? 0 : 1)
+                        .offset(x: enlarged ? (bounds.width - width) / 2 : start.minX - bounds.minX,
+                                y: enlarged ? bounds.height * 80 / 580 : start.minY - bounds.minY)
+                }
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
+        }
+        .task(id: opening?.id) { await turnCover() }
+        .onDisappear { resetCover() }
+        .onChange(of: path) { _, next in
+            if let opening, next.last != .viewer(opening.ref) { resetCover() }
+        }
+        .onChange(of: motion.enabled) { _, enabled in
+            guard !enabled, let opening else { return }
+            if path.isEmpty { showBook(opening.ref) }
+            resetCover()
+        }
+    }
+
+    private func cover(_ key: String) -> some View {
+        BookCover()
+            .frame(width: 42, height: 56)
+            .accessibilityHidden(true)
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+                covers.frames[key] = $0
+            }
+    }
+
+    private func open(_ ref: MaterialDocumentRef, key: String) {
+        guard opening == nil else { return }
+        guard ref.kind == .textbook, motion.enabled, let frame = covers.frames[key], !frame.isEmpty else {
+            if ref.kind == .textbook && motion.reduce { showBook(ref) }
+            else { path.append(.viewer(ref)) }
+            return
+        }
+        opening = BookOpening(ref: ref, frame: frame)
+    }
+
+    private func showBook(_ ref: MaterialDocumentRef) {
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) { path.append(.viewer(ref)) }
+    }
+
+    private func resetCover() {
+        opening = nil
+        enlarged = false
+        turned = false
+    }
+
+    private func turnCover() async {
+        guard let book = opening else { return }
+        do {
+            try await Task.sleep(for: .milliseconds(16))
+            guard opening?.id == book.id else { return }
+            withAnimation(HomeMotion.smooth(0.46)) { enlarged = true }
+            try await Task.sleep(for: .milliseconds(460))
+            guard opening?.id == book.id, path.isEmpty else { return }
+            showBook(book.ref)
+            // 横移動を止めた遷移と、表紙をめくるアニメーションを別の描画にする。
+            try await Task.sleep(for: .milliseconds(20))
+            guard opening?.id == book.id, path.last == .viewer(book.ref) else { return }
+            withAnimation(.easeInOut(duration: 0.52)) { turned = true }
+            try await Task.sleep(for: .milliseconds(520))
+            if opening?.id == book.id { resetCover() }
+        } catch {}
     }
 
     #if DEBUG
@@ -150,11 +235,12 @@ struct MaterialsRootView: View {
                     case .single(let book):
                         textbookRow(book: book, label: book.name)
                     case .biologyGroup(let title, let lessons):
-                        DisclosureGroup(title, isExpanded: $biologyExpanded) {
-                            ForEach(lessons) { lesson in
+                        MotionDisclosure(isExpanded: $biologyExpanded) {
+                            ForEach(Array(lessons.enumerated()), id: \.element.id) { index, lesson in
                                 textbookRow(book: lesson.book, label: lesson.label)
+                                    .disclosureRow(index)
                             }
-                        }
+                        } label: { Text(title) }
                     }
                 }
             } header: {
@@ -172,9 +258,11 @@ struct MaterialsRootView: View {
     private var savedSection: some View {
         if !cachedEntries.isEmpty {
             Section {
-                DisclosureGroup("端末に保存済み（\(cachedEntries.count)件）", isExpanded: $savedExpanded) {
-                    ForEach(cachedEntries) { savedRow($0) }
-                }
+                MotionDisclosure(isExpanded: $savedExpanded) {
+                    ForEach(Array(cachedEntries.enumerated()), id: \.element.id) { index, entry in
+                        savedRow(entry).disclosureRow(index)
+                    }
+                } label: { Text("端末に保存済み（\(cachedEntries.count)件）") }
             } footer: {
                 Text("電波がなくても開けます。")
             }
@@ -186,9 +274,11 @@ struct MaterialsRootView: View {
     private var pastSection: some View {
         if !pastCourses.isEmpty {
             Section {
-                DisclosureGroup("終わったQ・前年度の資料（\(pastCourses.count)件）", isExpanded: $pastExpanded) {
-                    ForEach(pastCourses, id: \.id) { courseRows($0) }
-                }
+                MotionDisclosure(isExpanded: $pastExpanded) {
+                    ForEach(Array(pastCourses.enumerated()), id: \.element.id) { index, course in
+                        courseRows(course).disclosureRow(index)
+                    }
+                } label: { Text("終わったQ・前年度の資料（\(pastCourses.count)件）") }
             }
             .kadaiRow()
         }
@@ -299,9 +389,10 @@ struct MaterialsRootView: View {
 
     private func savedRow(_ entry: CachedMaterialEntry) -> some View {
         Button {
-            path.append(.viewer(entry.ref))
+            open(entry.ref, key: "saved-" + entry.ref.cacheKey)
         } label: {
             HStack(spacing: 12) {
+                if entry.ref.kind == .textbook { cover("saved-" + entry.ref.cacheKey) }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(entry.ref.name)
                         .font(.body)
@@ -328,9 +419,10 @@ struct MaterialsRootView: View {
         let ref = book.toDocumentRef()
         let isCached = savedKeys.contains(ref.cacheKey)
         return Button {
-            path.append(.viewer(ref))
+            open(ref, key: ref.cacheKey)
         } label: {
             HStack {
+                cover(ref.cacheKey)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(label)
                         .font(.subheadline)
@@ -602,27 +694,29 @@ private struct CourseFilesList: View {
             Text("解答表示版")
                 .font(.caption.weight(.bold))
                 .foregroundStyle(Theme.muted)
-            ForEach(response.unblocked) { u in
+            ForEach(Array(response.unblocked.enumerated()), id: \.element.id) { index, u in
                 documentButtonRow(
                     ref: u.toDocumentRef(),
                     meta: [TextbookAnswerHelper.formatByteSize(u.size), dateText(u.updatedAt)].filter { !$0.isEmpty }.joined(separator: "  "),
                     badge: "解答表示版",
                     badgeColor: Theme.accent
                 )
+                .disclosureRow(index)
             }
         }
 
         if !response.backups.isEmpty {
-            DisclosureGroup("バックアップ（\(response.backups.count)件）", isExpanded: $backupsExpanded) {
-                ForEach(response.backups) { b in
+            MotionDisclosure(isExpanded: $backupsExpanded) {
+                ForEach(Array(response.backups.enumerated()), id: \.element.id) { index, b in
                     documentButtonRow(
                         ref: b.toDocumentRef(),
                         meta: [TextbookAnswerHelper.formatByteSize(b.size), dateText(b.backedUpAt)].filter { !$0.isEmpty }.joined(separator: "  "),
                         badge: "バックアップ",
                         badgeColor: Theme.accent
                     )
+                    .disclosureRow(index)
                 }
-            }
+            } label: { Text("バックアップ（\(response.backups.count)件）") }
             .font(.caption.weight(.medium))
         }
 
@@ -637,12 +731,17 @@ private struct CourseFilesList: View {
         }
 
         if response.available {
-            ForEach(Array(response.groups.enumerated()), id: \.offset) { _, group in
+            ForEach(Array(response.groups.enumerated()), id: \.offset) { groupIndex, group in
+                let start = response.unblocked.count + response.groups.prefix(groupIndex).reduce(0) {
+                    $0 + $1.files.count + 1
+                }
                 Text(group.name)
                     .font(.caption.weight(.bold))
                     .foregroundStyle(Theme.muted)
-                ForEach(group.files) { file in
+                    .disclosureRow(start)
+                ForEach(Array(group.files.enumerated()), id: \.element.id) { index, file in
                     materialFileRow(file)
+                        .disclosureRow(start + 1 + index)
                 }
             }
         }
@@ -753,7 +852,7 @@ private struct CourseMaterialsSectionView: View {
 
     @ViewBuilder
     var body: some View {
-        DisclosureGroup(isExpanded: $isExpanded) {
+        MotionDisclosure(isExpanded: $isExpanded) {
             CourseFilesList(
                 response: response,
                 isLoading: isLoading,
@@ -800,5 +899,25 @@ private struct CourseMaterialsSectionView: View {
         }
         .font(.subheadline)
         .contentShape(Rectangle())
+    }
+}
+
+private final class CoverFrames {
+    var frames: [String: CGRect] = [:]
+}
+
+private struct BookOpening {
+    let id = UUID()
+    let ref: MaterialDocumentRef
+    let frame: CGRect
+}
+
+private struct BookCover: View {
+    var body: some View {
+        RoundedRectangle(cornerRadius: 5)
+            .fill(LinearGradient(colors: [
+                Color(red: 143.0 / 255, green: 152.0 / 255, blue: 1),
+                Color(red: 232.0 / 255, green: 121.0 / 255, blue: 249.0 / 255)
+            ], startPoint: .topLeading, endPoint: .bottomTrailing))
     }
 }

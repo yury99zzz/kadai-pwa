@@ -21,10 +21,35 @@ final class HomeEntrance {
     // 別のタブやログイン画面で起動した時も、次に一覧を開いた時まで持ち越さない。
     private static var consumed = false
     /// true の間だけ、一覧の見出しと行を右下に隠しておく
-    private(set) var waiting = !HomeEntrance.consumed
+    private(set) var waiting: Bool
+
+    init(forFilter: Bool = false) {
+        waiting = !forFilter && !Self.consumed
+    }
+
     private(set) var pulseID: String?
     /// 画面の操作などで打ち切られたら、残り時間の拡大もしない
     @ObservationIgnored private var cancelled = false
+
+    /// 連続で選んだ時は呼び出し元の task(id:) が前の切り替えを取り消す。
+    func slide<Choice: Equatable>(
+        from current: Choice, to next: Choice, order: [Choice], exit: Binding<CGFloat>,
+        replace: () -> Bool
+    ) async {
+        guard !Task.isCancelled else { return }
+        finish()
+        let direction: CGFloat = (order.firstIndex(of: next) ?? 0) > (order.firstIndex(of: current) ?? 0) ? 1 : -1
+        withAnimation(.linear(duration: 0.15)) { exit.wrappedValue = -60 * direction }
+        do {
+            try await Task.sleep(for: .milliseconds(150))
+            guard replace() else { return }
+            exit.wrappedValue = 0
+            filterOffset = 90 * direction
+            // 新しい行が配置されてから表示する。
+            try await Task.sleep(for: .milliseconds(32))
+            filterOffset = 0
+        } catch {}
+    }
 
     func finish() {
         cancelled = true

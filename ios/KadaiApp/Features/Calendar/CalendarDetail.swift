@@ -30,7 +30,13 @@ private struct AgendaLine<Content: View>: View {
     }
 }
 
+extension EnvironmentValues {
+    @Entry var openCalendarAssignment: (String, CGPoint?) -> Void = { _, _ in }
+}
+
 struct DeadlineRows: View {
+    @Environment(\.openCalendarAssignment) private var openAssignment
+    @State private var titles = HomeTitleFrames()
     let day: CalendarDay
     var withDate = false
 
@@ -38,10 +44,15 @@ struct DeadlineRows: View {
         if !day.deadlines.isEmpty {
             SectionLabel(withDate ? CalendarDates.title(day.date) : "締切")
             ForEach(day.deadlines) { a in
-                NavigationLink(value: CalendarRoute.assignment(a.id)) {
+                Button {
+                    openAssignment(a.id, titles.origins[a.id])
+                } label: {
                     AgendaLine(top: JSTFormat.dueParts(a.dueAt).time, sub: [a.type == "quiz" ? "小テスト" : "課題"]) {
                         Text(a.title)
                             .font(.subheadline)
+                            .onGeometryChange(for: CGPoint.self) { $0.frame(in: .global).origin } action: {
+                                titles.origins[a.id] = $0
+                            }
                             .strikethrough(a.done)
                             .foregroundStyle(a.done ? Theme.muted : Color.primary)
                         Text(CalendarDates.shortName(a.courseName) + (a.done ? "（提出済み）" : ""))

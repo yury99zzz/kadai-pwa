@@ -3,6 +3,8 @@ import KadaiCore
 
 struct RootView: View {
     @EnvironmentObject private var model: AppModel
+    private var motion = MotionSettings()
+    @State private var incoming: AppTab?
     @State private var entrance = HomeEntrance()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
@@ -53,7 +55,13 @@ struct RootView: View {
                 nearest: { AssignmentListBuilder.build(model.assignments, tab: .pending, now: Date()).upcoming.first?.id }
             )
         }
-        .onChange(of: tab) { _, _ in entrance.finish() }
+        .task(id: incoming) {
+            guard incoming != nil else { return }
+            do {
+                try await Task.sleep(for: .milliseconds(90))
+                withAnimation(motion.enabled ? HomeMotion.smooth(0.34) : nil) { incoming = nil }
+            } catch {}
+        }
         .onChange(of: phase) { _, new in if new == .background { entrance.finish() } }
         .onChange(of: reduceMotion || voiceOver) { _, enabled in if enabled { entrance.finish() } }
         .task { await model.refreshNotificationStatus() }
@@ -62,18 +70,27 @@ struct RootView: View {
     }
 
     private var tabs: some View {
-        TabView(selection: $tab) {
+        TabView(selection: Binding(get: { tab }, set: { next in
+            guard next != tab else { return }
+            entrance.finish()
+            incoming = motion.enabled ? next : nil
+            tab = next
+        })) {
             Tab("課題", systemImage: "list.clipboard", value: AppTab.assignments) {
                 AssignmentListView(entrance: entrance)
+                    .tabEntrance(motion.enabled && incoming == .assignments)
             }
             Tab("カレンダー", systemImage: "calendar", value: AppTab.calendar) {
                 CalendarView()
+                    .tabEntrance(motion.enabled && incoming == .calendar)
             }
             Tab("授業", systemImage: "graduationcap", value: AppTab.materials) {
                 MaterialsRootView()
+                    .tabEntrance(motion.enabled && incoming == .materials)
             }
             Tab("メニュー", systemImage: "line.3.horizontal", value: AppTab.menu) {
                 MenuView()
+                    .tabEntrance(motion.enabled && incoming == .menu)
             }
             // まだ開いていない「大学からのお知らせ」の数
             .badge(model.unreadNoticeIds.count)
@@ -91,6 +108,7 @@ struct RootView: View {
         guard model.navigationHolds.isEmpty, let link = model.deepLink else { return }
         entrance.finish()
         let plan = RoutePlan(link, isAdmin: model.me?.isAdmin)
+        incoming = nil
         tab = plan.tab
         if let target = plan.target { model.pendingTarget = target }
         model.deepLink = nil
@@ -171,5 +189,11 @@ private struct NotifyGateView: View {
         }
         .padding(.horizontal, 24)
         .padding(.vertical, 8)
+    }
+}
+
+private extension View {
+    func tabEntrance(_ waiting: Bool) -> some View {
+        offset(y: waiting ? 18 : 0).opacity(waiting ? 0 : 1)
     }
 }

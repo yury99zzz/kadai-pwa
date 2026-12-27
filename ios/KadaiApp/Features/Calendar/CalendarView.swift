@@ -1,7 +1,7 @@
 import KadaiCore
 import SwiftUI
 
-enum CalendarMode: String, Hashable { case day, week, month }
+enum CalendarMode: String, Hashable, CaseIterable { case day, week, month }
 
 enum CalendarRoute: Hashable {
     case assignment(String)
@@ -20,6 +20,11 @@ struct EventEditing: Identifiable {
 struct CalendarView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dynamicTypeSize) private var typeSize
+    private var motion = MotionSettings()
+    @State private var titleOrigin: CGPoint?
+    @State private var requested: CalendarMode?
+    @State private var exitOffset: CGFloat = 0
+    @State private var entrance = HomeEntrance(forFilter: true)
     @State private var path: [CalendarRoute] = []
     /// 起動し直しても同じ表示を開く（日付は今日から）。行き先の指定がある時は、そちらが勝つ（consume）
     @AppStorage("calendar.mode") private var mode: CalendarMode = .week
@@ -62,6 +67,12 @@ struct CalendarView: View {
                         QuarterTimetableView(quarter: $quarter) { showsQuarter = false }
                     } else {
                         swipeableContent
+                            .environment(\.openCalendarAssignment) { id, origin in
+                                titleOrigin = motion.enabled ? origin : nil
+                                var transaction = Transaction()
+                                transaction.disablesAnimations = titleOrigin != nil || motion.reduce
+                                withTransaction(transaction) { path.append(.assignment(id)) }
+                            }
                     }
                 }
                 .padding(16)
@@ -73,6 +84,7 @@ struct CalendarView: View {
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("時間割") {
+                        resetSlide()
                         mode = .week
                         quarter = nil
                         showsQuarter = true
@@ -91,7 +103,7 @@ struct CalendarView: View {
             .refreshable { await reload() }
             .navigationDestination(for: CalendarRoute.self) { route in
                 switch route {
-                case .assignment(let id): AssignmentDetailView(assignmentId: id)
+                case .assignment(let id): AssignmentDetailView(assignmentId: id, titleOrigin: titleOrigin)
                 case .syllabus(let year, let code): SyllabusDetailView(year: year, code: code)
                 }
             }
@@ -103,6 +115,14 @@ struct CalendarView: View {
                 .holdsNavigation()
             }
         }
+        .task(id: requested) { await switchMode() }
+        .onDisappear { resetSlide() }
+        .onChange(of: motion.enabled) { _, enabled in
+            if !enabled {
+                mode = requested ?? mode
+                resetSlide()
+            }
+        }
         .task(id: "\(rangeKey)|\(version)") { await load() }
         .task(id: version) { await loadNotices() }
         .onAppear { consume(model.pendingTarget) }
@@ -110,7 +130,15 @@ struct CalendarView: View {
     }
 
     private var modePicker: some View {
-        Picker("表示", selection: Binding(get: { mode }, set: { mode = $0; showsQuarter = false })) {
+        Picker("表示", selection: Binding(get: { requested ?? mode }, set: { next in
+            if showsQuarter || !motion.enabled || next == mode {
+                resetSlide()
+                mode = next
+            } else {
+                requested = next
+            }
+            showsQuarter = false
+        })) {
             Text("日").tag(CalendarMode.day)
             Text("週（時間割）").tag(CalendarMode.week)
             Text("月").tag(CalendarMode.month)
@@ -120,13 +148,32 @@ struct CalendarView: View {
         .padding(.vertical, 6)
     }
 
+    private func resetSlide() {
+        requested = nil
+        entrance.filterOffset = 0
+        exitOffset = 0
+    }
+
+    private func switchMode() async {
+        guard let next = requested, next != mode else { return }
+        await entrance.slide(from: mode, to: next, order: CalendarMode.allCases, exit: $exitOffset) {
+            guard requested == next else { return false }
+            mode = next
+            return true
+        }
+        if !Task.isCancelled && requested == next { resetSlide() }
+    }
+
     // MARK: - 日付のある表示
 
     /// 日・週・月のどれでも、横に払うと前後へ移れる（上の矢印と同じ）
     private var swipeableContent: some View {
         VStack(alignment: .leading, spacing: 12) {
             datedContent
+                .modifier(HomeEntranceItem(entrance: entrance))
         }
+        .offset(x: exitOffset)
+        .opacity(exitOffset == 0 ? 1 : 0)
         // 中身が少ない日でも、払える広さを残す
         .frame(maxWidth: .infinity, minHeight: 360, alignment: .topLeading)
         .contentShape(Rectangle())
@@ -317,6 +364,7 @@ struct CalendarView: View {
     }
 
     private func pick(_ d: String) {
+        resetSlide()
         selected = d
         mode = .day
     }
@@ -347,6 +395,7 @@ struct CalendarView: View {
         default:
             return
         }
+        resetSlide()
         path = []
         model.pendingTarget = nil
     }
