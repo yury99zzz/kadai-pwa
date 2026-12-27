@@ -1,5 +1,7 @@
+import Combine
 import Foundation
 import KadaiCore
+import UIKit
 
 /// URLSessionDownloadTask でディスクへ直接ストリーミングし、180MB 超の教科書も省メモリで保存・表示する。
 @MainActor
@@ -21,25 +23,197 @@ final class MaterialDownloader: ObservableObject {
     }
 
     /// 画面を移っても保存が続くように、資料ごとの保存係は画面の外で持つ
-    private static var kept: [String: MaterialDownloader] = [:]
+    private struct WeakReference {
+        weak var value: MaterialDownloader?
+    }
+
+    private static var kept: [String: WeakReference] = [:]
+    private static var active: [String: MaterialDownloader] = [:]
+    private static let delegate = DownloadDelegate()
+    private static let identifier = "jp.ac.nu.cit.kadai.materials.v1"
+    private static let session: URLSession = {
+        let configuration: URLSessionConfiguration
+        #if DEBUG
+        if DemoMode.isOn {
+            configuration = .default
+            var protocols = configuration.protocolClasses ?? []
+            protocols.insert(DemoServer.self, at: 0)
+            configuration.protocolClasses = protocols
+        } else {
+            configuration = backgroundConfiguration()
+        }
+        #else
+        configuration = backgroundConfiguration()
+        #endif
+        return URLSession(configuration: configuration, delegate: delegate, delegateQueue: .main)
+    }()
+
+    private static func backgroundConfiguration() -> URLSessionConfiguration {
+        let configuration = URLSessionConfiguration.background(withIdentifier: identifier)
+        configuration.isDiscretionary = false
+        configuration.sessionSendsLaunchEvents = true
+        return configuration
+    }
+
+    private static var defaultsKey: String {
+        #if DEBUG
+        if DemoMode.isOn { return "materials.demo.downloads" }
+        #endif
+        return "materials.downloads"
+    }
+
+    // 消去・中止・取り直し後に、以前のタスクの通知が届いても採用しない。
+    private static var available: Bool { UIApplication.shared.isProtectedDataAvailable }
+    private static var ids: [String: String] {
+        get {
+            guard available else { return [:] }
+            return UserDefaults.standard.dictionary(forKey: defaultsKey) as? [String: String] ?? [:]
+        }
+        set {
+            guard available else { return }
+            UserDefaults.standard.set(newValue, forKey: defaultsKey)
+        }
+    }
+
+    private static var invalidated = Set<String>()
+    private static var invalidateAll = false
+    private static var deferredErrors: [@MainActor () -> Void] = []
+
+    private static func invalidate(_ key: String) {
+        if available { ids[key] = nil } else { invalidated.insert(key) }
+    }
+
+    static func protectedDataAvailable() {
+        guard available else { return }
+        if invalidateAll { ids = [:] }
+        for key in invalidated { ids[key] = nil }
+        invalidateAll = false
+        invalidated.removeAll()
+        DownloadDelegate.drainInbox()
+        let errors = deferredErrors
+        deferredErrors.removeAll()
+        for report in errors { report() }
+        restoreDownloads()
+        if !restoring { startWaiting() }
+    }
+
+    private static func startWaiting() {
+        for key in Array(pending.keys) where active[key] == nil {
+            pending.removeValue(forKey: key)?()
+        }
+    }
 
     static func shared(for ref: MaterialDocumentRef) -> MaterialDownloader {
-        if let found = kept[ref.cacheKey] { return found }
-        // 終わったものは手放す（開いている画面は自分で持っている）
-        kept = kept.filter { $0.value.isBusy }
-        let new = MaterialDownloader()
-        kept[ref.cacheKey] = new
+        let key = ref.cacheKey
+        if let found = kept[key]?.value { return found }
+        kept = kept.filter { $0.value.value != nil }
+        let new = MaterialDownloader(key: ref.cacheKey)
+        kept[key] = WeakReference(value: new)
         return new
     }
 
     static func isDownloading(_ ref: MaterialDocumentRef) -> Bool {
-        kept[ref.cacheKey]?.isBusy ?? false
+        active[ref.cacheKey] != nil || (restoring && ids[ref.cacheKey] != nil)
     }
 
-    /// ログアウトや保存の消去の時は、途中の保存も止める
+    private static var restorationStarted = false
+    private static var restoring = true
+    private static var pending: [String: @MainActor () -> Void] = [:]
+    private static var completions: [() -> Void] = []
+
+    static func restoreDownloads() {
+        guard !restorationStarted else { return }
+        guard available else {
+            _ = session
+            return
+        }
+        restorationStarted = true
+        DownloadDelegate.drainInbox()
+        session.getAllTasks { tasks in
+            Task { @MainActor in
+                guard available else {
+                    restorationStarted = false
+                    return
+                }
+                for task in tasks where task.state == .running || task.state == .suspended {
+                    guard let download = task as? URLSessionDownloadTask,
+                          let downloader = attach(download) else {
+                        task.cancel()
+                        continue
+                    }
+                    downloader.handle(event: .progress(received: task.countOfBytesReceived,
+                                                       expected: task.countOfBytesExpectedToReceive))
+                    if task.state == .suspended { task.resume() }
+                }
+                restoring = false
+                startWaiting()
+            }
+        }
+    }
+
+    static func handleEvents(identifier: String, completion: @escaping () -> Void) {
+        #if DEBUG
+        if DemoMode.isOn {
+            completion()
+            return
+        }
+        #endif
+        guard identifier == Self.identifier else {
+            completion()
+            return
+        }
+        // バックグラウンド起動ではセッションへ再接続する前に完了通知を預かる。
+        completions.append(completion)
+        restoreDownloads()
+    }
+
     static func cancelAll() {
-        kept.values.forEach { $0.cancel() }
-        kept = [:]
+        // 明示的な全取消は辞書を読み出さず、復元用のキー自体を消す。
+        UserDefaults.standard.removeObject(forKey: defaultsKey)
+        invalidateAll = !available
+        deferredErrors.removeAll()
+        pending.removeAll()
+        for downloader in Array(active.values) { downloader.cancel() }
+        for downloader in kept.values.compactMap(\.value) {
+            downloader.state = .idle
+            downloader.refresh = .none
+        }
+        // 復元の照合前のタスクも止める。直後に始まった新しい保存は残す。
+        session.getAllTasks { tasks in
+            Task { @MainActor in
+                guard available else { return }
+                for task in tasks where validInfo(task) == nil { task.cancel() }
+            }
+        }
+    }
+
+    private static func valid(_ info: MaterialDownloadInfo) -> Bool {
+        available && !invalidateAll && !invalidated.contains(info.ref.cacheKey)
+            && info.matches(token: AppServices.shared.session.token, activeID: ids[info.ref.cacheKey])
+    }
+
+    private static func validInfo(_ task: URLSessionTask) -> MaterialDownloadInfo? {
+        guard let info = MaterialDownloadInfo.decode(task.taskDescription), valid(info) else { return nil }
+        return info
+    }
+
+    // 復元一覧よりデリゲート通知が先に来る場合も、同じ画面の状態へ結び付ける。
+    private static func attach(_ task: URLSessionDownloadTask) -> MaterialDownloader? {
+        guard let info = MaterialDownloadInfo.decode(task.taskDescription) else { return nil }
+        return attach(info, task: task)
+    }
+
+    private static func attach(_ info: MaterialDownloadInfo, task: URLSessionDownloadTask?) -> MaterialDownloader? {
+        guard valid(info) else { return nil }
+        let ref = info.ref
+        let key = ref.cacheKey
+        if let current = active[key] {
+            if let task, current.task?.taskIdentifier != task.taskIdentifier { return nil }
+            return current
+        }
+        let downloader = shared(for: ref)
+        downloader.begin(task, ref: ref, copy: AppServices.shared.materialCache.cachedFileURL(for: ref))
+        return downloader
     }
 
     @Published private(set) var state: State = .idle
@@ -47,29 +221,35 @@ final class MaterialDownloader: ObservableObject {
     /// 同じ URL の中身が差し替わったことを表示へ伝える
     @Published private(set) var revision = 0
 
-    private let holder = SessionHolder()
+    private let key: String
+
+    private init(key: String) {
+        self.key = key
+    }
+
+    private var task: URLSessionDownloadTask?
     private var activeRef: MaterialDocumentRef?
 
-    private final class SessionHolder {
-        var session: URLSession?
-        var task: URLSessionDownloadTask?
-
-        func cancel() {
-            task?.cancel()
-            task = nil
-            session?.invalidateAndCancel()
-            session = nil
+    private func begin(_ task: URLSessionDownloadTask?, ref: MaterialDocumentRef, copy: URL?) {
+        Self.active[ref.cacheKey] = self
+        self.task = task
+        activeRef = ref
+        if let copy {
+            state = .ready(copy)
+            refresh = .updating(nil)
+        } else {
+            refresh = .none
+            state = .downloading(fraction: nil, receivedBytes: 0, expectedBytes: Int64(ref.size ?? -1))
         }
+    }
 
-        func finish() {
-            session?.finishTasksAndInvalidate()
-            session = nil
-            task = nil
+    private func finish() {
+        if let key = activeRef?.cacheKey, Self.active[key] === self {
+            Self.invalidate(key)
+            Self.active[key] = nil
         }
-
-        deinit {
-            cancel()
-        }
+        task = nil
+        activeRef = nil
     }
 
     private var isUpdating: Bool {
@@ -89,8 +269,16 @@ final class MaterialDownloader: ObservableObject {
         forceRefresh: Bool = false,
         holdsLargeDownloads: Bool = false
     ) {
+        Self.restoreDownloads()
         // 保存や取り直しの途中で画面が出直しても、やり直さない
         if isBusy, !forceRefresh, activeRef?.cacheKey == ref.cacheKey { return }
+        if !Self.available || (Self.restoring && Self.ids[ref.cacheKey] != nil && task == nil) {
+            Self.pending[ref.cacheKey] = { [self] in
+                start(ref: ref, api: api, cache: cache, forceRefresh: forceRefresh,
+                      holdsLargeDownloads: holdsLargeDownloads)
+            }
+            return
+        }
         let copy = cache.cachedFileURL(for: ref)
         let action = MaterialUpdatePolicy.action(
             hasCopy: copy != nil,
@@ -110,34 +298,23 @@ final class MaterialDownloader: ObservableObject {
                 return
             }
         }
-        guard let api else {
+        guard let api, let token = AppServices.shared.session.token else {
             let message = "サーバー設定が見つかりません。いったんログアウトして入り直してください。"
             if copy == nil { state = .failed(message) } else { refresh = .failed(message) }
             return
         }
 
-        holder.cancel()
-        activeRef = ref
-        if copy == nil {
-            refresh = .none
-            state = .downloading(fraction: nil, receivedBytes: 0, expectedBytes: Int64(ref.size ?? -1))
-        } else {
-            refresh = .updating(nil)
+        cancel()
+        let info = MaterialDownloadInfo(ref: ref, token: token)
+        guard let description = info.taskDescription else {
+            state = .failed("保存の準備ができませんでした。")
+            return
         }
-
-        let session = AppServices.shared.session
-        let token = session.token
-        let delegate = DownloadDelegate(ref: ref, cache: cache, stillValid: { session.token == token }) { [weak self] event in
-            Task { @MainActor [weak self] in
-                self?.handle(event: event)
-            }
-        }
-        let s = URLSession(configuration: .default, delegate: delegate, delegateQueue: nil)
-        let req = api.materialDownloadRequest(for: ref)
-        let t = s.downloadTask(with: req)
-        holder.session = s
-        holder.task = t
-        t.resume()
+        let download = Self.session.downloadTask(with: api.materialDownloadRequest(for: ref))
+        download.taskDescription = description
+        Self.ids[ref.cacheKey] = info.id.uuidString
+        begin(download, ref: ref, copy: copy)
+        download.resume()
     }
 
     /// ピン留めで置き場が変わった時に、表示が指す場所を合わせる
@@ -146,7 +323,9 @@ final class MaterialDownloader: ObservableObject {
     }
 
     func cancel() {
-        holder.cancel()
+        if Self.pending.removeValue(forKey: key) != nil { Self.invalidate(key) }
+        task?.cancel()
+        finish()
         refresh = .none
         state = .idle
     }
@@ -169,17 +348,20 @@ final class MaterialDownloader: ObservableObject {
                 state = .downloading(fraction: fraction, receivedBytes: received, expectedBytes: effectiveExpected)
             }
         case .ready(let url):
-            holder.finish()
+            Self.pending[key] = nil
+            finish()
             if isUpdating { revision += 1 }
             refresh = .none
             state = .ready(url)
         case .unauthorized:
-            holder.finish()
+            Self.pending[key] = nil
+            finish()
             fail("認証が切れました。ログインし直してください。")
             AppModel.shared.handleUnauthorized()
         case .failed(let message):
-            holder.finish()
+            finish()
             fail(message)
+            Self.pending.removeValue(forKey: key)?()
         }
     }
 
@@ -188,29 +370,10 @@ final class MaterialDownloader: ObservableObject {
         if isUpdating { refresh = .failed(message) } else { state = .failed(message) }
     }
 
-    private final class DownloadDelegate: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
+    // delegateQueue は常に .main。保存・取消・完了通知をこの順序のまま処理する。
+    private final class DownloadDelegate: NSObject, URLSessionDownloadDelegate {
         private struct ErrorBody: Decodable {
             var detail: String?
-        }
-
-        let ref: MaterialDocumentRef
-        let cache: MaterialCacheStore
-        /// ログアウトした後に、前の人の資料を書き戻さない
-        let stillValid: @Sendable () -> Bool
-        let onEvent: @Sendable (Event) -> Void
-        private let lock = NSLock()
-        private var finishedDownloading = false
-
-        init(
-            ref: MaterialDocumentRef,
-            cache: MaterialCacheStore,
-            stillValid: @escaping @Sendable () -> Bool,
-            onEvent: @escaping @Sendable (Event) -> Void
-        ) {
-            self.ref = ref
-            self.cache = cache
-            self.stillValid = stillValid
-            self.onEvent = onEvent
         }
 
         func urlSession(
@@ -220,51 +383,128 @@ final class MaterialDownloader: ObservableObject {
             totalBytesWritten: Int64,
             totalBytesExpectedToWrite: Int64
         ) {
-            onEvent(.progress(received: totalBytesWritten, expected: totalBytesExpectedToWrite))
+            MainActor.assumeIsolated {
+                guard MaterialDownloader.available else { return }
+                guard let downloader = MaterialDownloader.attach(downloadTask) else {
+                    downloadTask.cancel()
+                    return
+                }
+                downloader.handle(event: .progress(received: totalBytesWritten, expected: totalBytesExpectedToWrite))
+            }
         }
 
         func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
-            lock.lock()
-            finishedDownloading = true
-            lock.unlock()
+            // コールバックから戻ると一時ファイルは消えるので、同期的に移動する。
+            MainActor.assumeIsolated {
+                guard let info = MaterialDownloadInfo.decode(downloadTask.taskDescription) else { return }
+                let http = downloadTask.response as? HTTPURLResponse
+                let receipt = Receipt(info: info, status: http?.statusCode ?? 0,
+                                      expected: http?.value(forHTTPHeaderField: "Content-Encoding") == nil
+                                          ? http?.expectedContentLength : nil)
+                if MaterialDownloader.available {
+                    Self.save(receipt, task: downloadTask, from: location)
+                } else {
+                    Self.stage(receipt, from: location)
+                }
+            }
+        }
 
-            let http = downloadTask.response as? HTTPURLResponse
-            let status = http?.statusCode ?? 0
+        private struct Receipt: Codable {
+            let info: MaterialDownloadInfo
+            let status: Int
+            let expected: Int64?
+        }
+
+        @MainActor private static var inbox: URL {
+            FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+                .appendingPathComponent(MaterialDownloader.defaultsKey + ".inbox", isDirectory: true)
+        }
+
+        @MainActor
+        private static func stage(_ receipt: Receipt, from location: URL) {
+            let fm = FileManager.default
+            let folder = inbox.appendingPathComponent(UUID().uuidString, isDirectory: true)
+            let file = folder.appendingPathComponent("file")
+            do {
+                try fm.createDirectory(at: folder, withIntermediateDirectories: true,
+                                       attributes: [.protectionKey: FileProtectionType.completeUnlessOpen])
+                try JSONEncoder().encode(receipt).write(to: folder.appendingPathComponent("receipt"),
+                                                       options: .completeFileProtectionUnlessOpen)
+                do { try fm.moveItem(at: location, to: file) }
+                catch { try fm.copyItem(at: location, to: file) }
+            } catch {
+                try? fm.removeItem(at: folder)
+                MaterialDownloader.deferredErrors.append {
+                    MaterialDownloader.attach(receipt.info, task: nil)?.handle(event: .failed("端末に保存できませんでした。"))
+                }
+            }
+        }
+
+        @MainActor
+        static func drainInbox() {
+            let fm = FileManager.default
+            let folders = (try? fm.contentsOfDirectory(at: inbox, includingPropertiesForKeys: nil)) ?? []
+            for folder in folders {
+                guard MaterialDownloader.available else { return }
+                defer { try? fm.removeItem(at: folder) }
+                guard let data = try? Data(contentsOf: folder.appendingPathComponent("receipt")),
+                      let receipt = try? JSONDecoder().decode(Receipt.self, from: data) else { continue }
+                save(receipt, task: nil, from: folder.appendingPathComponent("file"))
+            }
+        }
+
+        @MainActor
+        private static func save(_ receipt: Receipt, task: URLSessionDownloadTask?, from location: URL) {
+            guard let downloader = MaterialDownloader.attach(receipt.info, task: task),
+                  let ref = downloader.activeRef else { return }
+            let status = receipt.status
             if status == 401 {
-                onEvent(.unauthorized)
+                downloader.handle(event: .unauthorized)
                 return
             }
             guard (200..<300).contains(status) else {
                 let message = Self.parseErrorMessage(from: location, status: status)
-                onEvent(.failed(message))
+                downloader.handle(event: .failed(message))
                 return
             }
             // 圧縮して送られた時は、届いた長さと中身の長さが合わないので比べない
-            let expected = http?.value(forHTTPHeaderField: "Content-Encoding") == nil ? http?.expectedContentLength : nil
+            let expected = receipt.expected
             guard MaterialFileCheck.isAcceptable(fileAt: location, isPDF: ref.isPDF, expectedBytes: expected) else {
-                onEvent(.failed("受け取ったファイルが壊れていました。もう一度取り直してください。"))
+                downloader.handle(event: .failed("受け取ったファイルが壊れていました。もう一度取り直してください。"))
                 return
             }
-            guard stillValid() else { return }
             do {
-                let savedURL = try cache.storeFile(from: location, for: ref)
-                onEvent(.ready(savedURL))
+                let savedURL = try AppServices.shared.materialCache.storeFile(from: location, for: ref, moveSource: true)
+                downloader.handle(event: .ready(savedURL))
             } catch {
-                onEvent(.failed("ファイルを端末へ保存できませんでした（空き容量を確認してください）。"))
+                downloader.handle(event: .failed("ファイルを端末へ保存できませんでした（空き容量を確認してください）。"))
             }
         }
 
         func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {
-            guard let error else { return }
-            let nsErr = error as NSError
-            if nsErr.domain == NSURLErrorDomain && nsErr.code == NSURLErrorCancelled {
-                return
+            guard let error, let download = task as? URLSessionDownloadTask else { return }
+            MainActor.assumeIsolated {
+                let report: @MainActor () -> Void = {
+                    guard let downloader = MaterialDownloader.attach(download) else { return }
+                    let nsError = error as NSError
+                    if nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled {
+                        let retry = MaterialDownloader.pending.removeValue(forKey: downloader.key)
+                        downloader.cancel()
+                        retry?()
+                    } else {
+                        downloader.handle(event: .failed("ダウンロードできませんでした（\(UserMessage.text(for: error))）"))
+                    }
+                }
+                if MaterialDownloader.available { report() }
+                else { MaterialDownloader.deferredErrors.append(report) }
             }
-            lock.lock()
-            let alreadyHandled = finishedDownloading
-            lock.unlock()
-            if !alreadyHandled {
-                onEvent(.failed("ダウンロードできませんでした（\(UserMessage.text(for: error))）"))
+        }
+
+        func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) {
+            MainActor.assumeIsolated {
+                let handlers = MaterialDownloader.completions
+                MaterialDownloader.completions.removeAll()
+                for handler in handlers { handler() }
             }
         }
 

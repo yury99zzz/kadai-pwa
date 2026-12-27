@@ -2,8 +2,8 @@ import SwiftUI
 import KadaiCore
 import UIKit
 
-/// 余白・角丸は、新しいデザインにする前の PWA（git の目印 `old-design`）から移したもの。色は青をやめて、X.com のような白黒を基調にする
-/// （Light は白地に黒、Dark は黒地に白）。色を使うのは、締切の赤と黄だけ。
+/// 余白・角丸は、新しいデザインにする前の PWA（git の目印 `old-design`）から移したもの。地は白黒を基調にして、
+/// 差し色はアプリのアイコンの青紫とピンク（次の授業）。締切は赤と黄。
 extension Color {
     init(light: UInt32, dark: UInt32) {
         self.init(UIColor { trait in
@@ -22,16 +22,19 @@ enum Theme {
     static let bg = Color(light: 0xF7F7F8, dark: 0x000000)
     static let card = Color(light: 0xFFFFFF, dark: 0x16181C)
     static let line = Color(light: 0xE4E5E7, dark: 0x2F3336)
-    static let accent = Color(light: 0x0F1419, dark: 0xE7E9EA)
+    static let accent = Color(light: 0x4650C8, dark: 0x8F98FF)
     static let muted = Color(light: 0x5E6267, dark: 0x8E9296)
     static let lineStrong = Color(light: 0xC6C8CB, dark: 0x4A4D52)
     static let fieldBorder = Color(light: 0x86898E, dark: 0x71767B)
-    static let onAccent = Color(light: 0xFFFFFF, dark: 0x0F1419)
-    static let accentSoft = accent.opacity(0.10)
-    /// スイッチの色。暗い画面で白にすると、つまみ（白）が見えなくなるので緑にする
-    static let switchOn = Color(light: 0x0F1419, dark: 0x30D158)
+    static let onAccent = Color(light: 0xFFFFFF, dark: 0x0B1026)
+    /// 次の授業と、その教室だけに使う
+    static let pink = Color(light: 0xA21CAF, dark: 0xE879F9)
+    static let pinkSoft = pink.opacity(0.14)
+    static let accentSoft = accent.opacity(0.14)
+    /// スイッチの色
+    static let switchOn = accent
     /// 一覧を横に払って出るボタンの地の色（上に白い文字が乗る）
-    static let swipe = Color(light: 0x0F1419, dark: 0x3A3D41)
+    static let swipe = Color(light: 0x4650C8, dark: 0x4650C8)
     /// 赤・黄の値はウィジェット・共有の拡張と同じもの（`Palette`）を使う
     static let dangerRed = Color(light: Palette.dangerLight, dark: Palette.dangerDark)
     static let dangerSoft = Color(light: 0xFDECEB, dark: 0x3A1F1D)
@@ -154,7 +157,7 @@ struct WhenColumn: View {
 
 /// 小さな札。形は 1 つで、色が意味を持つ（休講・Canvasでは未提出＝赤、補講・提出済み＝黒（暗い画面では白）、教室変更＝黄）。
 struct TagLabel: View {
-    enum Tone { case plain, blue, red, yellow }
+    enum Tone { case plain, blue, pink, red, yellow }
 
     let text: String
     let tone: Tone
@@ -168,6 +171,7 @@ struct TagLabel: View {
         switch tone {
         case .plain: return Theme.muted
         case .blue: return Theme.accent
+        case .pink: return Theme.pink
         case .red: return Theme.dangerRed
         case .yellow: return Theme.warningAmber
         }
@@ -177,6 +181,7 @@ struct TagLabel: View {
         switch tone {
         case .plain: return Theme.track
         case .blue: return Theme.accentSoft
+        case .pink: return Theme.pinkSoft
         case .red: return Theme.dangerSoft
         case .yellow: return Theme.warningSoft
         }

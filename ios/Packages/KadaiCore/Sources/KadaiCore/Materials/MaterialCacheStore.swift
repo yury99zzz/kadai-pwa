@@ -146,7 +146,7 @@ public final class MaterialCacheStore: @unchecked Sendable {
     }
 
     @discardableResult
-    public func storeFile(from sourceURL: URL, for ref: MaterialDocumentRef, pinned: Bool? = nil) throws -> URL {
+    public func storeFile(from sourceURL: URL, for ref: MaterialDocumentRef, pinned: Bool? = nil, moveSource: Bool = false) throws -> URL {
         defer { notifyChange() }
         lock.lock()
         defer { lock.unlock() }
@@ -162,17 +162,30 @@ public final class MaterialCacheStore: @unchecked Sendable {
         let staging = folder.deletingLastPathComponent().appendingPathComponent("\(key).new", isDirectory: true)
         try? fm.removeItem(at: staging)
         try fm.createDirectory(at: staging, withIntermediateDirectories: true)
-        do {
-            try fm.copyItem(at: sourceURL, to: staging.appendingPathComponent(cleanName, isDirectory: false))
-        } catch {
-            try? fm.removeItem(at: staging)
-            throw error
+        defer { try? fm.removeItem(at: staging) }
+        let file = staging.appendingPathComponent(cleanName, isDirectory: false)
+        if moveSource && sourceURL.standardizedFileURL != entries[key].flatMap({ existingFileLocked($0) })?.standardizedFileURL {
+            do { try fm.moveItem(at: sourceURL, to: file) }
+            catch { try fm.copyItem(at: sourceURL, to: file) }
+        } else {
+            try fm.copyItem(at: sourceURL, to: file)
         }
-        try? fm.removeItem(at: folderURL(forKey: key, pinned: true))
-        try? fm.removeItem(at: folderURL(forKey: key, pinned: false))
-        try fm.moveItem(at: staging, to: folder)
-        try? moveLocked(from: answerURL(forKey: key, pinned: !isPinned), to: answerURL(forKey: key, pinned: isPinned))
 
+        let backup = folder.deletingLastPathComponent().appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let hadFolder = fm.fileExists(atPath: folder.path)
+        if hadFolder { try fm.moveItem(at: folder, to: backup) }
+        var committed = false
+        defer {
+            if committed {
+                try? fm.removeItem(at: backup)
+            } else {
+                try? fm.removeItem(at: folder)
+                if hadFolder { try? fm.moveItem(at: backup, to: folder) }
+            }
+        }
+        try fm.moveItem(at: staging, to: folder)
+        let oldAnswers = answerURL(forKey: key, pinned: !isPinned)
+        let answers = answerURL(forKey: key, pinned: isPinned)
         let destination = folder.appendingPathComponent(cleanName, isDirectory: false)
         let attrs = try fm.attributesOfItem(atPath: destination.path)
         let byteSize = (attrs[.size] as? NSNumber)?.int64Value ?? 0
@@ -184,9 +197,12 @@ public final class MaterialCacheStore: @unchecked Sendable {
             byteSize: byteSize,
             savedAt: Date(),
             isPinned: isPinned,
-            hasAnswers: fm.fileExists(atPath: answerURL(forKey: key, pinned: isPinned).path)
+            hasAnswers: fm.fileExists(atPath: answers.path) || fm.fileExists(atPath: oldAnswers.path)
         )
         try saveIndexLocked(entries)
+        committed = true
+        try? fm.removeItem(at: folderURL(forKey: key, pinned: !isPinned))
+        try? moveLocked(from: oldAnswers, to: answers)
         return destination
     }
 

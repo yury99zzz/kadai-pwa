@@ -154,6 +154,7 @@ final class AppModel: ObservableObject {
     /// 認証切れ（401）のときだけログアウトする。通信エラーでは何も消さない。
     func handleUnauthorized() {
         guard loggedIn else { return }
+        MaterialDownloader.cancelAll()
         services.session.clearToken()
         services.resetEngine()
         LoginHint.current = .expired

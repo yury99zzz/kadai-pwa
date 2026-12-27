@@ -23,7 +23,20 @@ enum BackgroundRefresh {
 }
 
 /// APNs の端末トークンを受け取る。
+@MainActor
 final class PushRegistrationDelegate: NSObject, UIApplicationDelegate {
+    func applicationProtectedDataDidBecomeAvailable(_ application: UIApplication) {
+        MaterialDownloader.protectedDataAvailable()
+    }
+
+    func application(
+        _ application: UIApplication,
+        handleEventsForBackgroundURLSession identifier: String,
+        completionHandler: @escaping () -> Void
+    ) {
+        MaterialDownloader.handleEvents(identifier: identifier, completion: completionHandler)
+    }
+
     func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
         let token = deviceToken.map { String(format: "%02x", $0) }.joined()
         Task { @MainActor in await AppModel.shared.apnsTokenReceived(token) }
@@ -37,6 +50,10 @@ struct KadaiApp: App {
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
+        // 選んでいる絞り込みを差し色にする（SwiftUI の Picker には色の指定がないので UIKit で）
+        UISegmentedControl.appearance().selectedSegmentTintColor = UIColor(Theme.accent)
+        UISegmentedControl.appearance().setTitleTextAttributes(
+            [.foregroundColor: UIColor(Theme.onAccent)], for: .selected)
         NotificationHandler.shared.registerCategories()
         MarkAssignmentDoneIntent.inApp = { id, action in await AppModel.shared.perform(action, assignmentId: id) }
         #if DEBUG
@@ -53,6 +70,7 @@ struct KadaiApp: App {
         WindowGroup {
             RootView()
                 .environmentObject(model)
+                .onAppear { MaterialDownloader.restoreDownloads() }
                 .environment(\.openURL, OpenURLAction { url in
                     model.noteExternalLink(url)
                     return .systemAction

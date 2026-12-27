@@ -33,6 +33,52 @@ final class MaterialViewingTests: XCTestCase {
         kind: .material, remoteId: 5, name: "講義.pdf", size: 14, contentType: "application/pdf"
     )
 
+    func testDownloadRestorationRequiresSameLoginAndActiveTask() throws {
+        let token = "sample-private-token"
+        let info = MaterialDownloadInfo(ref: material, token: token)
+        let description = try XCTUnwrap(info.taskDescription)
+        let data = try XCTUnwrap(Data(base64Encoded: description))
+        XCTAssertFalse(String(decoding: data, as: UTF8.self).contains(token))
+        let restored = try XCTUnwrap(MaterialDownloadInfo.decode(description))
+        let id = info.id.uuidString
+        XCTAssertEqual(restored.ref, material)
+        XCTAssertTrue(restored.matches(token: token, activeID: id))
+        XCTAssertFalse(restored.matches(token: nil, activeID: id))
+        XCTAssertFalse(restored.matches(token: "another", activeID: id))
+        XCTAssertFalse(restored.matches(token: token, activeID: nil))
+        XCTAssertFalse(restored.matches(token: token, activeID: UUID().uuidString))
+        XCTAssertNil(MaterialDownloadInfo.decode("invalid"))
+    }
+
+    func testMoveDownloadPreservesPin() throws {
+        let store = makeStore()
+        try store.storeFile(from: source(), for: material, pinned: true)
+        let file = try source("new")
+        let saved = try store.storeFile(from: file, for: material, moveSource: true)
+        XCTAssertFalse(fm.fileExists(atPath: file.path))
+        XCTAssertTrue(saved.path.hasPrefix(keepDir.path))
+        XCTAssertEqual(try Data(contentsOf: saved), Data("new".utf8))
+    }
+
+    func testFailedReplacementPreservesFileAndIndex() throws {
+        let store = makeStore()
+        let old = try store.storeFile(from: source("old"), for: material)
+        let entry = try XCTUnwrap(store.entry(for: material))
+        let missing = root.appendingPathComponent("missing")
+        XCTAssertThrowsError(try store.storeFile(from: missing, for: material, moveSource: true))
+        XCTAssertEqual(try Data(contentsOf: old), Data("old".utf8))
+
+        // ファイル差し替え後、索引保存時のディレクトリ作成だけを失敗させる。
+        let answers = keepDir.appendingPathComponent("answers")
+        try fm.removeItem(at: answers)
+        try Data().write(to: answers)
+        let replacement = try source("new")
+        XCTAssertThrowsError(try store.storeFile(from: replacement, for: material, moveSource: true))
+        XCTAssertFalse(fm.fileExists(atPath: replacement.path))
+        XCTAssertEqual(store.entry(for: material), entry)
+        XCTAssertEqual(try Data(contentsOf: old), Data("old".utf8))
+    }
+
     func testPinMovesFileAndAnswersToKeepDirectory() throws {
         let store = makeStore()
         let cached = try store.storeFile(from: try source(), for: material)

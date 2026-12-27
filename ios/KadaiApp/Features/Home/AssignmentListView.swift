@@ -375,7 +375,7 @@ struct AssignmentListView: View {
                     act(.done, on: a)
                 } label: {
                     Circle()
-                        .strokeBorder(Theme.fieldBorder, lineWidth: 1.5)
+                        .strokeBorder(Theme.accent, lineWidth: 1.5)
                         .frame(width: 28, height: 28)
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
@@ -606,13 +606,14 @@ private struct AgendaClassRow: View {
                     .foregroundStyle(cancelled ? Theme.muted : Color.primary)
                 details {
                     // 黄色と赤は使わず、札の言葉と教室の大きさで目立たせる
-                    if let nextLabel { TagLabel(nextLabel, .blue) }
+                    if let nextLabel { TagLabel(nextLabel, .pink) }
                     if cancelled { TagLabel("休講", .red) }
                     if lesson.status == .makeup { TagLabel("補講", .blue) }
                     if !cancelled && lesson.roomChanged { TagLabel("教室変更", .yellow) }
                     if lesson.periodNo > 0 { Text("\(lesson.periodNo)限").foregroundStyle(Theme.muted) }
                     if !cancelled && !lesson.rooms.isEmpty {
                         Text(lesson.rooms).font(nextLabel == nil ? .subheadline.weight(.semibold) : .title3.weight(.bold))
+                            .foregroundStyle(nextLabel == nil ? Color.primary : Theme.pink)
                     }
                 }
                 .font(.subheadline)
