@@ -3,9 +3,11 @@ import SwiftUI
 @MainActor
 @Observable
 final class HomeEntrance {
-    static let layoutWait = 0.06
+    static let dataWaitLimit = 1.5
+    static let layoutWait = 0.25
     static let interval = 0.08
     static let duration = 0.7
+    static let maxDelay = 0.8
     // List の行は枠の外が切れるので、下へのずれは小さくする
     static let offset = CGSize(width: 70, height: 24)
     static let scale: CGFloat = 0.9
@@ -15,71 +17,60 @@ final class HomeEntrance {
 
     // 別のタブやログイン画面で起動した時も、次に一覧を開いた時まで持ち越さない。
     private static var consumed = false
-    private(set) var collecting = !HomeEntrance.consumed
-    @ObservationIgnored private var positions: [UUID: (y: CGFloat, assignmentID: String?)] = [:]
-    private(set) var delays: [UUID: Double] = [:]
+    /// true の間だけ、一覧の見出しと行を右下に隠しておく
+    private(set) var waiting = !HomeEntrance.consumed
     private(set) var pulseID: String?
-
-    func record(_ id: UUID, y: CGFloat?, assignmentID: String? = nil) {
-        if collecting { positions[id] = y.map { ($0, assignmentID) } }
-    }
+    /// 画面の操作などで打ち切られたら、残り時間の拡大もしない
+    @ObservationIgnored private var cancelled = false
 
     func finish() {
-        collecting = false
-        positions.removeAll()
-        delays.removeAll()
+        cancelled = true
+        waiting = false
         pulseID = nil
     }
 
-    func start(allowed: Bool, nearest: String?) async {
-        defer { finish() }
+    func start(allowed: Bool, hasData: () -> Bool, nearest: () -> String?) async {
+        // どの経路で抜けても、行が隠れたままにならないようにする
+        defer { waiting = false }
         guard !Self.consumed else { return }
         Self.consumed = true
-        guard allowed, collecting else { return }
+        guard allowed, !cancelled else { return }
         do {
-            // 最初のレイアウトで画面に入ったものだけを、上から順に並べる。
-            try await Task.sleep(for: .seconds(Self.layoutWait))
-            guard collecting, !positions.isEmpty else { return }
-            for (index, entry) in positions.sorted(by: { $0.value.y < $1.value.y }).enumerated() {
-                delays[entry.key] = Double(index) * Self.interval
+            var waited = 0.0
+            while !hasData(), waited < Self.dataWaitLimit {
+                try await Task.sleep(for: .seconds(0.05))
+                waited += 0.05
             }
-            collecting = false
-            let end = Self.duration + Double(delays.count - 1) * Self.interval
-            try await Task.sleep(for: .seconds(end))
-            guard let nearest, positions.values.contains(where: { $0.assignmentID == nearest }) else { return }
-            withAnimation(.easeOut(duration: Self.pulseDuration)) { pulseID = nearest }
+            // 起動画面が消えて、行が並び終わってから動かし始める
+            try await Task.sleep(for: .seconds(Self.layoutWait))
+            guard !cancelled, hasData() else { return }
+            waiting = false
+            try await Task.sleep(for: .seconds(Self.maxDelay + Self.duration))
+            guard !cancelled, let id = nearest() else { return }
+            withAnimation(.easeOut(duration: Self.pulseDuration)) { pulseID = id }
             try await Task.sleep(for: .seconds(Self.pulseDuration))
             withAnimation(.easeInOut(duration: Self.pulseDuration)) { pulseID = nil }
         } catch {
-            // 途中で画面を離れても defer で通常表示に戻す。
+            pulseID = nil
         }
     }
 }
 
 struct HomeEntranceItem: ViewModifier {
     let entrance: HomeEntrance
-    var assignmentID: String?
-    @State private var id = UUID()
+    /// 画面の上からの位置。上にあるものほど早く動かす
+    @State private var top: CGFloat = 0
 
     func body(content: Content) -> some View {
-        let waiting = entrance.collecting
-        let delay = entrance.delays[id]
+        let waiting = entrance.waiting
+        // 約 70pt を 1 段として、段ごとに遅らせる
+        let delay = min(max(0, Double(top - 120) / 70) * HomeEntrance.interval, HomeEntrance.maxDelay)
         content
             .scaleEffect(waiting ? HomeEntrance.scale : 1)
             .offset(waiting ? HomeEntrance.offset : .zero)
             .opacity(waiting ? 0 : 1)
-            .animation(delay.map { HomeEntrance.curve.delay($0) }, value: waiting)
-            .background {
-                if waiting {
-                    GeometryReader { proxy in
-                        Color.clear.onAppear {
-                            guard let bounds = proxy.bounds(of: .scrollView),
-                                  bounds.intersects(CGRect(origin: .zero, size: proxy.size)) else { return }
-                            entrance.record(id, y: -bounds.minY, assignmentID: assignmentID)
-                        }
-                    }
-                }
-            }
-            .onDisappear { entrance.record(id, y: nil) }
+            .animation(HomeEntrance.curve.delay(delay), value: waiting)
+            // 位置は、ずらす前の枠で測る
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { top = $0 }
     }
 }

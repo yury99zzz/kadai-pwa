@@ -47,10 +47,11 @@ struct RootView: View {
             let allowed = model.loggedIn && model.me?.canvasRequired != true && !asksNotify
                 && tab == .assignments && model.deepLink == nil && model.pendingTarget == nil
                 && !reduceMotion && !voiceOver && phase != .background
-            let nearest = allowed
-                ? AssignmentListBuilder.build(model.assignments, tab: .pending, now: Date()).upcoming.first?.id
-                : nil
-            await entrance.start(allowed: allowed, nearest: nearest)
+            await entrance.start(
+                allowed: allowed,
+                hasData: { !model.assignments.isEmpty },
+                nearest: { AssignmentListBuilder.build(model.assignments, tab: .pending, now: Date()).upcoming.first?.id }
+            )
         }
         .onChange(of: tab) { _, _ in entrance.finish() }
         .onChange(of: phase) { _, new in if new == .background { entrance.finish() } }

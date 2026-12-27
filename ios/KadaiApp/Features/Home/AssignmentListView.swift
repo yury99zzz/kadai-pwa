@@ -361,7 +361,7 @@ struct AssignmentListView: View {
                 .accessibilityLabel("「\(a.title)」を提出済みにする")
             }
         }
-        .modifier(HomeEntranceItem(entrance: entrance, assignmentID: a.id))
+        .modifier(HomeEntranceItem(entrance: entrance))
         // ズームの元は、入場の変形より外側に付ける
         .matchedTransitionSource(id: a.id, in: rows)
         .listRowBackground(rowBackground(a.id))
