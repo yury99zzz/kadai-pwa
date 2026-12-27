@@ -151,39 +151,59 @@ struct ShareSubmissionView: View {
                 }
                 Button("キャンセル", role: .cancel) {}
             } message: {
-                Text(overdueWarning + (selectedAssignment?.title ?? "") + "\n" + (selectedAssignment?.courseName ?? "") + "\n" + pdfs.map(\.name).joined(separator: "\n"))
+                Text(confirmMessage)
             }
         }
     }
 
-    private var assignmentSection: some View {
-        Section(selectedAssignment?.submissionKind == nil ? "提出先" : "提出先と学生番号") {
-            Picker("課題", selection: $selectedId) {
-                ForEach(candidates) { item in
-                    Text("\(item.isOverdue(now: Date()) ? "【締切後】" : "")\(item.title)（\(item.courseName)）").tag(item.id)
-                }
-            }
-            .onChange(of: selectedId) { _, _ in
-                pdfs = []
-                submitted = false
-                errorMessage = nil
-                successMessage = nil
-            }
+    private var confirmMessage: String {
+        let head = [selectedAssignment?.title ?? "", selectedAssignment?.courseName ?? ""]
+        return overdueWarning + (head + pdfs.map(\.name)).joined(separator: "\n")
+    }
 
-            if selectedAssignment?.submissionKind != nil {
-                TextField("学生番号（下5桁・半角数字）", text: $studentNumber)
-                .keyboardType(.numberPad)
-                .onChange(of: studentNumber) { _, newValue in
-                    let filtered = String(newValue.filter(\.isASCII).filter(\.isNumber).prefix(5))
-                    if filtered != newValue { studentNumber = filtered }
-                    if SubmissionNaming.isStudentNumber(filtered) {
-                        StudentNumberStore.shared.save(filtered)
-                    }
-                    pdfs = []
-                    submitted = false
-                }
+    private var assignmentSection: some View {
+        Section(needsNumber ? "提出先と学生番号" : "提出先") {
+            assignmentPicker
+            if needsNumber {
+                studentNumberField
             }
         }
+    }
+
+    /// 学生番号がファイル名に要る授業（構造力学）か
+    private var needsNumber: Bool { selectedAssignment?.submissionKind != nil }
+
+    private var assignmentPicker: some View {
+        Picker("課題", selection: $selectedId) {
+            ForEach(candidates) { item in
+                Text(pickerLabel(item)).tag(item.id)
+            }
+        }
+        .onChange(of: selectedId) { _, _ in
+            pdfs = []
+            submitted = false
+            errorMessage = nil
+            successMessage = nil
+        }
+    }
+
+    private func pickerLabel(_ item: PendingAssignmentSummary) -> String {
+        let late = item.isOverdue(now: Date()) ? "【締切後】" : ""
+        return "\(late)\(item.title)（\(item.courseName)）"
+    }
+
+    private var studentNumberField: some View {
+        TextField("学生番号（下5桁・半角数字）", text: $studentNumber)
+            .keyboardType(.numberPad)
+            .onChange(of: studentNumber) { _, newValue in
+                let filtered = String(newValue.filter(\.isASCII).filter(\.isNumber).prefix(5))
+                if filtered != newValue { studentNumber = filtered }
+                if SubmissionNaming.isStudentNumber(filtered) {
+                    StudentNumberStore.shared.save(filtered)
+                }
+                pdfs = []
+                submitted = false
+            }
     }
 
     private var filesSection: some View {
