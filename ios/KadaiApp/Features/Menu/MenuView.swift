@@ -177,16 +177,21 @@ struct MenuRow: View {
     var body: some View {
         HStack(spacing: 12) {
             Image(systemName: icon)
-                .font(.system(size: 19))
+                .font(.body)
                 .foregroundStyle(Theme.accent)
-                .frame(width: 24)
+                .frame(minWidth: 24)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
                 Text(title).font(.body.weight(.semibold)).foregroundStyle(.primary)
-                Text(desc)
-                    .font(.footnote)
-                    .foregroundStyle(isAlert ? Theme.warningAmber : Theme.muted)
-                    .multilineTextAlignment(.leading)
+                // 注意は色ではなく、記号と太字で出す
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    if isAlert {
+                        Image(systemName: "exclamationmark.circle.fill").accessibilityHidden(true)
+                    }
+                    Text(desc).multilineTextAlignment(.leading)
+                }
+                .font(.footnote.weight(isAlert ? .semibold : .regular))
+                .foregroundStyle(isAlert ? Color.primary : Theme.muted)
             }
         }
         .padding(.vertical, 4)

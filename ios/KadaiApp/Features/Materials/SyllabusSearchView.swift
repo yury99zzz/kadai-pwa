@@ -153,7 +153,7 @@ struct SyllabusSearchView: View {
                             .padding(.horizontal, 12)
                             .frame(minHeight: 44)
                             .background(Color(.tertiarySystemFill))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Theme.muted)
                             .clipShape(Capsule())
                     }
                 }
@@ -187,7 +187,7 @@ struct SyllabusSearchView: View {
                 .foregroundStyle(.primary)
             Text(item.teachers.isEmpty ? "担当者未定" : item.teachers)
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.muted)
             HStack(spacing: 8) {
                 let meta = [SyllabusHelper.shortDept(item.dept), item.grade].filter { !$0.isEmpty }.joined(separator: " ／ ")
                 if !meta.isEmpty {
@@ -199,7 +199,7 @@ struct SyllabusSearchView: View {
                 }
             }
             .font(.caption)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Theme.muted)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.vertical, 2)

@@ -12,6 +12,9 @@ struct AssignmentDetailView: View {
     @State private var takingQuiz = false
     @State private var countingDown = false
     @State private var countdownProblem: CountdownStart?
+    /// この小テストがアプリ内で受けられるか。分かるまでは nil
+    @State private var quizInApp: Bool?
+    @State private var materialsCourse: CourseInfo?
 
     enum LoadState { case idle, loading, failed }
 
@@ -24,7 +27,10 @@ struct AssignmentDetailView: View {
             if let a = assignment {
                 // いちばん知りたい「あとどれくらいか」を先に大きく出し、すぐ下に提出の操作を置く
                 VStack(alignment: .leading, spacing: 16) {
-                    header(a)
+                    // 開いたままでも、残り時間が古くならないように描き直す
+                    TimelineView(.everyMinute) { context in
+                        header(a, now: context.date)
+                    }
                     if acceptsFiles(a) {
                         FileSubmissionEntry(assignment: a) {
                             Task {
@@ -42,9 +48,10 @@ struct AssignmentDetailView: View {
                         }
                     }
                     if let kind = a.quizKind, kind == "new" || kind == "classic" {
-                        QuizCard(assignmentId: a.id, quizKind: kind) { takingQuiz = true }
+                        QuizCard(assignmentId: a.id, quizKind: kind, inApp: $quizInApp) { takingQuiz = true }
                     }
                     actions(a)
+                    materialsButton(a)
                     // 提出したあとは「何を出したか」を説明より先に、まだの時は説明を先に出す
                     if a.status == .done && canSubmitDirectly { submissionCard }
                     description(a)
@@ -74,6 +81,11 @@ struct AssignmentDetailView: View {
         .sheet(item: $web) { target in
             SafariView(url: target.url).ignoresSafeArea()
         }
+        .sheet(isPresented: materialsPresented) {
+            if let course = materialsCourse {
+                CourseMaterialsScreen(courseId: course.id, title: course.name)
+            }
+        }
         .fullScreenCover(isPresented: $takingQuiz) {
             if let a = assignment { QuizTakeView(assignment: a, app: model) }
         }
@@ -83,6 +95,7 @@ struct AssignmentDetailView: View {
         .onAppear { countingDown = DeadlineActivity.isShowing(assignmentId) }
         .modifier(CountdownProblemAlert(problem: $countdownProblem))
         .sensoryFeedback(.success, trigger: model.feedbackTick)
+        .sensoryFeedback(.impact(weight: .light), trigger: model.impactTick)
         .sensoryFeedback(.error, trigger: model.errorTick)
     }
 
@@ -125,9 +138,8 @@ struct AssignmentDetailView: View {
         SubmissionNaming.parseSubmission(courseName: a.courseName, title: a.title, type: a.type)
     }
 
-    private func header(_ a: LocalAssignment) -> some View {
-        let now = Date()
-        return VStack(alignment: .leading, spacing: 8) {
+    private func header(_ a: LocalAssignment, now: Date) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
             Text(a.title).font(.title3.weight(.semibold))
             Text(headline(a, now: now))
                 .font(.title.weight(.bold))
@@ -136,7 +148,7 @@ struct AssignmentDetailView: View {
             if let due = a.dueAt {
                 Text("\(Self.dateText(due)) 締切").font(.body).monospacedDigit()
             }
-            Text(a.courseName).font(.subheadline).foregroundStyle(.secondary)
+            Text(a.courseName).font(.subheadline).foregroundStyle(Theme.muted)
             if a.type == "quiz" || a.quizKind != nil || a.status == .muted || a.mismatch {
                 HStack(spacing: 4) {
                     if a.type == "quiz" || a.quizKind != nil { TagLabel("小テスト") }
@@ -179,8 +191,12 @@ struct AssignmentDetailView: View {
         let isQuiz = a.type == "quiz" || a.quizKind != nil
         let isPending = a.status != .done
         let hasForm = !a.formUrls.isEmpty
-        // 提出のカードに主ボタンがある時は、こちらは塗らない
-        let submitsHere = (submissionKind(a) != nil && canSubmitDirectly) || acceptsFiles(a)
+        // 小テストの欄がある時は、アプリで受けられないと分かるまで Canvas を主にしない
+        let hasQuizCard = a.quizKind == "new" || a.quizKind == "classic"
+        let takesInApp = hasQuizCard && quizInApp == true
+        let canvasIsMain = isQuiz && !hasForm && (!hasQuizCard || quizInApp == false)
+        // 提出のカードや「アプリで受ける」に主ボタンがある時は、こちらは塗らない
+        let submitsHere = (submissionKind(a) != nil && canSubmitDirectly) || acceptsFiles(a) || takesInApp
         return VStack(spacing: 8) {
             ForEach(Array(a.formUrls.enumerated()), id: \.offset) { i, s in
                 if let url = URL(string: s) {
@@ -197,7 +213,7 @@ struct AssignmentDetailView: View {
             } label: {
                 Label(opening ? "開いています…" : "Canvasで開く", systemImage: "safari").frame(maxWidth: .infinity)
             }
-            .prominent(isPending && isQuiz && !hasForm)
+            .prominent(isPending && canvasIsMain)
             .disabled(opening || (a.htmlUrl == nil && !canSubmitDirectly))
 
             Button {
@@ -206,8 +222,33 @@ struct AssignmentDetailView: View {
                 Text(a.status == .done ? "未提出に戻す" : "提出済みにする").frame(maxWidth: .infinity)
             }
             .prominent(isPending && !isQuiz && !hasForm && !submitsHere)
+
+            if isPending {
+                Text("「提出済みにする」は自分の印だけで、Canvasには送りません。")
+                    .font(.footnote)
+                    .foregroundStyle(Theme.muted)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
         .controlSize(.large)
+    }
+
+    /// この課題の授業の資料を、この画面の上に開く
+    @ViewBuilder
+    private func materialsButton(_ a: LocalAssignment) -> some View {
+        if let course = model.courses.first(where: { $0.id == a.courseId }) {
+            Button {
+                materialsCourse = course
+            } label: {
+                Label("この授業の資料", systemImage: "folder").frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.kadaiSecondary)
+            .controlSize(.large)
+        }
+    }
+
+    private var materialsPresented: Binding<Bool> {
+        Binding(get: { materialsCourse != nil }, set: { if !$0 { materialsCourse = nil } })
     }
 
     private static func formLabel(_ s: String) -> String {
@@ -221,16 +262,16 @@ struct AssignmentDetailView: View {
             Text("Canvasでの提出").font(.headline)
             if submission == nil, submissionState != .failed { ProgressView() }
             if submissionState == .failed {
-                Text("取得できませんでした（オフラインかもしれません）").font(.subheadline).foregroundStyle(.secondary)
+                Text("取得できませんでした（オフラインかもしれません）").font(.subheadline).foregroundStyle(Theme.muted)
             }
             if let s = submission {
                 if !s.available {
-                    Text("まだ提出がないか、Canvasから見られません").font(.subheadline).foregroundStyle(.secondary)
+                    Text("まだ提出がないか、Canvasから見られません").font(.subheadline).foregroundStyle(Theme.muted)
                 } else {
                     if let at = s.submittedAt {
                         Text("提出日時 \(Self.dateText(at))").font(.subheadline).monospacedDigit()
                     }
-                    if let n = s.attempt { Text("\(n)回目の提出").font(.subheadline).foregroundStyle(.secondary) }
+                    if let n = s.attempt { Text("\(n)回目の提出").font(.subheadline).foregroundStyle(Theme.muted) }
                     ForEach(s.files, id: \.name) { f in
                         Text(f.name).font(.system(.footnote, design: .monospaced)).textSelection(.enabled)
                     }
@@ -262,7 +303,7 @@ struct AssignmentDetailView: View {
         return VStack(alignment: .leading, spacing: 8) {
             Text("説明").font(.headline)
             if blocks.isEmpty {
-                Text("説明はありません。").font(.subheadline).foregroundStyle(.secondary)
+                Text("説明はありません。").font(.subheadline).foregroundStyle(Theme.muted)
             }
             ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
                 blockView(block)

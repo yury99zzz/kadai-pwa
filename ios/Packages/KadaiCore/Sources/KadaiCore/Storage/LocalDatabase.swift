@@ -327,6 +327,7 @@ public final class LocalDatabase: @unchecked Sendable {
                 ("timetable_json", try r.timetable.jsonString()),
                 ("class_notices_json", try JSONValue.array(r.classNotices).jsonString()),
                 ("patch_notes_json", try JSONValue.array(r.patchNotes).jsonString()),
+                ("portal_messages_json", try JSONValue.array(r.portalMessages).jsonString()),
                 ("pending_state_hash", r.pendingStateHash),
                 ("canvas_linked", r.canvasLinked ? "1" : "0"),
                 ("canvas_status", r.canvasStatus ?? ""),

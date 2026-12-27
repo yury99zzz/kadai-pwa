@@ -73,7 +73,7 @@ struct FileSubmissionEntry: View {
             case .cancelled, .none:
                 EmptyView()
             }
-            ForEach(s.fileNames, id: \.self) { Text($0).font(.footnote).foregroundStyle(.secondary) }
+            ForEach(s.fileNames, id: \.self) { Text($0).font(.footnote).foregroundStyle(Theme.muted) }
             if s.status == .pending {
                 Button("予約を取り消す", role: .destructive) { confirmsCancel = true }
                     .buttonStyle(.kadaiSecondary)
@@ -100,7 +100,7 @@ struct FileSubmissionEntry: View {
         } catch SubmissionAPIError.unauthorized {
             model.handleUnauthorized()
         } catch {
-            errorMessage = error.localizedDescription
+            errorMessage = UserMessage.text(for: error)
         }
     }
 }
@@ -140,6 +140,16 @@ struct FileSubmissionSheet: View {
     @State private var sentAt = Date()
     @State private var checking = false
     @State private var message: String?
+    @State private var successTick = 0
+
+    /// 読み上げで知らせる結果の言葉
+    private var resultText: String? {
+        switch phase {
+        case .finished(let text): return text
+        case .unknown: return "提出できたか分かりません"
+        case .editing, .preparing, .sending: return nil
+        }
+    }
 
     private var locked: Bool { (assignment.unlockAt ?? .distantPast) > Date() }
     private var names: [String] { PlainFileNaming.names(items.map(\.originalName)) }
@@ -175,6 +185,7 @@ struct FileSubmissionSheet: View {
                 if phase == .editing || busy { submitBar }
             }
         }
+        .modifier(SubmissionFeedback(success: successTick, failure: message, notice: resultText))
         // 選んだファイルを、下へのスワイプで失わないようにする
         .interactiveDismissDisabled(busy || phase == .unknown || (phase == .editing && !items.isEmpty))
         .fileImporter(isPresented: $importsFiles, allowedContentTypes: [.pdf, .image], allowsMultipleSelection: true) { result in
@@ -220,9 +231,9 @@ struct FileSubmissionSheet: View {
 
     private var destination: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text("提出先").font(.footnote).foregroundStyle(.secondary)
+            Text("提出先").font(.footnote).foregroundStyle(Theme.muted)
             Text(assignment.title).font(.headline)
-            Text(assignment.courseName).font(.subheadline).foregroundStyle(.secondary)
+            Text(assignment.courseName).font(.subheadline).foregroundStyle(Theme.muted)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .card()
@@ -233,10 +244,10 @@ struct FileSubmissionSheet: View {
         ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
             HStack(spacing: 10) {
                 Image(systemName: icon(item.source))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.muted)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(index < names.count ? names[index] : item.originalName).font(.subheadline)
-                    Text(Self.size(item.source.byteCount)).font(.caption).foregroundStyle(.secondary)
+                    Text(Self.size(item.source.byteCount)).font(.caption).foregroundStyle(Theme.muted)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 Button {
@@ -277,7 +288,7 @@ struct FileSubmissionSheet: View {
         }
         Text("写真は1枚ずつ PDF にします。最大\(MultipartFormData.maxFiles)ファイル・合計20MB。提出を押すまで送りません。")
             .font(.footnote)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Theme.muted)
     }
 
     private var submitBar: some View {
@@ -285,7 +296,7 @@ struct FileSubmissionSheet: View {
             if !items.isEmpty {
                 Text("\(items.count)件・\(Self.size(totalBytes))")
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.muted)
             }
             Button {
                 Task { await prepare() }
@@ -307,7 +318,7 @@ struct FileSubmissionSheet: View {
 
     private var unknown: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("提出できたか分かりません").font(.headline).foregroundStyle(Theme.warningAmber)
+            Label("提出できたか分かりません", systemImage: "exclamationmark.triangle.fill").font(.headline)
             Text("通信が途中で切れたか、サーバーで失敗しました。出し直す前に、提出状況を確認してください。")
                 .font(.subheadline)
             Button {
@@ -330,7 +341,7 @@ struct FileSubmissionSheet: View {
     private func finished(_ text: String) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Label(text, systemImage: "checkmark.circle.fill").font(.headline).foregroundStyle(Theme.accent)
-            ForEach(prepared, id: \.name) { Text($0.name).font(.footnote).foregroundStyle(.secondary) }
+            ForEach(prepared, id: \.name) { Text($0.name).font(.footnote).foregroundStyle(Theme.muted) }
             Button { dismiss() } label: { Text("閉じる").frame(maxWidth: .infinity) }
                 .buttonStyle(.kadaiSecondary)
                 .controlSize(.large)
@@ -420,7 +431,7 @@ struct FileSubmissionSheet: View {
             if locked { confirmsSchedule = true } else { confirms = true }
         } catch {
             phase = .editing
-            message = error.localizedDescription
+            message = UserMessage.text(for: error)
         }
     }
 
@@ -431,6 +442,7 @@ struct FileSubmissionSheet: View {
         do {
             let result = try await api.submitAssignmentPDFs(assignmentId: assignment.id, files: prepared)
             phase = .finished("\(result.submittedFiles)ファイルを提出しました")
+            successTick += 1
             onSubmitted()
         } catch SubmissionAPIError.unauthorized {
             model.handleUnauthorized()
@@ -439,7 +451,7 @@ struct FileSubmissionSheet: View {
             message = e.errorDescription
         } catch {
             phase = .editing
-            message = error.localizedDescription
+            message = UserMessage.text(for: error)
         }
     }
 
@@ -453,6 +465,7 @@ struct FileSubmissionSheet: View {
             if s.available, let at = s.submittedAt, at >= sentAt.addingTimeInterval(-120) {
                 phase = .finished("提出されていました")
                 message = nil
+                successTick += 1
                 onSubmitted()
             } else if s.available {
                 phase = .editing
@@ -474,12 +487,13 @@ struct FileSubmissionSheet: View {
         do {
             _ = try await api.createSchedule(assignmentId: assignment.id, files: prepared)
             phase = .finished("自動提出を予約しました")
+            successTick += 1
             onSubmitted()
         } catch SubmissionAPIError.unauthorized {
             model.handleUnauthorized()
         } catch {
             phase = .editing
-            message = error.localizedDescription
+            message = UserMessage.text(for: error)
         }
     }
 }

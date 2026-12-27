@@ -13,28 +13,44 @@ struct ClassBox: View {
     var notes: [String] = []
     /// 一覧（大きい文字）では省かずに出す
     var full = false
+    /// 読み上げで先に言う曜日（「月」）と時限
+    var weekday = ""
+    var period = 0
 
     /// 7列の狭いマスでは「39号／館301」と割れるので、「39-301」と短くする
     private var shownRooms: String {
         full ? rooms : rooms.replacingOccurrences(of: #"(\d+)号館(?=\d)"#, with: "$1-", options: .regularExpression)
     }
 
+    private var spoken: String {
+        CalendarPresentation.lessonLabel(
+            weekday: weekday, period: period, name: name, rooms: rooms, certain: certain,
+            cancelled: cancelled, makeup: makeup, roomChanged: roomChanged, hint: hint, notes: notes
+        )
+    }
+
+    @ViewBuilder
+    private var roomLine: some View {
+        if !cancelled && !rooms.isEmpty { Text(shownRooms).font(.caption.weight(.semibold)) }
+    }
+
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: Theme.tagRadius, style: .continuous)
         VStack(alignment: .leading, spacing: 2) {
+            // 狭いマスでは、いちばん知りたい教室を先に出す
+            if !full { roomLine }
             Text(CalendarDates.shortName(name))
                 .font(.caption2.weight(.bold))
                 .strikethrough(cancelled)
                 .foregroundStyle(cancelled ? Theme.muted : Color.primary)
+                .lineLimit(full ? nil : 3)
             if cancelled { TagLabel("休講", .red) }
             if makeup { TagLabel("補講", .blue) }
-            if !cancelled {
-                if roomChanged { TagLabel("変更", .yellow) }
-                if !rooms.isEmpty { Text(shownRooms).font(.caption.weight(.semibold)).accessibilityLabel(rooms) }
-            }
-            if hint { TagLabel("試験?", .yellow) }
+            if !cancelled && roomChanged { TagLabel("変更", .yellow) }
+            if full { roomLine }
+            if hint { TagLabel("試験?") }
             ForEach(notes, id: \.self) { note in
-                Text(note).font(.caption2).foregroundStyle(Theme.warningAmber)
+                Text(note).font(.caption2.weight(.semibold))
             }
             Spacer(minLength: 0)
         }
@@ -47,7 +63,8 @@ struct ClassBox: View {
                 style: StrokeStyle(lineWidth: 1, dash: certain ? [] : [3, 2])
             )
         )
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(spoken)
     }
 }
 
@@ -92,7 +109,8 @@ struct WeekGridView: View {
                         link(year: c.year, code: c.code) {
                             ClassBox(
                                 name: c.name, rooms: c.rooms, certain: c.certain, cancelled: c.isCancelled,
-                                makeup: c.isMakeup, roomChanged: c.roomChanged, hint: c.hasHint, full: true
+                                makeup: c.isMakeup, roomChanged: c.roomChanged, hint: c.hasHint, full: true,
+                                weekday: CalendarDates.weekdayLabels[CalendarDates.weekday(of: date)], period: c.periodNo
                             )
                             .fixedSize(horizontal: false, vertical: true)
                         }
@@ -150,28 +168,26 @@ struct WeekGridView: View {
     private func cell(_ date: String, index: Int, period: Int, row: Int) -> some View {
         let day = byDate[date]
         let classes = day?.classes.filter { $0.periodNo == period } ?? []
-        let shape = RoundedRectangle(cornerRadius: Theme.tagRadius, style: .continuous)
         if let day, day.status != "class", classes.isEmpty {
             Text(row == 0 && index < 5 ? (day.status == "no_class" ? day.label ?? "授業なし" : "授業期間外") : "")
                 .font(.caption2)
                 .foregroundStyle(Theme.muted)
                 .padding(3)
                 .frame(maxWidth: .infinity, minHeight: 64, maxHeight: .infinity, alignment: .topLeading)
-                .background(day.status == "no_class" ? Theme.track : .clear, in: shape)
-                .overlay(shape.strokeBorder(Theme.line, style: StrokeStyle(lineWidth: 1, dash: [3, 3])))
         } else {
+            // 空いているコマには地も枠も付けない（授業のある所だけが目に入るように）
             VStack(spacing: 2) {
                 ForEach(Array(classes.enumerated()), id: \.offset) { _, c in
                     link(year: c.year, code: c.code) {
                         ClassBox(
                             name: c.name, rooms: c.rooms, certain: c.certain, cancelled: c.isCancelled,
-                            makeup: c.isMakeup, roomChanged: c.roomChanged, hint: c.hasHint
+                            makeup: c.isMakeup, roomChanged: c.roomChanged, hint: c.hasHint,
+                            weekday: CalendarDates.weekdayLabels[index], period: c.periodNo
                         )
                     }
                 }
             }
             .frame(maxWidth: .infinity, minHeight: 64, maxHeight: .infinity, alignment: .top)
-            .background(classes.isEmpty ? Theme.track.opacity(0.6) : .clear, in: shape)
         }
     }
 }
@@ -216,7 +232,7 @@ struct MonthGridView: View {
         let items = day?.items ?? []
         let deadlines = day?.deadlines ?? []
         let pending = deadlines.filter { !$0.done }.count
-        let note = day?.holiday ?? day?.events.first ?? (status == "no_class" ? day?.label : nil)
+        let note = CalendarPresentation.monthNote(day)
         let hasExam = day?.classes.contains(where: \.hasHint) ?? false
         let shape = RoundedRectangle(cornerRadius: Theme.tagRadius, style: .continuous)
 
@@ -241,7 +257,7 @@ struct MonthGridView: View {
                     Text("ほか\(items.count - 2)件").font(.caption2).foregroundStyle(Theme.muted)
                 }
                 if hasExam && items.isEmpty {
-                    Text("試験?").font(.caption2.weight(.bold)).foregroundStyle(Theme.warningAmber)
+                    Text("試験?").font(.caption2.weight(.bold)).foregroundStyle(Theme.muted)
                 }
                 Spacer(minLength: 0)
             }
@@ -255,36 +271,55 @@ struct MonthGridView: View {
                 )
             )
             .overlay(alignment: .bottomTrailing) {
-                if !deadlines.isEmpty {
-                    Text("\(deadlines.count)")
-                        .font(.caption2.weight(.bold))
-                        .foregroundStyle(pending > 0 ? Theme.onAccent : Theme.muted)
-                        .frame(minWidth: 16, minHeight: 16)
-                        .background(pending > 0 ? Theme.dangerRed : Theme.track, in: Capsule())
-                        .padding(2)
+                // 数は締切の全部。未提出が 1 つでもあれば赤、全部提出済みなら枠と印
+                if pending > 0 {
+                    PendingBadge(count: deadlines.count).padding(2)
+                } else if !deadlines.isEmpty {
+                    DoneBadge().padding(2)
                 }
             }
             .opacity(CalendarDates.month(d) == CalendarDates.month(month) ? 1 : 0.45)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(
-            "\(CalendarDates.title(d)) \(day?.statusText ?? "")"
-                + (items.isEmpty ? "" : " 予定\(items.count)件")
-                + (deadlines.isEmpty ? "" : " 締切\(deadlines.count)件")
-        )
+        .accessibilityLabel(CalendarPresentation.monthCellLabel(date: d, day: day, isToday: d == today))
         .accessibilityAddTraits(d == selected ? .isSelected : [])
+    }
+}
+
+/// 未提出がある日の締切の数（赤で塗る）
+private struct PendingBadge: View {
+    var count: Int?
+
+    var body: some View {
+        Text(count.map { "\($0)" } ?? " ")
+            .font(.caption2.weight(.bold))
+            .foregroundStyle(Theme.onAccent)
+            .frame(minWidth: 16, minHeight: 16)
+            .background(Theme.dangerRed, in: Capsule())
+    }
+}
+
+/// 締切がすべて提出済み（枠と印だけ）
+private struct DoneBadge: View {
+    var body: some View {
+        Image(systemName: "checkmark")
+            .font(.system(size: 9, weight: .bold))
+            .foregroundStyle(Theme.muted)
+            .frame(width: 16, height: 16)
+            .overlay(Circle().strokeBorder(Theme.lineStrong, lineWidth: 1))
     }
 }
 
 struct MonthLegendView: View {
     var body: some View {
+        // 授業の有無はマスの言葉で分かるので、印の説明だけを出す
         HStack(spacing: 6) {
-            key(fill: Theme.card, dash: []); Text("授業あり")
-            key(fill: Theme.track, dash: []); Text("授業なし")
+            PendingBadge(); Text("未提出の締切")
+            DoneBadge(); Text("提出済み")
             key(fill: .clear, dash: [2, 2]); Text("期間外・土日")
-            Circle().fill(Theme.dangerRed).frame(width: 10, height: 10); Text("締切")
         }
+        .accessibilityElement(children: .combine)
         .font(.caption)
         .foregroundStyle(Theme.muted)
         .lineLimit(1)
@@ -320,19 +355,27 @@ struct QuarterTimetableView: View {
                     .buttonStyle(.kadaiSecondary)
                     .controlSize(.small)
             }
-            SegmentTabs(
-                items: (1...4).map { q in (q, week?.currentQuarter == q ? "\(q)Q・今" : "\(q)Q") },
-                selection: Binding(get: { quarter ?? week?.quarter ?? 0 }, set: { quarter = $0 })
-            )
+            quarterPicker
             if let errorText {
                 LoadErrorView(message: errorText) { attempt += 1 }
-            } else if let week {
+            }
+            // 読み込めない時も、端末に残っている同じQの分は出す
+            if let week, errorText == nil || quarter == nil || week.quarter == quarter {
                 content(week)
-            } else {
+            } else if errorText == nil {
                 LoadingView()
             }
         }
         .task(id: "\(quarter ?? 0)|\(attempt)") { await load() }
+    }
+
+    private var quarterPicker: some View {
+        Picker("クォーター", selection: Binding(get: { quarter ?? week?.quarter ?? 0 }, set: { quarter = $0 })) {
+            ForEach(1...4, id: \.self) { q in
+                Text(week?.currentQuarter == q ? "\(q)Q・今" : "\(q)Q").tag(q)
+            }
+        }
+        .pickerStyle(.segmented)
     }
 
     @ViewBuilder
@@ -390,7 +433,8 @@ struct QuarterTimetableView: View {
                             link(year: row.c.year, code: row.c.code) {
                                 ClassBox(
                                     name: row.c.name, rooms: row.c.rooms, certain: row.c.certain,
-                                    roomChanged: row.c.roomChanged, notes: row.c.notes, full: true
+                                    roomChanged: row.c.roomChanged, notes: row.c.notes, full: true,
+                                    weekday: weekday, period: row.no
                                 )
                                 .fixedSize(horizontal: false, vertical: true)
                             }
@@ -427,16 +471,13 @@ struct QuarterTimetableView: View {
                                 link(year: c.year, code: c.code) {
                                     ClassBox(
                                         name: c.name, rooms: c.rooms, certain: c.certain,
-                                        roomChanged: c.roomChanged, notes: c.notes
+                                        roomChanged: c.roomChanged, notes: c.notes,
+                                        weekday: di < week.weekdays.count ? week.weekdays[di] : "", period: p.no
                                     )
                                 }
                             }
                         }
                         .frame(maxWidth: .infinity, minHeight: 64, maxHeight: .infinity, alignment: .top)
-                        .background(
-                            cells.isEmpty ? Theme.track.opacity(0.6) : .clear,
-                            in: RoundedRectangle(cornerRadius: Theme.tagRadius)
-                        )
                     }
                 }
                 .fixedSize(horizontal: false, vertical: true)
@@ -445,8 +486,12 @@ struct QuarterTimetableView: View {
     }
 
     private func load() async {
-        guard let api = model.services.api() else { return }
         errorText = nil
+        // 端末に残っている分があれば先に出す（圏外でも見られる）
+        if let saved = try? model.services.db.weekTimetable(), quarter == nil || saved.quarter == quarter {
+            week = saved
+        }
+        guard let api = model.services.api() else { return }
         do {
             week = try await api.fetchWeekTimetable(quarter: quarter)
         } catch {

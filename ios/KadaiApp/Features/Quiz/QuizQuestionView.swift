@@ -21,7 +21,7 @@ struct QuizQuestionView: View {
                 if let points = question.points {
                     Text("\(QuizScore.text(points))点").font(.footnote).foregroundStyle(Theme.muted)
                 }
-                if question.required { TagLabel("必須", .yellow) }
+                if question.required { TagLabel("必須") }
             }
             if let body = question.stimulusBody, !body.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
@@ -71,7 +71,11 @@ struct QuizQuestionView: View {
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
-    private func menu(_ label: String, selection: String, options: [(String, String)], set: @escaping (String) -> Void) -> some View {
+    /// `spoken` は、同じ名前の欄が並ぶ時に読み上げで区別するための言葉
+    private func menu(
+        _ label: String, spoken: String? = nil, selection: String, options: [(String, String)],
+        set: @escaping (String) -> Void
+    ) -> some View {
         // Picker の menu 表示は、狭い幅で言葉が途中から折り返すので、幅いっぱいのボタンにする
         let chosen = options.first { $0.0 == selection }?.1
         return Menu {
@@ -90,7 +94,7 @@ struct QuizQuestionView: View {
             .contentShape(Rectangle())
             .overlay(RoundedRectangle(cornerRadius: Theme.controlRadius).stroke(Theme.fieldBorder))
         }
-        .accessibilityLabel("\(label)：\(chosen ?? "未選択")")
+        .accessibilityLabel("\(spoken ?? label)：\(chosen ?? "未選択")")
     }
 
     private func plain(_ html: String) -> String { HTMLText.plain(html) }
@@ -127,7 +131,8 @@ struct QuizQuestionView: View {
             ForEach(Array(question.matchingQuestions.enumerated()), id: \.element.id) { i, q in
                 VStack(alignment: .leading, spacing: 4) {
                     html(q.body, interactive: false)
-                    menu("組み合わせ\(i + 1)", selection: QuizAnswers.matchValue(current, q.id),
+                    menu("組み合わせ\(i + 1)", spoken: "組み合わせ\(i + 1)、\(plain(q.body))",
+                         selection: QuizAnswers.matchValue(current, q.id),
                          options: question.matchingAnswers.map { ($0, plain($0)) },
                          set: { update(QuizAnswers.setMatch(current, q.id, $0)) })
                 }
@@ -138,7 +143,7 @@ struct QuizQuestionView: View {
             ForEach(question.distractors) { d in
                 VStack(alignment: .leading, spacing: 4) {
                     html(d.body, interactive: false)
-                    menu("カテゴリ", selection: QuizAnswers.categoryOf(current, d.id),
+                    menu("カテゴリ", spoken: "\(plain(d.body))のカテゴリ", selection: QuizAnswers.categoryOf(current, d.id),
                          options: question.categoryOrder.map { ($0, plain(question.categoryName($0))) },
                          set: { update(QuizAnswers.setCategory(current, order: question.categoryOrder, item: d.id, to: $0.isEmpty ? nil : $0)) })
                 }
@@ -167,8 +172,7 @@ struct QuizQuestionView: View {
         default:
             html(stem)
             Text("この形式（\(question.typeName.isEmpty ? "不明" : question.typeName)）は、アプリではまだ答えられません。Canvasの画面で答えてください。")
-                .font(.footnote)
-                .foregroundStyle(Theme.warningAmber)
+                .font(.footnote.weight(.semibold))
             Button("Canvasで開く", action: openInCanvas).buttonStyle(.kadaiSecondary)
         }
     }
@@ -247,13 +251,13 @@ struct QuizQuestionView: View {
                             }
                         }
                 } else if phase.error != nil {
-                    Text("回答用の画像を表示できません。Canvasの画面で答えてください。").font(.footnote).foregroundStyle(Theme.warningAmber)
+                    Text("回答用の画像を表示できません。Canvasの画面で答えてください。").font(.footnote.weight(.semibold))
                 } else {
                     ProgressView().frame(maxWidth: .infinity)
                 }
             }
         } else {
-            Text("回答用の画像を表示できません。Canvasの画面で答えてください。").font(.footnote).foregroundStyle(Theme.warningAmber)
+            Text("回答用の画像を表示できません。Canvasの画面で答えてください。").font(.footnote.weight(.semibold))
         }
         HStack {
             Button("選択をやり直す") { update(.object([:])) }

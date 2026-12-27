@@ -22,6 +22,7 @@ struct EventEditing: Identifiable {
 /// カレンダー。並びと言葉は、新しいデザインにする前の Web 版（CalendarPage.tsx）と同じ。
 struct CalendarView: View {
     @EnvironmentObject private var model: AppModel
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var path: [CalendarRoute] = []
     @State private var mode: CalendarMode = .week
     @State private var selected = CalendarDates.today()
@@ -67,18 +68,19 @@ struct CalendarView: View {
                 }
                 .padding(16)
             }
-            .safeAreaInset(edge: .top, spacing: 0) {
-                SegmentTabs(
-                    items: [(CalendarMode.day, "日"), (.week, "週（時間割）"), (.month, "月")],
-                    selection: Binding(get: { mode }, set: { mode = $0; showsQuarter = false })
-                )
-                .padding(.horizontal, 16)
-                .padding(.vertical, 6)
-            }
+            .safeAreaBar(edge: .top, spacing: 0) { modePicker }
             .background(Theme.bg)
             .navigationTitle("カレンダー")
             .toolbarTitleDisplayMode(.inlineLarge)
             .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("時間割") {
+                        mode = .week
+                        quarter = nil
+                        showsQuarter = true
+                    }
+                    .accessibilityLabel("クォーターごとの時間割")
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         editing = EventEditing(day: selected)
@@ -108,6 +110,17 @@ struct CalendarView: View {
         .onChange(of: model.openCalendar) { _, target in consume(target) }
     }
 
+    private var modePicker: some View {
+        Picker("表示", selection: Binding(get: { mode }, set: { mode = $0; showsQuarter = false })) {
+            Text("日").tag(CalendarMode.day)
+            Text("週（時間割）").tag(CalendarMode.week)
+            Text("月").tag(CalendarMode.month)
+        }
+        .pickerStyle(.segmented)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 6)
+    }
+
     // MARK: - 日付のある表示
 
     @ViewBuilder
@@ -132,6 +145,8 @@ struct CalendarView: View {
                 dayDetail(showsTitle: true)
             case .week:
                 WeekGridView(start: range.start, byDate: byDate, today: today) { pick($0) }
+                    .contentShape(Rectangle())
+                    .simultaneousGesture(weekSwipe)
                 WeekListView(
                     start: range.start, byDate: byDate, onPick: { pick($0) },
                     onEdit: { editing = EventEditing(day: $0.day, event: $0) }, onChanged: changed
@@ -143,24 +158,16 @@ struct CalendarView: View {
 
         if noticesFailed {
             HStack {
-                Text("休講・教室変更の情報を読み込めませんでした。")
+                Text(noticesFailureText)
                 Button("もう一度") { Task { await loadNotices() } }
+                    .buttonStyle(.kadaiSecondary)
+                    .controlSize(.small)
             }
             .font(.footnote)
             .foregroundStyle(Theme.muted)
         }
         if !notices.isEmpty { noticeCard }
 
-        if mode == .week {
-            Button {
-                quarter = nil
-                showsQuarter = true
-            } label: {
-                Label("クォーターごとの時間割を見る", systemImage: "calendar")
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.kadaiSecondary)
-        }
         Text("授業の有無は大学の授業日程の通りです（祝日でも授業がある日があります）。")
             .font(.footnote)
             .foregroundStyle(Theme.muted)
@@ -185,36 +192,76 @@ struct CalendarView: View {
         case .month: return "\(CalendarDates.year(selected))年\(CalendarDates.month(selected))月"
         case .week:
             let r = range
-            return "\(CalendarDates.month(r.start))月\(CalendarDates.day(r.start))日 〜 \(CalendarDates.month(r.end))月\(CalendarDates.day(r.end))日"
+            return CalendarPresentation.weekTitle(start: r.start, end: r.end)
         }
     }
 
+    @ViewBuilder
     private var navigationRow: some View {
-        HStack(spacing: 8) {
-            arrow("chevron.left", label: "前へ") { step(-1) }
-            Text(title)
-                .font(.body.weight(.bold))
-                .monospacedDigit()
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-                .frame(maxWidth: .infinity)
-            arrow("chevron.right", label: "次へ") { step(1) }
-            if selected != today {
-                Button("今日") { selected = today }
-                    .buttonStyle(.kadaiSecondary)
+        if typeSize.isAccessibilitySize {
+            // 大きい文字では、期間を 1 行目に分けて切れないようにする
+            VStack(spacing: 8) {
+                periodTitle
+                HStack(spacing: 8) {
+                    previousArrow
+                    Spacer(minLength: 0)
+                    todayButton
+                    Spacer(minLength: 0)
+                    nextArrow
+                }
+            }
+        } else {
+            HStack(spacing: 8) {
+                previousArrow
+                periodTitle
+                nextArrow
+                todayButton
             }
         }
+    }
+
+    private var periodTitle: some View {
+        Text(title)
+            .font(.body.weight(.bold))
+            .monospacedDigit()
+            .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
+            .minimumScaleFactor(0.7)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
+    }
+
+    private var previousArrow: some View { arrow("chevron.left", label: "前へ") { step(-1) } }
+    private var nextArrow: some View { arrow("chevron.right", label: "次へ") { step(1) } }
+
+    @ViewBuilder
+    private var todayButton: some View {
+        if selected != today {
+            Button("今日") { selected = today }
+                .buttonStyle(.kadaiSecondary)
+        }
+    }
+
+    /// 週の時間割は、横に払っても前後の週へ移れる
+    private var weekSwipe: some Gesture {
+        DragGesture(minimumDistance: 30).onEnded { value in
+            let moved = value.translation
+            if let n = CalendarPresentation.swipeStep(dx: moved.width, dy: moved.height) { step(n) }
+        }
+    }
+
+    private var noticesFailureText: String {
+        let text = "休講・教室変更の情報を読み込めませんでした。"
+        guard !notices.isEmpty, let at = model.lastSyncedAt else { return text }
+        return "\(text)\(Freshness.asOf(at, now: Date()))を表示しています。"
     }
 
     private func arrow(_ icon: String, label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: icon)
                 .frame(width: 44, height: 44)
-                .background(Theme.card, in: RoundedRectangle(cornerRadius: Theme.controlRadius, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: Theme.controlRadius, style: .continuous)
-                        .strokeBorder(Theme.line, lineWidth: 1)
-                )
+                .background(Theme.card, in: Circle())
+                .overlay(Circle().strokeBorder(Theme.line, lineWidth: 1))
+                .contentShape(Circle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
@@ -244,8 +291,14 @@ struct CalendarView: View {
                 .buttonStyle(.plain)
             }
             if notices.count > 3 {
-                Button(showsAllNotices ? "閉じる" : "ほか\(notices.count - 3)件を見る") { showsAllNotices.toggle() }
-                    .font(.footnote)
+                Button {
+                    showsAllNotices.toggle()
+                } label: {
+                    Text(showsAllNotices ? "閉じる" : "ほか\(notices.count - 3)件を見る")
+                        .font(.footnote)
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
             }
         }
         .fullCard()
@@ -335,6 +388,8 @@ struct CalendarView: View {
 
     private func loadNotices(force: Bool = false) async {
         if !force, !noticesFailed, isFresh(noticesFetchedAt) { return }
+        // 端末に残っている分があれば先に出す（圏外でも見られる）
+        if notices.isEmpty, noticesFetchedAt == nil { notices = (try? model.services.db.classNotices()) ?? [] }
         guard let api = model.services.api() else { return }
         do {
             notices = try await api.fetchClassNotices()

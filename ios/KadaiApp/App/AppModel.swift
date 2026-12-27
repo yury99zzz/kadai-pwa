@@ -1,4 +1,5 @@
 import Foundation
+import os
 import UserNotifications
 import KadaiCore
 import SwiftUI
@@ -17,6 +18,7 @@ final class AppModel: ObservableObject {
     static let shared = AppModel()
 
     let services = AppServices.shared
+    private static let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "kadai", category: "app")
 
     @Published var assignments: [LocalAssignment] = []
     @Published var courses: [CourseInfo] = []
@@ -40,6 +42,8 @@ final class AppModel: ObservableObject {
     @Published var feedbackTick = 0
     /// 操作が失敗した・断られた時の触覚
     @Published var errorTick = 0
+    /// 提出済み以外の操作（ミュート・元に戻す）の軽い触覚
+    @Published var impactTick = 0
     /// 課題ごとの「ファイルを提出できるか」（詳細 API の accepts_upload）。起動している間だけ覚える
     @Published var uploadable: [String: Bool] = [:]
     /// Canvas との連携の状態（サーバーの canvas_status。「invalid」はつなぎ直しが必要）
@@ -199,11 +203,16 @@ final class AppModel: ObservableObject {
             case .unauthorized: handleUnauthorized()
             case .network: banner = "オフラインです（最後に取得した内容を表示しています）"
             case .decoding:
-                banner = "同期に失敗しました（読み込み）: " + String(KadaiAPIError.lastDecodingDetail.prefix(500))
+                // 原因の詳細（英語・内部の名前）は画面に出さず、端末のログに残す
+                let detail = String(KadaiAPIError.lastDecodingDetail.prefix(500))
+                Self.log.error("同期の読み込みに失敗: \(detail, privacy: .private)")
+                banner = "同期に失敗しました（読み込み）。アプリの更新が必要かもしれません"
             case .http(let code): banner = "同期に失敗しました（サーバー \(code)）"
             }
         } catch {
-            banner = "同期に失敗しました（保存）: " + String(String(describing: error).prefix(500))
+            let detail = String(String(describing: error).prefix(500))
+            Self.log.error("同期の保存に失敗: \(detail, privacy: .private)")
+            banner = "同期に失敗しました（端末に保存できませんでした）"
         }
         reload()
         await DeadlineActivity.update(assignments: assignments, startUrgent: DeadlineActivity.auto)
@@ -264,12 +273,13 @@ final class AppModel: ObservableObject {
     func perform(_ action: MutationAction, assignmentId: String) async {
         guard let engine = services.engine else { return }
         var outcome: SyncOutcome?
-        let ticksBefore = feedbackTick
+        let ticksBefore = feedbackTick + impactTick
         do {
             // 通信を待たずに、端末内を書き換えた時点で画面と触覚に反映する
             outcome = try await engine.perform(action, assignmentId: assignmentId) { @MainActor in
-                self.reload()
-                self.feedbackTick += 1
+                // 行が一覧から抜ける所が分かるように動かす
+                withAnimation(Motion.quick) { self.reload() }
+                if action == .done { self.feedbackTick += 1 } else { self.impactTick += 1 }
                 // 提出済み・ミュートのカウントダウンは、送信や同期を待たずに消す（通知の操作からも同じ）
                 await DeadlineActivity.update(assignments: self.assignments, startUrgent: false)
             }
@@ -278,7 +288,7 @@ final class AppModel: ObservableObject {
             return
         } catch {
             errorTick += 1
-            banner = feedbackTick == ticksBefore
+            banner = feedbackTick + impactTick == ticksBefore
                 ? "端末に保存できませんでした。もう一度操作してください"
                 : "操作を送れませんでした。あとで自動的に再送します"
         }
@@ -344,16 +354,8 @@ final class AppModel: ObservableObject {
 
     /// 画面から直接呼んだ通信の失敗を、画面に出す言葉にする。認証切れならログイン画面へ戻す
     func message(for error: Error) -> String {
-        if let e = error as? ServerMessage { return e.text }
-        switch error as? KadaiAPIError {
-        case .unauthorized?:
-            handleUnauthorized()
-            return "ログインし直してください"
-        case .network?: return "通信できませんでした。電波の良い所で、もう一度試してください"
-        case .http(let code)?: return "できませんでした（サーバー \(code)）"
-        case .decoding?: return "読み込めませんでした。アプリの更新が必要かもしれません"
-        case nil: return "できませんでした"
-        }
+        if let e = error as? KadaiAPIError, e == .unauthorized { handleUnauthorized() }
+        return UserMessage.text(for: error)
     }
 
     func route(_ link: DeepLink) {

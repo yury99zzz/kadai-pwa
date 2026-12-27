@@ -51,7 +51,7 @@ struct TextbookCompanionSheet: View {
                 DragGesture(minimumDistance: 10)
                     .onEnded { value in
                         let dy = value.translation.height
-                        withAnimation(.snappy) {
+                        withAnimation(Motion.quick) {
                             if dy < -30 {
                                 drawerHeight = drawerHeight == .collapsed ? .medium : .expanded
                             } else if dy > 30 {
@@ -106,19 +106,21 @@ struct TextbookCompanionSheet: View {
                     } else {
                         Text("このページに単語・解答はありません")
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Theme.muted)
                     }
                 }
             }
             Spacer()
             Button {
-                withAnimation(.snappy) {
+                withAnimation(Motion.quick) {
                     drawerHeight = isCollapsed ? .medium : .collapsed
                 }
             } label: {
                 Image(systemName: isCollapsed ? "chevron.up.circle.fill" : "chevron.down.circle")
                     .font(.title3)
                     .foregroundStyle(Theme.accent)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
             .accessibilityLabel(isCollapsed ? "単語・解答を開く" : "単語・解答を折りたたむ")
         }
@@ -127,7 +129,7 @@ struct TextbookCompanionSheet: View {
         .contentShape(Rectangle())
         .onTapGesture {
             if isCollapsed {
-                withAnimation(.snappy) {
+                withAnimation(Motion.quick) {
                     drawerHeight = .medium
                 }
             }
@@ -153,8 +155,11 @@ struct TextbookCompanionSheet: View {
                                 Capsule()
                                     .stroke(isSelected ? Theme.accent : Theme.line, lineWidth: 1)
                             )
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .accessibilityAddTraits(isSelected ? .isSelected : [])
                 }
             }
         }
@@ -166,7 +171,7 @@ struct TextbookCompanionSheet: View {
         VStack(alignment: .leading, spacing: 8) {
             Text(title)
                 .font(.caption.weight(.bold))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.muted)
 
             VStack(spacing: 0) {
                 ForEach(Array(lines.enumerated()), id: \.offset) { idx, line in
@@ -186,7 +191,7 @@ struct TextbookCompanionSheet: View {
                                     if let katakana = parsed.katakana, !katakana.isEmpty {
                                         Text("[\(katakana)]")
                                             .font(.caption)
-                                            .foregroundStyle(.secondary)
+                                            .foregroundStyle(Theme.muted)
                                     }
                                 }
                                 if !parsed.rest.isEmpty {
@@ -200,7 +205,7 @@ struct TextbookCompanionSheet: View {
                             HStack(alignment: .top, spacing: 6) {
                                 Text("\(idx + 1).")
                                     .font(.caption.monospacedDigit())
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(Theme.muted)
                                     .frame(width: 20, alignment: .trailing)
                                 Text(line)
                                     .font(.footnote)
@@ -216,8 +221,9 @@ struct TextbookCompanionSheet: View {
                             } label: {
                                 Image(systemName: isSpeaking ? "speaker.wave.2.fill" : "speaker.wave.2")
                                     .font(.body)
-                                    .foregroundStyle(isSpeaking ? Theme.accent : .secondary)
-                                    .frame(width: 32, height: 28)
+                                    .foregroundStyle(isSpeaking ? Theme.accent : Theme.muted)
+                                    .frame(width: 44, height: 44)
+                                    .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
                             .accessibilityLabel("\(speakText) を発音")
@@ -228,7 +234,7 @@ struct TextbookCompanionSheet: View {
                 }
             }
             .background(Color(.secondarySystemGroupedBackground))
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: Theme.controlRadius, style: .continuous))
         }
     }
 
@@ -236,14 +242,14 @@ struct TextbookCompanionSheet: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("表示中のページに対応する単語・解答はありません。")
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.muted)
             Text("上の「p.60」「p.61」などのチップをタップすると、該当ページへ直接移動します。")
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.muted)
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color(.secondarySystemGroupedBackground))
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: Theme.controlRadius, style: .continuous))
     }
 }

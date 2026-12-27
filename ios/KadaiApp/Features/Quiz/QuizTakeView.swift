@@ -36,7 +36,12 @@ struct QuizTakeView: View {
                     .padding(16)
                 }
                 .scrollDismissesKeyboard(.interactively)
-                .onChange(of: quiz.phase) { _, _ in proxy.scrollTo("top", anchor: .top) }
+                .onChange(of: quiz.phase) { old, new in
+                    proxy.scrollTo("top", anchor: .top)
+                    if old == .submitting && new == .result {
+                        AccessibilityNotification.Announcement("小テストを提出しました").post()
+                    }
+                }
             }
             .background(Theme.bg)
             .navigationTitle(title)
@@ -51,6 +56,12 @@ struct QuizTakeView: View {
             }
         }
         .interactiveDismissDisabled()
+        .sensoryFeedback(trigger: quiz.phase) { old, new -> SensoryFeedback? in
+            old == .submitting && new == .result ? .success : nil
+        }
+        .sensoryFeedback(trigger: quiz.notice) { _, new -> SensoryFeedback? in
+            new == nil ? nil : .error
+        }
         .task {
             await quiz.load()
             #if DEBUG

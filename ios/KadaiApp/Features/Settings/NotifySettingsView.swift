@@ -165,9 +165,8 @@ struct NotifySettingsView: View {
                 }
             }
         } else if noServerChannel {
-            Text("サーバーからの通知は使えていません。締切の前の通知だけが届きます。アプリを開き直すと、もう一度登録します。")
-                .font(.footnote)
-                .foregroundStyle(Theme.warningAmber)
+            Label("サーバーからの通知は使えていません。締切の前の通知だけが届きます。アプリを開き直すと、もう一度登録します。", systemImage: "exclamationmark.triangle")
+                .font(.footnote.weight(.semibold))
         }
     }
 

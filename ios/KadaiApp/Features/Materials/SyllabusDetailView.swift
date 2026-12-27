@@ -41,7 +41,7 @@ struct SyllabusDetailView: View {
                 if !d.nameEn.isEmpty {
                     Text(d.nameEn)
                         .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Theme.muted)
                 }
                 infoRow("開講年度", "\(d.year)年度")
                 infoRow("授業コード", d.code)
@@ -73,7 +73,7 @@ struct SyllabusDetailView: View {
                                 if !p.teacher.isEmpty {
                                     Text(p.teacher)
                                         .font(.caption)
-                                        .foregroundStyle(.secondary)
+                                        .foregroundStyle(Theme.muted)
                                 }
                             }
                             if !p.body.isEmpty {
@@ -111,7 +111,7 @@ struct SyllabusDetailView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(label)
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Theme.muted)
                     Text(value)
                         .font(.subheadline)
                         .textSelection(.enabled)
@@ -148,7 +148,7 @@ struct SyllabusDetailView: View {
                         if !meta.isEmpty {
                             Text(meta)
                                 .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(Theme.muted)
                                 .textSelection(.enabled)
                         }
                     }

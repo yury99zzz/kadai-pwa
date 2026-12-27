@@ -36,6 +36,11 @@ struct EventFormView: View {
     @State private var busy = false
     @State private var errorText: String?
     @State private var asksDelete = false
+    /// 開いた時の内容。これと違えば、閉じる前に確かめる
+    @State private var baseline: EventInput?
+    @State private var asksDiscard = false
+
+    private var isDirty: Bool { baseline.map { $0 != currentInput } ?? false }
 
     init(editing: EventEditing, onDone: @escaping (Bool) -> Void) {
         self.editing = editing
@@ -113,11 +118,18 @@ struct EventFormView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("やめる") { onDone(false) }.disabled(busy)
+                    Button("やめる") {
+                        if isDirty { asksDiscard = true } else { onDone(false) }
+                    }
+                    .disabled(busy)
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(editing.event != nil ? "保存" : "追加") { Task { await save() } }.disabled(busy)
                 }
+            }
+            .alert("入力した内容を捨てますか？", isPresented: $asksDiscard) {
+                Button("捨てる", role: .destructive) { onDone(false) }
+                Button("編集を続ける", role: .cancel) {}
             }
             .alert("「\(editing.event?.title ?? "")」を消しますか？", isPresented: $asksDelete) {
                 Button("消す", role: .destructive) { Task { await remove() } }
@@ -126,10 +138,11 @@ struct EventFormView: View {
                 Text(editing.event?.kind == "personal" ? "この予定を消します。" : "ほかの人のカレンダーからも消えます。")
             }
         }
-        .interactiveDismissDisabled(busy)
+        .interactiveDismissDisabled(busy || isDirty)
         .task(id: kind) { await loadPeople() }
         .onAppear {
             if courseId == 0, let first = myCourses.first { courseId = first.id }
+            if baseline == nil { baseline = currentInput }
         }
     }
 
@@ -160,7 +173,7 @@ struct EventFormView: View {
     private var memberSection: some View {
         Section("メンバー（選んだ人のカレンダーにも入ります）") {
             if let peopleError {
-                Text(peopleError).font(.footnote).foregroundStyle(Theme.warningAmber)
+                Label(peopleError, systemImage: "exclamationmark.triangle").font(.footnote.weight(.semibold))
                 Button("もう一度") { Task { await loadPeople() } }
             } else if let people {
                 if people.isEmpty { Text("ほかのメンバーがいません。").foregroundStyle(Theme.muted) }
@@ -193,11 +206,11 @@ struct EventFormView: View {
         }
     }
 
-    private func save() async {
-        guard let api = model.services.api() else { return }
+    /// 今の入力から作る、サーバーに送る形
+    private var currentInput: EventInput {
         let isCourse = kind == "course"
         let examLesson = editing.event?.examLesson ?? editing.preset?.examLesson
-        let body = EventInput(
+        return EventInput(
             kind: kind,
             title: title.trimmingCharacters(in: .whitespacesAndNewlines),
             day: DayAgenda.dayKey(date),
@@ -211,6 +224,11 @@ struct EventFormView: View {
             periodNo: isCourse && tag == "cancel" && period != 0 ? period : nil,
             examLesson: isCourse && (tag == "midterm" || tag == "final") ? examLesson : nil
         )
+    }
+
+    private func save() async {
+        guard let api = model.services.api() else { return }
+        let body = currentInput
         busy = true
         errorText = nil
         do {

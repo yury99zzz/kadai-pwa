@@ -7,17 +7,23 @@ private struct AgendaLine<Content: View>: View {
     var sub: [String] = []
     @ViewBuilder let content: () -> Content
     @ScaledMetric(relativeTo: .subheadline) private var width: CGFloat = 52
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
+        // 大きい文字では、時刻を上に置いて中身に横幅いっぱいを使う
+        let large = typeSize.isAccessibilitySize
+        let layout = large
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
+        layout {
             VStack(alignment: .leading, spacing: 1) {
                 Text(top).font(.subheadline.weight(.bold))
                 ForEach(sub, id: \.self) { Text($0).font(.caption).foregroundStyle(Theme.muted) }
             }
             .monospacedDigit()
-            .frame(width: width, alignment: .leading)
+            .frame(width: large ? nil : width, alignment: .leading)
             VStack(alignment: .leading, spacing: 2, content: content)
-            Spacer(minLength: 0)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.vertical, 10)
         .contentShape(Rectangle())
@@ -82,6 +88,7 @@ struct EventRow: View {
                 .multilineTextAlignment(.leading)
             }
             .buttonStyle(.plain)
+            .accessibilityValue(isOpen ? "開いています" : "閉じています")
 
             if isOpen {
                 VStack(alignment: .leading, spacing: 8) {
@@ -145,6 +152,9 @@ struct DayDetailView: View {
     let onFix: (ExamPreset) -> Void
     let onChanged: () -> Void
 
+    @EnvironmentObject private var model: AppModel
+    @State private var materialsCourse: CourseInfo?
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if showsTitle { Text(CalendarDates.title(day.date)).font(.body.weight(.bold)) }
@@ -171,6 +181,30 @@ struct DayDetailView: View {
             }
         }
         .fullCard()
+        .sheet(isPresented: materialsPresented) {
+            if let course = materialsCourse {
+                CourseMaterialsScreen(courseId: course.id, title: course.name)
+            }
+        }
+    }
+
+    private var materialsPresented: Binding<Bool> {
+        Binding(get: { materialsCourse != nil }, set: { if !$0 { materialsCourse = nil } })
+    }
+
+    @ViewBuilder
+    private func materialsButton(_ c: CalendarClass) -> some View {
+        if let course = model.courses.first(where: { $0.id == c.courseId }) {
+            Button {
+                materialsCourse = course
+            } label: {
+                Label("この授業の資料", systemImage: "folder")
+            }
+            .buttonStyle(.kadaiSecondary)
+            .controlSize(.small)
+            .padding(.bottom, 6)
+            .accessibilityLabel("\(CalendarDates.shortName(c.name))の資料")
+        }
     }
 
     @ViewBuilder
@@ -192,7 +226,7 @@ struct DayDetailView: View {
             if let lesson = c.lesson { Text("第\(lesson)回").font(.footnote).foregroundStyle(Theme.muted) }
             if let note = c.note, c.status != "normal" { Text(note).font(.footnote).foregroundStyle(Theme.muted) }
             if c.hasHint, let hint = c.examHint {
-                Text("試験の目安（シラバス）：\(hint)").font(.footnote).foregroundStyle(Theme.warningAmber)
+                Text("試験の目安（シラバス）：\(hint)").font(.footnote.weight(.semibold))
             }
         }
         .multilineTextAlignment(.leading)
@@ -202,6 +236,7 @@ struct DayDetailView: View {
         } else {
             row
         }
+        materialsButton(c)
         Divider()
     }
 }
@@ -259,7 +294,7 @@ struct ExamHintsView: View {
     private func row(_ g: ExamHintGroup) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                TagLabel("目安", .yellow)
+                TagLabel("目安")
                 VStack(alignment: .leading, spacing: 2) {
                     Text("\(CalendarDates.shortName(g.first.name)) \(periods(g))限").font(.subheadline)
                     Text(g.first.examDismissed ? "\(g.first.examHint ?? "")（試験はないとして消しました）" : g.first.examHint ?? "")
@@ -356,7 +391,7 @@ struct WeekListView: View {
                 ForEach(Array(hints.enumerated()), id: \.offset) { _, h in
                     Button { onPick(h.day) } label: {
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            TagLabel("目安", .yellow)
+                            TagLabel("目安")
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("\(CalendarDates.shortName(h.c.name)) \(CalendarDates.title(h.day)) \(h.c.periodNo)限").font(.subheadline)
                                 Text(h.c.examHint ?? "").font(.footnote).foregroundStyle(Theme.muted)

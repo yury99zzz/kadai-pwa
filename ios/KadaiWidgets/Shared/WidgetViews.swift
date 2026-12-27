@@ -26,8 +26,8 @@ struct WidgetContent {
 
 /// ウィジェットで使う色。素の赤・橙・緑は明るい地の小さい字が読みにくいので、明暗で変える。
 enum WidgetTint {
-    static let red = dynamic(light: 0xC4261C, dark: 0xFF6B5E)
-    static let amber = dynamic(light: 0x945500, dark: 0xF0B429)
+    static let red = dynamic(light: Palette.dangerLight, dark: Palette.dangerDark)
+    static let amber = dynamic(light: Palette.warningLight, dark: Palette.warningDark)
     static let green = dynamic(light: 0x1E7B34, dark: 0x30D158)
 
     private static func dynamic(light: UInt32, dark: UInt32) -> Color {
@@ -66,11 +66,12 @@ private struct WidgetMessage: View {
 }
 
 private func urgencyColor(_ due: Date?, now: Date) -> Color {
-    guard let due else { return .secondary }
-    let rem = due.timeIntervalSince(now)
-    if rem <= 24 * 3600 { return WidgetTint.red }
-    if rem <= 72 * 3600 { return WidgetTint.amber }
-    return .secondary
+    // 色の境目は、アプリの一覧と同じもの
+    switch Urgency.of(dueAt: due, now: now) {
+    case .overdue, .soon: return WidgetTint.red
+    case .near: return WidgetTint.amber
+    case .normal, .none: return .secondary
+    }
 }
 
 // MARK: - 未提出の課題
@@ -271,7 +272,7 @@ struct NextClassWidgetView: View {
         if c.status == "cancelled" { badge("休講", WidgetTint.red) }
         if c.status == "makeup" { badge("補講", .primary) }
         if c.roomChanged && c.status != "cancelled" { badge("教室変更", WidgetTint.amber) }
-        if c.examHint != nil { badge("試験?", WidgetTint.amber) }
+        if c.examHint != nil { badge("試験?", Color.secondary) }
     }
 
     private func badge(_ text: String, _ color: Color) -> some View {

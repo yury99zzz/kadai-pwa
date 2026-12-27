@@ -21,7 +21,7 @@ struct AdminUsersList: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(user.displayName + (user.isAdmin ? "（運用者）" : "")).font(.body.weight(.semibold))
                         HStack(spacing: 6) {
-                            if user.pushCount == 0 { TagLabel("通知オフ", .yellow) }
+                            if user.pushCount == 0 { TagLabel("通知オフ") }
                             if user.canvasStatus == "invalid" { TagLabel("Canvas連携が切れています", .red) }
                             if user.canvasStatus == "ok" { TagLabel("連携中", .blue) }
                             Text("コース \(user.courseIds.count)件").font(.footnote).foregroundStyle(Theme.muted)

@@ -11,6 +11,8 @@ struct NoticesView: View {
     @State private var errorText: String?
     @State private var preview: URL?
     @State private var downloading: String?
+    /// 日付の列。文字の大きさに合わせて広げる
+    @ScaledMetric(relativeTo: .subheadline) private var dateWidth: CGFloat = 48
 
     private var isAdmin: Bool { model.me?.isAdmin == true }
 
@@ -66,7 +68,7 @@ struct NoticesView: View {
                         }
                     }
                     .monospacedDigit()
-                    .frame(width: 48, alignment: .leading)
+                    .frame(width: dateWidth, alignment: .leading)
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(alignment: .firstTextBaseline, spacing: 4) {
                             Text(m.title).font(.subheadline.weight(.semibold))
@@ -75,7 +77,8 @@ struct NoticesView: View {
                             }
                         }
                         Text(m.sender).font(.footnote).foregroundStyle(Theme.muted)
-                        if isAdmin { Text(adminLine(m)).font(.footnote).foregroundStyle(Theme.muted) }
+                        // 端末に残した一覧には表示の設定がないので、取れた時だけ出す
+                        if isAdmin && m.visible != nil { Text(adminLine(m)).font(.footnote).foregroundStyle(Theme.muted) }
                     }
                     .multilineTextAlignment(.leading)
                     Spacer(minLength: 0)
@@ -88,6 +91,7 @@ struct NoticesView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityValue(isOpen ? "開いています" : "閉じています")
 
             if isOpen { detail(m) }
         }
@@ -113,8 +117,15 @@ struct NoticesView: View {
                     HStack(spacing: 6) {
                         Image(systemName: "paperclip").font(.footnote)
                         if a.available {
-                            Button(a.name) { Task { await open(a, messageId: d.id) } }
-                                .disabled(downloading != nil)
+                            Button {
+                                Task { await open(a, messageId: d.id) }
+                            } label: {
+                                Text(a.name)
+                                    .multilineTextAlignment(.leading)
+                                    .frame(minHeight: 44)
+                                    .contentShape(Rectangle())
+                            }
+                            .disabled(downloading != nil)
                         } else {
                             Text("\(a.name)（取り込めませんでした）").foregroundStyle(Theme.muted)
                         }
@@ -132,20 +143,25 @@ struct NoticesView: View {
                     Text("掲示期間：\(p.date)(\(p.weekday)) \(p.time) まで").font(.footnote).foregroundStyle(Theme.muted)
                 }
                 if isAdmin {
-                    SegmentTabs(
-                        items: [("auto", "自動"), ("show", "出す"), ("hide", "隠す")],
-                        selection: Binding(
-                            get: { m.visibility ?? "auto" },
-                            set: { v in Task { await setVisibility(m.id, v) } }
-                        )
-                    )
-                    .accessibilityLabel("メンバーへの表示")
+                    Picker("メンバーへの表示", selection: visibilityBinding(m)) {
+                        Text("自動").tag("auto")
+                        Text("出す").tag("show")
+                        Text("隠す").tag("hide")
+                    }
+                    .pickerStyle(.segmented)
                 }
             }
             .padding(.bottom, 12)
         } else {
             LoadingView()
         }
+    }
+
+    private func visibilityBinding(_ m: PortalMessage) -> Binding<String> {
+        Binding(
+            get: { m.visibility ?? "auto" },
+            set: { v in Task { await setVisibility(m.id, v) } }
+        )
     }
 
     private func adminLine(_ m: PortalMessage) -> String {
@@ -156,13 +172,20 @@ struct NoticesView: View {
     }
 
     private func load() async {
+        // 端末に残っている一覧を先に出す（圏外でも題名は見られる）
+        if items == nil, let saved = try? model.services.db.portalMessages(), !saved.isEmpty { items = saved }
         guard let api = model.services.api() else { return }
         do {
             items = try await api.fetchPortalMessages()
             errorText = nil
         } catch {
             if Task.isCancelled { return }
-            errorText = model.message(for: error)
+            let text = model.message(for: error)
+            if items != nil, let at = model.lastSyncedAt {
+                errorText = "\(text)（\(Freshness.asOf(at, now: Date()))を表示しています）"
+            } else {
+                errorText = text
+            }
         }
     }
 

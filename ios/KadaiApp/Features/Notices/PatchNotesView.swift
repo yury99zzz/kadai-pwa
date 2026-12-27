@@ -62,21 +62,36 @@ struct PatchNotesView: View {
     }
 
     private func load(_ proxy: ScrollViewProxy) async {
+        // 端末に残っている分を先に出す（圏外でも読める）
+        if notes == nil, let saved = try? model.services.db.patchNotes(), !saved.isEmpty {
+            notes = saved
+            await reveal(saved, proxy)
+        }
         guard let api = model.services.api() else { return }
         do {
             let fresh = try await api.fetchPatchNotes()
             notes = fresh
             errorText = nil
-            if let target, fresh.contains(where: { $0.id == target }) {
-                openIds.insert(target)
-                try? await Task.sleep(for: .milliseconds(200))
-                proxy.scrollTo(target, anchor: .top)
-            } else if let first = fresh.first {
-                openIds.insert(first.id)
-            }
+            await reveal(fresh, proxy)
         } catch {
             if Task.isCancelled { return }
-            errorText = model.message(for: error)
+            let text = model.message(for: error)
+            if notes != nil, let at = model.lastSyncedAt {
+                errorText = "\(text)（\(Freshness.asOf(at, now: Date()))を表示しています）"
+            } else {
+                errorText = text
+            }
+        }
+    }
+
+    /// 通知で指された版（なければ最新）を開く
+    private func reveal(_ list: [PatchNote], _ proxy: ScrollViewProxy) async {
+        if let target, list.contains(where: { $0.id == target }) {
+            openIds.insert(target)
+            try? await Task.sleep(for: .milliseconds(200))
+            proxy.scrollTo(target, anchor: .top)
+        } else if let first = list.first {
+            openIds.insert(first.id)
         }
     }
 }

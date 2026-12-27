@@ -5,11 +5,15 @@ struct AssignmentListView: View {
     @EnvironmentObject private var model: AppModel
     @State private var tab: AssignmentTab = .pending
     @State private var path: [String] = []
-    /// 一覧の丸いボタンで提出済みにした直後の課題（押し間違いをその場で戻せるようにする）
-    @State private var justDone: LocalAssignment?
+    /// 提出済み・ミュートにした直後の「元に戻す」（押し間違いをその場で戻せるようにする）
+    @State private var undo: UndoOffer?
+    @State private var showsCanvas = false
     @AppStorage("home.overdueOpen") private var overdueOpen = false
     @AppStorage("home.notifyCardHiddenAt") private var notifyCardHiddenAt = 0.0
     @AppStorage("home.pastOpen") private var pastOpen = false
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @Environment(\.accessibilitySwitchControlEnabled) private var switchControl
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -39,12 +43,17 @@ struct AssignmentListView: View {
             }
             .safeAreaInset(edge: .bottom) { undoBar }
             .sensoryFeedback(.success, trigger: model.feedbackTick)
+            .sensoryFeedback(.impact(weight: .light), trigger: model.impactTick)
             .sensoryFeedback(.error, trigger: model.errorTick)
         }
-        .task(id: justDone?.id) {
-            guard justDone != nil else { return }
+        .sheet(isPresented: $showsCanvas, onDismiss: { Task { await model.sync() } }) {
+            canvasSheet
+        }
+        .task(id: undo?.key) {
+            // 読み上げ・スイッチで操作している時は、時間で消さない（たどり着く前に消えるため）
+            guard undo != nil, !voiceOver, !switchControl else { return }
             try? await Task.sleep(for: .seconds(6))
-            if !Task.isCancelled { justDone = nil }
+            if !Task.isCancelled { closeUndo() }
         }
         .onChange(of: model.openAssignmentId) { _, id in openIfNeeded(id) }
         .onAppear { openIfNeeded(model.openAssignmentId) }
@@ -55,17 +64,12 @@ struct AssignmentListView: View {
     private func list(now: Date) -> some View {
         let sections = AssignmentListBuilder.build(model.assignments, tab: tab, now: now)
         return List {
-            if model.notificationsAllowed == false, !NotifyCard.isHidden(hiddenAt: notifyCardHiddenAt, now: now) {
+            if tab == .pending, model.notificationsAllowed == false,
+               !NotifyCard.isHidden(hiddenAt: notifyCardHiddenAt, now: now) {
                 Section { NotifyCard() }.kadaiRow()
             }
 
-            if let banner = model.banner {
-                Section {
-                    Label(banner, systemImage: "exclamationmark.triangle")
-                        .font(.footnote)
-                        .foregroundStyle(Theme.warningAmber)
-                }
-            }
+            statusSection(now: now)
 
             if tab == .pending {
                 daySections(sections.upcoming, now: now)
@@ -79,14 +83,58 @@ struct AssignmentListView: View {
             foldSections(sections, now: now)
         }
         .kadaiList()
+        .animation(Motion.quick, value: model.banner)
         .refreshable { await model.sync(refreshCanvas: true) }
-        .safeAreaInset(edge: .top, spacing: 0) {
-            SegmentTabs(
-                items: [(AssignmentTab.pending, "未提出"), (.done, "提出済み"), (.muted, "ミュート")],
-                selection: $tab
-            )
+        .safeAreaBar(edge: .top, spacing: 0) {
+            Picker("表示する課題", selection: $tab) {
+                Text("未提出").tag(AssignmentTab.pending)
+                Text("提出済み").tag(AssignmentTab.done)
+                Text("ミュート").tag(AssignmentTab.muted)
+            }
+            .pickerStyle(.segmented)
             .padding(.horizontal, 16)
             .padding(.vertical, 6)
+        }
+    }
+
+    /// 同期の失敗・Canvas の切れ・いつの内容か
+    @ViewBuilder
+    private func statusSection(now: Date) -> some View {
+        let canvasBroken = model.canvasStatus == "invalid"
+        let note = Freshness.note(
+            lastSyncedAt: model.lastSyncedAt, now: now, hasProblem: canvasBroken || model.banner != nil
+        )
+        if canvasBroken || model.banner != nil || note != nil {
+            Section {
+                if canvasBroken {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Label("Canvas とのつなぎ直しが必要です。新しい課題を取り込めていません。", systemImage: "exclamationmark.triangle.fill")
+                            .font(.footnote.weight(.semibold))
+                        Button("つなぎ直す") { showsCanvas = true }
+                            .buttonStyle(.kadaiSecondary)
+                            .controlSize(.small)
+                    }
+                }
+                if let banner = model.banner {
+                    Label(banner, systemImage: "exclamationmark.triangle")
+                        .font(.footnote.weight(.semibold))
+                }
+                if let note {
+                    Text(note).font(.footnote).foregroundStyle(Theme.muted)
+                }
+            }
+            .kadaiRow()
+        }
+    }
+
+    private var canvasSheet: some View {
+        NavigationStack {
+            CanvasSettingsView()
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("閉じる") { showsCanvas = false }
+                    }
+                }
         }
     }
 
@@ -133,10 +181,25 @@ struct AssignmentListView: View {
     @ViewBuilder
     private func todayRow(_ item: TodayRow, now: Date) -> some View {
         switch item {
-        case .lesson(let c): AgendaClassRow(lesson: c).kadaiRow()
-        case .event(let e): AgendaEventRow(event: e).kadaiRow()
+        case .lesson(let c): dayLink(now: now) { AgendaClassRow(lesson: c) }
+        case .event(let e): dayLink(now: now) { AgendaEventRow(event: e) }
         case .task(let a): row(a, now: now, timeOnly: true)
         }
+    }
+
+    /// 今日の授業・予定の行。押すと、カレンダーの今日を開く
+    private func dayLink<Content: View>(now: Date, @ViewBuilder content: () -> Content) -> some View {
+        let day = DayAgenda.dayKey(now)
+        return Button {
+            model.route(.calendar(date: day))
+        } label: {
+            content()
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("カレンダーの今日を開きます")
+        .kadaiRow()
     }
 
     private func emptySection(_ sections: AssignmentSections) -> some View {
@@ -156,7 +219,7 @@ struct AssignmentListView: View {
                 } else {
                     Text(noUpcomingText)
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Theme.muted)
                         .frame(maxWidth: .infinity)
                 }
             }
@@ -217,7 +280,7 @@ struct AssignmentListView: View {
 
             if a.status == .pending {
                 Button {
-                    markDone(a)
+                    act(.done, on: a)
                 } label: {
                     Circle()
                         .strokeBorder(Theme.fieldBorder, lineWidth: 1.5)
@@ -233,11 +296,7 @@ struct AssignmentListView: View {
         .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: a.status == .pending ? 4 : 16))
         .swipeActions(edge: .leading, allowsFullSwipe: true) {
             Button {
-                if a.status == .done {
-                    Task { await model.perform(.undone, assignmentId: a.id) }
-                } else {
-                    markDone(a)
-                }
+                act(a.status == .done ? .undone : .done, on: a)
             } label: {
                 Label(a.status == .done ? "未提出に戻す" : "提出済み", systemImage: a.status == .done ? "arrow.uturn.backward" : "checkmark.circle")
             }
@@ -245,7 +304,7 @@ struct AssignmentListView: View {
         }
         .swipeActions(edge: .trailing) {
             Button {
-                Task { await model.perform(a.status == .muted ? .unmute : .mute, assignmentId: a.id) }
+                act(a.status == .muted ? .unmute : .mute, on: a)
             } label: {
                 Label(a.status == .muted ? "ミュート解除" : "ミュート", systemImage: a.status == .muted ? "bell" : "bell.slash")
             }
@@ -253,29 +312,54 @@ struct AssignmentListView: View {
         }
     }
 
-    private func markDone(_ a: LocalAssignment) {
-        // ミュートから提出済みにした分は、「元に戻す」で未提出に戻ってしまうので出さない
-        justDone = a.status == .pending ? a : nil
-        Task { await model.perform(.done, assignmentId: a.id) }
+    // MARK: - 元に戻す
+
+    private func act(_ action: MutationAction, on a: LocalAssignment) {
+        let offer = UndoOffer(action: action, assignmentId: a.id, title: a.title, previous: a.status)
+        withAnimation(Motion.quick) { undo = offer }
+        if let offer {
+            AccessibilityNotification.Announcement("\(offer.message)画面の下の「元に戻す」で戻せます。").post()
+        }
+        Task { await model.perform(action, assignmentId: a.id) }
+    }
+
+    private func closeUndo() {
+        withAnimation(Motion.quick) { undo = nil }
     }
 
     @ViewBuilder
     private var undoBar: some View {
-        if let a = justDone {
-            HStack(spacing: 12) {
-                Text("「\(a.title)」を提出済みにしました。")
-                    .font(.subheadline)
-                    .lineLimit(2)
-                Spacer(minLength: 0)
-                Button("元に戻す") {
-                    justDone = nil
-                    Task { await model.perform(.undone, assignmentId: a.id) }
-                }
-                .buttonStyle(.kadaiSecondary)
+        if let offer = undo {
+            undoContent(offer)
+                .card()
+                .padding(.horizontal, 16)
+                .padding(.bottom, 8)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+        }
+    }
+
+    private func undoContent(_ offer: UndoOffer) -> some View {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
+        return layout {
+            Text(offer.message)
+                .font(.subheadline)
+                .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Button("元に戻す") {
+                closeUndo()
+                Task { await model.perform(offer.undoAction, assignmentId: offer.assignmentId) }
             }
-            .card()
-            .padding(.horizontal, 16)
-            .padding(.bottom, 8)
+            .buttonStyle(.kadaiSecondary)
+            Button {
+                closeUndo()
+            } label: {
+                Image(systemName: "xmark")
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("閉じる")
         }
     }
 
@@ -313,31 +397,41 @@ struct AssignmentRow: View {
     private var isBeforeUnlock: Bool { assignment.unlockAt.map { $0 > now } ?? false }
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
+        // 大きい文字では、時刻の柱を上に置いて、題名に横幅いっぱいを使う
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 12))
+        layout {
             if assignment.dueAt != nil || !timeOnly {
                 WhenColumn(due: assignment.dueAt, urgency: urgency, timeOnly: timeOnly)
             }
-            VStack(alignment: .leading, spacing: 4) {
-                Text(assignment.title)
-                    .font(.body.weight(.semibold))
-                    .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
-                Text(assignment.courseName)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
-                if hasTags { tags }
-                if showsRemaining {
-                    Text(JSTFormat.remainingText(assignment.dueAt, now: now))
-                        .font(.subheadline.weight(urgency == .normal ? .regular : .semibold))
-                        .monospacedDigit()
-                        .foregroundStyle(Theme.color(for: urgency))
-                }
+            details
+        }
+    }
+
+    private var details: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(assignment.title)
+                .font(.body.weight(.semibold))
+                .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+            Text(assignment.courseName)
+                .font(.subheadline)
+                .foregroundStyle(Theme.muted)
+                .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+            if hasTags { tags }
+            if showsRemaining {
+                Text(JSTFormat.remainingText(assignment.dueAt, now: now))
+                    .font(.subheadline.weight(urgency == .normal ? .regular : .semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(Theme.color(for: urgency))
             }
         }
     }
 
     private var tags: some View {
-        HStack(spacing: 4) {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 4))
+        return layout {
             if assignment.status == .done {
                 TagLabel(assignment.doneSource == "canvas" ? "Canvasで提出済み" : "提出済み", .blue)
             }
@@ -358,19 +452,23 @@ private struct AgendaClassRow: View {
     var body: some View {
         let cancelled = lesson.status == .cancelled
         // 大きい文字では横に入らないので、縦に並べる
-        let details = typeSize.isAccessibilitySize
+        let large = typeSize.isAccessibilitySize
+        let details = large
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 8))
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
+        let row = large
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 12))
+        row {
             WhenColumn(time: lesson.start)
             VStack(alignment: .leading, spacing: 4) {
                 Text(lesson.shortName)
                     .strikethrough(cancelled)
-                    .foregroundStyle(cancelled ? .secondary : .primary)
+                    .foregroundStyle(cancelled ? Theme.muted : Color.primary)
                 details {
                     if cancelled { TagLabel("休講", .red) }
                     if lesson.status == .makeup { TagLabel("補講", .blue) }
                     if !cancelled && lesson.roomChanged { TagLabel("教室変更", .yellow) }
-                    if lesson.periodNo > 0 { Text("\(lesson.periodNo)限").foregroundStyle(.secondary) }
+                    if lesson.periodNo > 0 { Text("\(lesson.periodNo)限").foregroundStyle(Theme.muted) }
                     if !cancelled && !lesson.rooms.isEmpty { Text(lesson.rooms).fontWeight(.semibold) }
                 }
                 .font(.subheadline)
@@ -382,14 +480,18 @@ private struct AgendaClassRow: View {
 
 private struct AgendaEventRow: View {
     let event: AgendaEvent
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
+        let row = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 12))
+        row {
             WhenColumn(time: event.startTime ?? "終日")
             VStack(alignment: .leading, spacing: 4) {
                 Text(event.title)
                 if !event.place.isEmpty {
-                    Text(event.place).font(.subheadline).foregroundStyle(.secondary)
+                    Text(event.place).font(.subheadline).foregroundStyle(Theme.muted)
                 }
             }
         }

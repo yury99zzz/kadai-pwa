@@ -62,7 +62,8 @@ struct PDFPreviewSheet: View {
                             .textSelection(.enabled)
                         Text("\(Self.sizeText(file.data.count)) · \(Self.pageCount(file.data)) ページ")
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            // 共有の拡張でも使うので Theme を使わない。`.secondary` より濃くする
+                            .foregroundStyle(Color.primary.opacity(0.7))
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 16)

@@ -3,10 +3,11 @@ import UIKit
 import WidgetKit
 import KadaiCore
 
-/// 結果の色。素の赤・橙は明るい地の小さい字が読みにくいので、明暗で変える（本体の Theme と同じ値）
+/// 失敗の色。素の赤は明るい地の小さい字が読みにくいので、明暗で変える（本体の Theme と同じ値）
 private enum ShareTint {
-    static let danger = dynamic(light: 0xC4261C, dark: 0xFF6B5E)
-    static let warning = dynamic(light: 0x945500, dark: 0xF0B429)
+    static let danger = dynamic(light: Palette.dangerLight, dark: Palette.dangerDark)
+    /// 副次の文字。`.secondary` より濃くして読みやすくする
+    static let muted = Color.primary.opacity(0.7)
 
     private static func dynamic(light: UInt32, dark: UInt32) -> Color {
         Color(uiColor: UIColor { trait in
@@ -147,6 +148,14 @@ struct ShareSubmissionView: View {
         .interactiveDismissDisabled(submitting)
         .onChange(of: submitting) { _, busy in onBusyChange(busy) }
         .sensoryFeedback(.success, trigger: successTick)
+        .sensoryFeedback(.error, trigger: errorMessage) { _, new in new != nil }
+        // 結果は画面の下に出るので、読み上げでも知らせる
+        .onChange(of: successMessage) { _, new in
+            if let new { AccessibilityNotification.Announcement(new).post() }
+        }
+        .onChange(of: errorMessage) { _, new in
+            if let new { AccessibilityNotification.Announcement(new).post() }
+        }
     }
 
     @ViewBuilder
@@ -175,7 +184,7 @@ struct ShareSubmissionView: View {
 
     private func messageSection(_ text: String) -> some View {
         Section {
-            Text(text).foregroundStyle(.secondary)
+            Text(text).foregroundStyle(ShareTint.muted)
         }
     }
 
@@ -184,8 +193,7 @@ struct ShareSubmissionView: View {
         if let notice {
             Section {
                 Label(notice, systemImage: "info.circle")
-                    .font(.footnote)
-                    .foregroundStyle(ShareTint.warning)
+                    .font(.footnote.weight(.semibold))
             }
         }
         if let errorMessage {
@@ -301,8 +309,7 @@ struct ShareSubmissionView: View {
         Section("作成される PDF（\(generatedNames.count) 件）") {
             if sourceCount > maxCount {
                 Text("この課題は最大 \(maxCount) 枚までなので先頭 \(maxCount) 枚のみ使います。")
-                    .font(.caption)
-                    .foregroundStyle(ShareTint.warning)
+                    .font(.caption.weight(.semibold))
             }
 
             ForEach(generatedNames, id: \.self) { name in
@@ -400,7 +407,7 @@ struct ShareSubmissionView: View {
                 selectedId = first.id
             }
         } catch {
-            errorMessage = error.localizedDescription
+            errorMessage = UserMessage.text(for: error)
         }
     }
 
@@ -433,7 +440,7 @@ struct ShareSubmissionView: View {
             }.value
             showPreview = true
         } catch {
-            errorMessage = error.localizedDescription
+            errorMessage = UserMessage.text(for: error)
         }
     }
 
@@ -469,7 +476,7 @@ struct ShareSubmissionView: View {
             unconfirmedSince = sentAt
             errorMessage = e.errorDescription
         } catch {
-            errorMessage = error.localizedDescription
+            errorMessage = UserMessage.text(for: error)
         }
     }
 

@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 通知が許可されていない時に、課題の一覧の上で出す案内。その場で許可できる。
+/// 通知が許可されていない時に、未提出の一覧の上で出す 1 行の案内。その場で許可できる。
 /// 閉じたら 3 日は出さない（毎回出すとじゃま、二度と出さないと届いていないことに気づけない）。
 struct NotifyCard: View {
     @EnvironmentObject private var model: AppModel
@@ -14,34 +14,34 @@ struct NotifyCard: View {
     }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            Image(systemName: "bell")
-                .font(.system(size: 19))
-                .foregroundStyle(Theme.accent)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 8) {
-                Text("通知がオフです").font(.body.weight(.semibold))
-                Text("締切の前のお知らせが、この iPhone に届きません。")
-                    .font(.subheadline)
-                    .foregroundStyle(Theme.muted)
-                let buttons = typeSize.isAccessibilitySize
-                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
-                buttons {
-                    Button(busy ? "設定中…" : "通知を許可する") {
-                        busy = true
-                        Task {
-                            await model.allowNotifications()
-                            busy = false
-                        }
-                    }
-                    .buttonStyle(.kadaiPrimary)
-                    .disabled(busy)
-                    Button("あとで") { hiddenAt = Date().timeIntervalSince1970 }
-                        .buttonStyle(.kadaiSecondary)
-                        .disabled(busy)
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
+        layout {
+            Label("締切の通知が届きません", systemImage: "bell.slash")
+                .font(.subheadline.weight(.semibold))
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Button(busy ? "設定中…" : "許可する") {
+                busy = true
+                Task {
+                    await model.allowNotifications()
+                    busy = false
                 }
             }
+            .buttonStyle(.kadaiPrimary)
+            .controlSize(.small)
+            .disabled(busy)
+            .accessibilityLabel("通知を許可する")
+            Button {
+                hiddenAt = Date().timeIntervalSince1970
+            } label: {
+                Image(systemName: "xmark")
+                    .foregroundStyle(Theme.muted)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .disabled(busy)
+            .accessibilityLabel("あとで（案内を閉じる）")
         }
-        .padding(.vertical, 8)
     }
 }

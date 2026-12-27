@@ -112,7 +112,7 @@ struct MaterialsRootView: View {
         } else {
             if currentCourses.isEmpty {
                 Section {
-                    Text("今のQの授業はありません。").foregroundStyle(.secondary)
+                    Text("今のQの授業はありません。").foregroundStyle(Theme.muted)
                 } header: {
                     sectionTitle("今のQの授業")
                 }
@@ -197,7 +197,7 @@ struct MaterialsRootView: View {
         Label {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.body)
-                Text(note).font(.footnote).foregroundStyle(.secondary)
+                Text(note).font(.footnote).foregroundStyle(Theme.muted)
             }
         } icon: {
             Image(systemName: icon)
@@ -255,12 +255,13 @@ struct MaterialsRootView: View {
             }
         } label: {
             HStack {
+                if choice.chosen == nil { Image(systemName: "exclamationmark.circle") }
                 Text(choice.chosen == nil ? "自分の教室を選ぶ（\(choice.slots.joined(separator: "・"))）" : "教室を選び直す（\(choice.slots.joined(separator: "・"))）")
                 Spacer()
                 Image(systemName: "chevron.up.chevron.down")
             }
-            .font(.subheadline)
-            .foregroundStyle(choice.chosen == nil ? Theme.warningAmber : Theme.muted)
+            .font(.subheadline.weight(choice.chosen == nil ? .semibold : .regular))
+            .foregroundStyle(choice.chosen == nil ? Color.primary : Theme.muted)
             .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
@@ -291,7 +292,7 @@ struct MaterialsRootView: View {
                         .multilineTextAlignment(.leading)
                     Text(TextbookAnswerHelper.formatByteSize(entry.byteSize))
                         .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Theme.muted)
                 }
                 Spacer(minLength: 0)
                 if entry.isPinned {
@@ -324,13 +325,12 @@ struct MaterialsRootView: View {
                         }
                     }
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.muted)
                 }
                 Spacer()
-                Text("開く")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(Theme.accent)
+                OpenBadge(text: "開く")
             }
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }
@@ -411,10 +411,78 @@ struct MaterialsRootView: View {
     }
 }
 
-private struct CourseMaterialsSectionView: View {
-    let course: CourseInfo
-    @Binding var isExpanded: Bool
-    let latest: LatestMaterial?
+/// 「開く」「取り出す」の小さな札。行全体が押せることを、枠で示す
+private struct OpenBadge: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(Theme.accent)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .overlay(Capsule().strokeBorder(Theme.lineStrong, lineWidth: 1))
+    }
+}
+
+/// 1 科目の授業資料だけを開く画面。課題の詳細や授業の行から、シートで出す
+struct CourseMaterialsScreen: View {
+    let courseId: Int
+    let title: String
+
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var response: CourseMaterialsResponse?
+    @State private var isLoading = false
+    @State private var errorMessage: String?
+    @State private var opened: MaterialDocumentRef?
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    CourseFilesList(
+                        response: response,
+                        isLoading: isLoading,
+                        errorMessage: errorMessage,
+                        onOpenDocument: { opened = $0 },
+                        onRetry: { Task { await load() } }
+                    )
+                }
+                .kadaiRow()
+            }
+            .kadaiList()
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("閉じる") { dismiss() }
+                }
+            }
+            .navigationDestination(item: $opened) { ref in
+                NativePdfViewerView(ref: ref)
+            }
+            .task { await load() }
+        }
+    }
+
+    private func load() async {
+        guard let api = model.services.api() else { return }
+        isLoading = true
+        errorMessage = nil
+        defer { isLoading = false }
+        do {
+            response = try await api.fetchCourseMaterials(courseId: courseId)
+        } catch let e as KadaiAPIError where e == .unauthorized {
+            model.handleUnauthorized()
+        } catch {
+            errorMessage = "授業資料を読み込めませんでした。"
+        }
+    }
+}
+
+/// 科目の資料の行の並び（一覧の中に置く）
+private struct CourseFilesList: View {
     let response: CourseMaterialsResponse?
     let isLoading: Bool
     let errorMessage: String?
@@ -425,102 +493,75 @@ private struct CourseMaterialsSectionView: View {
 
     @ViewBuilder
     var body: some View {
-        DisclosureGroup(isExpanded: $isExpanded) {
-            if isLoading && response == nil {
-                HStack {
-                    Spacer()
-                    ProgressView()
-                    Spacer()
-                }
-            } else if let errorMessage {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(errorMessage)
-                        .font(.footnote)
-                        .foregroundStyle(Theme.dangerRed)
-                    Button("再読み込み", action: onRetry)
-                        .font(.caption)
-                        .buttonStyle(.kadaiSecondary)
-                }
-            } else if let response {
-                if !response.unblocked.isEmpty {
-                    Text("解答表示版")
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(.secondary)
-                    ForEach(response.unblocked) { u in
-                        documentButtonRow(
-                            ref: u.toDocumentRef(),
-                            meta: [TextbookAnswerHelper.formatByteSize(u.size), dateText(u.updatedAt)].filter { !$0.isEmpty }.joined(separator: "  "),
-                            badge: "解答表示版",
-                            badgeColor: Theme.accent
-                        )
-                    }
-                }
-
-                if !response.backups.isEmpty {
-                    DisclosureGroup("バックアップ（\(response.backups.count)件）", isExpanded: $backupsExpanded) {
-                        ForEach(response.backups) { b in
-                            documentButtonRow(
-                                ref: b.toDocumentRef(),
-                                meta: [TextbookAnswerHelper.formatByteSize(b.size), dateText(b.backedUpAt)].filter { !$0.isEmpty }.joined(separator: "  "),
-                                badge: "バックアップ",
-                                badgeColor: Theme.accent
-                            )
-                        }
-                    }
-                    .font(.caption.weight(.medium))
-                }
-
-                if !response.available, let reason = response.reason {
-                    Text(reason)
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                } else if response.available && response.groups.isEmpty && response.unblocked.isEmpty {
-                    Text("資料はありません。")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
-
-                if response.available {
-                    ForEach(Array(response.groups.enumerated()), id: \.offset) { _, group in
-                        Text(group.name)
-                            .font(.caption.weight(.bold))
-                            .foregroundStyle(.secondary)
-                        ForEach(group.files) { file in
-                            materialFileRow(file)
-                        }
-                    }
-                }
+        if isLoading && response == nil {
+            HStack {
+                Spacer()
+                ProgressView()
+                Spacer()
             }
-        } label: {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(course.name).font(.body.weight(.semibold))
-                if !course.timetable.isEmpty { ClassroomLines(slots: course.timetable) }
+        } else if let errorMessage {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(errorMessage)
+                    .font(.footnote)
+                    .foregroundStyle(Theme.dangerRed)
+                Button("再読み込み", action: onRetry)
+                    .font(.caption)
+                    .buttonStyle(.kadaiSecondary)
             }
-            .padding(.vertical, 2)
+        } else if let response {
+            files(response)
+        }
+    }
+
+    @ViewBuilder
+    private func files(_ response: CourseMaterialsResponse) -> some View {
+        if !response.unblocked.isEmpty {
+            Text("解答表示版")
+                .font(.caption.weight(.bold))
+                .foregroundStyle(Theme.muted)
+            ForEach(response.unblocked) { u in
+                documentButtonRow(
+                    ref: u.toDocumentRef(),
+                    meta: [TextbookAnswerHelper.formatByteSize(u.size), dateText(u.updatedAt)].filter { !$0.isEmpty }.joined(separator: "  "),
+                    badge: "解答表示版",
+                    badgeColor: Theme.accent
+                )
+            }
         }
 
-        // 閉じている時は、いちばん新しい資料だけをすぐ開けるようにする
-        if !isExpanded, let latest {
-            Button {
-                onOpenDocument(latest.toDocumentRef())
-            } label: {
-                HStack(spacing: 8) {
-                    // 科目名と見分けられるよう、札を付けて一段下げる
-                    TagLabel("最新の資料")
-                    Text(latest.name)
-                        .foregroundStyle(.primary)
-                        .lineLimit(2)
-                        .multilineTextAlignment(.leading)
-                    Spacer(minLength: 0)
-                    Text(JSTFormat.dueParts(latest.backedUpAt).date)
-                        .monospacedDigit()
-                        .foregroundStyle(.secondary)
+        if !response.backups.isEmpty {
+            DisclosureGroup("バックアップ（\(response.backups.count)件）", isExpanded: $backupsExpanded) {
+                ForEach(response.backups) { b in
+                    documentButtonRow(
+                        ref: b.toDocumentRef(),
+                        meta: [TextbookAnswerHelper.formatByteSize(b.size), dateText(b.backedUpAt)].filter { !$0.isEmpty }.joined(separator: "  "),
+                        badge: "バックアップ",
+                        badgeColor: Theme.accent
+                    )
                 }
-                .font(.subheadline)
-                .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("最新の資料 \(latest.name)")
+            .font(.caption.weight(.medium))
+        }
+
+        if !response.available, let reason = response.reason {
+            Text(reason)
+                .font(.footnote)
+                .foregroundStyle(Theme.muted)
+        } else if response.available && response.groups.isEmpty && response.unblocked.isEmpty {
+            Text("資料はありません。")
+                .font(.footnote)
+                .foregroundStyle(Theme.muted)
+        }
+
+        if response.available {
+            ForEach(Array(response.groups.enumerated()), id: \.offset) { _, group in
+                Text(group.name)
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(Theme.muted)
+                ForEach(group.files) { file in
+                    materialFileRow(file)
+                }
+            }
         }
     }
 
@@ -536,11 +577,11 @@ private struct CourseMaterialsSectionView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(file.name)
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Theme.muted)
                     if !meta.isEmpty {
                         Text(meta)
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Theme.muted)
                     }
                 }
                 Spacer()
@@ -549,7 +590,7 @@ private struct CourseMaterialsSectionView: View {
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)
                     .background(Color(.tertiarySystemFill))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.muted)
                     .clipShape(Capsule())
             }
         } else {
@@ -581,7 +622,7 @@ private struct CourseMaterialsSectionView: View {
                         if !meta.isEmpty {
                             Text(meta)
                                 .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(Theme.muted)
                         }
                         if let badge {
                             Text(badge)
@@ -595,9 +636,7 @@ private struct CourseMaterialsSectionView: View {
                     }
                 }
                 Spacer()
-                Text(ref.isPDF ? "開く" : "取り出す")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(Theme.accent)
+                OpenBadge(text: ref.isPDF ? "開く" : "取り出す")
             }
             .contentShape(Rectangle())
         }
@@ -607,5 +646,67 @@ private struct CourseMaterialsSectionView: View {
     private func dateText(_ date: Date) -> String {
         let p = JSTFormat.dueParts(date)
         return "\(p.date) \(p.time)"
+    }
+}
+
+private struct CourseMaterialsSectionView: View {
+    let course: CourseInfo
+    @Binding var isExpanded: Bool
+    let latest: LatestMaterial?
+    let response: CourseMaterialsResponse?
+    let isLoading: Bool
+    let errorMessage: String?
+    let onOpenDocument: (MaterialDocumentRef) -> Void
+    let onRetry: () -> Void
+
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    @ViewBuilder
+    var body: some View {
+        DisclosureGroup(isExpanded: $isExpanded) {
+            CourseFilesList(
+                response: response,
+                isLoading: isLoading,
+                errorMessage: errorMessage,
+                onOpenDocument: onOpenDocument,
+                onRetry: onRetry
+            )
+        } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(course.name).font(.body.weight(.semibold))
+                if !course.timetable.isEmpty { ClassroomLines(slots: course.timetable) }
+            }
+            .padding(.vertical, 2)
+        }
+
+        // 閉じている時は、いちばん新しい資料だけをすぐ開けるようにする
+        if !isExpanded, let latest {
+            Button {
+                onOpenDocument(latest.toDocumentRef())
+            } label: {
+                latestLabel(latest)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("最新の資料 \(latest.name)")
+        }
+    }
+
+    private func latestLabel(_ latest: LatestMaterial) -> some View {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 8))
+        return layout {
+            // 科目名と見分けられるよう、札を付けて一段下げる
+            TagLabel("最新の資料")
+            Text(latest.name)
+                .foregroundStyle(.primary)
+                .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Text(JSTFormat.dueParts(latest.backedUpAt).date)
+                .monospacedDigit()
+                .foregroundStyle(Theme.muted)
+        }
+        .font(.subheadline)
+        .contentShape(Rectangle())
     }
 }

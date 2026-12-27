@@ -31,6 +31,7 @@ struct SubmissionStudioCard: View {
     @State private var schedule: ScheduleState?
     @State private var errorMessage: String?
     @State private var noticeMessage: String?
+    @State private var successTick = 0
 
     @State private var showScanner = false
     @State private var showPreview = false
@@ -69,8 +70,14 @@ struct SubmissionStudioCard: View {
                     HStack {
                         Text(entryTitle).font(.headline)
                         Spacer()
-                        Button("閉じる") { withAnimation(.snappy) { open = false } }
-                            .font(.subheadline)
+                        Button {
+                            withAnimation(Motion.quick) { open = false }
+                        } label: {
+                            Text("閉じる")
+                                .font(.subheadline)
+                                .frame(minWidth: 44, minHeight: 44)
+                                .contentShape(Rectangle())
+                        }
                     }
                     studioContent
                 }
@@ -78,7 +85,7 @@ struct SubmissionStudioCard: View {
                 .card()
             } else {
                 Button {
-                    withAnimation(.snappy) { open = true }
+                    withAnimation(Motion.quick) { open = true }
                 } label: {
                     Text(entryTitle).frame(maxWidth: .infinity)
                 }
@@ -86,10 +93,11 @@ struct SubmissionStudioCard: View {
                 .controlSize(.large)
                 Text("写真を選ぶと、決められたファイル名のPDFにします。")
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.muted)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .modifier(SubmissionFeedback(success: successTick, failure: errorMessage, notice: noticeMessage))
         .task(id: assignment.id) {
             await loadSchedule()
         }
@@ -155,7 +163,7 @@ struct SubmissionStudioCard: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("写真・PDF・学生番号は端末内だけで扱い、提出時以外はサーバーに送りません。")
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.muted)
 
             VStack(alignment: .leading, spacing: 4) {
                 Text("学生番号（下5桁・半角数字）")
@@ -163,6 +171,7 @@ struct SubmissionStudioCard: View {
                 TextField("例: 31356", text: $studentNumber)
                     .keyboardType(.numberPad)
                     .textFieldStyle(.roundedBorder)
+                    .accessibilityLabel("学生番号（下5桁）")
                     .onChange(of: studentNumber) { _, newValue in
                         let digitsOnly = String(newValue.filter(\.isASCII).filter(\.isNumber).prefix(5))
                         if digitsOnly != newValue {
@@ -215,7 +224,7 @@ struct SubmissionStudioCard: View {
                                 .resizable()
                                 .scaledToFill()
                                 .frame(width: 48, height: 60)
-                                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                                .clipShape(RoundedRectangle(cornerRadius: Theme.tagRadius, style: .continuous))
 
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("\(idx + 1)枚目")
@@ -223,12 +232,12 @@ struct SubmissionStudioCard: View {
                                 if idx < fileNames.count {
                                     Text(fileNames[idx])
                                         .font(.system(.caption2, design: .monospaced))
-                                        .foregroundStyle(.secondary)
+                                        .foregroundStyle(Theme.muted)
                                         .lineLimit(2)
                                 } else {
                                     Text("学生番号を入力するとファイル名が出ます")
                                         .font(.caption2)
-                                        .foregroundStyle(.secondary)
+                                        .foregroundStyle(Theme.muted)
                                 }
                             }
                             Spacer()
@@ -237,14 +246,14 @@ struct SubmissionStudioCard: View {
                                 Button {
                                     moveImage(at: idx, offset: -1)
                                 } label: {
-                                    Image(systemName: "arrow.up")
+                                    Image(systemName: "arrow.up").frame(width: 44, height: 44).contentShape(Rectangle())
                                 }
                                 .disabled(idx == 0)
 
                                 Button {
                                     moveImage(at: idx, offset: 1)
                                 } label: {
-                                    Image(systemName: "arrow.down")
+                                    Image(systemName: "arrow.down").frame(width: 44, height: 44).contentShape(Rectangle())
                                 }
                                 .disabled(idx == images.count - 1)
                             }
@@ -252,7 +261,7 @@ struct SubmissionStudioCard: View {
                             Button(role: .destructive) {
                                 removeImage(at: idx)
                             } label: {
-                                Image(systemName: "trash")
+                                Image(systemName: "trash").frame(width: 44, height: 44).contentShape(Rectangle())
                             }
                         }
                         .buttonStyle(.borderless)
@@ -309,8 +318,7 @@ struct SubmissionStudioCard: View {
     private var unconfirmedBox: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("提出できたか分かりません。出し直す前に、提出状況を確認してください。")
-                .font(.footnote)
-                .foregroundStyle(Theme.warningAmber)
+                .font(.footnote.weight(.semibold))
             Button {
                 Task { await checkSubmission() }
             } label: {
@@ -352,14 +360,14 @@ struct SubmissionStudioCard: View {
             case .cancelled:
                 Label("前回の予約は取り消されました", systemImage: "xmark.circle")
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.muted)
             case .none:
                 EmptyView()
             }
 
             if !sched.fileNames.isEmpty {
                 ForEach(sched.fileNames, id: \.self) { name in
-                    Text(name).font(.system(.caption2, design: .monospaced)).foregroundStyle(.secondary)
+                    Text(name).font(.system(.caption2, design: .monospaced)).foregroundStyle(Theme.muted)
                 }
             }
 
@@ -387,13 +395,12 @@ struct SubmissionStudioCard: View {
         case .checking:
             HStack(spacing: 8) {
                 ProgressView()
-                Text("提出方法を確認しています…").font(.footnote).foregroundStyle(.secondary)
+                Text("提出方法を確認しています…").font(.footnote).foregroundStyle(Theme.muted)
             }
         case .error:
             VStack(alignment: .leading, spacing: 6) {
                 Text("Canvas 連携の状態を確認できませんでした（オフラインの可能性があります）")
-                    .font(.caption)
-                    .foregroundStyle(Theme.warningAmber)
+                    .font(.caption.weight(.semibold))
                 HStack(spacing: 8) {
                     Button("もう一度確認") {
                         Task { await checkDirectMode() }
@@ -436,7 +443,7 @@ struct SubmissionStudioCard: View {
                 if alreadyActive {
                     Text("すでに予約中です。作り直す場合は上の「予約を取り消す」を先に押してください。")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Theme.muted)
                 }
             } else {
                 Button {
@@ -480,6 +487,7 @@ struct SubmissionStudioCard: View {
                 unconfirmedSince = nil
                 submittedThisSet = true
                 noticeMessage = "提出されていました"
+                successTick += 1
                 onSubmitted()
             case .notArrived:
                 unconfirmedSince = nil
@@ -548,7 +556,7 @@ struct SubmissionStudioCard: View {
             submittedThisSet = false
             noticeMessage = "\(built.count) 件の PDF を作りました"
         } catch {
-            errorMessage = error.localizedDescription
+            errorMessage = UserMessage.text(for: error)
         }
     }
 
@@ -587,6 +595,7 @@ struct SubmissionStudioCard: View {
             let result = try await api.submitAssignmentPDFs(assignmentId: assignment.id, files: pdfs)
             submittedThisSet = true
             noticeMessage = "Canvas に \(result.submittedFiles) ファイルを提出しました"
+            successTick += 1
             onSubmitted()
         } catch SubmissionAPIError.unauthorized {
             model.handleUnauthorized()
@@ -594,7 +603,7 @@ struct SubmissionStudioCard: View {
             unconfirmedSince = sentAt
             errorMessage = e.errorDescription
         } catch {
-            errorMessage = error.localizedDescription
+            errorMessage = UserMessage.text(for: error)
         }
     }
 
@@ -609,11 +618,12 @@ struct SubmissionStudioCard: View {
             let s = try await api.createSchedule(assignmentId: assignment.id, files: pdfs)
             schedule = s
             noticeMessage = "自動提出を予約しました"
+            successTick += 1
             onSubmitted()
         } catch SubmissionAPIError.unauthorized {
             model.handleUnauthorized()
         } catch {
-            errorMessage = error.localizedDescription
+            errorMessage = UserMessage.text(for: error)
         }
     }
 
@@ -632,7 +642,7 @@ struct SubmissionStudioCard: View {
         } catch SubmissionAPIError.unauthorized {
             model.handleUnauthorized()
         } catch {
-            errorMessage = error.localizedDescription
+            errorMessage = UserMessage.text(for: error)
         }
     }
 

@@ -32,15 +32,18 @@ enum Theme {
     static let switchOn = Color(light: 0x0F1419, dark: 0x30D158)
     /// 一覧を横に払って出るボタンの地の色（上に白い文字が乗る）
     static let swipe = Color(light: 0x0F1419, dark: 0x3A3D41)
-    static let dangerRed = Color(light: 0xC4261C, dark: 0xFF6B5E)
+    /// 赤・黄の値はウィジェット・共有の拡張と同じもの（`Palette`）を使う
+    static let dangerRed = Color(light: Palette.dangerLight, dark: Palette.dangerDark)
     static let dangerSoft = Color(light: 0xFDECEB, dark: 0x3A1F1D)
-    static let warningAmber = Color(light: 0x945500, dark: 0xF0B429)
+    /// 3 日以内の締切と教室変更だけに使う。ほかの注意は、色ではなく記号と太字で出す
+    static let warningAmber = Color(light: Palette.warningLight, dark: Palette.warningDark)
     static let warningSoft = Color(light: 0xFFF6E0, dark: 0x3A2F14)
-    /// 切り替え（未提出・提出済み…）の溝と、選ばれた所
+    /// 札や升目の薄い地
     static let track = Color.gray.opacity(0.14)
 
-    static let cardRadius: CGFloat = 14
-    static let controlRadius: CGFloat = 10
+    /// iOS 26 の丸みに合わせた角。ボタンはカプセル形
+    static let cardRadius: CGFloat = 24
+    static let controlRadius: CGFloat = 12
     static let tagRadius: CGFloat = 6
 
     /// 残り時間の色（24 時間以内＝赤、3 日以内＝黄）。
@@ -51,6 +54,12 @@ enum Theme {
         case .normal, .none: return muted
         }
     }
+}
+
+/// 状態が変わる時の動き。「視差効果を減らす」の時は動かさない。
+@MainActor
+enum Motion {
+    static var quick: Animation? { UIAccessibility.isReduceMotionEnabled ? nil : .snappy(duration: 0.25) }
 }
 
 /// カード（影を付けず、細い枠線で区切る）。
@@ -180,7 +189,7 @@ struct ClassroomLines: View {
         VStack(alignment: .leading, spacing: 2) {
             ForEach(Array(groups.enumerated()), id: \.offset) { _, g in
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(g.slots.joined(separator: "・")).foregroundStyle(.secondary)
+                    Text(g.slots.joined(separator: "・")).foregroundStyle(Theme.muted)
                     Text(roomText(g)).foregroundStyle(.primary)
                 }
             }
@@ -205,7 +214,7 @@ struct KadaiButtonStyle: ButtonStyle {
     private var isSmall: Bool { controlSize == .small || controlSize == .mini }
 
     func makeBody(configuration: Configuration) -> some View {
-        let shape = RoundedRectangle(cornerRadius: Theme.controlRadius, style: .continuous)
+        let shape = Capsule(style: .continuous)
         configuration.label
             .font(isSmall ? .footnote : .subheadline.weight(kind == .primary ? .semibold : .regular))
             .foregroundStyle(foreground)
@@ -214,7 +223,9 @@ struct KadaiButtonStyle: ButtonStyle {
             .frame(minHeight: isSmall ? 36 : 44)
             .background(background, in: shape)
             .overlay(shape.strokeBorder(border, lineWidth: 1))
-            .contentShape(shape)
+            // 小さいボタンは見た目が 36 のままでも、押せる高さは 44 にする
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
             .opacity(configuration.isPressed ? 0.7 : 1)
     }
 
@@ -271,69 +282,11 @@ extension View {
     }
 }
 
-/// 切り替え。透けるガラスの帯の中で、選ばれた所だけに薄く色がつく（濃く塗るのは、押すと何かが起きるボタンだけ）。
-struct SegmentTabs<Value: Hashable>: View {
-    let items: [(value: Value, label: String)]
-    @Binding var selection: Value
-
-    var body: some View {
-        HStack(spacing: 2) {
-            ForEach(items.indices, id: \.self) { i in
-                let item = items[i]
-                let isOn = item.value == selection
-                Button {
-                    selection = item.value
-                } label: {
-                    Text(item.label)
-                        .font(.subheadline.weight(.semibold))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                        .foregroundStyle(isOn ? Color.primary : Theme.muted)
-                        .frame(maxWidth: .infinity, minHeight: 40)
-                        .background(isOn ? Color.primary.opacity(0.10) : .clear, in: Capsule())
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(isOn ? .isSelected : [])
-            }
-        }
-        .padding(4)
-        .glassCapsule()
-        // 横に並ぶので、拡大しすぎると文字が切れる
-        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
-    }
-}
-
-/// 下のタブと同じ、透けるガラスの帯。iOS 26 より前では、ぼかした地で代える
-private struct GlassCapsule: ViewModifier {
-    func body(content: Content) -> some View {
-        #if compiler(>=6.2)
-        if #available(iOS 26.0, *) {
-            content.glassEffect(.regular, in: Capsule())
-        } else {
-            blurred(content)
-        }
-        #else
-        blurred(content)
-        #endif
-    }
-
-    private func blurred(_ content: Content) -> some View {
-        content
-            .background(.ultraThinMaterial, in: Capsule())
-            .overlay(Capsule().strokeBorder(Theme.line, lineWidth: 1))
-    }
-}
-
 /// スイッチは、どこでも同じ色にする（画面全体の色の指定を引き継がせない）
 struct KadaiToggleStyle: ToggleStyle {
     func makeBody(configuration: Configuration) -> some View {
         Toggle(configuration).toggleStyle(.switch).tint(Theme.switchOn)
     }
-}
-
-extension View {
-    func glassCapsule() -> some View { modifier(GlassCapsule()) }
 }
 
 /// カードの外に置く、区切りの見出し（15px 太字）

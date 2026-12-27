@@ -50,7 +50,10 @@ struct AccountSettingsView: View {
             .kadaiRow()
 
             Section {
-                Button("端末を追加するコードを発行") { Task { await issueCode() } }.disabled(busy)
+                Button { Task { await issueCode() } } label: {
+                    Label("端末を追加するコードを発行", systemImage: "plus.circle")
+                }
+                .disabled(busy)
                 if let deviceCode {
                     VStack(spacing: 4) {
                         Text(deviceCode.code)

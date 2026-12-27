@@ -8,8 +8,8 @@ struct LoadErrorView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Label(message, systemImage: "exclamationmark.triangle")
-                .font(.footnote)
-                .foregroundStyle(Theme.warningAmber)
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(Color.primary)
             Button("もう一度", action: retry)
                 .buttonStyle(.kadaiSecondary)
                 .controlSize(.small)

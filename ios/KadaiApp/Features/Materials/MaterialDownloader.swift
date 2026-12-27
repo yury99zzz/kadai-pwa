@@ -158,7 +158,7 @@ final class MaterialDownloader: ObservableObject {
             let alreadyHandled = finishedDownloading
             lock.unlock()
             if !alreadyHandled {
-                onEvent(.failed("ダウンロードできませんでした（\(error.localizedDescription)）"))
+                onEvent(.failed("ダウンロードできませんでした（\(UserMessage.text(for: error))）"))
             }
         }
 

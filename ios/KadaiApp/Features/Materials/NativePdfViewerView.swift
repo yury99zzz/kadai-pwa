@@ -461,7 +461,7 @@ struct NativePdfViewerView: View {
                     let totalText = expected > 0 ? " / \(TextbookAnswerHelper.formatByteSize(expected))" : ""
                     Text("読み込み中… \(recvText)\(totalText)")
                         .font(.caption.monospacedDigit())
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Theme.muted)
                 }
             } else {
                 ProgressView("準備中…")
@@ -527,15 +527,18 @@ struct NativePdfViewerView: View {
             .background(.ultraThinMaterial)
             .clipShape(Capsule())
             .overlay(Capsule().stroke(Theme.line, lineWidth: 1))
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityLabel("ページ移動（今は\(controller.currentPageNumber)ページ目、全\(controller.totalPages)ページ）")
     }
 
     private var searchBar: some View {
         HStack(spacing: 8) {
             HStack(spacing: 6) {
                 Image(systemName: "magnifyingglass")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.muted)
                 TextField("PDF内を検索", text: $searchQuery)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
@@ -549,14 +552,18 @@ struct NativePdfViewerView: View {
                         controller.clearSearch()
                     } label: {
                         Image(systemName: "xmark.circle.fill")
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Theme.muted)
+                            .frame(width: 44, height: 30)
+                            .contentShape(Rectangle())
                     }
+                    .accessibilityLabel("消去")
                 }
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 7)
+            .frame(minHeight: 44)
             .background(Color(.tertiarySystemFill))
-            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: Theme.controlRadius, style: .continuous))
 
             if controller.isSearching {
                 ProgressView()
@@ -564,13 +571,15 @@ struct NativePdfViewerView: View {
             } else if !controller.searchMatches.isEmpty {
                 Text("\(controller.activeMatchIndex + 1)/\(controller.searchMatches.count)")
                     .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.muted)
                 Button { controller.stepMatch(delta: -1) } label: {
-                    Image(systemName: "chevron.up")
+                    Image(systemName: "chevron.up").frame(width: 44, height: 44).contentShape(Rectangle())
                 }
+                .accessibilityLabel("前の一致")
                 Button { controller.stepMatch(delta: 1) } label: {
-                    Image(systemName: "chevron.down")
+                    Image(systemName: "chevron.down").frame(width: 44, height: 44).contentShape(Rectangle())
                 }
+                .accessibilityLabel("次の一致")
             }
 
             Button("閉じる") {
@@ -606,7 +615,7 @@ struct NativePdfViewerView: View {
         .frame(maxWidth: .infinity)
         .frame(height: targetHeight)
         .background(.regularMaterial)
-        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
         .shadow(color: Color.black.opacity(0.14), radius: 10, y: -2)
     }
 
@@ -617,7 +626,7 @@ struct NativePdfViewerView: View {
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     if hasAnswers {
                         Button {
-                            withAnimation(.snappy) {
+                            withAnimation(Motion.quick) {
                                 if showCompanion {
                                     showCompanion = false
                                 } else {
@@ -738,7 +747,7 @@ private struct PDFOutlineSheet: View {
                         if let idx = entry.pageIndex {
                             Text("p.\(idx + 1)")
                                 .font(.caption.monospacedDigit())
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(Theme.muted)
                         }
                     }
                 }

@@ -30,10 +30,13 @@ struct LoginView: View {
                     }
                     .listRowBackground(Color.clear)
                     .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4))
-                    SegmentTabs(items: Mode.allCases.map { ($0, $0.rawValue) }, selection: $mode)
-                        .listRowBackground(Color.clear)
-                        .listRowSeparator(.hidden)
-                        .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 0, trailing: 0))
+                    Picker("ログインの方法", selection: $mode) {
+                        ForEach(Mode.allCases) { Text($0.rawValue).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+                    .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 0, trailing: 0))
                 }
                 .listRowSeparator(.hidden)
 
@@ -62,26 +65,29 @@ struct LoginView: View {
                 if let message {
                     Section { Text(message).foregroundStyle(Theme.dangerRed) }
                 }
-
-                Section {
-                    Button {
-                        Task { await submit() }
-                    } label: {
-                        Group {
-                            if busy { ProgressView() } else { Text(mode == .register ? "登録してはじめる" : "ログイン") }
-                        }
-                        .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.kadaiPrimary)
-                    .disabled(!canSubmit || busy)
-                    .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets())
-                }
             }
             .scrollContentBackground(.hidden)
             .background(Theme.bg)
+            // 一覧の行に入れると角が切れるので、下の端に置く
+            .safeAreaBar(edge: .bottom) { submitButton }
             .navigationTitle("課題リマインダー")
         }
+    }
+
+    private var submitButton: some View {
+        Button {
+            Task { await submit() }
+        } label: {
+            Group {
+                if busy { ProgressView() } else { Text(mode == .register ? "登録してはじめる" : "ログイン") }
+            }
+            .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.kadaiPrimary)
+        .controlSize(.large)
+        .disabled(!canSubmit || busy)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
     }
 
     private var canSubmit: Bool {

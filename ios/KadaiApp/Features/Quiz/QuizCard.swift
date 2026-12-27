@@ -5,6 +5,8 @@ import SwiftUI
 struct QuizCard: View {
     let assignmentId: String
     let quizKind: String
+    /// アプリで受けられるかを呼び元に伝える（分かるまでは nil。読めなければ false）
+    @Binding var inApp: Bool?
     let open: () -> Void
     @EnvironmentObject private var model: AppModel
     @State private var info: QuizInfo?
@@ -28,8 +30,7 @@ struct QuizCard: View {
                     QuizConditions(info: info)
                     if info.reason == "locked" {
                         Text("いまは受けられない時期（または期間外）の可能性があります。")
-                            .font(.footnote)
-                            .foregroundStyle(Theme.warningAmber)
+                            .font(.footnote.weight(.semibold))
                     }
                 } else {
                     Text(info.unavailableText).font(.subheadline).foregroundStyle(Theme.muted)
@@ -51,11 +52,15 @@ struct QuizCard: View {
             failed = false
             do {
                 info = try await api.fetchQuizInfo(assignmentId: assignmentId)
+                inApp = info?.inApp == true
                 #if DEBUG
                 if DemoMode.isOn, UserDefaults.standard.string(forKey: "kadai-quiz") != nil, info?.inApp == true { open() }
                 #endif
             } catch {
-                if !Task.isCancelled { failed = true }
+                if !Task.isCancelled {
+                    failed = true
+                    inApp = false
+                }
             }
         }
     }
@@ -75,8 +80,8 @@ struct QuizConditions: View {
             }
             ForEach(info.warnings, id: \.text) { warning in
                 Text(warning.text)
-                    .font(.footnote)
-                    .foregroundStyle(warning.level == .info ? Theme.muted : warning.level == .warn ? Theme.warningAmber : Theme.dangerRed)
+                    .font(.footnote.weight(warning.level == .warn ? .semibold : .regular))
+                    .foregroundStyle(warning.level == .info ? Theme.muted : warning.level == .warn ? Color.primary : Theme.dangerRed)
             }
         }
     }
