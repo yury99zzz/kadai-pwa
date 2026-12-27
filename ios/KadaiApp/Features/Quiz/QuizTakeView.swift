@@ -25,67 +25,99 @@ struct QuizTakeView: View {
             ?? URL(string: "https://nu.instructure.com")!
     }
 
+    // 型の判定が終わらなくなるので、式は小さく分ける
     var body: some View {
+        withAlerts
+    }
+
+    private var scroller: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    Color.clear.frame(height: 0).id("top")
+                    content
+                }
+                .padding(16)
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .onChange(of: quiz.phase) { old, new in
+                proxy.scrollTo("top", anchor: .top)
+                announce(from: old, to: new)
+            }
+        }
+    }
+
+    private var navigation: some View {
         NavigationStack {
-            ScrollViewReader { proxy in
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Color.clear.frame(height: 0).id("top")
-                        content
-                    }
-                    .padding(16)
+            scroller
+                .background(Theme.bg)
+                .navigationTitle(title)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { closeButton }
                 }
-                .scrollDismissesKeyboard(.interactively)
-                .onChange(of: quiz.phase) { old, new in
-                    proxy.scrollTo("top", anchor: .top)
-                    if old == .submitting && new == .result {
-                        AccessibilityNotification.Announcement("小テストを提出しました").post()
-                    }
-                }
+        }
+    }
+
+    private var closeButton: some View {
+        Button("閉じる") {
+            if quiz.phase == .taking { asksClose = true } else { dismiss() }
+        }
+        .disabled(busy)
+    }
+
+    private var withFeedback: some View {
+        navigation
+            .interactiveDismissDisabled()
+            .sensoryFeedback(trigger: quiz.phase) { (old: QuizTakeModel.Phase, new: QuizTakeModel.Phase) -> SensoryFeedback? in
+                old == .submitting && new == .result ? .success : nil
             }
-            .background(Theme.bg)
-            .navigationTitle(title)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("閉じる") {
-                        if quiz.phase == .taking { asksClose = true } else { dismiss() }
-                    }
-                    .disabled(busy)
-                }
+            .sensoryFeedback(trigger: quiz.notice) { (_: String?, new: String?) -> SensoryFeedback? in
+                new == nil ? nil : .error
             }
-        }
-        .interactiveDismissDisabled()
-        .sensoryFeedback(trigger: quiz.phase) { old, new -> SensoryFeedback? in
-            old == .submitting && new == .result ? .success : nil
-        }
-        .sensoryFeedback(trigger: quiz.notice) { _, new -> SensoryFeedback? in
-            new == nil ? nil : .error
-        }
-        .task {
-            await quiz.load()
-            #if DEBUG
-            if DemoMode.isOn, UserDefaults.standard.string(forKey: "kadai-quiz") == "start", quiz.phase == .ready {
-                await quiz.start()
+    }
+
+    private var withLifecycle: some View {
+        withFeedback
+            .task { await start() }
+            .onDisappear { quiz.close() }
+            .sheet(item: $web) { target in SafariView(url: target.url).ignoresSafeArea() }
+    }
+
+    private var withAlerts: some View {
+        withLifecycle
+            .alert("画面を閉じますか？", isPresented: $asksClose) {
+                Button("閉じる") { dismiss() }
+                Button("続ける", role: .cancel) {}
+            } message: {
+                Text("受験は終わりません。答えはこの端末に下書き保存されていて、もう一度開くと続けられます。提出はしていません。")
             }
-            #endif
+            .alert("提出しますか？", isPresented: $asksSubmit) {
+                Button("提出する（取り消せません）", role: .destructive) { Task { await quiz.submit() } }
+                Button("戻る", role: .cancel) {}
+            } message: {
+                Text(submitMessage)
+            }
+    }
+
+    private var submitMessage: String {
+        if quiz.unanswered.isEmpty { return "提出すると、答えは変えられません。" }
+        return "未回答の問題があります：問\(numbers(quiz.unanswered))\n提出すると、答えは変えられません。"
+    }
+
+    private func announce(from old: QuizTakeModel.Phase, to new: QuizTakeModel.Phase) {
+        if old == .submitting && new == .result {
+            AccessibilityNotification.Announcement("小テストを提出しました").post()
         }
-        .onDisappear { quiz.close() }
-        .sheet(item: $web) { target in SafariView(url: target.url).ignoresSafeArea() }
-        .alert("画面を閉じますか？", isPresented: $asksClose) {
-            Button("閉じる") { dismiss() }
-            Button("続ける", role: .cancel) {}
-        } message: {
-            Text("受験は終わりません。答えはこの端末に下書き保存されていて、もう一度開くと続けられます。提出はしていません。")
+    }
+
+    private func start() async {
+        await quiz.load()
+        #if DEBUG
+        if DemoMode.isOn, UserDefaults.standard.string(forKey: "kadai-quiz") == "start", quiz.phase == .ready {
+            await quiz.start()
         }
-        .alert("提出しますか？", isPresented: $asksSubmit) {
-            Button("提出する（取り消せません）", role: .destructive) { Task { await quiz.submit() } }
-            Button("戻る", role: .cancel) {}
-        } message: {
-            Text(quiz.unanswered.isEmpty
-                ? "提出すると、答えは変えられません。"
-                : "未回答の問題があります：問\(numbers(quiz.unanswered))\n提出すると、答えは変えられません。")
-        }
+        #endif
     }
 
     private var busy: Bool {
