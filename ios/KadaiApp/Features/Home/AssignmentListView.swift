@@ -360,7 +360,11 @@ struct AssignmentListView: View {
                 openedId = a.id
                 path.append(a.id)
             } label: {
-                AssignmentRow(assignment: a, now: now, timeOnly: timeOnly, pulse: entrance.pulseID == a.id)
+                AssignmentRow(
+                    assignment: a, now: now,
+                    dot: Theme.courseDot(a.courseId, among: model.courses.filter(\.selected).map(\.id)),
+                    timeOnly: timeOnly, pulse: entrance.pulseID == a.id
+                )
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
             }
@@ -495,6 +499,7 @@ struct AssignmentListView: View {
 struct AssignmentRow: View {
     let assignment: LocalAssignment
     let now: Date
+    let dot: Color
     /// 日ごとの一覧では日付が見出しにあるので、左は時刻だけにする
     var timeOnly = false
     var pulse = false
@@ -537,10 +542,18 @@ struct AssignmentRow: View {
             Text(assignment.title)
                 .font(.body.weight(.semibold))
                 .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
-            Text(assignment.courseName)
-                .font(.subheadline)
-                .foregroundStyle(Theme.muted)
-                .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                // 科目名は文字でも出ているので、色印は読み上げない
+                Circle()
+                    .fill(dot)
+                    .frame(width: 7, height: 7)
+                    .alignmentGuide(.firstTextBaseline) { $0[.bottom] + 1 }
+                    .accessibilityHidden(true)
+                Text(assignment.courseName)
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.muted)
+                    .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+            }
             if hasTags { tags }
             if showsRemaining {
                 Text(JSTFormat.remainingText(assignment.dueAt, now: now))

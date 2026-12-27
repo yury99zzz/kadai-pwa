@@ -304,6 +304,9 @@ struct AssignmentDetailView: View {
                 if !s.available {
                     Text("まだ提出がないか、Canvasから見られません").font(.subheadline).foregroundStyle(Theme.muted)
                 } else {
+                    if s.submittedAt == nil, s.score == nil, s.grade == nil, s.files.isEmpty, s.comments.isEmpty {
+                        Text("まだ提出はありません").font(.subheadline).foregroundStyle(Theme.muted)
+                    }
                     if let at = s.submittedAt {
                         Text("提出日時 \(Self.dateText(at))").font(.subheadline).monospacedDigit()
                     }

@@ -41,6 +41,19 @@ enum Theme {
     /// 札や升目の薄い地
     static let track = Color.gray.opacity(0.14)
 
+    /// 科目の色印。締切の赤・黄と取り違えない色だけを使う
+    private static let courseDots: [Color] = [
+        Color(light: 0x2F6FD0, dark: 0x659EED), Color(light: 0x1F8A70, dark: 0x43B499),
+        Color(light: 0x8250C4, dark: 0xBA8CE6), Color(light: 0xC0447F, dark: 0xE88CBB),
+        Color(light: 0x0F7F96, dark: 0x4CC3D9), Color(light: 0x5F7D1F, dark: 0x9DBB5A),
+    ]
+
+    /// 受けている科目の並び順で色を割り当てる（6 科目までは重ならない）
+    static func courseDot(_ courseId: Int, among ids: [Int]) -> Color {
+        let index = ids.sorted().firstIndex(of: courseId) ?? abs(courseId % courseDots.count)
+        return courseDots[index % courseDots.count]
+    }
+
     /// iOS 26 の丸みに合わせた角。ボタンはカプセル形
     static let cardRadius: CGFloat = 24
     static let controlRadius: CGFloat = 12
