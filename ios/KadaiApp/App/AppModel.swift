@@ -227,7 +227,7 @@ final class AppModel: ObservableObject {
         notificationsAllowed = status == .authorized || status == .ephemeral || status == .provisional
         notificationsUnasked = status == .notDetermined
         // サーバーからの通知の宛先をもらう（何度呼んでもよい）
-        if notificationsAllowed, loggedIn { UIApplication.shared.registerForRemoteNotifications() }
+        if notificationsAllowed == true, loggedIn { UIApplication.shared.registerForRemoteNotifications() }
     }
 
     /// 通知を許可する。すでに断っている時は、iPhone の設定を開く（アプリからはもう聞けないため）
