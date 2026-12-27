@@ -79,10 +79,31 @@ struct HomeEntranceItem: ViewModifier {
     }
 }
 
+/// 行の下地。区切り線も下地に描いて、起動の時は一緒に滑り込ませる。
+/// 標準の区切り線は、行が着く前の場所に先に出てしまうので使わない
+struct EntranceRowBackground<Fill: View>: View {
+    let entrance: HomeEntrance
+    /// 線を引く辺。引かない行は nil
+    let line: VerticalAlignment?
+    @ViewBuilder var fill: Fill
+    @Environment(\.displayScale) private var displayScale
+
+    var body: some View {
+        fill
+            .overlay(alignment: Alignment(horizontal: .center, vertical: line ?? .bottom)) {
+                if line != nil {
+                    Theme.line.frame(height: 1 / displayScale).padding(.horizontal, 20)
+                }
+            }
+            .modifier(HomeEntranceItem(entrance: entrance))
+    }
+}
+
 extension View {
-    /// 一覧の行を、白い下地ごと滑り込ませる
-    func entranceRow(_ entrance: HomeEntrance) -> some View {
+    /// 一覧の行を、白い下地と区切り線ごと滑り込ませる
+    func entranceRow(_ entrance: HomeEntrance, line: VerticalAlignment? = nil) -> some View {
         modifier(HomeEntranceItem(entrance: entrance))
-            .listRowBackground(Theme.card.modifier(HomeEntranceItem(entrance: entrance)))
+            .listRowBackground(EntranceRowBackground(entrance: entrance, line: line) { Theme.card })
+            .listRowSeparator(.hidden)
     }
 }

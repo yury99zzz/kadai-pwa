@@ -103,7 +103,9 @@ struct AssignmentListView: View {
                 daySections(sections.upcoming, now: now)
             } else if !sections.upcoming.isEmpty {
                 Section {
-                    ForEach(sections.upcoming, id: \.id) { row($0, now: now) }
+                    ForEach(sections.upcoming, id: \.id) {
+                        row($0, now: now, line: $0.id == sections.upcoming.last?.id ? nil : .bottom)
+                    }
                 }
             }
 
@@ -202,14 +204,18 @@ struct AssignmentListView: View {
         )
         if !todayRows.isEmpty {
             Section {
-                ForEach(todayRows) { todayRow($0, now: now) }
+                ForEach(todayRows) {
+                    todayRow($0, now: now, line: $0.id == todayRows.last?.id ? nil : .bottom)
+                }
             } header: {
                 dayHeader(today, today: today)
             }
         }
         ForEach(groups.filter { $0.day != today }) { group in
             Section {
-                ForEach(group.items, id: \.id) { row($0, now: now, timeOnly: true) }
+                ForEach(group.items, id: \.id) {
+                    row($0, now: now, timeOnly: true, line: $0.id == group.items.last?.id ? nil : .bottom)
+                }
             } header: {
                 dayHeader(group.day, today: today)
             }
@@ -232,11 +238,11 @@ struct AssignmentListView: View {
     }
 
     @ViewBuilder
-    private func todayRow(_ item: TodayRow, now: Date) -> some View {
+    private func todayRow(_ item: TodayRow, now: Date, line: VerticalAlignment?) -> some View {
         switch item {
-        case .lesson(let c): dayLink(now: now) { AgendaClassRow(lesson: c, nextLabel: nextLabel(for: c, now: now)) }
-        case .event(let e): dayLink(now: now) { AgendaEventRow(event: e) }
-        case .task(let a): row(a, now: now, timeOnly: true)
+        case .lesson(let c): dayLink(now: now, line: line) { AgendaClassRow(lesson: c, nextLabel: nextLabel(for: c, now: now)) }
+        case .event(let e): dayLink(now: now, line: line) { AgendaEventRow(event: e) }
+        case .task(let a): row(a, now: now, timeOnly: true, line: line)
         }
     }
 
@@ -248,7 +254,9 @@ struct AssignmentListView: View {
     }
 
     /// 今日の授業・予定の行。押すと、カレンダーの今日を開く
-    private func dayLink<Content: View>(now: Date, @ViewBuilder content: () -> Content) -> some View {
+    private func dayLink<Content: View>(
+        now: Date, line: VerticalAlignment?, @ViewBuilder content: () -> Content
+    ) -> some View {
         let day = DayAgenda.dayKey(now)
         return Button {
             model.route(.calendar(date: day))
@@ -259,7 +267,7 @@ struct AssignmentListView: View {
         }
         .buttonStyle(RowPressStyle())
         .accessibilityHint("カレンダーの今日を開きます")
-        .entranceRow(entrance)
+        .entranceRow(entrance, line: line)
     }
 
     private func emptySection(_ sections: AssignmentSections) -> some View {
@@ -314,7 +322,8 @@ struct AssignmentListView: View {
         if !sections.overdue.isEmpty {
             Section {
                 DisclosureGroup(isExpanded: $overdueOpen) {
-                    ForEach(sections.overdue, id: \.id) { row($0, now: now) }
+                    // 開いた中の行は、上に線を引く（見出しの行との境目にもなる）
+                    ForEach(sections.overdue, id: \.id) { row($0, now: now, line: .top) }
                 } label: {
                     Text("締切を過ぎた未提出（\(sections.overdue.count)件）")
                         .modifier(HomeEntranceItem(entrance: entrance))
@@ -327,7 +336,7 @@ struct AssignmentListView: View {
         if !sections.past.isEmpty {
             Section {
                 DisclosureGroup(isExpanded: $pastOpen) {
-                    ForEach(sections.past, id: \.id) { row($0, now: now) }
+                    ForEach(sections.past, id: \.id) { row($0, now: now, line: .top) }
                 } label: {
                     Text("\(sections.pastLabel)（\(sections.past.count)件）")
                         .modifier(HomeEntranceItem(entrance: entrance))
@@ -341,7 +350,9 @@ struct AssignmentListView: View {
 
     // MARK: - 課題の 1 行
 
-    private func row(_ a: LocalAssignment, now: Date, timeOnly: Bool = false) -> some View {
+    private func row(
+        _ a: LocalAssignment, now: Date, timeOnly: Bool = false, line: VerticalAlignment?
+    ) -> some View {
         HStack(spacing: 4) {
             Button {
                 entrance.finish()
@@ -372,8 +383,8 @@ struct AssignmentListView: View {
         .modifier(HomeEntranceItem(entrance: entrance))
         // ズームの元は、入場の変形より外側に付ける
         .matchedTransitionSource(id: a.id, in: rows)
-        .listRowBackground(rowBackground(a.id).modifier(HomeEntranceItem(entrance: entrance)))
-        .listRowSeparatorTint(Theme.line)
+        .listRowBackground(EntranceRowBackground(entrance: entrance, line: line) { rowBackground(a.id) })
+        .listRowSeparator(.hidden)
         .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: a.status == .pending ? 4 : 16))
         .swipeActions(edge: .leading, allowsFullSwipe: true) {
             Button {
