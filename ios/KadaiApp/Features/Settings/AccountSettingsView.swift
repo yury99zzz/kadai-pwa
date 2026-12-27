@@ -10,19 +10,20 @@ struct AccountSettingsView: View {
     @State private var deviceCode: DeviceCodeInfo?
     @State private var busy = false
     @State private var errorText: String?
+    /// 失敗の文は、押したボタンのある区切りに出す（画面の上に出すと、下のボタンからは見えない）
+    @State private var errorPlace = Place.sessions
     @State private var notice: String?
     @State private var confirmLogout = false
     @State private var confirmOfflineLogout = false
     @State private var confirmDelete = false
     @State private var target: DeviceSession?
 
+    private enum Place { case name, sessions, code, account }
+
     private var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
         List {
-            if let errorText {
-                Section { Text(errorText).font(.footnote).foregroundStyle(Theme.dangerRed) }.kadaiRow()
-            }
             if let notice {
                 Section { Text(notice).font(.footnote) }.kadaiRow()
             }
@@ -30,9 +31,15 @@ struct AccountSettingsView: View {
             Section {
                 TextField("表示名", text: $name)
                 Button("表示名を保存") { Task { await saveName() } }
-                    .disabled(busy || trimmedName.isEmpty || trimmedName.count > 32 || trimmedName == model.me?.displayName)
+                    .disabled(busy || trimmedName.isEmpty || LoginRules.isDisplayNameTooLong(name) || trimmedName == model.me?.displayName)
             } header: {
                 SectionTitle("表示名")
+            } footer: {
+                if LoginRules.isDisplayNameTooLong(name) {
+                    Text("表示名は\(LoginRules.displayNameMax)文字までです。").foregroundStyle(Theme.dangerRed)
+                } else {
+                    errorLine(.name)
+                }
             }
             .kadaiRow()
 
@@ -45,7 +52,10 @@ struct AccountSettingsView: View {
             } header: {
                 SectionTitle("ログインしている端末")
             } footer: {
-                Text("失くした端末や使わなくなった端末は、ここからログアウトさせられます。")
+                VStack(alignment: .leading, spacing: 4) {
+                    errorLine(.sessions)
+                    Text("失くした端末や使わなくなった端末は、ここからログアウトさせられます。")
+                }
             }
             .kadaiRow()
 
@@ -59,7 +69,7 @@ struct AccountSettingsView: View {
                         Text(deviceCode.code)
                             .font(.system(.title2, design: .monospaced).weight(.bold))
                             .textSelection(.enabled)
-                        Text("10分だけ使えます。別の端末で開いて「端末を追加する」に入力してください。")
+                        Text("10分だけ使えます。別の端末のログイン画面で「コードでログイン」（Web 版は「端末を追加する」）を選んで入力してください。")
                             .font(.footnote)
                             .foregroundStyle(Theme.muted)
                     }
@@ -67,6 +77,8 @@ struct AccountSettingsView: View {
                 }
             } header: {
                 SectionTitle("別の端末でも使う")
+            } footer: {
+                errorLine(.code)
             }
             .kadaiRow()
 
@@ -86,7 +98,10 @@ struct AccountSettingsView: View {
             } header: {
                 SectionTitle("登録の削除")
             } footer: {
-                Text("自分のデータ（表示名、受講しているコース、提出済み・ミュート、小テストの回答、通知の送り先、Canvas連携のトークン）をすべて消します。")
+                VStack(alignment: .leading, spacing: 4) {
+                    errorLine(.account)
+                    Text("自分のデータ（表示名、受講しているコース、提出済み・ミュート、小テストの回答、通知の送り先、Canvas連携のトークン）をすべて消します。")
+                }
             }
             .kadaiRow()
         }
@@ -149,7 +164,20 @@ struct AccountSettingsView: View {
         }
     }
 
-    private func run(_ operation: (URLSessionKadaiAPI) async throws -> Void) async {
+    @ViewBuilder
+    private func errorLine(_ place: Place) -> some View {
+        if let errorText, errorPlace == place {
+            Text(errorText).foregroundStyle(Theme.dangerRed)
+        }
+    }
+
+    private func fail(_ text: String, at place: Place) {
+        errorText = text
+        errorPlace = place
+        AccessibilityNotification.Announcement(text).post()
+    }
+
+    private func run(at place: Place, _ operation: (URLSessionKadaiAPI) async throws -> Void) async {
         guard let api = model.services.api() else { return }
         busy = true
         errorText = nil
@@ -158,7 +186,7 @@ struct AccountSettingsView: View {
         do {
             try await operation(api)
         } catch {
-            errorText = model.message(for: error)
+            fail(model.message(for: error), at: place)
         }
     }
 
@@ -169,7 +197,7 @@ struct AccountSettingsView: View {
         } catch {
             if Task.isCancelled { return }
             sessions = []
-            errorText = model.message(for: error)
+            fail(model.message(for: error), at: .sessions)
         }
     }
 
@@ -179,16 +207,16 @@ struct AccountSettingsView: View {
             notice = "表示名を保存しました。"
             errorText = nil
         } else {
-            errorText = "表示名を保存できませんでした。通信状態を確認してください。"
+            fail("表示名を保存できませんでした。通信状態を確認してください。", at: .name)
         }
     }
 
     private func issueCode() async {
-        await run { deviceCode = try await $0.createDeviceCode() }
+        await run(at: .code) { deviceCode = try await $0.createDeviceCode() }
     }
 
     private func remove(_ s: DeviceSession) async {
-        await run {
+        await run(at: .sessions) {
             try await $0.deleteSession(id: s.id)
             notice = "ログアウトさせました。"
         }
@@ -223,9 +251,9 @@ struct AccountSettingsView: View {
     }
 
     private func deleteAccount() async {
-        await run {
+        await run(at: .account) {
             try await $0.deleteAccount()
-            model.logout()
+            model.logout(deleted: true)
         }
     }
 }

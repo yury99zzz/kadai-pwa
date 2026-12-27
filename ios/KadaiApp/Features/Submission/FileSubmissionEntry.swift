@@ -47,6 +47,7 @@ struct FileSubmissionEntry: View {
         }
         .sheet(isPresented: $open, onDismiss: { Task { await loadSchedule() } }) {
             FileSubmissionSheet(assignment: assignment, onSubmitted: onSubmitted)
+                .holdsNavigation()
         }
         .alert("自動提出の予約を取り消しますか？", isPresented: $confirmsCancel) {
             Button("予約を取り消す", role: .destructive) { Task { await cancelSchedule() } }
@@ -201,7 +202,6 @@ struct FileSubmissionSheet: View {
                     image.jpegData(compressionQuality: 0.9).map { Item(originalName: "スキャン", source: .photo($0)) }
                 })
             }
-            .ignoresSafeArea()
         }
         .alert("この内容を提出しますか？", isPresented: $confirms) {
             Button("提出する") { Task { await submit() } }

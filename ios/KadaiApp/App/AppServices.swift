@@ -1,5 +1,6 @@
 import Foundation
 import KadaiCore
+import os
 import UserNotifications
 import WidgetKit
 
@@ -13,6 +14,8 @@ final class AppServices: @unchecked Sendable {
 
     let session: SessionStore
     let db: LocalDatabase
+    /// ファイルの DB を開けず、この起動の間だけメモリ上で動いている（画面で知らせる）
+    let usesTemporaryDatabase: Bool
     let materialCache = MaterialCacheStore()
     private let lock = NSLock()
     private var cachedEngine: SyncEngine?
@@ -24,6 +27,7 @@ final class AppServices: @unchecked Sendable {
             // 画面の確認用：ダミーのサーバーと、端末に残らない DB で動かす（本番には触れない）
             session = DemoMode.start()
             db = try! LocalDatabase.inMemory()
+            usesTemporaryDatabase = false
             return
         }
         #endif
@@ -32,18 +36,27 @@ final class AppServices: @unchecked Sendable {
         let dir = (try? fm.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true))
             ?? fm.temporaryDirectory
         let path = dir.appendingPathComponent("kadai_local.sqlite").path
-        if let opened = try? LocalDatabase.open(path: path) {
-            db = opened
-        } else {
+        do {
+            db = try LocalDatabase.open(path: path)
+            usesTemporaryDatabase = false
+        } catch {
             // ファイルを開けない異常時でも落とさない（この起動の間だけメモリ上で動く）
+            Logger(subsystem: Bundle.main.bundleIdentifier ?? "kadai", category: "db")
+                .error("DB を開けません: \(String(describing: error), privacy: .private)")
             db = try! LocalDatabase.inMemory()
+            usesTemporaryDatabase = true
         }
     }
 
     func api() -> URLSessionKadaiAPI? {
         guard let url = session.serverURL else { return nil }
         let session = self.session
-        return URLSessionKadaiAPI(baseURL: url, tokenProvider: { session.token })
+        return URLSessionKadaiAPI(
+            baseURL: url, tokenProvider: { session.token },
+            onUnauthorized: { token in
+                Task { @MainActor in AppModel.shared.sessionRejected(token: token) }
+            }
+        )
     }
 
     var engine: SyncEngine? {
@@ -124,10 +137,7 @@ enum NotificationScheduler {
         let now = Date()
         let center = UNUserNotificationCenter.current()
         let pending = await center.pendingNotificationRequests().map(\.identifier)
-        // iOS の上限は 64 件。残す手動スヌーズ（snooze-…）が使っている分だけ、計算の枠を減らす
-        let dropped = Set(LocalNotificationAllocator.staleIDs(pending: pending, plan: [], assignments: assignments))
-        let snoozeCount = pending.filter { $0.hasPrefix("snooze-") && !dropped.contains($0) }.count
-        let limit = max(0, min(LocalNotificationAllocator.limit, 64 - snoozeCount))
+        let limit = LocalNotificationAllocator.budget(pending: pending, assignments: assignments)
         let plan = LocalNotificationAllocator.plan(
             now: now,
             assignments: assignments,

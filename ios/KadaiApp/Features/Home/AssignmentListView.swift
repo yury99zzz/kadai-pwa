@@ -8,6 +8,7 @@ struct AssignmentListView: View {
     /// 提出済み・ミュートにした直後の「元に戻す」（押し間違いをその場で戻せるようにする）
     @State private var undo: UndoOffer?
     @State private var showsCanvas = false
+    @State private var firstSyncTimedOut = false
     @AppStorage("home.overdueOpen") private var overdueOpen = false
     @AppStorage("home.notifyCardHiddenAt") private var notifyCardHiddenAt = 0.0
     @AppStorage("home.pastOpen") private var pastOpen = false
@@ -48,6 +49,7 @@ struct AssignmentListView: View {
         }
         .sheet(isPresented: $showsCanvas, onDismiss: { Task { await model.sync() } }) {
             canvasSheet
+                .holdsNavigation()
         }
         .task(id: undo?.key) {
             // 読み上げ・スイッチで操作している時は、時間で消さない（たどり着く前に消えるため）
@@ -55,8 +57,22 @@ struct AssignmentListView: View {
             try? await Task.sleep(for: .seconds(6))
             if !Task.isCancelled { closeUndo() }
         }
-        .onChange(of: model.openAssignmentId) { _, id in openIfNeeded(id) }
-        .onAppear { openIfNeeded(model.openAssignmentId) }
+        .onChange(of: model.pendingTarget) { _, target in openIfNeeded(target) }
+        .onAppear { openIfNeeded(model.pendingTarget) }
+        .task(id: model.awaitingFirstSync) { await waitForFirstSync() }
+    }
+
+    /// 連携の直後は、初回の取得が終わるまで数秒ごとに同期する（2 分で打ち切り、下に引いての更新に任せる）
+    private func waitForFirstSync() async {
+        firstSyncTimedOut = false
+        guard model.awaitingFirstSync else { return }
+        for _ in 0..<20 {
+            await model.sync()
+            guard model.awaitingFirstSync else { return }
+            try? await Task.sleep(for: .seconds(6))
+            if Task.isCancelled { return }
+        }
+        firstSyncTimedOut = true
     }
 
     // MARK: - 一覧
@@ -104,8 +120,23 @@ struct AssignmentListView: View {
         let note = Freshness.note(
             lastSyncedAt: model.lastSyncedAt, now: now, hasProblem: canvasBroken || model.banner != nil
         )
-        if canvasBroken || model.banner != nil || note != nil {
+        let temporary = model.services.usesTemporaryDatabase
+        if temporary || canvasBroken || model.banner != nil || note != nil || model.linkedNotice {
             Section {
+                if model.linkedNotice {
+                    HStack(alignment: .firstTextBaseline) {
+                        Label("Canvas と連携しました。Canvas で提出した課題は自動で「提出済み」になります。", systemImage: "checkmark.circle")
+                            .font(.footnote)
+                        Spacer(minLength: 0)
+                        Button("閉じる") { model.linkedNotice = false }
+                            .font(.footnote)
+                            .buttonStyle(.borderless)
+                    }
+                }
+                if temporary {
+                    Label("端末の保存領域を開けないため、一時的な保存で動いています。アプリを閉じると、まだ送れていない操作と小テストの下書きは消えます。", systemImage: "externaldrive.badge.exclamationmark")
+                        .font(.footnote.weight(.semibold))
+                }
                 if canvasBroken {
                     VStack(alignment: .leading, spacing: 8) {
                         Label("Canvas とのつなぎ直しが必要です。新しい課題を取り込めていません。", systemImage: "exclamationmark.triangle.fill")
@@ -206,7 +237,13 @@ struct AssignmentListView: View {
         Section {
             Group {
                 // 一度も取得できていない間は「ありません」と言い切らない
-                if model.lastSyncedAt == nil {
+                if model.awaitingFirstSync {
+                    ContentUnavailableView(
+                        firstSyncTimedOut ? "まだ取得中です" : "Canvas から取得中です",
+                        systemImage: "arrow.triangle.2.circlepath",
+                        description: Text(firstSyncTimedOut ? "下に引っ張ると、もう一度確かめます。" : "数十秒かかることがあります。")
+                    )
+                } else if model.lastSyncedAt == nil {
                     ContentUnavailableView(
                         model.isSyncing ? "課題を取得しています…" : "まだ課題を取得していません",
                         systemImage: "arrow.triangle.2.circlepath",
@@ -363,10 +400,10 @@ struct AssignmentListView: View {
         }
     }
 
-    private func openIfNeeded(_ id: String?) {
-        guard let id else { return }
+    private func openIfNeeded(_ target: RouteTarget?) {
+        guard case .assignment(let id) = target else { return }
         path = [id]
-        model.openAssignmentId = nil
+        model.pendingTarget = nil
     }
 }
 

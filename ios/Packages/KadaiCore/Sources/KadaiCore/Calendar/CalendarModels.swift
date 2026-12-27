@@ -214,6 +214,11 @@ public enum EventTag {
     }
 }
 
+extension ClassNotice {
+    /// 一覧の行の見分け（同じお知らせが複数の授業に当たることがある）
+    public var rowID: String { "\(id)-\(courseId)-\(when)" }
+}
+
 /// 自分の授業の、これからの休講・補講・教室変更（大学のポータルから）
 public struct ClassNotice: Codable, Sendable, Equatable {
     public var id: Int

@@ -64,6 +64,8 @@ enum Motion {
 
 /// カード（影を付けず、細い枠線で区切る）。
 struct CardModifier: ViewModifier {
+    @Environment(\.displayScale) private var displayScale
+
     func body(content: Content) -> some View {
         content
             .padding(16)
@@ -71,7 +73,7 @@ struct CardModifier: ViewModifier {
             .clipShape(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous)
-                    .stroke(Theme.line, lineWidth: 1 / UIScreen.main.scale)
+                    .stroke(Theme.line, lineWidth: 1 / displayScale)
             )
     }
 }

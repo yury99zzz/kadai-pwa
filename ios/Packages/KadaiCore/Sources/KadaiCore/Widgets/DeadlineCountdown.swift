@@ -14,6 +14,11 @@ public enum DeadlineCountdown {
         return rem > 0 && rem <= maxDuration
     }
 
+    /// ロック画面に残してよい課題（未提出で、締切がまだ先）。ほかの表示は消す
+    public static func stillOpen(_ assignments: [LocalAssignment], now: Date) -> [LocalAssignment] {
+        assignments.filter { $0.status == .pending && ($0.dueAt ?? .distantPast) > now }
+    }
+
     /// 締切まで3時間以内の未提出（近い順に2件まで）。`excluding` は出さない課題
     public static func urgent(_ assignments: [LocalAssignment], now: Date, excluding: Set<String>) -> [LocalAssignment] {
         let limit = now.addingTimeInterval(autoWindow)

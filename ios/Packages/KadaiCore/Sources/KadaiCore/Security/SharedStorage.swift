@@ -15,9 +15,6 @@ public final class SharedStorage: @unchecked Sendable {
         public static let sessionToken = "session_token"
         public static let serverBaseURL = "server_base_url"
         public static let studentNumberV2 = "student_number_v2"
-        public static let widgetSnapshot = "widget_snapshot_zlib"
-        public static let lastDeepLink = "proto_last_deeplink"
-        public static let lastNotificationAction = "proto_last_notif_action"
     }
 
     private let service: String

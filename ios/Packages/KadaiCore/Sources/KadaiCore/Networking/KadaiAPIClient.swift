@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(os)
+import os
+#endif
 
 public enum KadaiAPIError: Error, Equatable {
     /// 通信できなかった（圏外・タイムアウトなど）。操作は捨てずに後で再送する。
@@ -11,8 +14,14 @@ public enum KadaiAPIError: Error, Equatable {
 }
 
 extension KadaiAPIError {
-    /// 読み込みに失敗した時の詳しい理由（診断用。画面の案内に添える）。
-    public nonisolated(unsafe) static var lastDecodingDetail = ""
+    /// 読み込みに失敗した理由（型の名前や内部の詳細）は画面に出さず、端末のログに残す。
+    static func logDecoding(_ what: String, _ error: Error) {
+        #if canImport(os)
+        let detail = String(String(describing: error).prefix(500))
+        Logger(subsystem: "jp.ac.nu.cit.kadai", category: "api")
+            .error("読み込みに失敗: \(what, privacy: .public) \(detail, privacy: .private)")
+        #endif
+    }
 
     /// サーバー側の失敗（5xx）。通信はできているので、ほかの課題の操作や取り込みは続けてよい。
     public var isServerFailure: Bool {
@@ -42,11 +51,17 @@ public struct URLSessionKadaiAPI: KadaiAPI {
     public let baseURL: URL
     public let tokenProvider: @Sendable () -> String?
     private let session: URLSession
+    /// 401 が返った時に、その時のトークンを渡す。認証切れの扱いは、画面ごとではなくここで 1 か所にする
+    private let onUnauthorized: (@Sendable (String) -> Void)?
 
-    public init(baseURL: URL, session: URLSession = .shared, tokenProvider: @escaping @Sendable () -> String?) {
+    public init(
+        baseURL: URL, session: URLSession = .shared, tokenProvider: @escaping @Sendable () -> String?,
+        onUnauthorized: (@Sendable (String) -> Void)? = nil
+    ) {
         self.baseURL = baseURL
         self.session = session
         self.tokenProvider = tokenProvider
+        self.onUnauthorized = onUnauthorized
     }
 
     func makeRequest(path: String, query: [URLQueryItem] = [], method: String = "GET") -> URLRequest {
@@ -66,6 +81,11 @@ public struct URLSessionKadaiAPI: KadaiAPI {
         do {
             let (data, resp) = try await session.data(for: req)
             guard let http = resp as? HTTPURLResponse else { throw KadaiAPIError.network }
+            // トークンを付けていない問い合わせ（登録・ログイン）は、認証切れではない
+            if http.statusCode == 401, let header = req.value(forHTTPHeaderField: "Authorization"),
+               header.hasPrefix("Bearer ") {
+                onUnauthorized?(String(header.dropFirst("Bearer ".count)))
+            }
             return (data, http)
         } catch is URLError {
             throw KadaiAPIError.network
@@ -79,7 +99,7 @@ public struct URLSessionKadaiAPI: KadaiAPI {
 
     func decode<T: Decodable>(_ type: T.Type, from data: Data) throws -> T {
         do { return try KadaiJSON.decoder.decode(type, from: data) } catch {
-            KadaiAPIError.lastDecodingDetail = "\(type): \(error)"
+            KadaiAPIError.logDecoding(String(describing: type), error)
             throw KadaiAPIError.decoding
         }
     }

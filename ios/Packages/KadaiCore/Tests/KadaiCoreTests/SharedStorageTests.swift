@@ -28,16 +28,19 @@ final class SharedStorageTests: XCTestCase {
         XCTAssertEqual(restored, original)
     }
 
+    private struct Sample: Codable, Equatable {
+        var title: String
+        var at: Date
+    }
+
     func testCodableSnapshotStorageRoundTrip() throws {
         let storage = SharedStorage(service: "jp.ac.nu.cit.kadai.test.\(UUID().uuidString)", useKeychain: false)
-        let now = Date(timeIntervalSince1970: 1_797_000_000)
-        let snapshot = WidgetPreviewSnapshot.sample(now: now)
+        let sample = Sample(title: "第０８回授業内演習", at: Date(timeIntervalSince1970: 1_797_000_000))
 
-        try storage.setCompressedCodable(snapshot, forKey: SharedStorage.Keys.widgetSnapshot)
-        let loaded = storage.getCompressedCodable(WidgetPreviewSnapshot.self, forKey: SharedStorage.Keys.widgetSnapshot)
-        XCTAssertEqual(loaded, snapshot)
+        try storage.setCompressedCodable(sample, forKey: "test_codable")
+        XCTAssertEqual(storage.getCompressedCodable(Sample.self, forKey: "test_codable"), sample)
 
-        storage.removeValue(forKey: SharedStorage.Keys.widgetSnapshot)
-        XCTAssertNil(storage.getCompressedCodable(WidgetPreviewSnapshot.self, forKey: SharedStorage.Keys.widgetSnapshot))
+        storage.removeValue(forKey: "test_codable")
+        XCTAssertNil(storage.getCompressedCodable(Sample.self, forKey: "test_codable"))
     }
 }

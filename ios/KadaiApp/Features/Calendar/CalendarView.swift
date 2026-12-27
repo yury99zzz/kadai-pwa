@@ -3,9 +3,6 @@ import SwiftUI
 
 enum CalendarMode: Hashable { case day, week, month }
 
-/// 通知や kadai:// から指された行き先
-enum CalendarTarget: Equatable { case today, day(String), timetable }
-
 enum CalendarRoute: Hashable {
     case assignment(String)
     case syllabus(year: Int, code: String)
@@ -102,12 +99,13 @@ struct CalendarView: View {
                     editing = nil
                     if didChange { changed() }
                 }
+                .holdsNavigation()
             }
         }
         .task(id: "\(rangeKey)|\(version)") { await load() }
         .task(id: version) { await loadNotices() }
-        .onAppear { consume(model.openCalendar) }
-        .onChange(of: model.openCalendar) { _, target in consume(target) }
+        .onAppear { consume(model.pendingTarget) }
+        .onChange(of: model.pendingTarget) { _, target in consume(target) }
     }
 
     private var modePicker: some View {
@@ -270,7 +268,7 @@ struct CalendarView: View {
     private var noticeCard: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text("休講・補講・教室変更").font(.subheadline.weight(.bold))
-            ForEach(Array((showsAllNotices ? notices : Array(notices.prefix(3))).enumerated()), id: \.offset) { _, n in
+            ForEach(showsAllNotices ? notices : Array(notices.prefix(3)), id: \.rowID) { n in
                 Button {
                     if let d = n.dateFrom { pick(d) }
                 } label: {
@@ -328,15 +326,13 @@ struct CalendarView: View {
         Task { await model.sync() }
     }
 
-    private func consume(_ target: CalendarTarget?) {
-        guard let target else { return }
-        path = []
+    private func consume(_ target: RouteTarget?) {
         switch target {
-        case .today:
+        case .calendarToday:
             mode = .week
             selected = today
             showsQuarter = false
-        case .day(let d):
+        case .calendarDay(let d):
             selected = d
             mode = .day
             showsQuarter = false
@@ -344,8 +340,11 @@ struct CalendarView: View {
             mode = .week
             quarter = nil
             showsQuarter = true
+        default:
+            return
         }
-        model.openCalendar = nil
+        path = []
+        model.pendingTarget = nil
     }
 
     private func reload() async {

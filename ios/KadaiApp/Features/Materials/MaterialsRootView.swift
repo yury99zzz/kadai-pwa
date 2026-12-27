@@ -81,13 +81,13 @@ struct MaterialsRootView: View {
                 #if DEBUG
                 demoOpenTextbook()
                 #endif
-                consumePendingDestination(model.openMaterialsDestination)
+                consume(model.pendingTarget)
             }
             .onChange(of: path) { _, _ in
                 reloadCachedEntries()
             }
-            .onChange(of: model.openMaterialsDestination) { _, dest in
-                consumePendingDestination(dest)
+            .onChange(of: model.pendingTarget) { _, target in
+                consume(target)
             }
             .task {
                 await loadTextbooks()
@@ -367,10 +367,10 @@ struct MaterialsRootView: View {
         )
     }
 
-    private func consumePendingDestination(_ dest: MaterialsDestination?) {
-        guard let dest else { return }
-        path = [dest]
-        model.openMaterialsDestination = nil
+    private func consume(_ target: RouteTarget?) {
+        guard target == .syllabus else { return }
+        path = [.syllabus]
+        model.pendingTarget = nil
     }
 
     private func reloadCachedEntries() {

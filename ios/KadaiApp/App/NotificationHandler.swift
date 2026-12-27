@@ -15,8 +15,6 @@ public final class NotificationHandler: NSObject, UNUserNotificationCenterDelega
         public static let mute = "MUTE_ASSIGNMENT"
     }
 
-    public var onActionReceived: (@Sendable (String) -> Void)?
-
     public func registerCategories() {
         let doneAction = UNNotificationAction(identifier: ActionID.markDone, title: "提出済みにする", options: [])
         let snoozeAction = UNNotificationAction(identifier: ActionID.snooze30m, title: "30分後に再通知", options: [])
@@ -55,30 +53,24 @@ public final class NotificationHandler: NSObject, UNUserNotificationCenterDelega
     ) {
         let action = response.actionIdentifier
         let assignmentId = response.notification.request.content.userInfo["assignment_id"] as? String
-        let stamp = ISO8601DateFormatter().string(from: Date())
         // サーバーからの通知と端末のまとめの通知は、行き先を kadai:// で持つ
         let pushURL = response.notification.request.content.userInfo["url"] as? String
         let finish = completionHandler
 
         // 完了の返事はメインスレッドで返す
         Task { @MainActor in
-            var summary = "アクション: \(action) (\(stamp))"
             switch action {
             case ActionID.markDone:
-                summary = "「提出済みにする」を実行 (\(stamp))"
                 if let id = assignmentId { await AppModel.shared.perform(.done, assignmentId: id) }
             case ActionID.mute:
-                summary = "「ミュート」を実行 (\(stamp))"
                 if let id = assignmentId { await AppModel.shared.perform(.mute, assignmentId: id) }
             case ActionID.snooze30m:
-                summary = "「30分後に再通知」を実行 (\(stamp))"
                 if let id = assignmentId,
                    let a = (try? AppServices.shared.db.assignments())?.first(where: { $0.id == id }) {
                     let n = LocalNotificationAllocator.snooze(a, now: Date())
                     try? await UNUserNotificationCenter.current().add(NotificationScheduler.request(for: n, now: Date()))
                 }
             case UNNotificationDefaultActionIdentifier:
-                summary = "通知本体をタップして起動 (\(stamp))"
                 if let link = pushURL.flatMap({ URL(string: $0) }).flatMap({ DeepLink.parse($0) }) {
                     AppModel.shared.route(link)
                 } else if let id = assignmentId {
@@ -87,8 +79,6 @@ public final class NotificationHandler: NSObject, UNUserNotificationCenterDelega
             default:
                 break
             }
-            try? SharedStorage.shared.setString(summary, forKey: SharedStorage.Keys.lastNotificationAction)
-            self.onActionReceived?(summary)
             AppModel.shared.reload()
             finish()
         }

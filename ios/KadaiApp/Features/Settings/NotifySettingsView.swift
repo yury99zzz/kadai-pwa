@@ -17,8 +17,6 @@ struct NotifySettingsView: View {
     @State private var device: IosDeviceInfo?
     @State private var serverPush = DeviceSettings.serverPush
     @AppStorage(DeadlineActivity.autoKey) private var countdownAuto = true
-    @State private var lastDeepLink = SharedStorage.shared.getString(forKey: SharedStorage.Keys.lastDeepLink) ?? "未受信"
-    @State private var lastNotifAction = SharedStorage.shared.getString(forKey: SharedStorage.Keys.lastNotificationAction) ?? "未実行"
 
     var body: some View {
         List {
@@ -99,17 +97,6 @@ struct NotifySettingsView: View {
                 Text(modeFooter)
             }
             .kadaiRow()
-
-            #if DEBUG
-            Section {
-                NavigationLink("実機プロトタイプ検証") {
-                    PrototypeCheckView(lastDeepLink: $lastDeepLink, lastNotifAction: $lastNotifAction)
-                }
-            } header: {
-                SectionTitle("診断")
-            }
-            .kadaiRow()
-            #endif
         }
         .kadaiList()
         .tint(Theme.accent)

@@ -10,6 +10,15 @@ final class SettingsTests: XCTestCase {
         )
     }
 
+    func testAwaitingFirstSync() {
+        var info = link(expiresIn: nil)
+        XCTAssertFalse(info.isAwaitingFirstSync)
+        info.initialSynced = false
+        XCTAssertTrue(info.isAwaitingFirstSync)
+        info.status = "invalid"
+        XCTAssertFalse(info.isAwaitingFirstSync)
+    }
+
     func testExpiryNote() {
         let now = Date(timeIntervalSince1970: 0)
         XCTAssertNil(link(expiresIn: nil).expiryNote(now: now))

@@ -13,6 +13,18 @@ enum MaterialsDestination: Hashable, Sendable {
     case viewer(MaterialDocumentRef)
 }
 
+/// ログイン画面を出す理由。登録し直すと別のアカウントになるので、一度使った端末ではコードでのログインを先に出す
+enum LoginHint: String {
+    case expired, loggedOut
+
+    private static let key = "auth.loginHint"
+
+    static var current: LoginHint? {
+        get { UserDefaults.standard.string(forKey: key).flatMap(LoginHint.init(rawValue:)) }
+        set { UserDefaults.standard.set(newValue?.rawValue, forKey: key) }
+    }
+}
+
 @MainActor
 final class AppModel: ObservableObject {
     static let shared = AppModel()
@@ -33,12 +45,16 @@ final class AppModel: ObservableObject {
     @Published var lastSyncedAt: Date?
     /// 通知・URL から来た行き先（RootView が受け取って消す）
     @Published var deepLink: DeepLink?
-    /// 課題一覧が受け取って詳細を開く
-    @Published var openAssignmentId: String?
-    /// 授業タブが受け取ってコース選択やシラバスへ遷移する
-    @Published var openMaterialsDestination: MaterialsDestination?
-    /// メニュータブが受け取って設定の画面へ遷移する
-    @Published var openMenuDestination: MenuDestination?
+    /// タブの中の行き先（開く画面が受け取って消す）
+    @Published var pendingTarget: RouteTarget?
+    /// 受験や入力の画面が開いている間の印。開いている間は、行き先の画面の切り替えを待たせる
+    @Published var navigationHolds: Set<UUID> = []
+    /// Canvas の連携の直後で、サーバーの初回の取得がまだ終わっていない（一覧で「ありません」と言い切らない）
+    @Published var awaitingFirstSync = UserDefaults.standard.bool(forKey: "canvas.awaitingFirstSync") {
+        didSet { UserDefaults.standard.set(awaitingFirstSync, forKey: "canvas.awaitingFirstSync") }
+    }
+    /// 初回の取得が終わった知らせ（連携の画面は切り替わって消えるので、一覧で出す）
+    @Published var linkedNotice = false
     @Published var feedbackTick = 0
     /// 操作が失敗した・断られた時の触覚
     @Published var errorTick = 0
@@ -52,8 +68,6 @@ final class AppModel: ObservableObject {
     @Published var notificationsAllowed: Bool?
     /// まだ一度も許可を聞いていないか（最初の流れで聞く画面を出す）
     @Published var notificationsUnasked = false
-    /// カレンダータブが受け取って、指された日や時間割を開く
-    @Published var openCalendar: CalendarTarget?
 
     /// 同時に頼まれた同期の合流
     private let syncRunner = CoalescingRunner()
@@ -70,15 +84,20 @@ final class AppModel: ObservableObject {
     /// 端末内 DB から表示用の状態を読み直す（通信はしない。圏外でも 0.0 秒で出る）。
     func reload() {
         let db = services.db
-        assignments = (try? db.assignments()) ?? []
-        courses = (try? db.courses()) ?? []
-        let days = ((try? db.calendarDays()) ?? []).compactMap { AgendaDay(json: $0) }
-        agendaDays = Dictionary(days.map { ($0.date, $0) }, uniquingKeysWith: { _, new in new })
-        me = try? db.me()
-        canvasLinked = ((try? db.meta("canvas_linked")) ?? "0") == "1"
-        canvasStatus = (try? db.meta("canvas_status")) ?? ""
-        pendingCount = (try? db.pendingMutations().count) ?? 0
-        lastSyncedAt = try? db.lastSyncedAt()
+        // 読み出しに失敗した時は前の値を残す（空にすると「課題はありません」と出てしまう）
+        do {
+            assignments = try db.assignments()
+            courses = try db.courses()
+            let days = try db.calendarDays().compactMap { AgendaDay(json: $0) }
+            agendaDays = Dictionary(days.map { ($0.date, $0) }, uniquingKeysWith: { _, new in new })
+            me = try db.me()
+            canvasLinked = (try db.meta("canvas_linked") ?? "0") == "1"
+            canvasStatus = try db.meta("canvas_status") ?? ""
+            pendingCount = try db.pendingMutations().count
+            lastSyncedAt = try db.lastSyncedAt()
+        } catch {
+            Self.log.error("端末の読み出しに失敗: \(String(describing: error), privacy: .private)")
+        }
     }
 
     func didLogin(token: String, serverURL: URL, me: MeInfo) {
@@ -90,6 +109,10 @@ final class AppModel: ObservableObject {
         try? services.session.save(token: token, serverURL: serverURL)
         services.resetEngine()
         lastSyncSucceededAt = nil
+        LoginHint.current = nil
+        navigationHolds = []
+        awaitingFirstSync = false
+        linkedNotice = false
         loggedIn = true
         reload()
         // 同期を待たずに、次の画面（Canvas の連携・通知の許可）を決める
@@ -102,12 +125,21 @@ final class AppModel: ObservableObject {
 
     /// 認証切れ（401）のときだけログアウトする。通信エラーでは何も消さない。
     func handleUnauthorized() {
+        guard loggedIn else { return }
         services.session.clearToken()
         services.resetEngine()
+        LoginHint.current = .expired
+        navigationHolds = []
         loggedIn = false
         // 使えなくなった端末に、課題名の通知を残さない
         UNUserNotificationCenterHelper.removeAll()
         clearSystemSurfaces()
+    }
+
+    /// 通信層が 401 を受けた。今のログインの分だけログアウトする（前のログインの遅れた返事は無視する）
+    func sessionRejected(token: String) {
+        guard services.session.token == token else { return }
+        handleUnauthorized()
     }
 
     /// ウィジェット・ロック画面・検索に、ログアウトした後の課題が残らないようにする
@@ -120,7 +152,12 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func logout() {
+    /// `deleted` は登録を削除した時（同じアカウントには戻れないので、次は登録の画面を出す）
+    func logout(deleted: Bool = false) {
+        LoginHint.current = deleted ? nil : .loggedOut
+        navigationHolds = []
+        awaitingFirstSync = false
+        linkedNotice = false
         // 次に使う人に、前の人の課題や未送信の操作が残らないようにする
         // 先にトークンを消すと、実行中の同期は消した後に書き戻さない
         services.session.clearToken()
@@ -172,6 +209,18 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// 連携の状態を受け取るたびに呼び、初回の取得を待っているかを覚える
+    func noteCanvasLink(_ info: CanvasLinkInfo) {
+        if info.isAwaitingFirstSync { awaitingFirstSync = true }
+    }
+
+    /// 初回の取得が終わった後の同期が済んだ
+    private func finishFirstSync(_ info: CanvasLinkInfo) {
+        guard awaitingFirstSync else { return }
+        awaitingFirstSync = false
+        linkedNotice = info.linked && info.status == "ok"
+    }
+
     /// 画面が出た時・前面に戻った時の同期。実行中ならそれを待ち、直前に取れていれば何もしない
     func syncIfStale() async {
         if syncRunner.isRunning {
@@ -190,22 +239,28 @@ final class AppModel: ObservableObject {
             // 連携済みの時だけ Canvas から取り直す。サーバー側の制限（2 分）などで失敗しても同期は続ける
             _ = try? await api.refreshCanvas()
         }
+        // 初回の取得が終わったかは同期の前に見る（後に見ると、終わる前の一覧を「取得済み」にしうる）
+        var firstSync: CanvasLinkInfo?
+        if awaitingFirstSync, let api = services.api() {
+            firstSync = try? await api.fetchCanvasLinkInfo()
+        }
         do {
             // 取り込んだらすぐ画面に出す（通知の組み直しなどの後の通信を待たない）
             let outcome = try await engine.sync(onApplied: { @MainActor in self.reload() })
             switch outcome {
             case .synced, .rejected:
                 banner = nil
+                if let firstSync, !firstSync.isAwaitingFirstSync { finishFirstSync(firstSync) }
                 lastSyncSucceededAt = Date()
                 await reportLocalState()
                 await refreshWidgets()
             case .serverPending(let n):
-                banner = Self.serverPendingText(n)
+                banner = UserMessage.serverPending(n)
                 lastSyncSucceededAt = Date()
                 await reportLocalState()
                 await refreshWidgets()
             case .pendingRemains(let n):
-                banner = Self.offlinePendingText(n)
+                banner = UserMessage.offlinePending(n)
             }
             let rejected = await engine.takeRejectedCount()
             if rejected > 0 {
@@ -216,15 +271,11 @@ final class AppModel: ObservableObject {
             // 途中でログアウトした。何も書き戻さない
             return
         } catch let e as KadaiAPIError {
-            switch e {
-            case .unauthorized: handleUnauthorized()
-            case .network: banner = "オフラインです（最後に取得した内容を表示しています）"
-            case .decoding:
-                // 原因の詳細（英語・内部の名前）は画面に出さず、端末のログに残す
-                let detail = String(KadaiAPIError.lastDecodingDetail.prefix(500))
-                Self.log.error("同期の読み込みに失敗: \(detail, privacy: .private)")
-                banner = "同期に失敗しました（読み込み）。アプリの更新が必要かもしれません"
-            case .http(let code): banner = "同期に失敗しました（サーバー \(code)）"
+            // 読み込みの失敗の詳細は、通信層が端末のログに残している
+            if let text = UserMessage.syncFailure(e) {
+                banner = text
+            } else {
+                handleUnauthorized()
             }
         } catch {
             let detail = String(String(describing: error).prefix(500))
@@ -316,7 +367,7 @@ final class AppModel: ObservableObject {
             // 伝えないと、次の同期まで残りの締切通知がサーバーと端末の両方から届く
             await sync()
         case .pendingRemains(let n)?:
-            banner = Self.offlinePendingText(n)
+            banner = UserMessage.offlinePending(n)
             await DeadlineActivity.update(assignments: assignments, startUrgent: false)
             await refreshWidgets()
         case nil:
@@ -327,14 +378,6 @@ final class AppModel: ObservableObject {
             banner = "この操作はサーバーに断られました。一覧を確かめてください"
             errorTick += 1
         }
-    }
-
-    private static func offlinePendingText(_ count: Int) -> String {
-        "オフラインのため、\(count)件の操作はまだ送れていません"
-    }
-
-    private static func serverPendingText(_ count: Int) -> String {
-        "サーバーの不調で、\(count)件の操作はまだ送れていません。あとで自動的に送ります"
     }
 
     /// 通知の受け取り方を変えた。端末の予約を組み直して、サーバーにも伝える
@@ -371,7 +414,7 @@ final class AppModel: ObservableObject {
 
     /// 画面から直接呼んだ通信の失敗を、画面に出す言葉にする。認証切れならログイン画面へ戻す
     func message(for error: Error) -> String {
-        if let e = error as? KadaiAPIError, e == .unauthorized { handleUnauthorized() }
+        if UserMessage.isUnauthorized(error) { handleUnauthorized() }
         return UserMessage.text(for: error)
     }
 

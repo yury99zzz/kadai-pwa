@@ -13,16 +13,17 @@ extension URLSessionKadaiAPI {
         return data
     }
 
-    /// 招待コードで新規登録。Bearer トークンが返る（ログに出さない）。
+    /// 招待コードで新規登録。Bearer トークンが返る（ログに出さない）。断られた理由はサーバーの言葉を持つ。
     public func register(inviteCode: String, displayName: String) async throws -> IosAuth {
-        let body = ["invite_code": inviteCode, "display_name": displayName]
-        let data = try await sendJSON(path: "api/ios/register", method: "POST", body: body)
+        let body = try JSONEncoder().encode(["invite_code": inviteCode, "display_name": displayName])
+        let data = try await call("api/ios/register", method: "POST", json: body)
         return try decode(IosAuth.self, from: data)
     }
 
     /// 別の端末で発行したワンタイムコードでログイン。
     public func deviceLogin(code: String) async throws -> IosAuth {
-        let data = try await sendJSON(path: "api/ios/device-login", method: "POST", body: ["code": code])
+        let body = try JSONEncoder().encode(["code": code])
+        let data = try await call("api/ios/device-login", method: "POST", json: body)
         return try decode(IosAuth.self, from: data)
     }
 

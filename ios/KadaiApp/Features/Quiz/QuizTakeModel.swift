@@ -40,6 +40,10 @@ final class QuizTakeModel: ObservableObject {
     @Published private(set) var checking = false
     @Published private(set) var outcome: Outcome?
     @Published private(set) var canResume = false
+    /// 読み込みに失敗していて、もう一度試せる
+    @Published private(set) var canRetry = false
+    /// 失敗したのが結果の読み込み（提出は済んでいる）
+    private var resultFailed = false
 
     let assignmentId: String
     private let app: AppModel
@@ -74,9 +78,24 @@ final class QuizTakeModel: ObservableObject {
 
     // MARK: - 読み込み（受験は始めない）
 
+    /// エラーの画面の「もう一度」。受験は始めない
+    func retry() async {
+        guard canRetry, !busy else { return }
+        canRetry = false
+        if resultFailed {
+            resultFailed = false
+            await showResult()
+            return
+        }
+        loaded = false
+        phase = .loading
+        await load()
+    }
+
     func load() async {
         if loaded { return }
         loaded = true
+        canRetry = false
         do {
             let api = try api()
             let info = try await api.fetchQuizInfo(assignmentId: assignmentId)
@@ -90,6 +109,7 @@ final class QuizTakeModel: ObservableObject {
                 }
                 let launch = try await api.launchQuiz(assignmentId: assignmentId)
                 let client = try NqClient(ltiOrigin: launch.ltiOrigin, accessToken: launch.accessToken, accountUuid: launch.accountUuid)
+                nq?.invalidate()
                 nq = client
                 psid = launch.participantSessionId
                 let p = try await client.participant(psid)
@@ -103,6 +123,7 @@ final class QuizTakeModel: ObservableObject {
             }
         } catch {
             loaded = false
+            canRetry = true
             phase = .error(message(error))
         }
     }
@@ -117,7 +138,8 @@ final class QuizTakeModel: ObservableObject {
             open(session.questions, resume: session.responses,
                  key: "classic-\(session.submissionId ?? 0)-\(session.attempt ?? 0)")
         } else {
-            phase = .error("問題を読み込めませんでした。Canvasで続きを受けてください。")
+            canRetry = true
+            phase = .error("問題を読み込めませんでした。もう一度試すか、Canvasで続きを受けてください。")
         }
     }
 
@@ -164,6 +186,7 @@ final class QuizTakeModel: ObservableObject {
         } catch {
             // 開始してしまっていても、Canvas で再開できる
             loaded = false
+            canRetry = true
             phase = .error("\(message(error))　受験を開始していた場合は、Canvasで続きを受けられます（回数は戻りません）。")
         }
     }
@@ -172,20 +195,23 @@ final class QuizTakeModel: ObservableObject {
         attemptKey = key
         questions = items
         let draft = (try? app.services.db.quizDraft(assignmentId: assignmentId, attemptKey: key, questions: items)) ?? [:]
-        let clashes = draft.contains { position, value in
-            resume[position].map { QuizIdentity.canonical($0) != QuizIdentity.canonical(value) } ?? false
-        }
-        conflict = clashes ? Conflict(canvas: resume, draft: draft) : nil
-        values = clashes ? resume : resume.merging(draft) { _, mine in mine }
+        let resumed = QuizFlow.resume(canvas: resume, draft: draft)
+        conflict = resumed.hasConflict ? Conflict(canvas: resume, draft: draft) : nil
+        values = resumed.values
         phase = .taking
     }
 
     /// Canvas の回答と端末の下書きが違った時に、どちらを使うか
     func resolveConflict(useDraft: Bool) {
         guard let conflict else { return }
-        values = useDraft ? conflict.canvas.merging(conflict.draft) { _, mine in mine } : conflict.canvas
+        values = useDraft ? QuizFlow.withDraft(canvas: conflict.canvas, draft: conflict.draft) : conflict.canvas
         self.conflict = nil
         saveDraft()
+    }
+
+    /// Canvas の回答を使うと消える、端末の下書きの数
+    var discardedDraftCount: Int {
+        conflict.map { QuizFlow.discardedDraftCount(canvas: $0.canvas, draft: $0.draft) } ?? 0
     }
 
     func set(_ position: Int, _ value: JSONValue) {
@@ -251,8 +277,10 @@ final class QuizTakeModel: ObservableObject {
                 return
             }
             let current = try await nq.items(access)
-            guard QuizIdentity.isComplete(current, expected: session["quiz"]?["quiz_entries_count"]?.intValue),
-                  QuizIdentity.fingerprint(questions, values) == QuizIdentity.fingerprint(current, values) else {
+            guard QuizFlow.matchesForSubmit(
+                screen: questions, current: current,
+                expected: session["quiz"]?["quiz_entries_count"]?.intValue, values: values
+            ) else {
                 notice = "問題の取得漏れ、重複、または変更を検出しました。提出していません。画面を開き直して確認してください。"
                 return
             }
@@ -316,6 +344,8 @@ final class QuizTakeModel: ObservableObject {
             }
             outcome = out
         } catch {
+            resultFailed = true
+            canRetry = true
             phase = .error("結果を読めませんでした（提出は済んでいます）。\(message(error))")
         }
     }

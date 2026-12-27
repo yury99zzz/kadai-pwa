@@ -5,10 +5,11 @@ on:
   push:
     branches:
       - main
-      - "feature/ios*"
+      - "feature/**"
     paths:
       - "ios/**"
       - "scripts/inspect_provision.py"
+      - "scripts/ci_prepare_signing.py"
       - ".github/workflows/ios-build.yml"
     tags:
       - "ios-v*"

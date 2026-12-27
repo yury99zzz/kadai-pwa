@@ -136,7 +136,7 @@ struct SubmissionStudioCard: View {
             DocumentScannerView { scanned in
                 Task { await appendScanned(scanned) }
             }
-            .ignoresSafeArea()
+            .holdsNavigation()
         }
         .sheet(isPresented: $showPreview) {
             PDFPreviewSheet(files: pdfs)

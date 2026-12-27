@@ -19,6 +19,9 @@ public struct CanvasLinkInfo: Codable, Sendable, Equatable {
     public var adminToken: Bool?
     public var tokenPageUrl: String?
 
+    /// 連携できていて、初回の取得がまだ終わっていない
+    public var isAwaitingFirstSync: Bool { linked && status == "ok" && !initialSynced }
+
     /// 「連携の期限」の文と、赤くするか。期限が分からなければ nil（Web 版の tokenExtend.ts と同じ）
     public func expiryNote(now: Date) -> (text: String, isError: Bool)? {
         guard let expiresAt else { return nil }

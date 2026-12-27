@@ -92,14 +92,21 @@ struct MenuView: View {
             }
         }
         .task { await model.refreshNotificationStatus() }
-        .onAppear { consume(model.openMenuDestination) }
-        .onChange(of: model.openMenuDestination) { _, dest in consume(dest) }
+        .onAppear { consume(model.pendingTarget) }
+        .onChange(of: model.pendingTarget) { _, target in consume(target) }
     }
 
-    private func consume(_ dest: MenuDestination?) {
-        guard let dest else { return }
-        path = [dest]
-        model.openMenuDestination = nil
+    private func consume(_ target: RouteTarget?) {
+        let destination: MenuDestination
+        switch target {
+        case .notifySettings: destination = .notify
+        case .notices: destination = .notices
+        case .patchNotes(let id): destination = .patchNotes(id)
+        case .admin: destination = .admin
+        default: return
+        }
+        path = [destination]
+        model.pendingTarget = nil
     }
 
     /// その場で選ぶ（別の画面は開かない）

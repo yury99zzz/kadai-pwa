@@ -1,12 +1,6 @@
 import Foundation
 
 extension URLSessionKadaiAPI {
-    public func fetchCourses() async throws -> [CourseInfo] {
-        let (data, http) = try await perform(makeRequest(path: "api/courses"))
-        try check(http)
-        return try decode([CourseInfo].self, from: data)
-    }
-
     public func fetchCourseMaterials(courseId: Int) async throws -> CourseMaterialsResponse {
         var req = makeRequest(path: "api/courses/\(courseId)/materials")
         req.timeoutInterval = 30
@@ -39,7 +33,7 @@ extension URLSessionKadaiAPI {
         do {
             return try JSONDecoder().decode([String: [String: [String]]].self, from: data)
         } catch {
-            KadaiAPIError.lastDecodingDetail = "TextbookAnswers: \(error)"
+            KadaiAPIError.logDecoding("TextbookAnswers", error)
             throw KadaiAPIError.decoding
         }
     }
@@ -52,7 +46,7 @@ extension URLSessionKadaiAPI {
         do {
             return try JSONDecoder().decode(SyllabusDetail.self, from: data)
         } catch {
-            KadaiAPIError.lastDecodingDetail = "SyllabusDetail: \(error)"
+            KadaiAPIError.logDecoding("SyllabusDetail", error)
             throw KadaiAPIError.decoding
         }
     }

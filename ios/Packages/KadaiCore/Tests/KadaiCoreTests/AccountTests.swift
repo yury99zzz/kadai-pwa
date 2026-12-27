@@ -26,28 +26,6 @@ final class AccountTests: XCTestCase {
         }
     }
 
-    func testCipherKeyRulesMatchBackend() {
-        for _ in 0..<50 { XCTAssertTrue(BarkPairing.isValidCipherKey(BarkPairing.generateCipherKey())) }
-        XCTAssertEqual(BarkPairing.generateCipherKey().count, 32)
-        XCTAssertNotEqual(BarkPairing.generateCipherKey(), BarkPairing.generateCipherKey())
-        XCTAssertTrue(BarkPairing.isValidCipherKey(String(repeating: "!", count: 32)))   // 0x21
-        XCTAssertTrue(BarkPairing.isValidCipherKey(String(repeating: "~", count: 32)))   // 0x7E
-        XCTAssertFalse(BarkPairing.isValidCipherKey(String(repeating: "a", count: 31)))
-        XCTAssertFalse(BarkPairing.isValidCipherKey(String(repeating: "a", count: 33)))
-        XCTAssertFalse(BarkPairing.isValidCipherKey(String(repeating: "a", count: 31) + " "))   // 空白は不可
-        XCTAssertFalse(BarkPairing.isValidCipherKey(String(repeating: "a", count: 31) + "あ"))   // 非 ASCII
-    }
-
-    func testParseDeviceKey() {
-        XCTAssertEqual(BarkPairing.parseDeviceKey(from: "https://kadai.duckdns.org/bark/AbCdEfGh1234/"), "AbCdEfGh1234")
-        XCTAssertEqual(BarkPairing.parseDeviceKey(from: "https://kadai.duckdns.org/bark/AbCdEfGh1234"), "AbCdEfGh1234")
-        XCTAssertEqual(BarkPairing.parseDeviceKey(from: "  AbCdEfGh1234\n"), "AbCdEfGh1234")
-        XCTAssertEqual(BarkPairing.parseDeviceKey(from: "https://kadai.duckdns.org/bark/AbCdEfGh1234/本文"), "AbCdEfGh1234")
-        XCTAssertNil(BarkPairing.parseDeviceKey(from: "short"))                              // 8 文字未満
-        XCTAssertNil(BarkPairing.parseDeviceKey(from: ""))
-        XCTAssertNil(BarkPairing.parseDeviceKey(from: "https://example.com/a/b/c"))
-    }
-
     func testServerURLNormalization() {
         XCTAssertEqual(SessionStore.normalizeServerURL("kadai.duckdns.org")?.absoluteString, "https://kadai.duckdns.org")
         XCTAssertEqual(SessionStore.normalizeServerURL(" https://kadai.duckdns.org/ ")?.absoluteString, "https://kadai.duckdns.org")

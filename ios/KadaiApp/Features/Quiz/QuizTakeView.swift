@@ -11,6 +11,7 @@ struct QuizTakeView: View {
     @State private var understood = false
     @State private var asksSubmit = false
     @State private var asksClose = false
+    @State private var asksUseCanvas = false
     @State private var web: WebTarget?
 
     init(assignment: LocalAssignment, app: AppModel) {
@@ -27,7 +28,20 @@ struct QuizTakeView: View {
 
     // 型の判定が終わらなくなるので、式は小さく分ける
     var body: some View {
+        withConflictAlert
+            .holdsNavigation()
+    }
+
+    private var withConflictAlert: some View {
         withAlerts
+            .alert("端末の下書きを捨てますか？", isPresented: $asksUseCanvas) {
+                Button("下書き\(quiz.discardedDraftCount)件を捨てる", role: .destructive) {
+                    quiz.resolveConflict(useDraft: false)
+                }
+                Button("戻る", role: .cancel) {}
+            } message: {
+                Text("Canvasの保存済み回答を使います。この端末の下書き\(quiz.discardedDraftCount)件は消えて、元に戻せません。")
+            }
     }
 
     private var scroller: some View {
@@ -35,6 +49,11 @@ struct QuizTakeView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     Color.clear.frame(height: 0).id("top")
+                    if app.deepLink != nil {
+                        Text("通知の行き先は、この画面を閉じると開きます。")
+                            .font(.footnote)
+                            .foregroundStyle(Theme.muted)
+                    }
                     content
                 }
                 .padding(16)
@@ -135,8 +154,9 @@ struct QuizTakeView: View {
         case .error(let message):
             VStack(alignment: .leading, spacing: 12) {
                 Text(message).font(.subheadline).foregroundStyle(Theme.dangerRed)
+                if quiz.canRetry { retryButton }
                 canvasButton("Canvasで開く（ログイン不要）")
-                    .buttonStyle(.kadaiPrimary)
+                    .prominent(!quiz.canRetry)
             }
             .fullCard()
         case .ready:
@@ -150,6 +170,15 @@ struct QuizTakeView: View {
         case .result:
             result
         }
+    }
+
+    private var retryButton: some View {
+        Button {
+            Task { await quiz.retry() }
+        } label: {
+            Label("もう一度", systemImage: "arrow.clockwise").frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.kadaiPrimary)
     }
 
     private func canvasButton(_ label: String) -> some View {
@@ -288,7 +317,10 @@ struct QuizTakeView: View {
             QuizQuestionView(question: q, value: conflict.draft[q.position], canvasBase: canvasBase, readOnly: true,
                              update: { _ in }, openInCanvas: {})
         }
-        Button { quiz.resolveConflict(useDraft: false) } label: { Text("Canvasの回答を使う").frame(maxWidth: .infinity) }
+        Button {
+            // 下書きが消える方だけ、件数を見せて確かめる
+            if quiz.discardedDraftCount > 0 { asksUseCanvas = true } else { quiz.resolveConflict(useDraft: false) }
+        } label: { Text("Canvasの回答を使う").frame(maxWidth: .infinity) }
             .buttonStyle(.kadaiSecondary)
         Button { quiz.resolveConflict(useDraft: true) } label: { Text("端末の下書きを使う").frame(maxWidth: .infinity) }
             .buttonStyle(.kadaiSecondary)

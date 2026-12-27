@@ -67,7 +67,7 @@ enum DeadlineActivity {
     /// 提出済み・ミュート・締切を過ぎたものを消し、`startUrgent` なら締切まで3時間以内の未提出を出す
     static func update(assignments: [LocalAssignment], startUrgent: Bool) async {
         let now = Date()
-        let pending = assignments.filter { $0.status == .pending && ($0.dueAt ?? .distantPast) > now }
+        let pending = DeadlineCountdown.stillOpen(assignments, now: now)
         let ids = Set(pending.map(\.id))
         for activity in running where !ids.contains(activity.attributes.assignmentId) {
             await activity.end(nil, dismissalPolicy: .immediate)

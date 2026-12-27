@@ -78,7 +78,15 @@ public enum LocalNotificationAllocator {
         }
     }
 
-    /// 端末が通知を受け持つ範囲の終わり。枠が足りて全部予約できたなら最後の締切まで（無ければ 1 週間先）、
+    /// 締切の通知に使える枠の数
+    public static func budget(pending: [String], assignments: [LocalAssignment]) -> Int {
+        // iOS の上限は 64 件。残す手動スヌーズ（snooze-…）が使っている分だけ、計算の枠を減らす
+        let dropped = Set(staleIDs(pending: pending, plan: [], assignments: assignments))
+        let snoozes = pending.filter { $0.hasPrefix(snoozePrefix) && !dropped.contains($0) }.count
+        return max(0, min(limit, 64 - snoozes))
+    }
+
+    /// 端末が通知を受け持つ範囲の終わり（サーバーへ報告する）。枠が足りて全部予約できたなら最後の締切まで（無ければ 1 週間先）、
     /// 枠が足りず打ち切ったなら最後に予約した通知の時刻まで（それより前に締切が来る課題の通知は全段階そろっている）。
     public static func horizon(plan: [PlannedNotification], assignments: [LocalAssignment], limit: Int, now: Date) -> Date {
         if plan.count >= limit, let last = plan.last { return last.fireAt }
