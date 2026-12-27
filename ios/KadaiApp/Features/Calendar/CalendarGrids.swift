@@ -5,6 +5,8 @@ import SwiftUI
 struct ClassBox: View {
     let name: String
     let rooms: String
+    let courseId: Int
+    @EnvironmentObject private var model: AppModel
     var certain = true
     var cancelled = false
     var makeup = false
@@ -31,10 +33,16 @@ struct ClassBox: View {
 
     @ViewBuilder
     private var roomLine: some View {
-        if !cancelled && !rooms.isEmpty { Text(shownRooms).font(.caption.weight(.semibold)) }
+        if !cancelled && !rooms.isEmpty {
+            Text(shownRooms)
+                .font(.subheadline.bold())
+                .monospacedDigit()
+                .minimumScaleFactor(full ? 1 : 0.75)
+        }
     }
 
     var body: some View {
+        let color = Theme.courseDot(courseId, among: model.courses.filter(\.selected).map(\.id))
         let shape = RoundedRectangle(cornerRadius: Theme.tagRadius, style: .continuous)
         VStack(alignment: .leading, spacing: 2) {
             // 狭いマスでは、いちばん知りたい教室を先に出す
@@ -43,7 +51,7 @@ struct ClassBox: View {
                 .font(.caption2.weight(.bold))
                 .strikethrough(cancelled)
                 .foregroundStyle(cancelled ? Theme.muted : Color.primary)
-                .lineLimit(full ? nil : 3)
+                .lineLimit(full ? nil : 2)
             if cancelled { TagLabel("休講", .red) }
             if makeup { TagLabel("補講", .blue) }
             if !cancelled && roomChanged { TagLabel("変更", .yellow) }
@@ -55,12 +63,15 @@ struct ClassBox: View {
             Spacer(minLength: 0)
         }
         .padding(3)
+        .padding(.leading, 3)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(cancelled ? Theme.track : Theme.accentSoft, in: shape)
+        .background(color.opacity(cancelled ? 0.07 : 0.14))
+        .overlay(alignment: .leading) { color.frame(width: 3) }
+        .clipShape(shape)
         .overlay(
             shape.strokeBorder(
-                roomChanged ? Theme.warningAmber : cancelled ? Theme.line : Theme.accent.opacity(0.4),
-                style: StrokeStyle(lineWidth: 1, dash: certain ? [] : [3, 2])
+                roomChanged ? Theme.warningAmber : color.opacity(certain ? 0 : 0.75),
+                style: StrokeStyle(lineWidth: roomChanged ? 2 : 1, dash: certain ? [] : [3, 2])
             )
         )
         .accessibilityElement(children: .ignore)
@@ -108,7 +119,7 @@ struct WeekGridView: View {
                         }
                         link(year: c.year, code: c.code) {
                             ClassBox(
-                                name: c.name, rooms: c.rooms, certain: c.certain, cancelled: c.isCancelled,
+                                name: c.name, rooms: c.rooms, courseId: c.courseId, certain: c.certain, cancelled: c.isCancelled,
                                 makeup: c.isMakeup, roomChanged: c.roomChanged, hint: c.hasHint, full: true,
                                 weekday: CalendarDates.weekdayLabels[CalendarDates.weekday(of: date)], period: c.periodNo
                             )
@@ -180,7 +191,7 @@ struct WeekGridView: View {
                 ForEach(Array(classes.enumerated()), id: \.offset) { _, c in
                     link(year: c.year, code: c.code) {
                         ClassBox(
-                            name: c.name, rooms: c.rooms, certain: c.certain, cancelled: c.isCancelled,
+                            name: c.name, rooms: c.rooms, courseId: c.courseId, certain: c.certain, cancelled: c.isCancelled,
                             makeup: c.isMakeup, roomChanged: c.roomChanged, hint: c.hasHint,
                             weekday: CalendarDates.weekdayLabels[index], period: c.periodNo
                         )
@@ -212,73 +223,70 @@ struct MonthGridView: View {
     let selected: String
     let onPick: (String) -> Void
 
+    @EnvironmentObject private var model: AppModel
+
     private let columns = Array(repeating: GridItem(.flexible(minimum: 0), spacing: 3), count: 7)
 
     var body: some View {
-        LazyVGrid(columns: columns, spacing: 3) {
+        let selectedCourses = model.courses.filter(\.selected)
+        let ids = selectedCourses.map(\.id)
+        let assignmentCourses = Dictionary(model.assignments.map { ($0.id, $0.courseId) }, uniquingKeysWith: { first, _ in first })
+        let names = Dictionary(grouping: selectedCourses, by: \.name)
+        let dotColor: (CalendarDeadline) -> Color = { deadline in
+            if let id = assignmentCourses[deadline.id] {
+                return Theme.courseDot(id, among: ids)
+            }
+            if let matches = names[deadline.courseName], matches.count == 1, let course = matches.first {
+                return Theme.courseDot(course.id, among: ids)
+            }
+            // hashValue は起動ごとに変わるため、科目名から固定の番号を作る。
+            let seed = deadline.courseName.utf8.reduce(0) { ($0 &* 31) &+ Int($1) }
+            return Theme.courseDot(seed, among: [])
+        }
+        return LazyVGrid(columns: columns, spacing: 3) {
             ForEach(0..<7, id: \.self) { i in
                 Text(CalendarDates.weekdayLabels[i])
                     .font(.caption.weight(.bold))
                     .foregroundStyle(i >= 5 ? Theme.muted : Color.primary)
             }
-            ForEach(CalendarDates.days(from: start, to: end), id: \.self) { d in cell(d) }
+            ForEach(CalendarDates.days(from: start, to: end), id: \.self) { d in cell(d, dotColor: dotColor) }
         }
         .dynamicTypeSize(...DynamicTypeSize.xLarge)
     }
 
-    private func cell(_ d: String) -> some View {
+    private func cell(_ d: String, dotColor: @escaping (CalendarDeadline) -> Color) -> some View {
         let day = byDate[d]
-        let status = day?.status ?? "off"
-        let items = day?.items ?? []
         let deadlines = day?.deadlines ?? []
-        let pending = deadlines.filter { !$0.done }.count
-        let note = CalendarPresentation.monthNote(day)
-        let hasExam = day?.classes.contains(where: \.hasHint) ?? false
-        let shape = RoundedRectangle(cornerRadius: Theme.tagRadius, style: .continuous)
+        let dots = deadlines.filter { !$0.done } + deadlines.filter { $0.done }
+        let marked = day.map { value in
+            !value.items.isEmpty || !value.events.isEmpty || value.holiday != nil ||
+            value.status == "no_class" || value.classes.contains {
+                $0.isCancelled || $0.isMakeup || $0.roomChanged || $0.hasHint
+            }
+        } ?? false
 
         return Button { onPick(d) } label: {
-            VStack(alignment: .leading, spacing: 1) {
+            VStack(spacing: 3) {
                 Text("\(CalendarDates.day(d))")
-                    .font(.footnote.weight(.bold))
+                    .font(.subheadline.weight(.semibold))
                     .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
                     .foregroundStyle(d == today ? Theme.onAccent : Color.primary)
-                    .padding(.horizontal, d == today ? 5 : 0)
-                    .background(d == today ? Theme.accent : .clear, in: Capsule())
-                if let note {
-                    Text(note).font(.caption2).foregroundStyle(Theme.muted).lineLimit(1)
+                    .frame(width: 28, height: 28)
+                    .background(d == today ? Theme.accent : .clear, in: Circle())
+                    .padding(3)
+                    .overlay(Circle().strokeBorder(d == selected ? Theme.accent : .clear, lineWidth: 2))
+                HStack(spacing: 3) {
+                    ForEach(dots.prefix(3)) { deadline in
+                        DeadlineDot(color: deadline.done ? nil : dotColor(deadline))
+                    }
                 }
-                ForEach(items.prefix(2)) { e in
-                    Text(e.title)
-                        .font(.caption2.weight(.semibold))
-                        .lineLimit(1)
-                        .foregroundStyle(e.tag == "cancel" ? Theme.dangerRed : Theme.accent)
-                }
-                if items.count > 2 {
-                    Text("ほか\(items.count - 2)件").font(.caption2).foregroundStyle(Theme.muted)
-                }
-                if hasExam && items.isEmpty {
-                    Text("試験?").font(.caption2.weight(.bold)).foregroundStyle(Theme.muted)
-                }
-                Spacer(minLength: 0)
+                .frame(height: 6)
+                ScheduleMark().opacity(marked ? 1 : 0)
             }
-            .padding(3)
-            .frame(maxWidth: .infinity, minHeight: 64, alignment: .topLeading)
-            .background(status == "class" ? Theme.card : status == "no_class" ? Theme.track : .clear, in: shape)
-            .overlay(
-                shape.strokeBorder(
-                    d == selected ? Theme.accent : Theme.line,
-                    style: StrokeStyle(lineWidth: d == selected ? 2 : 1, dash: status == "off" && d != selected ? [3, 3] : [])
-                )
-            )
-            .overlay(alignment: .bottomTrailing) {
-                // 数は締切の全部。未提出が 1 つでもあれば赤、全部提出済みなら枠と印
-                if pending > 0 {
-                    PendingBadge(count: deadlines.count).padding(2)
-                } else if !deadlines.isEmpty {
-                    DoneBadge().padding(2)
-                }
-            }
-            .opacity(CalendarDates.month(d) == CalendarDates.month(month) ? 1 : 0.65)
+            .frame(maxWidth: .infinity, minHeight: 54)
+            .opacity(CalendarDates.month(d) == CalendarDates.month(month) ? 1 : 0.45)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -287,50 +295,48 @@ struct MonthGridView: View {
     }
 }
 
-/// 未提出がある日の締切の数（赤で塗る）
-private struct PendingBadge: View {
-    var count: Int?
+private struct DeadlineDot: View {
+    let color: Color?
 
     var body: some View {
-        Text(count.map { "\($0)" } ?? " ")
-            .font(.caption2.weight(.bold))
-            .foregroundStyle(Theme.onAccent)
-            .frame(minWidth: 16, minHeight: 16)
-            .background(Theme.dangerRed, in: Capsule())
+        Circle()
+            .fill(color ?? Color.clear)
+            .overlay(Circle().strokeBorder(color == nil ? Color.gray : .clear, lineWidth: 1.5))
+            .frame(width: 6, height: 6)
     }
 }
 
-/// 締切がすべて提出済み（枠と印だけ）
-private struct DoneBadge: View {
+private struct ScheduleMark: View {
     var body: some View {
-        Image(systemName: "checkmark")
-            .font(.system(size: 9, weight: .bold))
-            .foregroundStyle(Theme.muted)
-            .frame(width: 16, height: 16)
-            .overlay(Circle().strokeBorder(Theme.lineStrong, lineWidth: 1))
+        Capsule().fill(Theme.muted).frame(width: 14, height: 3)
     }
 }
 
 struct MonthLegendView: View {
     var body: some View {
-        // 授業の有無はマスの言葉で分かるので、印の説明だけを出す
-        HStack(spacing: 6) {
-            PendingBadge(); Text("未提出の締切")
-            DoneBadge(); Text("提出済み")
-            key(fill: .clear, dash: [2, 2]); Text("期間外・土日")
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) { keys }.fixedSize(horizontal: true, vertical: false)
+            VStack(alignment: .leading, spacing: 6) { keys }
         }
-        .accessibilityElement(children: .combine)
         .font(.caption)
         .foregroundStyle(Theme.muted)
-        .lineLimit(1)
-        .minimumScaleFactor(0.8)
+        .accessibilityElement(children: .combine)
     }
 
-    private func key(fill: Color, dash: [CGFloat]) -> some View {
-        RoundedRectangle(cornerRadius: 3)
-            .fill(fill)
-            .overlay(RoundedRectangle(cornerRadius: 3).strokeBorder(Theme.lineStrong, style: StrokeStyle(lineWidth: 1, dash: dash)))
-            .frame(width: 12, height: 12)
+    @ViewBuilder
+    private var keys: some View {
+        HStack(spacing: 4) {
+            DeadlineDot(color: Theme.courseDot(0, among: []))
+            Text("未提出の締切")
+        }
+        HStack(spacing: 4) {
+            DeadlineDot(color: nil)
+            Text("提出済み")
+        }
+        HStack(spacing: 4) {
+            ScheduleMark()
+            Text("予定・休講など")
+        }
     }
 }
 
@@ -432,7 +438,7 @@ struct QuarterTimetableView: View {
                             Text("\(row.no)限").font(.subheadline).foregroundStyle(Theme.muted)
                             link(year: row.c.year, code: row.c.code) {
                                 ClassBox(
-                                    name: row.c.name, rooms: row.c.rooms, certain: row.c.certain,
+                                    name: row.c.name, rooms: row.c.rooms, courseId: row.c.courseId, certain: row.c.certain,
                                     roomChanged: row.c.roomChanged, notes: row.c.notes, full: true,
                                     weekday: weekday, period: row.no
                                 )
@@ -470,7 +476,7 @@ struct QuarterTimetableView: View {
                             ForEach(cells, id: \.courseId) { c in
                                 link(year: c.year, code: c.code) {
                                     ClassBox(
-                                        name: c.name, rooms: c.rooms, certain: c.certain,
+                                        name: c.name, rooms: c.rooms, courseId: c.courseId, certain: c.certain,
                                         roomChanged: c.roomChanged, notes: c.notes,
                                         weekday: di < week.weekdays.count ? week.weekdays[di] : "", period: p.no
                                     )

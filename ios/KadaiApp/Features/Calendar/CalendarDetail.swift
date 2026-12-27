@@ -172,7 +172,7 @@ struct DayDetailView: View {
             Text(day.statusText)
                 .font(.subheadline.weight(.bold))
                 .foregroundStyle(day.status == "class" ? Theme.accent : Theme.muted)
-            if let holiday = day.holiday, day.status != "class", day.label != holiday {
+            if let holiday = day.holiday, !day.statusText.contains(holiday) {
                 Text("祝日：\(holiday)").font(.footnote).foregroundStyle(Theme.muted)
             }
             if !day.events.isEmpty { Text(day.events.joined(separator: "・")).font(.footnote) }
