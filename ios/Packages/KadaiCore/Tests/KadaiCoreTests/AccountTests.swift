@@ -92,6 +92,18 @@ final class AccountTests: XCTestCase {
         XCTAssertEqual(obj["notif_mode"] as? String, "hybrid")
     }
 
+    /// 応答が返らなかった提出が届いていたかの判定（時計のずれは 2 分まで）
+    func testSubmissionCheck() {
+        let sent = jst(2026, 12, 17, 9)
+        func submission(_ available: Bool, _ at: Date?) -> MySubmission {
+            MySubmission(available: available, submittedAt: at, files: [], comments: [])
+        }
+        XCTAssertEqual(submission(true, sent.addingTimeInterval(-60)).check(sentAt: sent), .arrived)
+        XCTAssertEqual(submission(true, sent.addingTimeInterval(-600)).check(sentAt: sent), .notArrived)
+        XCTAssertEqual(submission(true, nil).check(sentAt: sent), .notArrived)
+        XCTAssertEqual(submission(false, nil).check(sentAt: sent), .unreadable)
+    }
+
     func testManagedNotificationIDsExcludeSnooze() {
         let a = assignment("x", due: jst(2026, 12, 20, 12))
         let plan = LocalNotificationAllocator.plan(now: jst(2026, 12, 17, 9), assignments: [a], settings: NotificationSettings(), mode: .hybrid)

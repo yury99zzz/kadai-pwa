@@ -423,6 +423,18 @@ def _merge_same_assignment(candidates: list[Candidate]) -> list[tuple[Candidate,
     return merged
 
 
+def _remaining_label(kind: str, due_at: datetime | None, now: datetime) -> str:
+    """題名の「あと○○」。段階の時刻どおりに送る時は段階の名前、遅れて送る時は実際の残り時間。"""
+    hours = dict(STAGES)[kind]  # type: ignore[index]
+    if due_at is None or due_at - now >= timedelta(hours=hours, minutes=-5):
+        return STAGE_LABEL[kind]  # type: ignore[index]
+    minutes = max(1, int((due_at - now).total_seconds() // 60))
+    h, m = divmod(minutes, 60)
+    if h == 0:
+        return f"{m}分"
+    return f"{h}時間{m}分" if m else f"{h}時間"
+
+
 def compose_message(candidates: list[Candidate], now: datetime) -> tuple[str, str, str]:
     """(タイトル, 本文, 開くURL) を作る。複数なら1つにまとめる（ルール2）。"""
     merged = _merge_same_assignment(candidates)
@@ -435,7 +447,7 @@ def compose_message(candidates: list[Candidate], now: datetime) -> tuple[str, st
         if reminder is not None and kinds & {"new", "unlock"}:
             head = "新しい課題" if "new" in kinds else "課題が公開されました"
             return (
-                f"{head}（あと{STAGE_LABEL[reminder.kind]}で締切）",
+                f"{head}（あと{_remaining_label(reminder.kind, reminder.due_at, now)}で締切）",
                 f"{primary.title}（{primary.course_name}）{due_text} まで",
                 f"/a/{primary.assignment_id}",
             )
@@ -459,7 +471,7 @@ def compose_message(candidates: list[Candidate], now: datetime) -> tuple[str, st
             )
         due_text = jst_text(c.due_at) if c.due_at else ""
         return (
-            f"あと{STAGE_LABEL[c.kind]}で締切",
+            f"あと{_remaining_label(c.kind, c.due_at, now)}で締切",
             f"{c.title}（{c.course_name}）{due_text} まで",
             url,
         )
@@ -632,6 +644,52 @@ def notify_once(
     return result
 
 
+def _is_urgent(c: Candidate, now: datetime) -> bool:
+    """集中モード中も出してほしい通知（締切まで1時間以内と「Canvasでは未提出」）。"""
+    if c.kind in ("1h", "mismatch"):
+        return True
+    return c.kind in ("3h", "24h") and c.due_at is not None and c.due_at - now <= timedelta(hours=1)
+
+
+def _covered_by_devices(
+    db: Session, user: User, now: datetime, candidates: list[Candidate], devices: list[IosDevice]
+) -> list[Candidate]:
+    """すべての端末が自分の予約で知らせる締切のリマインド。
+
+    hybrid は端末の状態がサーバーと一致している時、端末の通知だけ（local_only）は予約できている時。
+    local_only の端末がまだ知らない課題（最後の報告より後に見つかったもの）は、サーバーから送る。
+    """
+    if not all(
+        d.notif_mode in ("hybrid", "local_only")
+        and d.local_horizon_at is not None
+        and d.local_horizon_at >= now
+        and d.local_state_hash
+        for d in devices
+    ):
+        return []
+    hybrid = [d for d in devices if d.notif_mode == "hybrid"]
+    if hybrid:
+        current_hash = compute_pending_state_hash(db, user.id)
+        if not all(d.local_state_hash == current_hash for d in hybrid):
+            return []
+    min_horizon = min(d.local_horizon_at for d in devices if d.local_horizon_at is not None)
+
+    covered: list[Candidate] = []
+    for c in candidates:
+        if c.kind not in ("24h", "3h", "1h") or c.due_at is None or c.due_at > min_horizon:
+            continue
+        assignment = db.get(Assignment, c.assignment_id)
+        if assignment is None:
+            continue
+        if all(
+            d.last_seen_at is not None and assignment.first_seen_at <= d.last_seen_at
+            for d in devices
+            if d.notif_mode == "local_only"
+        ):
+            covered.append(c)
+    return covered
+
+
 def _notify_user(
     db: Session,
     user: User,
@@ -664,29 +722,20 @@ def _notify_user(
     if not to_send:
         return
 
-    # iOS hybrid モードの重複調停: 端末が現在の未提出状態ハッシュでローカル予約済みなら、
-    # 締切段階 (24h/3h/1h) のサーバー送信を抑止し、新着・採点などの突発通知だけを送る
+    # iOS の端末が締切を自分で知らせる分は、締切段階 (24h/3h/1h) のサーバー送信を抑止し、
+    # 新着・採点などの突発通知だけを送る
     if user_ios and (not has_web or any(d.mute_web_push for d in user_ios)):
-        if all(
-            d.notif_mode == "hybrid"
-            and d.local_horizon_at is not None
-            and d.local_horizon_at >= now
-            and d.local_state_hash
-            for d in user_ios
-        ):
-            current_hash = compute_pending_state_hash(db, user.id)
-            if all(d.local_state_hash == current_hash for d in user_ios):
-                min_horizon = min(d.local_horizon_at for d in user_ios if d.local_horizon_at is not None)
-                remaining: list[Candidate] = []
-                for c in to_send:
-                    if c.kind in ("24h", "3h", "1h") and c.due_at is not None and c.due_at <= min_horizon:
-                        _record(db, c, "sent", now, sent=True)
-                        result.skipped += 1
-                    else:
-                        remaining.append(c)
-                to_send = remaining
-                if not to_send:
-                    return
+        remaining: list[Candidate] = []
+        covered = _covered_by_devices(db, user, now, to_send, user_ios)
+        for c in to_send:
+            if c in covered:
+                _record(db, c, "sent", now, sent=True)
+                result.skipped += 1
+            else:
+                remaining.append(c)
+        to_send = remaining
+        if not to_send:
+            return
 
     title, body, url = compose_message(to_send, now)
     if sender is not None:
@@ -699,7 +748,7 @@ def _notify_user(
             tag=TAG_FEEDBACK if only_events else TAG_REMINDER,
             ttl=message_ttl(to_send, now),
             due_at=to_send[0].due_at if len(to_send) == 1 and to_send[0].kind in _NEXT_STAGE else None,
-            urgent=any(c.kind in ("1h", "mismatch") for c in to_send),
+            urgent=any(_is_urgent(c, now) for c in to_send),
         )
     result.removed_subscriptions += removed
 

@@ -29,8 +29,8 @@ struct KadaiProvider: TimelineProvider {
                summary.map({ now.timeIntervalSince($0.generatedAt) > 1800 }) ?? true {
                 let api = URLSessionKadaiAPI(baseURL: url, tokenProvider: { session.token })
                 if let fresh = try? await api.fetchWidgetSummary() {
-                    WidgetStore.save(fresh)
-                    summary = fresh
+                    // 圏外で付けた提出済み・ミュートが、取り直しで戻らないように
+                    summary = WidgetStore.save(fresh)
                 }
             }
             if !session.isLoggedIn { summary = nil }

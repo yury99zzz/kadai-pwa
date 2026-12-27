@@ -91,6 +91,15 @@ def test_send_uses_alert_headers_and_reminder_category(db: Session, key) -> None
     assert payload["url"].startswith("kadai://assignment/")
 
 
+def test_reminder_breaks_focus_only_when_urgent() -> None:
+    def level(tag: str, urgent: bool) -> object:
+        payload = apns_push.build_payload(title="t", body="b", url="/", tag=tag, urgent=urgent)
+        return payload["aps"]["interruption-level"]  # type: ignore[index]
+
+    assert level("kadai", False) == "active"
+    assert level("kadai", True) == "time-sensitive"
+
+
 def test_dead_token_is_removed(db: Session, key) -> None:
     dev = _device(db)
     ok, removed = apns_push.send_apns_one(

@@ -38,6 +38,8 @@ final class AppModel: ObservableObject {
     /// メニュータブが受け取って設定の画面へ遷移する
     @Published var openMenuDestination: MenuDestination?
     @Published var feedbackTick = 0
+    /// 操作が失敗した・断られた時の触覚
+    @Published var errorTick = 0
     /// 課題ごとの「ファイルを提出できるか」（詳細 API の accepts_upload）。起動している間だけ覚える
     @Published var uploadable: [String: Bool] = [:]
     /// Canvas との連携の状態（サーバーの canvas_status。「invalid」はつなぎ直しが必要）
@@ -48,6 +50,11 @@ final class AppModel: ObservableObject {
     @Published var notificationsUnasked = false
     /// カレンダータブが受け取って、指された日や時間割を開く
     @Published var openCalendar: CalendarTarget?
+
+    /// 同時に頼まれた同期の合流
+    private let syncRunner = CoalescingRunner()
+    /// 最後に取り込めた時刻（前面に戻るたびの取り直しを間引く）
+    private var lastSyncSucceededAt: Date?
 
     private init() {
         loggedIn = AppServices.shared.session.isLoggedIn
@@ -69,8 +76,13 @@ final class AppModel: ObservableObject {
     }
 
     func didLogin(token: String, serverURL: URL, me: MeInfo) {
+        // 認証切れの後に別の人がログインした時は、前の人の内容と未送信の操作を消す
+        if let previous = try? services.db.me(), previous.id != me.id {
+            try? services.db.wipeAccountData()
+        }
         try? services.session.save(token: token, serverURL: serverURL)
         services.resetEngine()
+        lastSyncSucceededAt = nil
         loggedIn = true
         reload()
         // 同期を待たずに、次の画面（Canvas の連携・通知の許可）を決める
@@ -86,6 +98,8 @@ final class AppModel: ObservableObject {
         services.session.clearToken()
         services.resetEngine()
         loggedIn = false
+        // 使えなくなった端末に、課題名の通知を残さない
+        UNUserNotificationCenterHelper.removeAll()
         clearSystemSurfaces()
     }
 
@@ -98,10 +112,15 @@ final class AppModel: ObservableObject {
 
     func logout() {
         // 次に使う人に、前の人の課題や未送信の操作が残らないようにする
-        try? services.db.wipeAccountData()
+        // 先にトークンを消すと、実行中の同期は消した後に書き戻さない
         services.session.clearToken()
         services.resetEngine()
+        try? services.db.wipeAccountData()
         UNUserNotificationCenterHelper.removeAll()
+        DeviceSettings.serverPush = false
+        DeviceSettings.localHorizonAt = nil
+        lastSyncSucceededAt = nil
+        banner = nil
         loggedIn = false
         reload()
         clearSystemSurfaces()
@@ -112,13 +131,33 @@ final class AppModel: ObservableObject {
         #if DEBUG
         if DemoMode.isOn { return }
         #endif
-        guard loggedIn, let summary = try? await services.api()?.fetchWidgetSummary() else { return }
+        WidgetStore.setHidden(WidgetStore.hiddenIDs(from: (try? services.db.pendingMutations()) ?? []))
+        let token = services.session.token
+        guard loggedIn, let summary = try? await services.api()?.fetchWidgetSummary(),
+              services.session.token == token else { return }
         WidgetStore.save(summary)
         WidgetCenter.shared.reloadAllTimelines()
     }
 
+    /// 同期する。実行中に頼んだ分は捨てずに、終わった後にもう 1 回走らせて待つ
     func sync(refreshCanvas: Bool = false) async {
-        guard let engine = services.engine, !isSyncing else { return }
+        await syncRunner.run(flag: refreshCanvas) { [weak self] canvas in
+            await self?.runSync(refreshCanvas: canvas)
+        }
+    }
+
+    /// 画面が出た時・前面に戻った時の同期。実行中ならそれを待ち、直前に取れていれば何もしない
+    func syncIfStale() async {
+        if syncRunner.isRunning {
+            await syncRunner.join()
+            return
+        }
+        if let at = lastSyncSucceededAt, Date().timeIntervalSince(at) < 30 { return }
+        await sync()
+    }
+
+    private func runSync(refreshCanvas: Bool) async {
+        guard let engine = services.engine else { return }
         isSyncing = true
         defer { isSyncing = false }
         if refreshCanvas, canvasLinked, let api = services.api() {
@@ -126,14 +165,30 @@ final class AppModel: ObservableObject {
             _ = try? await api.refreshCanvas()
         }
         do {
-            let outcome = try await engine.sync()
+            // 取り込んだらすぐ画面に出す（通知の組み直しなどの後の通信を待たない）
+            let outcome = try await engine.sync(onApplied: { @MainActor in self.reload() })
             switch outcome {
-            case .synced:
+            case .synced, .rejected:
                 banner = nil
+                lastSyncSucceededAt = Date()
                 await reportLocalState()
                 await refreshWidgets()
-            case .pendingRemains(let n): banner = "オフラインのため、\(n)件の操作はまだ送れていません"
+            case .serverPending(let n):
+                banner = Self.serverPendingText(n)
+                lastSyncSucceededAt = Date()
+                await reportLocalState()
+                await refreshWidgets()
+            case .pendingRemains(let n):
+                banner = Self.offlinePendingText(n)
             }
+            let rejected = await engine.takeRejectedCount()
+            if rejected > 0 {
+                banner = "\(rejected)件の操作はサーバーに断られました。一覧を確かめてください"
+                errorTick += 1
+            }
+        } catch is CancellationError {
+            // 途中でログアウトした。何も書き戻さない
+            return
         } catch let e as KadaiAPIError {
             switch e {
             case .unauthorized: handleUnauthorized()
@@ -152,7 +207,7 @@ final class AppModel: ObservableObject {
     /// 端末のローカル通知がどの時点の状態を覆っているかをサーバーへ伝える（hybrid の二重通知防止）。
     /// 溜めた操作が残っている間は、サーバーの状態と食い違うので報告しない。通知モードもここで揃える。
     private func reportLocalState() async {
-        guard let api = services.api() else { return }
+        guard loggedIn, let api = services.api() else { return }
         var hash: String?
         if (try? services.db.pendingMutations().isEmpty) == true {
             hash = try? services.db.meta("pending_state_hash")
@@ -185,10 +240,11 @@ final class AppModel: ObservableObject {
         guard let api = services.api() else { return false }
         do {
             let fresh = try await api.updateMe(patch)
+            guard loggedIn else { return false }
             try? services.db.updateMe(fresh)
             me = fresh
             // 端末に予約してある締切の通知も、新しい設定で組み直す
-            await NotificationScheduler.reschedule(assignments: assignments, db: services.db)
+            await NotificationScheduler.reschedule(db: services.db)
             await reportLocalState()
             return true
         } catch let e as KadaiAPIError where e == .unauthorized {
@@ -202,24 +258,55 @@ final class AppModel: ObservableObject {
     /// 提出済み・ミュートなどの操作。まず端末内を更新して表示に反映し、可能ならサーバーへ送る。
     func perform(_ action: MutationAction, assignmentId: String) async {
         guard let engine = services.engine else { return }
+        var outcome: SyncOutcome?
+        let ticksBefore = feedbackTick
         do {
             // 通信を待たずに、端末内を書き換えた時点で画面と触覚に反映する
-            let outcome = try await engine.perform(action, assignmentId: assignmentId) { @MainActor in
+            outcome = try await engine.perform(action, assignmentId: assignmentId) { @MainActor in
                 self.reload()
                 self.feedbackTick += 1
             }
-            if case .pendingRemains(let n) = outcome { banner = "オフラインのため、\(n)件の操作はまだ送れていません" } else { banner = nil }
         } catch let e as KadaiAPIError where e == .unauthorized {
             handleUnauthorized()
+            return
         } catch {
-            banner = "操作を送れませんでした。あとで自動的に再送します"
+            errorTick += 1
+            banner = feedbackTick == ticksBefore
+                ? "端末に保存できませんでした。もう一度操作してください"
+                : "操作を送れませんでした。あとで自動的に再送します"
         }
         reload()
-        // Canvas で未提出かどうかはサーバーが判定する。取り込んで、確認の通知を端末に予約する
-        if action == .done { await sync() }
-        await DeadlineActivity.update(assignments: assignments, startUrgent: false)
-        // 「元に戻す」で戻った課題も、ウィジェットに出し直す
-        await refreshWidgets()
+        switch outcome {
+        case .synced?, .rejected?, .serverPending?:
+            // 操作の後の状態を取り込んで、サーバーへ端末の状態を伝え直す。
+            // 伝えないと、次の同期まで残りの締切通知がサーバーと端末の両方から届く
+            await sync()
+        case .pendingRemains(let n)?:
+            banner = Self.offlinePendingText(n)
+            await DeadlineActivity.update(assignments: assignments, startUrgent: false)
+            await refreshWidgets()
+        case nil:
+            await DeadlineActivity.update(assignments: assignments, startUrgent: false)
+            await refreshWidgets()
+        }
+        if outcome == .rejected {
+            banner = "この操作はサーバーに断られました。一覧を確かめてください"
+            errorTick += 1
+        }
+    }
+
+    private static func offlinePendingText(_ count: Int) -> String {
+        "オフラインのため、\(count)件の操作はまだ送れていません"
+    }
+
+    private static func serverPendingText(_ count: Int) -> String {
+        "サーバーの不調で、\(count)件の操作はまだ送れていません。あとで自動的に送ります"
+    }
+
+    /// 通知の受け取り方を変えた。端末の予約を組み直して、サーバーにも伝える
+    func notificationModeChanged() async {
+        await NotificationScheduler.reschedule(db: services.db)
+        await reportLocalState()
     }
 
     func refreshNotificationStatus() async {
@@ -228,6 +315,8 @@ final class AppModel: ObservableObject {
         notificationsUnasked = status == .notDetermined
         // サーバーからの通知の宛先をもらう（何度呼んでもよい）
         if notificationsAllowed == true, loggedIn { UIApplication.shared.registerForRemoteNotifications() }
+        // 前の版で許可した端末にも、iPhone の設定からこのアプリの通知の画面へ行く入口を足す（確認は出ない）
+        if status == .authorized { await NotificationScheduler.requestAuthorization() }
     }
 
     /// 通知を許可する。すでに断っている時は、iPhone の設定を開く（アプリからはもう聞けないため）
@@ -242,7 +331,7 @@ final class AppModel: ObservableObject {
         await NotificationScheduler.requestAuthorization()
         await refreshNotificationStatus()
         // 許可された分だけ、締切の通知を予約し直してサーバーにも伝える
-        await NotificationScheduler.reschedule(assignments: assignments, db: services.db)
+        await NotificationScheduler.reschedule(db: services.db)
         await reportLocalState()
     }
 

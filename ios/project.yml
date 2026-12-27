@@ -33,6 +33,11 @@ targets:
         UILaunchScreen: {}
         NSSupportsLiveActivities: true
         ITSAppUsesNonExemptEncryption: false
+        # 開いていない間の同期（通知の組み直し）。権限（entitlements）は増えない
+        UIBackgroundModes:
+          - fetch
+        BGTaskSchedulerPermittedIdentifiers:
+          - jp.ac.nu.cit.kadai.refresh
         NSFaceIDUsageDescription: 運用者の管理画面を開く時に、本人であることを確かめます。
         NSCameraUsageDescription: 手書きの課題答案をスキャンして提出用PDFを作成するためにカメラを使用します。写真は端末内でのみ処理されます。
         UISupportedInterfaceOrientations:

@@ -43,8 +43,11 @@ extension URLSessionKadaiAPI {
         return try decode(IosDeviceInfo.self, from: data)
     }
 
-    public func sendTestPush() async throws {
-        _ = try await sendJSON(path: "api/ios/devices/test-push", method: "POST", body: Optional<String>.none)
+    /// 戻り値は送れた件数（0 は失敗。サーバーは 200 で返す）
+    public func sendTestPush() async throws -> Int {
+        struct Result: Decodable { var sent: Int? }
+        let data = try await sendJSON(path: "api/ios/devices/test-push", method: "POST", body: Optional<String>.none)
+        return (try? decode(Result.self, from: data))?.sent ?? 1
     }
 
     /// Canvas から最新を取り直す（連携済みの時だけ。サーバー側に 2 分の制限がある）。

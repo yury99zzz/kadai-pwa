@@ -49,16 +49,21 @@ final class AppServices: @unchecked Sendable {
     var engine: SyncEngine? {
         lock.lock()
         defer { lock.unlock() }
-        guard let url = session.serverURL, session.token != nil else { return nil }
+        guard let url = session.serverURL, let token = session.token else { return nil }
         if let e = cachedEngine, cachedEngineURL == url { return e }
         guard let api = api() else { return nil }
         let db = self.db
+        let session = self.session
         let hooks = SyncHooks { list in
-            await NotificationScheduler.reschedule(assignments: list, db: db)
-            WidgetStore.remove(ids: Set(list.filter { $0.status != .pending }.map(\.id)))
-            WidgetCenter.shared.reloadAllTimelines()
+            await NotificationScheduler.reschedule(db: db)
+            WidgetStore.setHidden(WidgetStore.hiddenIDs(from: (try? db.pendingMutations()) ?? []))
+            // 変わった時だけ描き直す（同期の後は、要約を取り直した時にも描き直すため）
+            if WidgetStore.remove(ids: Set(list.filter { $0.status != .pending }.map(\.id))) {
+                WidgetCenter.shared.reloadAllTimelines()
+            }
         }
-        let e = SyncEngine(api: api, db: db, hooks: hooks)
+        // ログアウトした後に、実行中だった同期が前の人の内容を書き戻さないようにする
+        let e = SyncEngine(api: api, db: db, hooks: hooks, stillValid: { session.token == token })
         cachedEngine = e
         cachedEngineURL = url
         return e
@@ -101,15 +106,26 @@ enum DeviceSettings {
     }
 }
 
-/// ローカル通知の再計画。再計画で消すのは、この計算が作った通知（due-・unlock-・digest-）だけで、スヌーズは消さない。
+/// ローカル通知の再計画。再計画で消すのは、この計算が作った通知（due-・unlock-・digest-）と、
+/// 提出済み・ミュートになった課題のスヌーズ。
 enum NotificationScheduler {
-    static func reschedule(assignments: [LocalAssignment], db: LocalDatabase) async {
-        guard let me = try? db.me() else { return }
+    /// 組み直しは 1 つずつ。古い一覧で始めた処理が、後から通知を予約し直さないようにする
+    private static let queue = SerialRunner()
+
+    static func reschedule(db: LocalDatabase) async {
+        await queue.run { await apply(db: db) }
+    }
+
+    private static func apply(db: LocalDatabase) async {
+        let session = AppServices.shared.session
+        // 順番を待っている間に状態が変わりうるので、課題はここで読む
+        guard session.isLoggedIn, let me = try? db.me(), let assignments = try? db.assignments() else { return }
         let now = Date()
         let center = UNUserNotificationCenter.current()
-        let pending = await center.pendingNotificationRequests()
-        // iOS の上限は 64 件。手動スヌーズ（snooze-…）が使っている分だけ、計算の枠を減らす
-        let snoozeCount = pending.filter { $0.identifier.hasPrefix("snooze-") }.count
+        let pending = await center.pendingNotificationRequests().map(\.identifier)
+        // iOS の上限は 64 件。残す手動スヌーズ（snooze-…）が使っている分だけ、計算の枠を減らす
+        let dropped = Set(LocalNotificationAllocator.staleIDs(pending: pending, plan: [], assignments: assignments))
+        let snoozeCount = pending.filter { $0.hasPrefix("snooze-") && !dropped.contains($0) }.count
         let limit = max(0, min(LocalNotificationAllocator.limit, 64 - snoozeCount))
         let plan = LocalNotificationAllocator.plan(
             now: now,
@@ -119,9 +135,10 @@ enum NotificationScheduler {
             limit: limit,
             serverPush: DeviceSettings.serverPush
         )
-        DeviceSettings.localHorizonAt = horizon(plan: plan, assignments: assignments, limit: limit, now: now)
-        let keep = Set(plan.map(\.id))
-        let stale = pending.map(\.identifier).filter { LocalNotificationAllocator.isManagedID($0) && !keep.contains($0) }
+        DeviceSettings.localHorizonAt = LocalNotificationAllocator.horizon(
+            plan: plan, assignments: assignments, limit: limit, now: now
+        )
+        let stale = LocalNotificationAllocator.staleIDs(pending: pending, plan: plan, assignments: assignments)
         if !stale.isEmpty { center.removePendingNotificationRequests(withIdentifiers: stale) }
         var allScheduled = true
         for n in plan {
@@ -133,14 +150,8 @@ enum NotificationScheduler {
         if !allScheduled || !(status == .authorized || status == .ephemeral) {
             DeviceSettings.localHorizonAt = nil
         }
-    }
-
-    /// 端末が通知を受け持つ範囲の終わり。枠が足りて全部予約できたなら最後の締切まで（無ければ 1 週間先）、
-    /// 枠が足りず打ち切ったなら最後に予約した通知の時刻まで（それより前に締切が来る課題の通知は全段階そろっている）。
-    static func horizon(plan: [PlannedNotification], assignments: [LocalAssignment], limit: Int, now: Date) -> Date {
-        if plan.count >= limit, let last = plan.last { return last.fireAt }
-        let dues = assignments.filter { $0.status == .pending }.compactMap(\.dueAt).filter { $0 > now }
-        return dues.max() ?? now.addingTimeInterval(7 * 86_400)
+        // 予約している間にログアウトした時は残さない
+        if !session.isLoggedIn { UNUserNotificationCenterHelper.removeAll() }
     }
 
     static func request(for n: PlannedNotification, now: Date) -> UNNotificationRequest {
@@ -148,10 +159,14 @@ enum NotificationScheduler {
         content.title = n.title
         content.body = n.body
         content.sound = .default
-        content.interruptionLevel = .timeSensitive
+        content.interruptionLevel = n.timeSensitive ? .timeSensitive : .active
+        content.threadIdentifier = "kadai-reminder"
         if let id = n.assignmentId {
             content.categoryIdentifier = NotificationHandler.reminderCategoryID
             content.userInfo = ["assignment_id": id]
+        } else {
+            // まとめの通知は、タップで課題の一覧へ
+            content.userInfo = ["url": "kadai://home"]
         }
         let interval = max(1, n.fireAt.timeIntervalSince(now))
         let trigger = UNTimeIntervalNotificationTrigger(timeInterval: interval, repeats: false)
@@ -159,6 +174,8 @@ enum NotificationScheduler {
     }
 
     static func requestAuthorization() async {
-        _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])
+        _ = try? await UNUserNotificationCenter.current().requestAuthorization(
+            options: [.alert, .sound, .providesAppNotificationSettings]
+        )
     }
 }

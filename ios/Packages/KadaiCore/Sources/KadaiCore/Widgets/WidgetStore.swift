@@ -8,18 +8,52 @@ public enum WidgetStore {
         storage.getCompressedCodable(WidgetSummary.self, forKey: key)
     }
 
-    public static func save(_ summary: WidgetSummary, _ storage: SharedStorage = .shared) {
-        try? storage.setCompressedCodable(summary, forKey: key)
+    static let hiddenKey = "widget_hidden_ids"
+
+    /// まだサーバーに送れていない提出済み・ミュートの課題は、外して保存する。戻り値は保存した内容
+    @discardableResult
+    public static func save(_ summary: WidgetSummary, _ storage: SharedStorage = .shared, now: Date = Date()) -> WidgetSummary {
+        let visible = summary.removing(hidden(storage), now: now)
+        try? storage.setCompressedCodable(visible, forKey: key)
+        return visible
     }
 
     public static func clear(_ storage: SharedStorage = .shared) {
         storage.removeValue(forKey: key)
+        storage.removeValue(forKey: hiddenKey)
     }
 
-    /// 端末で提出済み・ミュートにした課題を、保存してある要約から外す
-    public static func remove(ids: Set<String>, _ storage: SharedStorage = .shared, now: Date = Date()) {
-        guard let summary = load(storage), summary.upcomingAssignments.contains(where: { ids.contains($0.id) }) else { return }
-        save(summary.removing(ids, now: now), storage)
+    /// 端末で提出済み・ミュートにした課題を、保存してある要約から外す。外した時は true
+    @discardableResult
+    public static func remove(ids: Set<String>, _ storage: SharedStorage = .shared, now: Date = Date()) -> Bool {
+        guard let summary = load(storage), summary.upcomingAssignments.contains(where: { ids.contains($0.id) }) else { return false }
+        save(summary.removing(ids, now: now), storage, now: now)
+        return true
+    }
+
+    /// 未送信の操作のうち、最後の操作が提出済み・ミュートの課題
+    public static func hiddenIDs(from mutations: [PendingMutation]) -> Set<String> {
+        var out: Set<String> = []
+        for m in mutations {
+            switch m.action {
+            case .done, .mute: out.insert(m.assignmentId)
+            case .undone, .unmute: out.remove(m.assignmentId)
+            }
+        }
+        return out
+    }
+
+    /// ウィジェットが自分で取り直した要約にも効くように、共有の置き場に控える
+    public static func setHidden(_ ids: Set<String>, _ storage: SharedStorage = .shared) {
+        if ids.isEmpty {
+            storage.removeValue(forKey: hiddenKey)
+        } else {
+            try? storage.setCompressedCodable(ids.sorted(), forKey: hiddenKey)
+        }
+    }
+
+    static func hidden(_ storage: SharedStorage) -> Set<String> {
+        Set(storage.getCompressedCodable([String].self, forKey: hiddenKey) ?? [])
     }
 }
 

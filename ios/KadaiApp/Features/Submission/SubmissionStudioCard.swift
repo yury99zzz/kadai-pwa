@@ -23,6 +23,9 @@ struct SubmissionStudioCard: View {
     @State private var submitting = false
     @State private var scheduling = false
     @State private var submittedThisSet = false
+    /// 応答が返らず、届いたか分からない提出を送った時刻。確かめるまで出し直せない（二重提出を防ぐ）
+    @State private var unconfirmedSince: Date?
+    @State private var checking = false
 
     @State private var directMode: DirectMode = .checking
     @State private var schedule: ScheduleState?
@@ -287,6 +290,8 @@ struct SubmissionStudioCard: View {
                 }
             }
 
+            if unconfirmedSince != nil { unconfirmedBox }
+
             if let errorMessage {
                 Text(errorMessage)
                     .font(.footnote)
@@ -299,6 +304,25 @@ struct SubmissionStudioCard: View {
             }
         }
         .padding(.top, 4)
+    }
+
+    private var unconfirmedBox: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("提出できたか分かりません。出し直す前に、提出状況を確認してください。")
+                .font(.footnote)
+                .foregroundStyle(Theme.warningAmber)
+            Button {
+                Task { await checkSubmission() }
+            } label: {
+                if checking {
+                    ProgressView().frame(maxWidth: .infinity)
+                } else {
+                    Text("提出状況を確認する").frame(maxWidth: .infinity)
+                }
+            }
+            .buttonStyle(.kadaiSecondary)
+            .disabled(checking)
+        }
     }
 
     @ViewBuilder
@@ -430,7 +454,7 @@ struct SubmissionStudioCard: View {
                 }
                 .buttonStyle(.kadaiPrimary)
                 .controlSize(.large)
-                .disabled(submitting || submittedThisSet)
+                .disabled(submitting || submittedThisSet || unconfirmedSince != nil)
             }
         }
     }
@@ -442,6 +466,32 @@ struct SubmissionStudioCard: View {
         submittedThisSet = false
         errorMessage = nil
         noticeMessage = nil
+    }
+
+    private func checkSubmission() async {
+        guard let sentAt = unconfirmedSince, let api = model.services.api() else { return }
+        checking = true
+        defer { checking = false }
+        do {
+            let submission = try await api.fetchMySubmission(assignmentId: assignment.id)
+            errorMessage = nil
+            switch submission.check(sentAt: sentAt) {
+            case .arrived:
+                unconfirmedSince = nil
+                submittedThisSet = true
+                noticeMessage = "提出されていました"
+                onSubmitted()
+            case .notArrived:
+                unconfirmedSince = nil
+                noticeMessage = "今の提出は届いていませんでした。もう一度提出できます。"
+            case .unreadable:
+                errorMessage = "提出状況を読めませんでした。Canvas で確認してください。"
+            }
+        } catch let e as KadaiAPIError where e == .unauthorized {
+            model.handleUnauthorized()
+        } catch {
+            errorMessage = "まだ確認できません。電波の良い所で、もう一度押してください。"
+        }
     }
 
     private func appendImages(_ added: [UIImage]) {
@@ -531,6 +581,7 @@ struct SubmissionStudioCard: View {
         errorMessage = nil
         noticeMessage = nil
         defer { submitting = false }
+        let sentAt = Date()
 
         do {
             let result = try await api.submitAssignmentPDFs(assignmentId: assignment.id, files: pdfs)
@@ -539,6 +590,9 @@ struct SubmissionStudioCard: View {
             onSubmitted()
         } catch SubmissionAPIError.unauthorized {
             model.handleUnauthorized()
+        } catch let e as SubmissionAPIError where e.mayHaveBeenSubmitted {
+            unconfirmedSince = sentAt
+            errorMessage = e.errorDescription
         } catch {
             errorMessage = error.localizedDescription
         }

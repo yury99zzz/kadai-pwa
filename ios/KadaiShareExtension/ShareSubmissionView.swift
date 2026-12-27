@@ -23,6 +23,9 @@ struct ShareSubmissionView: View {
     @State private var showPreview = false
     @State private var showConfirmSubmit = false
     @State private var showScheduleConfirm = false
+    /// 応答が返らず、届いたか分からない提出を送った時刻。確かめるまで出し直せない（二重提出を防ぐ）
+    @State private var unconfirmedSince: Date?
+    @State private var checking = false
 
     private let sessionStore = SessionStore()
 
@@ -121,6 +124,7 @@ struct ShareSubmissionView: View {
                         Text(successMessage).foregroundStyle(.green).font(.subheadline.weight(.semibold))
                     }
                 }
+                if unconfirmedSince != nil { unconfirmedSection }
             }
             .navigationTitle("課題に提出")
             .navigationBarTitleDisplayMode(.inline)
@@ -156,6 +160,46 @@ struct ShareSubmissionView: View {
         }
     }
 
+    private var unconfirmedSection: some View {
+        Section {
+            Text("提出できたか分かりません。出し直す前に、提出状況を確認してください。")
+                .font(.footnote)
+            Button {
+                Task { await checkSubmission() }
+            } label: {
+                if checking {
+                    ProgressView()
+                } else {
+                    Text("提出状況を確認する")
+                }
+            }
+            .disabled(checking)
+        }
+    }
+
+    private func checkSubmission() async {
+        guard let sentAt = unconfirmedSince, let item = selectedAssignment, let api = makeAPI() else { return }
+        checking = true
+        defer { checking = false }
+        do {
+            let submission = try await api.fetchMySubmission(assignmentId: item.id)
+            errorMessage = nil
+            switch submission.check(sentAt: sentAt) {
+            case .arrived:
+                unconfirmedSince = nil
+                submitted = true
+                successMessage = "提出されていました（「閉じる」で戻れます）"
+            case .notArrived:
+                unconfirmedSince = nil
+                errorMessage = "今の提出は届いていませんでした。もう一度提出できます。"
+            case .unreadable:
+                errorMessage = "提出状況を読めませんでした。Canvas で確認してください。"
+            }
+        } catch {
+            errorMessage = "まだ確認できません。電波の良い所で、もう一度押してください。"
+        }
+    }
+
     private var confirmMessage: String {
         let head = [selectedAssignment?.title ?? "", selectedAssignment?.courseName ?? ""]
         return overdueWarning + (head + pdfs.map(\.name)).joined(separator: "\n")
@@ -184,6 +228,7 @@ struct ShareSubmissionView: View {
             submitted = false
             errorMessage = nil
             successMessage = nil
+            unconfirmedSince = nil
         }
     }
 
@@ -256,7 +301,7 @@ struct ShareSubmissionView: View {
                             Text(submitted ? "提出済み" : "Canvas に提出する")
                         }
                     }
-                    .disabled(submitting || submitted)
+                    .disabled(submitting || submitted || unconfirmedSince != nil)
                 }
             }
         }
@@ -354,6 +399,7 @@ struct ShareSubmissionView: View {
         errorMessage = nil
         successMessage = nil
         defer { submitting = false }
+        let sentAt = Date()
 
         do {
             if scheduled {
@@ -365,6 +411,9 @@ struct ShareSubmissionView: View {
                 submitted = true
                 successMessage = "Canvas に \(res.submittedFiles) ファイルを提出しました（「閉じる」で戻れます）"
             }
+        } catch let e as SubmissionAPIError where !scheduled && e.mayHaveBeenSubmitted {
+            unconfirmedSince = sentAt
+            errorMessage = e.errorDescription
         } catch {
             errorMessage = error.localizedDescription
         }

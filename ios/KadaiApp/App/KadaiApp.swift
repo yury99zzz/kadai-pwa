@@ -1,5 +1,25 @@
+import BackgroundTasks
 import SwiftUI
 import KadaiCore
+
+/// 開いていない間も、同期して端末の通知を組み直す。実行する時刻は iOS が決める（保証はない）。
+enum BackgroundRefresh {
+    /// project.yml の BGTaskSchedulerPermittedIdentifiers と同じ値（署名で Bundle ID が変わっても変えない）
+    static let identifier = "jp.ac.nu.cit.kadai.refresh"
+
+    static func schedule() {
+        let request = BGAppRefreshTaskRequest(identifier: identifier)
+        request.earliestBeginDate = Date().addingTimeInterval(3600)
+        try? BGTaskScheduler.shared.submit(request)
+    }
+
+    @MainActor
+    static func run() async {
+        guard AppModel.shared.loggedIn else { return }
+        schedule()
+        await AppModel.shared.sync()
+    }
+}
 
 /// APNs の端末トークンを受け取る。
 final class PushRegistrationDelegate: NSObject, UIApplicationDelegate {
@@ -35,10 +55,14 @@ struct KadaiApp: App {
                     if phase == .active, model.loggedIn {
                         Task {
                             await model.refreshNotificationStatus()
-                            await model.sync()
+                            await model.syncIfStale()
                         }
                     }
+                    if phase == .background, model.loggedIn { BackgroundRefresh.schedule() }
                 }
+        }
+        .backgroundTask(.appRefresh(BackgroundRefresh.identifier)) {
+            await BackgroundRefresh.run()
         }
     }
 }

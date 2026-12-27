@@ -24,6 +24,7 @@ from app.jobs import state
 from app.models import (
     Assignment,
     Course,
+    IosDevice,
     Notification,
     PushSubscription,
     User,
@@ -147,7 +148,7 @@ def test_一番締切に近い段階だけ送る(world) -> None:
     result = notify_once(db, due - timedelta(minutes=30), sender)
 
     assert result.sent_count == 1
-    assert sender.calls[0]["title"] == "あと1時間で締切"
+    assert sender.calls[0]["title"] == "あと30分で締切"
 
     rows = {n.kind: n.status for n in db.query(Notification).all()}
     assert rows == {"1h": "sent", "3h": "skipped", "24h": "skipped"}
@@ -177,9 +178,10 @@ def test_段階ごとに1回ずつ送る(world) -> None:
     notify_once(db, due - timedelta(minutes=30), sender)
 
     assert [c["title"] for c in sender.calls] == [
-        "あと24時間で締切",
-        "あと3時間で締切",
-        "あと1時間で締切",
+        # 送るのが段階の時刻より遅れた分は、実際の残り時間
+        "あと23時間で締切",
+        "あと2時間30分で締切",
+        "あと30分で締切",
     ]
 
 
@@ -327,7 +329,7 @@ def test_締切が前倒しされても送る(world) -> None:
     db.flush()
     notify_once(db, now, sender)
     assert len(sender.calls) == 1
-    assert sender.calls[0]["title"] == "あと3時間で締切"
+    assert sender.calls[0]["title"] == "あと2時間で締切"
 
 
 # --- 対象の絞り込み ---
@@ -388,8 +390,42 @@ def test_通知を切っている段階は送らない(world) -> None:
 
     sender = FakeSender()
     notify_once(db, due - timedelta(minutes=30), sender)
-    # 24h だけが残るので、それが送られる
-    assert sender.calls[0]["title"] == "あと24時間で締切"
+    # 24h だけが残るので、それが送られる（題名は実際の残り時間）
+    assert sender.calls[0]["title"] == "あと30分で締切"
+
+
+@pytest.mark.parametrize(("seen_after_report", "sent"), [(False, 0), (True, 1)])
+def test_端末の通知だけの端末には締切を重ねて送らない(world, seen_after_report: bool, sent: int) -> None:
+    db, user = world["db"], world["user"]
+    now = jst(2026, 9, 28, 12)
+    reported = now - timedelta(hours=1)
+    add_assignment(
+        db,
+        due_at=now + timedelta(hours=2),
+        # 端末の最後の報告より後に見つかった課題は、端末が知らないのでサーバーから送る
+        first_seen_at=now if seen_after_report else jst(2026, 8, 1),
+    )
+    user.notify_new = False
+    db.add(
+        IosDevice(
+            user_id=user.id,
+            notif_mode="local_only",
+            bark_enabled=True,
+            bark_device_key_enc="enc_dk",
+            bark_cipher_key_enc="enc_ck",
+            mute_web_push=True,
+            local_horizon_at=now + timedelta(days=3),
+            local_state_hash="reported",
+            last_seen_at=reported,
+        )
+    )
+    db.flush()
+
+    sender = FakeSender()
+    result = notify_once(db, now, sender)
+
+    assert len(sender.calls) == sent
+    assert result.skipped == 1 - sent
 
 
 def test_締切なしの課題はリマインドしない(world) -> None:
@@ -610,7 +646,7 @@ def test_公開直後で締切が近い課題は1件にまとめて1回だけ書
         ],
         now,
     )
-    assert title == "新しい課題（あと24時間で締切）"
+    assert title == "新しい課題（あと12時間48分で締切）"
     assert body.count("第０８回授業内演習") == 1 and "10/20 23:59" in body
     assert url == "/a/assignment:8"
 

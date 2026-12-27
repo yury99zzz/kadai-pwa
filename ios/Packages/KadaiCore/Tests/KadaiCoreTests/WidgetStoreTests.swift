@@ -46,6 +46,23 @@ final class WidgetStoreTests: XCTestCase {
         XCTAssertNil(WidgetStore.load(storage))
     }
 
+    /// 送れていない提出済みは、取り直した要約を保存しても戻らない
+    func testHiddenIDsStayHiddenAfterRefetch() {
+        let pending = [
+            PendingMutation(id: 1, assignmentId: "assignment:1", action: .done, createdAt: now),
+            PendingMutation(id: 2, assignmentId: "assignment:2", action: .mute, createdAt: now),
+            PendingMutation(id: 3, assignmentId: "assignment:2", action: .unmute, createdAt: now),
+        ]
+        XCTAssertEqual(WidgetStore.hiddenIDs(from: pending), ["assignment:1"])
+
+        let storage = SharedStorage(service: "widget-test-\(UUID().uuidString)", useKeychain: false)
+        WidgetStore.setHidden(["assignment:1"], storage)
+        let saved = WidgetStore.save(summary(), storage, now: now)
+        XCTAssertEqual(saved.pendingTotal, 2)
+        XCTAssertEqual(WidgetStore.load(storage)?.upcomingAssignments.map(\.id), ["assignment:2", "assignment:3"])
+        WidgetStore.clear(storage)
+    }
+
     func testTexts() {
         XCTAssertEqual(WidgetText.due(WidgetText.date(day: "2026-12-27", time: "23:59"), now: now), "今日 23:59")
         XCTAssertEqual(WidgetText.due(WidgetText.date(day: "2026-12-28", time: "09:00"), now: now), "明日 09:00")

@@ -80,6 +80,7 @@ struct AssignmentDetailView: View {
         .task(id: "upload|\(assignmentId)|\(canSubmitDirectly)") { await loadAcceptsUpload() }
         .onAppear { countingDown = DeadlineActivity.isShowing(assignmentId) }
         .sensoryFeedback(.success, trigger: model.feedbackTick)
+        .sensoryFeedback(.error, trigger: model.errorTick)
     }
 
     // MARK: - 部品

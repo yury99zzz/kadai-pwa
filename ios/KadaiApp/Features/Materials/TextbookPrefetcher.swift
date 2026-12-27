@@ -14,7 +14,8 @@ final class TextbookPrefetcher {
     private var run = 0
     private(set) var activeId: String?
 
-    func start(services: AppServices) {
+    /// `books` は画面が取ったばかりの一覧（あれば取り直さない）
+    func start(services: AppServices, books: [TextbookInfo]? = nil) {
         #if DEBUG
         if DemoMode.isOn { return }
         #endif
@@ -22,7 +23,7 @@ final class TextbookPrefetcher {
         run += 1
         let mine = run
         task = Task {
-            await download(services: services)
+            await download(services: services, known: books)
             if run == mine {
                 task = nil
                 activeId = nil
@@ -36,9 +37,13 @@ final class TextbookPrefetcher {
         activeId = nil
     }
 
-    private func download(services: AppServices) async {
-        guard await Self.onUnmeteredNetwork(), let api = services.api(),
-              let books = try? await api.fetchTextbooks() else { return }
+    private func download(services: AppServices, known: [TextbookInfo]?) async {
+        guard await Self.onUnmeteredNetwork(), let api = services.api() else { return }
+        var books = known ?? []
+        if books.isEmpty {
+            guard let fetched = try? await api.fetchTextbooks() else { return }
+            books = fetched
+        }
         let config = URLSessionConfiguration.default
         // 途中で Wi-Fi が切れたら、そこで止める
         config.allowsExpensiveNetworkAccess = false

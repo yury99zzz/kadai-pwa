@@ -12,6 +12,7 @@ struct AccountSettingsView: View {
     @State private var errorText: String?
     @State private var notice: String?
     @State private var confirmLogout = false
+    @State private var confirmOfflineLogout = false
     @State private var confirmDelete = false
     @State private var target: DeviceSession?
 
@@ -98,6 +99,12 @@ struct AccountSettingsView: View {
             Button("やめる", role: .cancel) {}
         } message: {
             Text("この端末の通知予約を消します。もう一度使うには、ほかの端末か運用者に発行してもらうコードが必要です。")
+        }
+        .alert("サーバーに届きませんでした", isPresented: $confirmOfflineLogout) {
+            Button("この端末だけログアウト", role: .destructive) { model.logout() }
+            Button("やめる", role: .cancel) {}
+        } message: {
+            Text("このままログアウトすると、サーバーからの通知はこの端末に届き続けます。電波の良い所でやり直すか、ほかの端末の「アカウント」からこの端末をログアウトさせてください。")
         }
         .alert(
             "ログアウトさせますか？",
@@ -188,11 +195,28 @@ struct AccountSettingsView: View {
     /// サーバー側のログインも終わらせる（この端末への通知が止まる）。通信できなくても端末からは消す
     private func logoutHere() async {
         busy = true
-        if let api = model.services.api(), let current = sessions?.first(where: \.isCurrent) {
-            try? await api.deleteSession(id: current.id)
-        }
+        let reached = await endServerSession()
         busy = false
-        model.logout()
+        // 届かなかった時は、サーバーからの通知が止まらないことを知らせてから消す
+        if reached { model.logout() } else { confirmOfflineLogout = true }
+    }
+
+    private func endServerSession() async -> Bool {
+        guard let api = model.services.api() else { return false }
+        do {
+            var list = sessions ?? []
+            if !list.contains(where: \.isCurrent) { list = try await api.fetchSessions() }
+            guard let current = list.first(where: \.isCurrent) else { return false }
+            try await api.deleteSession(id: current.id)
+            return true
+        } catch let e as KadaiAPIError where e == .unauthorized || e == .http(404) {
+            return true
+        } catch let e as ServerMessage where e.status == 404 {
+            // もう終わっている
+            return true
+        } catch {
+            return false
+        }
     }
 
     private func deleteAccount() async {

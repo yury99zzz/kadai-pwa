@@ -35,6 +35,11 @@ struct CalendarView: View {
     @State private var showsAllNotices = false
     @State private var editing: EventEditing?
     @State private var version = 0
+    /// 取れた時刻。タブへ戻るたびの取り直しを間引く
+    @State private var fetchedAt: [String: Date] = [:]
+    @State private var noticesFetchedAt: Date?
+
+    private static let reuseInterval: TimeInterval = 3 * 60
 
     private var today: String { CalendarDates.today() }
 
@@ -264,6 +269,8 @@ struct CalendarView: View {
     /// 予定を足した・変えた後は、ほかの範囲の分も古くなっているので捨てる（今の範囲は出したまま読み直す）
     private func changed() {
         loaded = loaded.filter { $0.key == rangeKey }
+        fetchedAt = [:]
+        noticesFetchedAt = nil
         version += 1
         Task { await model.sync() }
     }
@@ -289,19 +296,29 @@ struct CalendarView: View {
     }
 
     private func reload() async {
-        await load()
-        await loadNotices()
+        await load(force: true)
+        await loadNotices(force: true)
     }
 
-    private func load() async {
+    private func isFresh(_ date: Date?) -> Bool {
+        guard let date else { return false }
+        return Date().timeIntervalSince(date) < Self.reuseInterval
+    }
+
+    private func load(force: Bool = false) async {
         let r = range
         let key = rangeKey
+        if !force, loaded[key] != nil, isFresh(fetchedAt[key]) {
+            errorText = nil
+            return
+        }
         // 端末に残っている分があれば先に出す（圏外でも見られる）
         if loaded[key] == nil, let stored = storedDays(start: r.start, end: r.end) { loaded[key] = stored }
         guard let api = model.services.api() else { return }
         do {
             let fresh = try await api.fetchCalendar(start: r.start, end: r.end)
             loaded[key] = fresh
+            fetchedAt[key] = Date()
             errorText = nil
         } catch {
             if Task.isCancelled { return }
@@ -316,10 +333,12 @@ struct CalendarView: View {
         return inRange.count == CalendarDates.days(from: start, to: end).count ? inRange : nil
     }
 
-    private func loadNotices() async {
+    private func loadNotices(force: Bool = false) async {
+        if !force, !noticesFailed, isFresh(noticesFetchedAt) { return }
         guard let api = model.services.api() else { return }
         do {
             notices = try await api.fetchClassNotices()
+            noticesFetchedAt = Date()
             noticesFailed = false
         } catch {
             if Task.isCancelled { return }

@@ -37,7 +37,7 @@ struct RootView: View {
                 #endif
                 .task {
                     await model.refreshNotificationStatus()
-                    await model.sync()
+                    await model.syncIfStale()
                     TextbookPrefetcher.shared.start(services: model.services)
                 }
                 .onChange(of: model.deepLink) { _, link in
@@ -121,7 +121,7 @@ private struct LinkGateView: View {
         }
         .tint(Theme.accent)
         // ほかの端末や Web で連携した時は、同期で切り替わる
-        .task { await model.sync() }
+        .task { await model.syncIfStale() }
     }
 }
 

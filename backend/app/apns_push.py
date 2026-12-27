@@ -96,8 +96,11 @@ def _assignment_id(url: str) -> str | None:
     return unquote(rest) if rest and "/" not in rest else None
 
 
-def build_payload(*, title: str, body: str, url: str, tag: str) -> dict[str, object]:
+def build_payload(*, title: str, body: str, url: str, tag: str, urgent: bool = False) -> dict[str, object]:
     group, level = tag_to_bark_meta(tag)
+    # 締切のリマインドと新着の種類は、急ぐもの（締切まで1時間以内など）だけを集中モード中も出す
+    if tag == "kadai" and not urgent:
+        level = "active"
     aps: dict[str, object] = {
         "alert": {"title": title, "body": body},
         "sound": "default",
@@ -146,7 +149,9 @@ def send_apns_one(
         "apns-expiration": str(int(time.time()) + max(60, ttl)),
     }
     content = json.dumps(
-        build_payload(title=title, body=body, url=url, tag=tag), ensure_ascii=False, separators=(",", ":")
+        build_payload(title=title, body=body, url=url, tag=tag, urgent=urgent),
+        ensure_ascii=False,
+        separators=(",", ":"),
     ).encode("utf-8")
     try:
         res = (http_post or _post)(

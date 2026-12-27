@@ -39,6 +39,7 @@ struct AssignmentListView: View {
             }
             .safeAreaInset(edge: .bottom) { undoBar }
             .sensoryFeedback(.success, trigger: model.feedbackTick)
+            .sensoryFeedback(.error, trigger: model.errorTick)
         }
         .task(id: justDone?.id) {
             guard justDone != nil else { return }
@@ -60,7 +61,7 @@ struct AssignmentListView: View {
 
             if let banner = model.banner {
                 Section {
-                    Label(banner, systemImage: "wifi.slash")
+                    Label(banner, systemImage: "exclamationmark.triangle")
                         .font(.footnote)
                         .foregroundStyle(Theme.warningAmber)
                 }

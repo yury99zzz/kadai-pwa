@@ -105,12 +105,59 @@ final class LocalNotificationAllocatorTests: XCTestCase {
         let now = jst(2026, 12, 17, 9)
         let due = jst(2026, 12, 17, 20)  // 24h 前・3h 前(17:00)・1h 前(19:00)
         let plan = LocalNotificationAllocator.plan(now: now, assignments: [assignment("a", due: due)], settings: settings, mode: .barkAll)
-        // 24h 前（過去）は now+2h=11:00 に繰り下がる。3h・1h 前はそのまま
-        XCTAssertEqual(plan.first?.fireAt, jst(2026, 12, 17, 11))
-        XCTAssertTrue(plan.allSatisfy { $0.fireAt >= now.addingTimeInterval(2 * 3600) })
+        // 24h 前（過去）はサーバーが送った後なので作らない。3h・1h 前はそのまま
+        XCTAssertEqual(plan.map(\.fireAt), [jst(2026, 12, 17, 17), jst(2026, 12, 17, 19)])
+        // これから来る段階が 2 時間以内なら繰り下げ、「あと24時間」とは書かない
+        let soon = LocalNotificationAllocator.plan(now: now, assignments: [assignment("s", due: jst(2026, 12, 18, 10))], settings: settings, mode: .barkAll)
+        XCTAssertEqual(soon.first?.fireAt, jst(2026, 12, 17, 11))
+        XCTAssertEqual(soon.first?.title, "【締切が近い】課題s")
         // 締切まで 2 時間を切っている課題には安全網を作らない
         let near = LocalNotificationAllocator.plan(now: now, assignments: [assignment("n", due: jst(2026, 12, 17, 10, 30))], settings: settings, mode: .barkAll)
         XCTAssertTrue(near.isEmpty)
+    }
+
+    func testBodyHasDueAndOnlyUrgentOnesAreTimeSensitive() {
+        let now = jst(2026, 12, 17, 9)
+        let plan = LocalNotificationAllocator.plan(now: now, assignments: [assignment("a", due: jst(2026, 12, 18, 18))], settings: settings, mode: .hybrid)
+        XCTAssertEqual(plan.map(\.body), Array(repeating: "構造力学・12/18 18:00 まで", count: 3))
+        XCTAssertEqual(plan.map(\.timeSensitive), [false, false, true])
+    }
+
+    func testHeldAndDigestSayWhatIsDue() {
+        let now = jst(2026, 12, 16, 20)
+        let s = NotificationSettings(notify24h: false, notify1h: false)
+        let one = LocalNotificationAllocator.plan(now: now, assignments: [assignment("a", due: jst(2026, 12, 17, 9))], settings: s, mode: .hybrid)
+        XCTAssertEqual(one.map(\.title), ["【締切が近い】課題a"])
+
+        let two = LocalNotificationAllocator.plan(
+            now: now,
+            assignments: [assignment("a", due: jst(2026, 12, 17, 9)), assignment("b", due: jst(2026, 12, 17, 9, 30))],
+            settings: s, mode: .hybrid
+        )
+        XCTAssertEqual(two.map(\.body), ["・課題a（12/17 09:00）\n・課題b（12/17 09:30）"])
+    }
+
+    func testUnlockFollowsNewSettingAndServerPush() {
+        let now = jst(2026, 12, 17, 9)
+        let list = [assignment("a", unlock: jst(2026, 12, 17, 10))]
+        XCTAssertTrue(LocalNotificationAllocator.plan(now: now, assignments: list, settings: NotificationSettings(notifyNew: false), mode: .hybrid).isEmpty)
+        XCTAssertTrue(LocalNotificationAllocator.plan(now: now, assignments: list, settings: settings, mode: .hybrid, serverPush: true).isEmpty)
+    }
+
+    func testSnoozeStaysBeforeDue() {
+        let now = jst(2026, 12, 17, 9)
+        let n = LocalNotificationAllocator.snooze(assignment("a", due: jst(2026, 12, 17, 9, 20)), now: now)
+        XCTAssertEqual(n.fireAt, jst(2026, 12, 17, 9, 15))
+        XCTAssertTrue(n.timeSensitive)
+    }
+
+    func testStaleIDsRemoveSnoozeOfFinishedAssignments() {
+        let pending = ["snooze-a", "snooze-done", "due-gone-due1h", "other"]
+        let list = [assignment("a"), assignment("done", status: .done)]
+        XCTAssertEqual(
+            LocalNotificationAllocator.staleIDs(pending: pending, plan: [], assignments: list),
+            ["snooze-done", "due-gone-due1h"]
+        )
     }
 
     func testLimitIs60() {

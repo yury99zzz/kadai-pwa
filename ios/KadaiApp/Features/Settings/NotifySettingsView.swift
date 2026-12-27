@@ -12,6 +12,9 @@ struct NotifySettingsView: View {
     @State private var draft: MeInfo?
     @State private var meError: String?
     @State private var testSent = false
+    /// サーバーから見たこの端末の状態（開いた時に確かめる。取れなければ nil）
+    @State private var device: IosDeviceInfo?
+    @State private var serverPush = DeviceSettings.serverPush
     @AppStorage(DeadlineActivity.autoKey) private var countdownAuto = true
     @State private var lastDeepLink = SharedStorage.shared.getString(forKey: SharedStorage.Keys.lastDeepLink) ?? "未受信"
     @State private var lastNotifAction = SharedStorage.shared.getString(forKey: SharedStorage.Keys.lastNotificationAction) ?? "未実行"
@@ -49,7 +52,7 @@ struct NotifySettingsView: View {
             } header: {
                 SectionTitle("そのほかのお知らせ")
             } footer: {
-                Text("採点などのお知らせは、Canvasと連携している時だけ届きます。")
+                Text(otherFooter)
             }
             .kadaiRow()
 
@@ -82,22 +85,15 @@ struct NotifySettingsView: View {
                 }
                 .pickerStyle(.inline)
                 .labelsHidden()
-                if DeviceSettings.serverPush {
+                if serverPush {
                     Button(serverTestMessage ?? "サーバーからテスト通知を送る") {
-                        Task {
-                            do {
-                                try await model.services.api()?.sendTestPush()
-                                serverTestMessage = "送りました。数秒で届きます"
-                            } catch {
-                                serverTestMessage = model.message(for: error)
-                            }
-                        }
+                        Task { await sendServerTest() }
                     }
                 }
             } header: {
                 SectionTitle("通知の受け取り方")
             } footer: {
-                Text("電波がない所でも、締切は端末の通知で知らせます。")
+                Text(modeFooter)
             }
             .kadaiRow()
 
@@ -116,15 +112,82 @@ struct NotifySettingsView: View {
         .tint(Theme.accent)
         .navigationTitle("通知")
         .navigationBarTitleDisplayMode(.inline)
-        .task { await model.refreshNotificationStatus() }
+        .task {
+            await model.refreshNotificationStatus()
+            await loadDevice()
+        }
         .onChange(of: mode) { _, new in
             DeviceSettings.notifMode = new
-            Task {
-                // 端末のローカル通知を新しいモードで組み直し、サーバーの端末設定にも伝える
-                await NotificationScheduler.reschedule(assignments: model.assignments, db: model.services.db)
-                _ = try? await model.services.api()?.updateDevice(DeviceUpdate(notifMode: new))
-            }
+            // 端末のローカル通知を新しいモードで組み直し、サーバーの端末設定にも伝える
+            Task { await model.notificationModeChanged() }
         }
+    }
+
+    /// サーバーから何も届かない端末か（APNs も Bark も使えない）。確かめられていない時は false
+    private var noServerChannel: Bool {
+        guard let device else { return false }
+        return !serverPush && !device.barkEnabled
+    }
+
+    private var otherFooter: String {
+        if noServerChannel {
+            return "いまはサーバーからの通知が使えないため、ここのお知らせはこの iPhone に届きません。"
+        }
+        return "採点などのお知らせは、Canvasと連携している時だけ届きます。"
+    }
+
+    private var modeFooter: String {
+        if noServerChannel {
+            return "いまはサーバーからの通知が使えないため、どれを選んでも、締切の前はこの iPhone の予約で知らせます。"
+        }
+        switch mode {
+        case .hybrid:
+            return "締切の前はこの iPhone の予約で、ほかのお知らせはサーバーから知らせます。電波がない所でも締切は知らせます。"
+        case .barkAll:
+            return "サーバーから知らせます。この iPhone の予約は、電波がない時の控えです。"
+        case .localOnly:
+            return "締切の前はこの iPhone の予約だけで知らせます。新しい課題や採点などは、サーバーから届きます。"
+        }
+    }
+
+    @ViewBuilder
+    private var serverStatus: some View {
+        if serverPush {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("サーバーからの通知も届きます。").font(.subheadline)
+                if let at = device?.lastPushAt {
+                    Text("最後に送った日時：\(JSTFormat.full(at))")
+                        .font(.footnote)
+                        .foregroundStyle(Theme.muted)
+                }
+            }
+        } else if noServerChannel {
+            Text("サーバーからの通知は使えていません。締切の前の通知だけが届きます。アプリを開き直すと、もう一度登録します。")
+                .font(.footnote)
+                .foregroundStyle(Theme.warningAmber)
+        }
+    }
+
+    private func loadDevice() async {
+        guard let api = model.services.api(), let info = try? await api.fetchDevice() else { return }
+        device = info
+        serverPush = info.apnsActive ?? false
+        if serverPush != DeviceSettings.serverPush {
+            DeviceSettings.serverPush = serverPush
+            // 端末の予約も、届き方に合わせて組み直す
+            await model.notificationModeChanged()
+        }
+    }
+
+    private func sendServerTest() async {
+        guard let api = model.services.api() else { return }
+        do {
+            let sent = try await api.sendTestPush()
+            serverTestMessage = sent > 0 ? "送りました。数秒で届きます" : "送れませんでした。アプリを開き直してください"
+        } catch {
+            serverTestMessage = model.message(for: error)
+        }
+        await loadDevice()
     }
 
     @ViewBuilder
@@ -135,8 +198,9 @@ struct NotifySettingsView: View {
         case .some(true):
             HStack(spacing: 8) {
                 TagLabel("オン", .blue)
-                Text("この iPhone に通知が届きます。").font(.subheadline).foregroundStyle(Theme.muted)
+                Text("この iPhone で通知を出せます。").font(.subheadline).foregroundStyle(Theme.muted)
             }
+            serverStatus
             Button(testSent ? "テスト通知を送りました" : "テスト通知を送る") { sendTest() }
                 .disabled(testSent)
             if let url = URL(string: UIApplication.openNotificationSettingsURLString) {

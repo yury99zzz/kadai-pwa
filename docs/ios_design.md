@@ -117,8 +117,8 @@ ios/
   - `NSSupportsLiveActivities`: `true`（Live Activity ローカル開始に必須。Entitlement ではなく Info.plist キーなので購入署名・無料署名すべてで動作する）
   - `NSCameraUsageDescription`: `"手書きの課題答案をスキャンして提出用PDFを作成するためにカメラを使用します。写真は端末内でのみ処理されます。"`
   - `NSFaceIDUsageDescription`: `"管理画面およびアプリのロック解除に Face ID を使用します。"`
-  - `UIBackgroundModes`: `["fetch", "processing"]`
-  - `BGTaskSchedulerPermittedIdentifiers`: `["$(PRODUCT_BUNDLE_IDENTIFIER).refresh", "$(PRODUCT_BUNDLE_IDENTIFIER).cleanup"]`
+  - `UIBackgroundModes`: `["fetch"]`
+  - `BGTaskSchedulerPermittedIdentifiers`: `["jp.ac.nu.cit.kadai.refresh"]`（署名で Bundle ID が変わっても変えない固定の値。1時間より後に同期して端末の通知を組み直す。実行時刻は iOS が決める。2026-12-27）
 - 外部 Swift Package 依存は最小・高信頼の1つのみとする：
   - **`GRDB.swift`**（`https://github.com/groue/GRDB.swift`, `from: "7.0.0"`）：端末内 SQLite + FTS5 全文検索 + SwiftUI リアクティブ監視用。それ以外（通信・暗号・圧縮・PDF・スキャナ・Haptics）はすべて Apple 標準フレームワークのみで実装し、依存破損リスクをゼロにする。
 
@@ -491,7 +491,8 @@ def encrypt_bark_payload(inner: dict[str, object], key_32: str, iv_16: str | Non
    - `has_push_targets(db)` も `PushSubscription` または有効な `IosDevice` が 1 件以上あれば `True` を返す。
    - **`notif_mode` の調停ルール**：
      - 既定値 `"bark_all"`（推奨）：サーバーがすべての通知（締切 24h/3h/1h・新着・採点・休講・全問正解など）を Bark E2EE で即時配信する。iOS アプリ側のローカル通知は「サーバーと 2 時間以上同期できていない圏外時のバックアップ通知（同期するたびに未来側へスライド）」および「ユーザーが個別にセットしたカスタムリマインド」に徹するため、**PC で提出した後に iPhone のローカル通知が誤爆することが絶対に起きない**。
-     - `"hybrid"`：締切段階（`24h`, `3h`, `1h`）のうち、端末の `local_horizon_at` 以内かつ `local_state_hash` が現在の未提出課題集合と一致している間だけサーバー送信を抑制し、端末のインタラクティブ・ローカル通知に任せる。状態が変わった（PC で提出した、新着課題が増えた、締切が変わった）瞬間に `local_state_hash` が不一致になるため、自動的にサーバーからの Bark 通知が再開される安全設計とする。
+     - `"hybrid"`：締切段階（`24h`, `3h`, `1h`）のうち、端末の `local_horizon_at` 以内かつ `local_state_hash` が現在の未提出課題集合と一致している間だけサーバー送信を抑制し、端末のインタラクティブ・ローカル通知に任せる。状態が変わった（PC で提出した、新着課題が増えた、締切が変わった）瞬間に `local_state_hash` が不一致になるため、自動的にサーバーからの通知が再開される安全設計とする。
+     - `"local_only"`：端末が予約できていれば（`local_horizon_at` が今より先で `local_state_hash` がある）、締切段階はサーバーから送らない。端末の最後の報告（`last_seen_at`）より後に見つかった課題は端末が知らないので送る。新着・採点などはサーバーから届く（2026-12-27）。
 3. **`backend/app/api/me.py` と `backend/app/api/admin.py`**：
    - `push_count` の集計に有効な `IosDevice` の件数を加算する（管理画面の「通知オフ」警告が iOS 専用ユーザーに誤表示されないようにし、`last_push_at` も `last_success_at` と比較して最新方を表示する）。
 
@@ -502,7 +503,9 @@ def encrypt_bark_payload(inner: dict[str, object], key_32: str, iv_16: str | Non
 - 端末：通知を許可していれば `registerForRemoteNotifications` し、端末トークンを `PUT /api/ios/devices/me` の `apns_token` で送る（許可していなければ空文字で消す）。署名の entitlements に `aps-environment`（プロファイルに入っている時だけ）
 - サーバー：`backend/app/apns_push.py`。`.env` の `APNS_KEY_P8_BASE64`・`APNS_KEY_ID`・`APNS_TEAM_ID` が揃っている時だけ送る。APNs の通知先がある端末は Bark より優先。410・`BadDeviceToken` で通知先を消す。ログアウトした端末には送らない。同じトークンは最後に登録した行だけが持つ
 - 本文に `url`（kadai://）、課題1件なら `assignment_id` と長押し操作のカテゴリ
-- `apns_active` の端末は、「Canvasでは未提出」の端末通知を予約しない（サーバーから届くため）
+- `apns_active` の端末は、「Canvasでは未提出」と「公開されました」の端末通知を予約しない（サーバーから届くため）
+- `TAG_REMINDER` の `interruption-level` は、急ぐもの（締切まで1時間以内・「Canvasでは未提出」）だけ `time-sensitive`、ほかは `active`（Bark の表は変えない）
+- 通知の設定画面は開くたびに `GET /api/ios/devices/me` でサーバーから届く状態を確かめて表示し、テスト通知は `sent` が 0 なら失敗と出す
 
 ### 3.6 Bark ワンタップ・ペアリング UX（手入力ゼロの連携フロー）
 
@@ -521,15 +524,19 @@ iOS アプリの設定画面（および初回オンボーディング）でユ�
 - **入力**：未提出・非ミュートの `LocalAssignment` 配列、カレンダー予定 `LocalCalendarEvent` 配列、ユーザー設定（`notify24h`, `notify3h`, `notify1h`, `quietStart`, `quietEnd`）、デバイスの `notifMode`、最終同期時刻 `lastSyncedAt`。
 - **計算ルール**：
   1. `notifMode == .hybrid` または `.localOnly` の場合：各未提出課題の `dueAt` から `-24h`, `-3h`, `-1h` の発火時刻、および未来の `unlockAt` を列挙する。
-  2. `notifMode == .barkAll` の場合：オンライン時は Bark が即時通知するため二重に鳴らさないよう、**`max(now + 2時間, 次の締切段階)` 以降の「万一圏外で同期が途絶えた場合のみ発火するセーフティネット通知」** としてスケジュールする（アプリを開くか `BGAppRefreshTask` が走るたびに後ろへスライドまたは提出済み削除されるため、普段は Bark だけが1回鳴り、山間部や地下鉄・サーバー障害時でも絶対に締切を逃さない究極の冗長性が手に入る）。
-  3. **深夜保留（Quiet Hours）計算**：`backend/app/jobs/notify.py` の `in_quiet_hours` / `quiet_end_at` / `must_send_during_quiet` と **1分単位まで同一のロジック** を適用する。深夜帯に入る通知は、その深夜帯終了時刻（例：翌朝 07:00 JST）より前に `dueAt` が来る場合を除き、すべて翌朝 07:00 JST の1つのまとめローカル通知（`"締切が近い課題が N 件あります"`）に合流させる。
+  2. `notifMode == .barkAll` の場合：オンライン時はサーバーが即時通知するため二重に鳴らさないよう、**これから来る段階だけ**を「圏外で同期が途絶えた場合の控え」として予約し、2時間以内の段階は `now + 2時間` へ繰り下げる（締切を超えるなら作らない）。過ぎた段階はサーバーが送った後なので作り直さない。繰り下げた通知の題名は「締切が近い」にする（2026-12-27）。
+  - 本文には「科目名・M/D HH:mm まで」と絶対の締切を書く。`interruptionLevel` は締切まで1時間以内と「Canvasでは未提出」だけ `.timeSensitive`。`unlockAt` の通知は「新しい課題」の設定がオンで `apns_active` でない時だけ予約する。
+  - 組み直しは 1 つずつ順に行う。提出済み・ミュートになった課題の手動スヌーズ（`snooze-`）は消す。スヌーズは締切を越えないように手前へ寄せる。
+  - 同期は、認証切れ・ログアウトをはさんだ結果を書き戻さない。サーバーの失敗（5xx）の操作はその課題だけ後回しにし、断られた操作（4xx）は画面に知らせる。
+  3. **深夜保留（Quiet Hours）計算**：`backend/app/jobs/notify.py` の `in_quiet_hours` / `quiet_end_at` / `must_send_during_quiet` と **1分単位まで同一のロジック** を適用する。深夜帯に入る通知は、その深夜帯終了時刻（例：翌朝 07:00 JST）より前に `dueAt` が来る場合を除き、すべて翌朝 07:00 JST の1つのまとめローカル通知（`"締切が近い課題が N 件あります"`、本文は課題名と締切を3件まで。タップで一覧）に合流させる。1件だけならその課題の通知を朝に移し、題名は「締切が近い」にする。
   - **出したつもり（2026-12-27 追加）**：提出済みの印があるのに Canvas では未提出（`mismatch`）の課題は、締切の 3 時間前の通知を端末にも予約する（深夜保留は同じ規則）。提出済みにした直後に同期して、この判定を取り込む。
   4. 未来の発火時刻が近い順にソートし、**上位 60 件**（iOS 上限 64 件のうち 4 枠はユーザー手動スヌーズ用に確保）だけを `UNNotificationRequest` に変換して差分更新する。
 - **インタラクティブ通知カテゴリ（`UNNotificationCategory`）**：
   - カテゴリ ID `"ASSIGNMENT_REMINDER"`（単一課題通知時、`userInfo: ["assignment_id": id]`）：
     - Action 1: `"MARK_DONE"`（タイトル `"提出済みにする"`、`options: []`＝アプリを画面表示せずバックグラウンドでローカル DB 更新＋`PUT /api/assignments/{id}/done` 送信＋Widget リロード！）
     - Action 2: `"SNOOZE_30M"`（タイトル `"30分後に再通知"`、`options: []`＝`now + 30m` に単発ローカル通知を追加）
-    - Action 3: `"MUTE_ASSIGNMENT"`（タイトル `"ミュート"`、`options: [.destructive]`＝ローカル DB 更新＋`PUT /api/assignments/{id}/mute`）
+    - Action 3: `"MUTE_ASSIGNMENT"`（タイトル `"ミュート"`、`options: [.destructive, .authenticationRequired]`＝ローカル DB 更新＋`PUT /api/assignments/{id}/mute`）
+  - どの操作も画面の操作と同じ道（端末 DB → 送信 → 通知の組み直し → ウィジェット・ロック画面の更新）を通してから完了を返す。`.providesAppNotificationSettings` を付け、iPhone の設定からアプリの通知の画面を開けるようにする（2026-12-27）
 
 ---
 

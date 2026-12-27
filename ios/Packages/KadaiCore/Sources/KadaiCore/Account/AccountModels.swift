@@ -16,6 +16,8 @@ public struct IosDeviceInfo: Codable, Sendable, Equatable {
     /// サーバーから APNs で通知を送れる状態か（古いサーバーは返さない）
     public var apnsActive: Bool?
     public var appVersion: String?
+    /// サーバーがこの端末へ最後に通知を送れた日時
+    public var lastPushAt: Date?
 }
 
 /// PUT /api/ios/devices/me の本文。入れた項目だけがサーバーに送られる（nil の項目は送らない）。
@@ -86,6 +88,20 @@ public struct MySubmission: Codable, Sendable, Equatable {
     public var grade: String?
     public var score: Double?
     public var comments: [SubmissionComment]
+}
+
+/// 応答が返らなかった提出が、Canvas に届いていたか
+public enum SubmissionCheck: Sendable, Equatable {
+    case arrived, notArrived, unreadable
+}
+
+extension MySubmission {
+    public func check(sentAt: Date) -> SubmissionCheck {
+        guard available else { return .unreadable }
+        // 端末とサーバーの時計のずれを 2 分まで見込む
+        if let at = submittedAt, at >= sentAt.addingTimeInterval(-120) { return .arrived }
+        return .notArrived
+    }
 }
 
 struct CanvasOpenResponse: Codable { var url: String }

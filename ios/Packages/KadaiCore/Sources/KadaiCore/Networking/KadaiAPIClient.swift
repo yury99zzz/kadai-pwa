@@ -14,6 +14,12 @@ extension KadaiAPIError {
     /// 読み込みに失敗した時の詳しい理由（診断用。画面の案内に添える）。
     public nonisolated(unsafe) static var lastDecodingDetail = ""
 
+    /// サーバー側の失敗（5xx）。通信はできているので、ほかの課題の操作や取り込みは続けてよい。
+    public var isServerFailure: Bool {
+        if case .http(let code) = self { return (500..<600).contains(code) }
+        return false
+    }
+
     /// 溜めた操作を再送してもずっと失敗する種類か（課題が消えた等）。捨てて先へ進んでよい。
     public var isPermanentRejection: Bool {
         if case .http(let code) = self {

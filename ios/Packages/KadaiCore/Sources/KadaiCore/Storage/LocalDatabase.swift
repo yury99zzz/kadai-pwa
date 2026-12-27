@@ -246,9 +246,13 @@ public final class LocalDatabase: @unchecked Sendable {
 
     /// サーバーの一括同期結果で端末内の表示用データを丸ごと置き換える（1 トランザクション）。
     /// 未送信の操作が残っている時に呼ぶと表示が巻き戻るので、SyncEngine は必ず先に溜めた操作を送ってから呼ぶ。
-    public func apply(sync r: SyncResponse) throws {
+    /// `onlyIf` は書き込みの中で確かめる（ログアウトの消去と入れ違って、前の人の内容を書き戻さないように）。
+    /// 書いたら true。
+    @discardableResult
+    public func apply(sync r: SyncResponse, onlyIf: () -> Bool = { true }) throws -> Bool {
         let now = KadaiDate.format(r.serverNow)
-        try writer.write { db in
+        return try writer.write { db -> Bool in
+            guard onlyIf() else { return false }
             try db.execute(sql: "DELETE FROM assignments")
             for a in r.assignments {
                 let forms = String(decoding: try JSONEncoder().encode(a.formUrls), as: UTF8.self)
@@ -343,6 +347,7 @@ public final class LocalDatabase: @unchecked Sendable {
                     try Self.applyOptimistic(db, action, id)
                 }
             }
+            return true
         }
     }
 

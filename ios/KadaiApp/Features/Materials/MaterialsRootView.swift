@@ -12,6 +12,9 @@ struct MaterialsRootView: View {
     @State private var loadingCourses: Set<Int> = []
     @State private var latest: [Int: LatestMaterial] = [:]
     @State private var roomError: String?
+    /// 取れた時刻。タブへ戻るたびの取り直しを間引く
+    @State private var textbooksFetchedAt: Date?
+    @State private var latestFetchedAt: Date?
     @AppStorage("materials.biologyExpanded") private var biologyExpanded = false
     @AppStorage("materials.savedExpanded") private var savedExpanded = true
     @AppStorage("materials.pastExpanded") private var pastExpanded = false
@@ -358,30 +361,39 @@ struct MaterialsRootView: View {
 
     private func refreshAll() async {
         await model.sync()
-        await loadTextbooks()
-        await loadLatest()
+        await loadTextbooks(force: true)
+        await loadLatest(force: true)
         for id in expandedCourseIds {
             await loadCourseMaterials(courseId: id)
         }
         reloadCachedEntries()
     }
 
-    private func loadTextbooks() async {
+    private func isFresh(_ date: Date?) -> Bool {
+        guard let date else { return false }
+        return Date().timeIntervalSince(date) < 5 * 60
+    }
+
+    private func loadTextbooks(force: Bool = false) async {
+        if !force, isFresh(textbooksFetchedAt) { return }
         guard let api = model.services.api() else { return }
         do {
             textbooks = try await api.fetchTextbooks()
+            textbooksFetchedAt = Date()
         } catch let e as KadaiAPIError where e == .unauthorized {
             model.handleUnauthorized()
         } catch {
             // 圏外時は一覧が空でも保存済みセクションから開ける
         }
-        TextbookPrefetcher.shared.start(services: model.services)
+        TextbookPrefetcher.shared.start(services: model.services, books: textbooks)
     }
 
-    private func loadLatest() async {
+    private func loadLatest(force: Bool = false) async {
+        if !force, isFresh(latestFetchedAt) { return }
         // 取れなくても、コースを開けばこれまでどおり見られる
         guard let list = try? await model.services.api()?.fetchLatestMaterials() else { return }
-        latest = Dictionary(list.map { ($0.courseId, $0) }, uniquingKeysWith: { first, _ in first })
+        latestFetchedAt = Date()
+        latest =Dictionary(list.map { ($0.courseId, $0) }, uniquingKeysWith: { first, _ in first })
     }
 
     private func loadCourseMaterials(courseId: Int) async {

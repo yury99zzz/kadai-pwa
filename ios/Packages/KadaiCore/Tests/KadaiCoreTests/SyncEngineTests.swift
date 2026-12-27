@@ -126,6 +126,53 @@ final class SyncEngineTests: XCTestCase {
         XCTAssertEqual(try db.pendingMutations().count, 1)  // 認証切れでも操作は消さない
     }
 
+    func testServerFailureDoesNotBlockOtherAssignments() async throws {
+        let db = try LocalDatabase.inMemory()
+        try db.apply(sync: makeSync([sample("a"), sample("b")]))
+        try db.enqueue(.done, assignmentId: "a", at: jst(2026, 12, 17, 9))
+        try db.enqueue(.done, assignmentId: "b", at: jst(2026, 12, 17, 9, 1))
+        let api = FakeAPI(syncResponse: makeSync([sample("a"), sample("b", status: .done)]))
+        api.sendErrors["a"] = .http(500)
+        let engine = SyncEngine(api: api, db: db)
+        let outcome = try await engine.sync()
+        XCTAssertEqual(outcome, .serverPending(count: 1))
+        XCTAssertEqual(Array(api.calls.prefix(3)), ["send:done:a", "send:done:b", "sync"])
+        // 送れていない操作は、取り込んだ後もかけ直される
+        XCTAssertEqual(try db.assignments().filter { $0.status == .done }.count, 2)
+    }
+
+    func testRejectedOperationIsReported() async throws {
+        let db = try LocalDatabase.inMemory()
+        try db.apply(sync: makeSync([sample("a")]))
+        let api = FakeAPI(syncResponse: makeSync([sample("a")]))
+        api.sendErrors["a"] = .http(404)
+        let engine = SyncEngine(api: api, db: db)
+        let outcome = try await engine.perform(.done, assignmentId: "a")
+        XCTAssertEqual(outcome, .rejected)
+        let left = await engine.takeRejectedCount()
+        XCTAssertEqual(left, 0)
+    }
+
+    func testResultIsNotWrittenAfterLogout() async throws {
+        let db = try LocalDatabase.inMemory()
+        let api = FakeAPI(syncResponse: makeSync([sample("a")]))
+        let engine = SyncEngine(api: api, db: db, stillValid: { false })
+        do {
+            _ = try await engine.sync()
+            XCTFail("取り込まずにやめる")
+        } catch is CancellationError {}
+        XCTAssertTrue(try db.assignments().isEmpty)
+    }
+
+    func testOnAppliedRunsBeforeSyllabusFetch() async throws {
+        let db = try LocalDatabase.inMemory()
+        let api = FakeAPI(syncResponse: makeSync([sample("a")], etag: "v1"))
+        let engine = SyncEngine(api: api, db: db)
+        let box = Box()
+        _ = try await engine.sync(onApplied: { box.count = api.bundleFetches + 1 })
+        XCTAssertEqual(box.count, 1)
+    }
+
     func testSyllabusBundleIsFetchedOnlyWhenEtagChanges() async throws {
         let db = try LocalDatabase.inMemory()
         let api = FakeAPI(syncResponse: makeSync([], etag: "v1"))
