@@ -32,8 +32,8 @@ final class ShareViewController: UIViewController {
     }
 
     enum SharedPayload {
-        case images([UIImage])
-        case pdfs([Data])
+        case images([UIImage], names: [String])
+        case pdfs([Data], names: [String])
         case empty
     }
 
@@ -41,24 +41,28 @@ final class ShareViewController: UIViewController {
         guard let items = context?.inputItems as? [NSExtensionItem] else { return .empty }
         var images: [UIImage] = []
         var pdfs: [Data] = []
+        var imageNames: [String] = []
+        var pdfNames: [String] = []
 
         for item in items {
             for provider in item.attachments ?? [] {
                 if provider.hasItemConformingToTypeIdentifier(UTType.pdf.identifier),
                    let data = await loadPDFData(from: provider) {
                     pdfs.append(data)
+                    pdfNames.append(provider.suggestedName ?? "資料")
                 } else if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier),
                           let img = await loadImage(from: provider) {
                     images.append(img)
+                    imageNames.append(provider.suggestedName ?? "写真")
                 }
             }
         }
 
         if !pdfs.isEmpty {
-            return .pdfs(Array(pdfs.prefix(MultipartFormData.maxFiles)))
+            return .pdfs(Array(pdfs.prefix(MultipartFormData.maxFiles)), names: Array(pdfNames.prefix(MultipartFormData.maxFiles)))
         }
         if !images.isEmpty {
-            return .images(Array(images.prefix(MultipartFormData.maxFiles)))
+            return .images(Array(images.prefix(MultipartFormData.maxFiles)), names: Array(imageNames.prefix(MultipartFormData.maxFiles)))
         }
         return .empty
     }

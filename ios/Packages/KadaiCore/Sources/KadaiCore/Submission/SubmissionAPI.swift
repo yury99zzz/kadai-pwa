@@ -102,6 +102,17 @@ extension URLSessionKadaiAPI {
         return try decodeSubmission(ScheduleState.self, from: data)
     }
 
+    /// 課題の詳細の accepts_upload（Canvas がファイルの提出を受け付けるか）。まだ分からない時は false。
+    public func fetchAcceptsUpload(assignmentId: String) async throws -> Bool {
+        struct Detail: Decodable {
+            var accepts: Bool?
+            enum CodingKeys: String, CodingKey { case accepts = "acceptsUpload" }
+        }
+        let encoded = assignmentId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? assignmentId
+        let data = try await performChecked(makeRequest(path: "api/assignments/\(encoded)"))
+        return try decodeSubmission(Detail.self, from: data).accepts ?? false
+    }
+
     public func fetchPendingAssignmentsForShare() async throws -> [PendingAssignmentSummary] {
         let req = makeRequest(
             path: "api/assignments",

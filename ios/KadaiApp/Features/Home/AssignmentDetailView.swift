@@ -23,6 +23,14 @@ struct AssignmentDetailView: View {
                 // いちばん知りたい「あとどれくらいか」を先に大きく出し、すぐ下に提出の操作を置く
                 VStack(alignment: .leading, spacing: 16) {
                     header(a)
+                    if acceptsFiles(a) {
+                        FileSubmissionEntry(assignment: a) {
+                            Task {
+                                await model.sync()
+                                await loadSubmission()
+                            }
+                        }
+                    }
                     if let subKind = submissionKind(a) {
                         SubmissionStudioCard(assignment: a, kind: subKind, submitsDirectly: canSubmitDirectly) {
                             Task {
@@ -69,6 +77,7 @@ struct AssignmentDetailView: View {
         }
         // 開いた後に Canvas との連携が分かった時（通知から起動した直後など）も、読み直す
         .task(id: "\(assignmentId)|\(canSubmitDirectly)") { await loadSubmission() }
+        .task(id: "upload|\(assignmentId)|\(canSubmitDirectly)") { await loadAcceptsUpload() }
         .onAppear { countingDown = DeadlineActivity.isShowing(assignmentId) }
         .sensoryFeedback(.success, trigger: model.feedbackTick)
     }
@@ -98,6 +107,11 @@ struct AssignmentDetailView: View {
     }
 
     private var canSubmitDirectly: Bool { model.canvasLinked || model.me?.isAdmin == true }
+
+    /// 名前の決まりがない授業で、Canvas がファイルの提出を受け付ける課題
+    private func acceptsFiles(_ a: LocalAssignment) -> Bool {
+        canSubmitDirectly && submissionKind(a) == nil && model.uploadable[a.id] == true
+    }
 
     private func submissionKind(_ a: LocalAssignment) -> SubmissionKind? {
         SubmissionNaming.parseSubmission(courseName: a.courseName, title: a.title, type: a.type)
@@ -158,7 +172,7 @@ struct AssignmentDetailView: View {
         let isPending = a.status != .done
         let hasForm = !a.formUrls.isEmpty
         // 提出のカードに主ボタンがある時は、こちらは塗らない
-        let submitsHere = submissionKind(a) != nil && canSubmitDirectly
+        let submitsHere = (submissionKind(a) != nil && canSubmitDirectly) || acceptsFiles(a)
         return VStack(spacing: 8) {
             ForEach(Array(a.formUrls.enumerated()), id: \.offset) { i, s in
                 if let url = URL(string: s) {
@@ -280,6 +294,14 @@ struct AssignmentDetailView: View {
     }
 
     // MARK: - 通信
+
+    /// 一度分かった結果は覚えておき、次に開いた時はすぐ「提出する」を出す
+    private func loadAcceptsUpload() async {
+        guard canSubmitDirectly, let a = assignment, submissionKind(a) == nil, let api = model.services.api() else { return }
+        if let accepts = try? await api.fetchAcceptsUpload(assignmentId: a.id) {
+            model.uploadable[a.id] = accepts
+        }
+    }
 
     private func loadSubmission() async {
         guard (model.canvasLinked || model.me?.isAdmin == true), let api = model.services.api() else { return }

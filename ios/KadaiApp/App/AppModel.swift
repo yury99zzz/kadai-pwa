@@ -38,6 +38,8 @@ final class AppModel: ObservableObject {
     /// メニュータブが受け取って設定の画面へ遷移する
     @Published var openMenuDestination: MenuDestination?
     @Published var feedbackTick = 0
+    /// 課題ごとの「ファイルを提出できるか」（詳細 API の accepts_upload）。起動している間だけ覚える
+    @Published var uploadable: [String: Bool] = [:]
     /// Canvas との連携の状態（サーバーの canvas_status。「invalid」はつなぎ直しが必要）
     @Published var canvasStatus = ""
     /// この端末で通知が許可されているか。確かめ終わるまでは nil

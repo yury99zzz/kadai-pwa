@@ -163,6 +163,15 @@ public enum SubmissionAPIError: Error, Equatable, LocalizedError {
     case decoding
     case validation(SubmissionValidationError)
 
+    /// 失敗に見えても Canvas には出ているかもしれないか（出し直す前に確かめる）。
+    public var mayHaveBeenSubmitted: Bool {
+        switch self {
+        case .network, .decoding: return true
+        case .serverMessage(let status, _): return status >= 500
+        case .unauthorized, .validation: return false
+        }
+    }
+
     public var errorDescription: String? {
         switch self {
         case .unauthorized:

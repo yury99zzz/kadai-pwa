@@ -151,6 +151,12 @@ final class DemoServer: URLProtocol {
                     ]],
                 ] as [String: Any]
             }
+            // 「測量学・野帳の提出」は、ファイルを受け付ける課題の見本
+            if method == "GET", path.hasSuffix("/\(id)") { return ["accepts_upload": id == "assignment:5"] }
+            if method == "POST", path.hasSuffix("/submit") {
+                statuses[id] = "done"
+                return ["submitted_files": 1, "submitted_at": KadaiDate.format(Date())] as [String: Any]
+            }
             if path.hasSuffix("/done") { statuses[id] = method == "PUT" ? "done" : "pending" }
             else if path.hasSuffix("/mute") { statuses[id] = method == "PUT" ? "muted" : "pending" }
             else { return nil }

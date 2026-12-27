@@ -40,10 +40,22 @@ struct ShareSubmissionView: View {
 
     private var sourceCount: Int {
         switch payload {
-        case .images(let imgs): return imgs.count
-        case .pdfs(let list): return list.count
+        case .images(let imgs, _): return imgs.count
+        case .pdfs(let list, _): return list.count
         case .empty: return 0
         }
+    }
+
+    private var sourceNames: [String] {
+        switch payload {
+        case .images(_, let names), .pdfs(_, let names): return names
+        case .empty: return []
+        }
+    }
+
+    /// 選んでいる課題に出せる数。名前の決まりがない授業は、提出の上限まで
+    private var maxCount: Int {
+        selectedAssignment?.submissionKind.map { SubmissionNaming.maxPhotos($0) } ?? MultipartFormData.maxFiles
     }
 
     private var isLocked: Bool {
@@ -52,9 +64,9 @@ struct ShareSubmissionView: View {
     }
 
     private var generatedNames: [String] {
-        guard let item = selectedAssignment, let kind = item.submissionKind, validNumber, sourceCount > 0 else {
-            return []
-        }
+        guard let item = selectedAssignment, sourceCount > 0 else { return [] }
+        guard let kind = item.submissionKind else { return PlainFileNaming.names(sourceNames) }
+        guard validNumber else { return [] }
         let maxN = SubmissionNaming.maxPhotos(kind)
         return SubmissionNaming.buildPDFFileNames(
             studentNumber: studentNumber,
@@ -90,7 +102,7 @@ struct ShareSubmissionView: View {
                     }
                 } else if candidates.isEmpty {
                     Section {
-                        Text("提出用 PDF を作れる未提出の課題が見つかりません。")
+                        Text("ファイルを提出できる未提出の課題が見つかりません。")
                             .foregroundStyle(.secondary)
                     }
                 } else {
@@ -139,13 +151,13 @@ struct ShareSubmissionView: View {
                 }
                 Button("キャンセル", role: .cancel) {}
             } message: {
-                Text(overdueWarning + (selectedAssignment?.title ?? "") + "\n" + pdfs.map(\.name).joined(separator: "\n"))
+                Text(overdueWarning + (selectedAssignment?.title ?? "") + "\n" + (selectedAssignment?.courseName ?? "") + "\n" + pdfs.map(\.name).joined(separator: "\n"))
             }
         }
     }
 
     private var assignmentSection: some View {
-        Section("提出先と学生番号") {
+        Section(selectedAssignment?.submissionKind == nil ? "提出先" : "提出先と学生番号") {
             Picker("課題", selection: $selectedId) {
                 ForEach(candidates) { item in
                     Text("\(item.isOverdue(now: Date()) ? "【締切後】" : "")\(item.title)（\(item.courseName)）").tag(item.id)
@@ -158,7 +170,8 @@ struct ShareSubmissionView: View {
                 successMessage = nil
             }
 
-            TextField("学生番号（下5桁・半角数字）", text: $studentNumber)
+            if selectedAssignment?.submissionKind != nil {
+                TextField("学生番号（下5桁・半角数字）", text: $studentNumber)
                 .keyboardType(.numberPad)
                 .onChange(of: studentNumber) { _, newValue in
                     let filtered = String(newValue.filter(\.isASCII).filter(\.isNumber).prefix(5))
@@ -169,14 +182,14 @@ struct ShareSubmissionView: View {
                     pdfs = []
                     submitted = false
                 }
+            }
         }
     }
 
     private var filesSection: some View {
         Section("作成される PDF（\(generatedNames.count) 件）") {
-            if let item = selectedAssignment, let kind = item.submissionKind,
-               sourceCount > SubmissionNaming.maxPhotos(kind) {
-                Text("この課題は最大 \(SubmissionNaming.maxPhotos(kind)) 枚までなので先頭 \(SubmissionNaming.maxPhotos(kind)) 枚のみ使います。")
+            if sourceCount > maxCount {
+                Text("この課題は最大 \(maxCount) 枚までなので先頭 \(maxCount) 枚のみ使います。")
                     .font(.caption)
                     .foregroundStyle(.orange)
             }
@@ -256,7 +269,20 @@ struct ShareSubmissionView: View {
             let (link, list) = try await (linkTask, listTask)
             canSubmitDirectly = link.canSubmitDirectly
             // これからの締切が近い順。過ぎた課題は最後（一番上が最初に選ばれるので、出し間違いを防ぐ）
-            let eligible = PendingAssignmentSummary.orderedForShare(list.filter { $0.submissionKind != nil }, now: Date())
+            // 名前の決まりがない授業は、Canvas がファイルを受け付ける課題だけを候補にする
+            let uploadable = await withTaskGroup(of: String?.self) { group in
+                for item in list where item.submissionKind == nil && item.type == "assignment" {
+                    group.addTask {
+                        (try? await api.fetchAcceptsUpload(assignmentId: item.id)) == true ? item.id : nil
+                    }
+                }
+                var ids = Set<String>()
+                for await id in group { if let id { ids.insert(id) } }
+                return ids
+            }
+            let eligible = PendingAssignmentSummary.orderedForShare(
+                list.filter { $0.submissionKind != nil || uploadable.contains($0.id) }, now: Date()
+            )
             candidates = eligible
             if let first = eligible.first {
                 selectedId = first.id
@@ -281,14 +307,14 @@ struct ShareSubmissionView: View {
 
         do {
             switch payload {
-            case .images(let imgs):
+            case .images(let imgs, _):
                 let slice = Array(imgs.prefix(names.count))
                 let built = try await Task.detached(priority: .userInitiated) {
                     try SubmissionPDFBuilder.buildPDFs(from: slice, fileNames: names)
                 }.value
                 pdfs = built
                 showPreview = true
-            case .pdfs(let rawList):
+            case .pdfs(let rawList, _):
                 let slice = Array(rawList.prefix(names.count))
                 let built = zip(names, slice).map { PDFUploadFile(name: $0, data: $1) }
                 try MultipartFormData.validate(built)
