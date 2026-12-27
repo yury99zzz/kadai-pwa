@@ -393,7 +393,7 @@ struct MaterialsRootView: View {
         // 取れなくても、コースを開けばこれまでどおり見られる
         guard let list = try? await model.services.api()?.fetchLatestMaterials() else { return }
         latestFetchedAt = Date()
-        latest =Dictionary(list.map { ($0.courseId, $0) }, uniquingKeysWith: { first, _ in first })
+        latest = Dictionary(list.map { ($0.courseId, $0) }, uniquingKeysWith: { first, _ in first })
     }
 
     private func loadCourseMaterials(courseId: Int) async {
