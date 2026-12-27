@@ -99,14 +99,6 @@ enum DeviceSettings {
         get { UserDefaults.standard.bool(forKey: "server_push") }
         set { UserDefaults.standard.set(newValue, forKey: "server_push") }
     }
-
-    /// Bark に設定する暗号鍵。サーバーは鍵を返さないので、後から何度でも見せられるよう端末に残す。
-    static var barkCipherKey: String {
-        if let k = SharedStorage.shared.getString(forKey: "bark_cipher_key"), BarkPairing.isValidCipherKey(k) { return k }
-        let k = BarkPairing.generateCipherKey()
-        try? SharedStorage.shared.setString(k, forKey: "bark_cipher_key")
-        return k
-    }
 }
 
 /// ローカル通知の再計画。再計画で消すのは、この計算が作った通知（due-・unlock-・digest-）だけで、スヌーズは消さない。

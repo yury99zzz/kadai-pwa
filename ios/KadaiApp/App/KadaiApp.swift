@@ -28,7 +28,7 @@ struct KadaiApp: App {
             RootView()
                 .environmentObject(model)
                 .onOpenURL { url in
-                    // Bark の通知タップ・ショートカットなどから来る kadai:// を行き先に変える
+                    // 通知タップ・ショートカットなどから来る kadai:// を行き先に変える
                     if let link = DeepLink.parse(url) { model.route(link) }
                 }
                 .onChange(of: scenePhase) { _, phase in

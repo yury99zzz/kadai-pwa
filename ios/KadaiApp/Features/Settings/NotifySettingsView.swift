@@ -94,7 +94,6 @@ struct NotifySettingsView: View {
                         }
                     }
                 }
-                NavigationLink("Bark の連携") { BarkPairingView() }
             } header: {
                 SectionTitle("通知の受け取り方")
             } footer: {

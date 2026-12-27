@@ -188,7 +188,7 @@ struct AdminStatusList: View {
     private func testPush() async {
         await run { api in
             let sent = try await api.adminPatchTestPush()
-            pushMessage = sent > 0 ? "自分の端末\(sent)件に送りました。" : "送り先がありません（この端末の通知か Bark の設定を確かめてください）。"
+            pushMessage = sent > 0 ? "自分の端末\(sent)件に送りました。" : "送り先がありません（この端末の通知の設定を確かめてください）。"
         }
     }
 }

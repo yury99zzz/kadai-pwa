@@ -29,7 +29,7 @@ final class AppModel: ObservableObject {
     @Published var banner: String?
     @Published var pendingCount = 0
     @Published var lastSyncedAt: Date?
-    /// 通知・Bark・URL から来た行き先（RootView が受け取って消す）
+    /// 通知・URL から来た行き先（RootView が受け取って消す）
     @Published var deepLink: DeepLink?
     /// 課題一覧が受け取って詳細を開く
     @Published var openAssignmentId: String?
@@ -48,8 +48,6 @@ final class AppModel: ObservableObject {
     @Published var notificationsUnasked = false
     /// カレンダータブが受け取って、指された日や時間割を開く
     @Published var openCalendar: CalendarTarget?
-    /// kadai://settings?paired=1（Bark のテスト通知のタップ）で戻ってきた回数
-    @Published var barkPairedTick = 0
 
     private init() {
         loggedIn = AppServices.shared.session.isLoggedIn

@@ -87,10 +87,9 @@ struct RootView: View {
         case .syllabus:
             tab = 2
             model.openMaterialsDestination = .syllabus
-        case .settings(let paired):
+        case .settings:
             tab = 3
             model.openMenuDestination = .notify
-            if paired { model.barkPairedTick += 1 }
         case .notices:
             tab = 3
             model.openMenuDestination = .notices
