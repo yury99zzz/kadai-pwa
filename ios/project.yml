@@ -32,6 +32,14 @@ targets:
     info:
       path: Config/Generated/KadaiApp-Info.plist
       properties:
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleDevelopmentRegion: ja
+        CFBundleExecutable: $(EXECUTABLE_NAME)
+        CFBundleIdentifier: $(PRODUCT_BUNDLE_IDENTIFIER)
+        CFBundleInfoDictionaryVersion: "6.0"
+        CFBundleName: $(PRODUCT_NAME)
+        CFBundlePackageType: APPL
         CFBundleDisplayName: Stroke
         # アプリの最初の色（ダーク）の下地に合わせる。端末がライトでも起動で白く光らせない
         UILaunchScreen:
@@ -83,6 +91,14 @@ targets:
     info:
       path: Config/Generated/KadaiWidgets-Info.plist
       properties:
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleDevelopmentRegion: ja
+        CFBundleExecutable: $(EXECUTABLE_NAME)
+        CFBundleIdentifier: $(PRODUCT_BUNDLE_IDENTIFIER)
+        CFBundleInfoDictionaryVersion: "6.0"
+        CFBundleName: $(PRODUCT_NAME)
+        CFBundlePackageType: XPC!
         CFBundleDisplayName: Stroke
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
@@ -109,6 +125,14 @@ targets:
     info:
       path: Config/Generated/KadaiShareExtension-Info.plist
       properties:
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleDevelopmentRegion: ja
+        CFBundleExecutable: $(EXECUTABLE_NAME)
+        CFBundleIdentifier: $(PRODUCT_BUNDLE_IDENTIFIER)
+        CFBundleInfoDictionaryVersion: "6.0"
+        CFBundleName: $(PRODUCT_NAME)
+        CFBundlePackageType: XPC!
         CFBundleDisplayName: Strokeに提出
         NSExtension:
           NSExtensionPointIdentifier: com.apple.share-services

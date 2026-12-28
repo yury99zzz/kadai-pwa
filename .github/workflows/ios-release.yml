@@ -1,0 +1,78 @@
+name: Stroke を App Store Connect にアップロード
+on:
+  push:
+    tags: ['appstore-v*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: バージョン（例 1.0.0）
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: macos-26
+    defaults:
+      run:
+        shell: bash
+    env:
+      TEAM_ID: 7VUMJAXR55
+      BUILD: ${{ github.run_number }}
+      WORK: ${{ runner.temp }}/stroke-release
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: バージョンを確認して署名なしでアーカイブ
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          version="$INPUT_VERSION"
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then version="${GITHUB_REF_NAME#appstore-v}"; fi
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo 'バージョンは数字3組をピリオドで区切ってください'; exit 1; }
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          mkdir -m 700 "$WORK"
+          if ! command -v xcodegen >/dev/null; then brew install xcodegen; fi
+          xcodegen generate --spec ios/project.yml
+          xcodebuild archive -project ios/Kadai.xcodeproj -scheme KadaiApp \
+            -configuration Release -destination 'generic/platform=iOS' \
+            -archivePath "$WORK/Stroke.xcarchive" DEVELOPMENT_TEAM="$TEAM_ID" \
+            MARKETING_VERSION="$version" CURRENT_PROJECT_VERSION="$BUILD" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
+
+      - name: 証明書を使わず仮署名して権限を引き継ぐ
+        run: python3 ios/release.py prepare
+
+      - name: クラウド署名し、配布用の署名と内容を確認して送信
+        env:
+          KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ISSUER: ${{ secrets.ASC_ISSUER_ID }}
+          KEY_DATA: ${{ secrets.ASC_KEY_P8_BASE64 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          [[ "$KEY_ID" =~ ^[A-Za-z0-9]+$ && -n "$ISSUER" && -n "$KEY_DATA" ]]
+          export API_PRIVATE_KEYS_DIR="$WORK/keys"
+          mkdir "$API_PRIVATE_KEYS_DIR"
+          key="$API_PRIVATE_KEYS_DIR/AuthKey_${KEY_ID}.p8"
+          trap 'rm -f "$key"' EXIT
+          trap 'exit 1' INT TERM
+          printf '%s' "$KEY_DATA" | base64 -D > "$key"
+          unset KEY_DATA
+          xcodebuild -exportArchive -archivePath "$WORK/Stroke.xcarchive" \
+            -exportOptionsPlist "$WORK/export.plist" -exportPath "$WORK/export" \
+            -allowProvisioningUpdates -authenticationKeyPath "$key" \
+            -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER"
+          ipa=("$WORK"/export/*.ipa)
+          [[ ${#ipa[@]} == 1 && -f "${ipa[0]}" ]]
+          ditto -x -k "${ipa[0]}" "$WORK/check"
+          python3 ios/release.py verify
+          xcrun altool --upload-app -t ios -f "${ipa[0]}" --apiKey "$KEY_ID" --apiIssuer "$ISSUER"
+
+      - name: 鍵と署名済みファイルを削除
+        if: always()
+        run: rm -rf "${RUNNER_TEMP:?}/stroke-release"

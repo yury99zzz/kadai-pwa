@@ -1,5 +1,12 @@
 # Stroke の App Store 申請
 
+## GitHub Actions からビルドを送る準備
+
+1. Team `7VUMJAXR55` で `com.yury99zzz.kadai` と末尾に `.widgets`、`.share` を付けた計3個の App ID を確認する。本体は Push Notifications と Time Sensitive Notifications を有効にし、3個とも共有キーチェーンの接頭辞が Team ID と一致することを確認する。App Store Connect の「マイApp」で本体の ID を選び、iOS アプリ「Stroke」を登録する。
+2. Account Holder が [API 利用を申請](https://developer.apple.com/help/app-store-connect/get-started/app-store-connect-api/)し、Account Holder または Admin が「ユーザとアクセス」→「統合」→「チームキー」で専用キーを作る。この手順では自動プロビジョニングと[クラウド署名](https://developer.apple.com/videos/play/wwdc2021/10204/)のため Admin を選ぶ。配布用証明書やプロファイルの手動作成は不要。
+3. キーは全アプリに及ぶので、タグ作成権限と手動実行するブランチを管理する。GitHub の Settings → Secrets and variables → Actions に Key ID を `ASC_KEY_ID`、Issuer ID を `ASC_ISSUER_ID`、一度だけ取得できる .p8 の Base64 を `ASC_KEY_P8_BASE64` として登録する。Mac では `base64 -i AuthKey_XXXXXXXXXX.p8 | pbcopy` でコピーできる。
+4. 対象コミットで `git tag appstore-v1.0.0`、続いて `git push origin appstore-v1.0.0` を実行する。手動実行なら Actions で対象ブランチを選び `1.0.0` を入力する。ビルド番号は実行番号と同じ。送信済みの番号を再利用しないよう、新規実行する。[アップロード](https://developer.apple.com/help/app-store-connect/manage-builds/upload-builds/)後は処理結果を App Store Connect で確認する。審査提出は別途行う。
+
 公開予定のプライバシーポリシーは `https://kadai-nu.duckdns.org/privacy.html`。iOS の接続先を基にした URL で、サーバーは ap-tokyo-1、保管はサーバー内7日・GitHub のデータ30日・授業資料3回分（2026-12-28 確認）。配信後に未ログインのブラウザから表示を確認する。
 
 ## App のプライバシー
