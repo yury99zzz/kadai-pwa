@@ -159,7 +159,30 @@ targets:
       - sdk: PDFKit.framework
       - sdk: WidgetKit.framework
 
+  KadaiScreenshotTests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [KadaiScreenshotTests]
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.yury99zzz.kadai.screenshots
+        TEST_TARGET_NAME: KadaiApp
+    dependencies:
+      - target: KadaiApp
+
 schemes:
+  KadaiScreenshots:
+    shared: true
+    build:
+      targets:
+        KadaiApp: [test]
+        KadaiScreenshotTests: [test]
+    test:
+      config: Debug
+      targets:
+        - KadaiScreenshotTests
+
   KadaiApp:
     shared: true
     build:

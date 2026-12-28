@@ -1,0 +1,114 @@
+name: iOS スクリーンショット
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["screenshots-*"]
+
+permissions:
+  contents: read
+
+jobs:
+  screenshots:
+    runs-on: macos-26
+    timeout-minutes: 35
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: プロジェクトを生成
+        run: |
+          xcodebuild -version
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            brew install xcodegen
+          fi
+          xcodegen generate --spec ios/project.yml
+
+      - name: 6.9インチのシミュレータを日本語・ライト表示に設定
+        run: |
+          udid=$(python3 <<'PY'
+          import json, subprocess
+
+          def simctl(*args):
+              return subprocess.check_output(["xcrun", "simctl", *args], text=True)
+
+          data = json.loads(simctl("list", "-j"))
+          runtimes = sorted(
+              (r for r in data["runtimes"] if r["isAvailable"]
+               and ".iOS-" in r["identifier"] and int(r["version"].split(".")[0]) >= 26),
+              key=lambda r: tuple(map(int, r["version"].split("."))), reverse=True)
+          models = ["iPhone 17 Pro Max", "iPhone 16 Pro Max"]
+          types = {t["name"]: t["identifier"] for t in data["devicetypes"]}
+          for runtime in runtimes:
+              rid = runtime["identifier"]
+              for model in models:
+                  for device in data["devices"].get(rid, []):
+                      if device["isAvailable"] and device.get("deviceTypeIdentifier") == types.get(model, ""):
+                          print(device["udid"])
+                          raise SystemExit
+          for runtime in runtimes:
+              for model in models:
+                  if model in types:
+                      try:
+                          print(simctl("create", model, types[model], runtime["identifier"]).strip())
+                          raise SystemExit
+                      except subprocess.CalledProcessError:
+                          continue
+          raise SystemExit("対応する iOS ランタイムまたは機種がありません")
+          PY
+          )
+          echo "UDID=$udid" >> "$GITHUB_ENV"
+          xcrun simctl bootstatus "$udid" -b
+          xcrun simctl spawn "$udid" defaults write NSGlobalDomain AppleLanguages -array ja
+          xcrun simctl spawn "$udid" defaults write NSGlobalDomain AppleLocale -string ja_JP
+          xcrun simctl shutdown "$udid"
+          xcrun simctl bootstatus "$udid" -b
+          xcrun simctl ui "$udid" appearance light
+          xcrun simctl status_bar "$udid" override --time "9:41" --batteryState charged --batteryLevel 100
+
+      - name: デモで4画面を撮影
+        run: |
+          xcodebuild test \
+            -project ios/Kadai.xcodeproj -scheme KadaiScreenshots \
+            -configuration Debug -destination "platform=iOS Simulator,id=$UDID" \
+            -parallel-testing-enabled NO -resultBundlePath "$GITHUB_WORKSPACE/Screenshots.xcresult"
+
+      - name: 添付画像を取り出して寸法を検証
+        run: |
+          xcrun xcresulttool export attachments --path Screenshots.xcresult --output-path attachments
+          python3 <<'PY'
+          import json, shutil, struct
+          from pathlib import Path
+
+          source = Path("attachments")
+          manifest = json.loads((source / "manifest.json").read_text())
+          files = [item for test in manifest for item in test["attachments"]]
+          output = Path("screenshots")
+          output.mkdir()
+          for name in ("01-assignments", "02-assignment-detail", "03-calendar", "04-timetable"):
+              matches = [source / item["exportedFileName"] for item in files
+                         if name in item["suggestedHumanReadableName"]]
+              if len(matches) != 1:
+                  raise SystemExit(f"{name} の添付が {len(matches)} 件です。{files}")
+              with matches[0].open("rb") as image:
+                  header = image.read(24)
+              if header[:8] != b"\x89PNG\r\n\x1a\n" or struct.unpack(">II", header[16:]) != (1320, 2868):
+                  raise SystemExit(f"{name} が 1320×2868 の PNG ではありません")
+              shutil.copyfile(matches[0], output / f"{name}.png")
+          PY
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: screenshots
+          path: screenshots/*.png
+          if-no-files-found: error
+
+      - name: 失敗時にテスト結果を保存
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshots-xcresult
+          path: Screenshots.xcresult
+          include-hidden-files: true
