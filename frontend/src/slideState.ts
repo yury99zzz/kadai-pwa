@@ -83,15 +83,10 @@ export function writeSlideState(raw: string | null, book: string, state: SlideSt
   return JSON.stringify({ books: newest(books), pages: newest({ ...pages, ...state.pages }) })
 }
 
-function storageKey(book: string) {
-  const owner = /^book\.(\d+-\d+)\./.exec(book)?.[1]
-  return owner ? SLIDE_STATE_KEY + '.' + owner : SLIDE_STATE_KEY
-}
-
 export function loadSlideState(book: string): SlideState {
   try {
     const s = window.localStorage
-    return readSlideState(s.getItem(storageKey(book)), s.getItem(OLD_SLIDE_STATE_KEY), book)
+    return readSlideState(s.getItem(SLIDE_STATE_KEY), s.getItem(OLD_SLIDE_STATE_KEY), book)
   } catch {
     return emptySlideState
   }
@@ -100,7 +95,7 @@ export function loadSlideState(book: string): SlideState {
 export function saveSlideState(book: string, state: SlideState): void {
   try {
     const s = window.localStorage
-    s.setItem(storageKey(book), writeSlideState(s.getItem(storageKey(book)), book, state))
+    s.setItem(SLIDE_STATE_KEY, writeSlideState(s.getItem(SLIDE_STATE_KEY), book, state))
     if (book.startsWith('textbook:')) s.removeItem(OLD_SLIDE_STATE_KEY)
   } catch {
     // 保存できない端末（プライベートモードなど）でも、その場の表示は続ける

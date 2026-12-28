@@ -8,11 +8,14 @@ struct StorageSettingsView: View {
     @State private var cachedCount = 0
     @State private var cachedBytes: Int64 = 0
     @State private var cacheNotice: String?
+    @AppStorage(TextbookPrefetcher.key) private var autoSave = true
 
     var body: some View {
         List {
             Section {
-                Text("教科書は「授業」から取り込み、長押しで差し替え・削除できます。端末だけに保存され、下のキャッシュ消去では消えません。ログアウト時は削除されます。")
+                Toggle("Wi-Fiで教科書を自動保存", isOn: $autoSave)
+            } footer: {
+                Text("Wi-Fiにつながっている時に、教科書を裏で保存します（数百MBになることがあります）。")
             }
             .kadaiRow()
 
@@ -45,6 +48,9 @@ struct StorageSettingsView: View {
         .navigationTitle("端末に保存したファイル")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { refresh() }
+        .onChange(of: autoSave) { _, on in
+            if on { TextbookPrefetcher.shared.start(services: model.services) } else { TextbookPrefetcher.shared.stop() }
+        }
         .confirmationDialog("保存済みファイルをすべて消去しますか？", isPresented: $confirmClearPinned, titleVisibility: .visible) {
             Button("すべて消去", role: .destructive) {
                 MaterialDownloader.cancelAll()
@@ -53,7 +59,7 @@ struct StorageSettingsView: View {
                 cacheNotice = "保存済みファイルをすべて消去しました"
             }
         } message: {
-            Text("ピン留めした授業資料も端末から削除されます（再度開くと再ダウンロードできます）。")
+            Text("ピン留めした教科書や解答も端末から削除されます（再度開くと再ダウンロードできます）。")
         }
     }
 

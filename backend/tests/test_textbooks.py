@@ -1,14 +1,10 @@
-"""共通教材一覧とWeb専用の配信。"""
+"""ログイン済みのメンバー向けの教科書 PDF。"""
 
 from __future__ import annotations
 
-import json
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
-from urllib.parse import unquote
-
-import pymupdf
 
 import pytest
 from fastapi.testclient import TestClient
@@ -20,16 +16,22 @@ from app.db import get_db
 from app.main import app
 from conftest import existing_login
 from app.models import Invite, User
-from app.security import SESSION_COOKIE, register_limiter
+from app.security import register_limiter
 from app.textbook_answers import SCIENCE_ENGLISH_TITLE
+
+DATA = b"%PDF-1.4 " + bytes(range(256)) * 8
 
 
 @pytest.fixture
 def client(
     db: Session, session_factory: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> Iterator[TestClient]:
-    settings = Settings(materials_dir=str(tmp_path))
+    settings = Settings(materials_dir=str(tmp_path / "materials"))
     monkeypatch.setattr(textbooks_api, "get_settings", lambda: settings)
+    folder = settings.textbooks_path
+    folder.mkdir(parents=True)
+    (folder / "Unlock 2.pdf").write_bytes(DATA)
+    (folder / "memo.txt").write_text("x")
     register_limiter.reset()
     textbooks_api.textbooks_limiter.reset()
     db.add(Invite(code="ABC123", max_uses=10))
@@ -46,33 +48,66 @@ def client(
 
 def test_未ログインでは見られない(client: TestClient) -> None:
     client.cookies.clear()
-    assert client.get("/api/textbooks/file?id=400").status_code == 401
-    assert client.get("/api/textbooks/export?id=400").status_code == 401
+    assert client.get("/api/textbooks/cover?id=abc").status_code == 401
     assert client.get("/api/textbooks").status_code == 401
-    assert client.get("/api/textbooks/answers?id=400").status_code == 401
+    assert client.get("/api/textbooks/file", params={"name": "Unlock 2"}).status_code == 401
+    assert client.get("/api/textbooks/answers", params={"name": SCIENCE_ENGLISH_TITLE}).status_code == 401
 
 
-def test_catalog_without_files(client: TestClient) -> None:
+def test_メンバーにPDFだけを一覧表示する(client: TestClient) -> None:
+    assert client.get("/api/textbooks").json() == [{"name": "Unlock 2", "size": len(DATA)}]
+
+
+def test_表紙は分冊で共有し差し替えでIDが変わる(client: TestClient) -> None:
+    root = textbooks_api.get_settings().textbooks_path
+    folder = root / "covers"
+    folder.mkdir()
+    for i in (1, 2):
+        (root / f"やさしい基礎生物学 第{i}回（4月1日）.pdf").write_bytes(DATA)
+    cover = folder / "やさしい基礎生物学.jpg"
+    cover.write_bytes(b"\xff\xd8\xfftest")
+    (folder / "Unlock 2.jpg").write_bytes(b"not a JPEG")
     books = client.get("/api/textbooks").json()
-    assert [b["template_id"] for b in books] == [
-        100, 200, 303, 304, 305, 306, 308, 309, 310, 311, 312, 313, 400
-    ]
-    assert books[-1]["name"] == SCIENCE_ENGLISH_TITLE
-    for path in ("cover?id=abc", "file?name=test"):
-        assert client.get("/api/textbooks/" + path, headers={"Range": "bytes=0-99"}).status_code == 404
+    assert "cover_id" not in books[0]
+    key = books[1]["cover_id"]
+    assert books[2]["cover_id"] == key
+    url = "/api/textbooks/cover"
+    res = client.get(url, params={"id": key})
+    assert res.content == cover.read_bytes()
+    assert res.headers["content-type"] == "image/jpeg"
+    assert "private" in res.headers["cache-control"]
+    cover.write_bytes(b"\xff\xd8\xffnew")
+    assert client.get("/api/textbooks").json()[1]["cover_id"] != key
+    for bad in (key, "../memo.txt", "missing"):
+        assert client.get(url, params={"id": bad}).status_code == 404
 
 
-def test_companion_without_files(client: TestClient) -> None:
+def test_メンバーにPDFを返し_Range要求に応える(client: TestClient) -> None:
+    res = client.get("/api/textbooks/file", params={"name": "Unlock 2"})
+    assert res.status_code == 200 and res.content == DATA
+    assert res.headers["content-type"] == "application/pdf"
+    assert res.headers["content-disposition"].startswith("inline;")
+    assert res.headers["x-content-type-options"] == "nosniff"
+    part = client.get("/api/textbooks/file", params={"name": "Unlock 2"}, headers={"Range": "bytes=10-19"})
+    assert part.status_code == 206 and part.content == DATA[10:20]
+
+
+def test_一覧にない名前は開けない(client: TestClient) -> None:
+    for bad in ("../app", "memo", "Unlock 2.pdf", "missing"):
+        assert client.get("/api/textbooks/file", params={"name": bad}).status_code == 404
+
+
+def test_基礎英語の掲載中だけメンバーに解答例を返す(client: TestClient) -> None:
     url = "/api/textbooks/answers"
-    assert client.get(url, params={"id": 100}).json() == {}
-    response = client.get(url, params={"id": 400})
+    assert client.get(url, params={"name": "Unlock 2"}).json() == {}
+    assert client.get(url, params={"name": SCIENCE_ENGLISH_TITLE}).json() == {}
+
+    folder = textbooks_api.get_settings().textbooks_path
+    (folder / f"{SCIENCE_ENGLISH_TITLE}.pdf").write_bytes(DATA)
+    response = client.get(url, params={"name": SCIENCE_ENGLISH_TITLE})
     assert response.status_code == 200
     assert response.headers["cache-control"] == "private, no-store"
     answers = response.json()
-    for name in (SCIENCE_ENGLISH_TITLE, "理工系学生のための基礎英語Ⅰ", "理工系学生のための基礎英語Ⅰ.pdf"):
-        assert client.get(url, params={"name": name}).json() == answers
-    assert client.get(url, params={"name": "未知の書名"}).json() == {}
-    assert client.get(url, params={"id": 100, "name": SCIENCE_ENGLISH_TITLE}).json() == {}
     assert set(answers) == {
         "61", "63", "65", "67", "70", "73", "75", "77", "83", "85",
         "87", "89", "95", "97", "99", "103", "105", "107", "109",
@@ -82,49 +117,3 @@ def test_companion_without_files(client: TestClient) -> None:
     }
     assert answers["61"]["Practice A"] == ["neutral", "negatively", "positively", "imbalance"]
     assert "imbalance［インバランス］（名）：不均衡、アンバランス" in answers["60"]["本文の単語（出てくる順）"]
-
-
-def test_web_download_and_native_catalog(client: TestClient, tmp_path: Path) -> None:
-    folder = tmp_path / "textbooks"
-    folder.mkdir()
-    with pymupdf.open() as pdf:
-        pdf.new_page().insert_text((40, 50), "Original lesson")
-        data = pdf.tobytes()
-    title = "やさしい基礎生物学 第03回（11月30日）"
-    (folder / (title + ".pdf")).write_bytes(data)
-    (folder / (SCIENCE_ENGLISH_TITLE + ".PDF")).write_bytes(data)
-    (folder / "unlisted.pdf").write_bytes(data)
-    books = client.get("/api/textbooks").json()
-    assert books[2]["name"] == title and books[2]["size"] == len(data)
-    assert len(books) == 13 and books[-1]["size"] == len(data)
-    url = "/api/textbooks/file"
-    part = client.get(url, params={"id": 400}, headers={"Range": "bytes=10-19"})
-    assert part.status_code == 206 and part.content == data[10:20]
-    assert part.headers["content-disposition"].startswith("inline")
-    res = client.get(url, params={"id": 303, "download": 1})
-    assert res.content == data and res.headers["content-type"] == "application/pdf"
-    assert res.headers["content-disposition"].startswith("attachment")
-    assert title + ".pdf" in unquote(res.headers["content-disposition"])
-    package = client.get("/api/textbooks/export?id=303")
-    assert package.status_code == 200
-    assert title + ".strokebook" in unquote(package.headers["content-disposition"])
-    assert package.content[:8] == b"STROKE02"
-    assert int.from_bytes(package.content[8:12], "big") == 303
-    assert int.from_bytes(package.content[12:20], "big") == len(data)
-    assert package.content[20:24] == (2).to_bytes(4, "big")
-    assert package.content[24:] == b"{}" + data
-    english = client.get("/api/textbooks/export?id=400")
-    assert int(english.headers["content-length"]) == len(english.content)
-    assert int.from_bytes(english.content[8:12], "big") == 400
-    offset = 24 + int.from_bytes(english.content[20:24], "big")
-    assert json.loads(english.content[24:offset]) == client.get("/api/textbooks/answers?id=400").json()
-    assert english.content[offset:] == data
-    assert client.get("/api/textbooks/export?id=999").status_code == 404
-    assert client.get(url, params={"name": title}).content == data
-    for name in ("unlisted", "../unlisted", "missing"):
-        assert client.get(url, params={"name": name}).status_code == 404
-    native = {"Authorization": "Bearer " + client.cookies[SESSION_COOKIE]}
-    assert client.get(url, params={"id": 400}, headers=native).status_code == 403
-    assert client.get("/api/textbooks/export?id=303", headers=native).status_code == 403
-    assert client.get("/api/textbooks", headers=native).json()[2]["size"] == 0
-    assert client.get("/api/textbooks/answers?id=400", headers=native).json()["60"]

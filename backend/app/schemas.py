@@ -28,7 +28,6 @@ class DeviceCodeOut(BaseModel):
 
 
 class MeOut(BaseModel):
-    library_key: str | None = None
     id: int
     display_name: str
     is_admin: bool

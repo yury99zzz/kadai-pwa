@@ -1,41 +1,14 @@
-# 教科書の書誌・表紙と権利確認
+# 教科書の表紙
 
-## 現行の教材枠
+サーバーの /data/materials/textbooks/covers/ に、教科書 PDF と同じ名前で拡張子を .jpg にした JPEG（2 MB 以下）を置く。「第03回（11月30日）」などの分冊は回と日付を除いた「やさしい基礎生物学.jpg」を共有する。
 
-| 固定ID | 教材 | ISBN | 版 |
-| --- | --- | --- | --- |
-| 100 | Unlock 2 Listening, Speaking & Critical Thinking | 9781108567299 | 第2版 |
-| 200 | Unlock 2 Reading, Writing & Critical Thinking | 9781108690270 | 第2版 |
-| 303〜306、308〜313 | やさしい基礎生物学 | 9784758121842 | 第3版 |
-| 400 | 理工系学生のための基礎英語Ⅰ（Fundamental Science in English I） | 9784791960378 | 版番号未確認 |
+画像の追加・差し替え後は、授業画面で教科書一覧を更新する。再ビルドや再起動は不要。ログイン後に /api/textbooks が返す cover_id は画像の内容で変わる。Web と iPhone は /api/textbooks/cover?id=… から取得して端末にキャッシュする。表紙のない本も PDF を開ける。
 
-書名は旧表紙対応表と補助データ、ISBNは旧書誌記録による。ファイル名やISBNでインポート先を自動判定しない。生物学は10回を独立して表示する。以前の一覧が端末に残っている場合は一致する回の日付を引き継ぐ。Webの配信ファイル名に日付があれば両クライアントで優先する。全日付の原本はリポジトリにない。旧資料の「第03回（11月30日）」は表記例。
+| 書名 | 表紙画像の出典 |
+| --- | --- |
+| Unlock 2 Listening, Speaking & Critical Thinking, Second Edition | [AbeBooks 9781108567299](https://pictures.abebooks.com/isbn/9781108567299-us.jpg) |
+| Unlock 2 Reading, Writing & Critical Thinking, Second Edition | [AbeBooks 9781108690270](https://pictures.abebooks.com/isbn/9781108690270-us.jpg) |
+| やさしい基礎生物学 第3版 | [羊土社 9784758121842](https://www.yodosha.co.jp/jikkenigaku/book/9784758121842/index.html) |
+| 理工系学生のための基礎英語Ⅰ | [成美堂 9784791960378](https://www.seibido.co.jp/np/code/9784791960378/) |
 
-Web版ではログインした利用者が教科書を閲覧・手動保存できる。配信・ダウンロードの許諾を確認したPDFだけを従来の MATERIALS_DIR/textbooks に置く。旧表紙対応表の英語書名・基礎英語の正式名、または「やさしい基礎生物学 第03回（11月30日）」形式に対応する。対応表は backend/app/api/textbooks.py の _published を参照。ファイル名の一致は許諾を保証しない。表紙画像の配信は廃止。
-
-iOS版は手動インポートのみ。Webの「iOS用」から保存した .strokebook も選択可能。通常保存も専用形式も同じPDFを含むため、両形式の配布について許諾を確認する。利用する権利のあるPDFを本人が取り込み、先頭ページから端末内で表紙を生成する。PDFと表紙は運営サーバーに送信しない。対応教材の .strokebook には解答と単語も含まれ、iOS版はPDFと一緒に端末に保存して表示する。教材の配信・保存の許諾は未確認。削除は「授業」の管理メニューから行う。
-
-## 公開履歴の調査
-
-作業開始時の feature/app-store（661ce83）には教科書の画像・PDFは追跡されていない。ローカルにある全参照のファイル名を調査したところ、次のJPEGが bf5329ca5d2752523a515df5a397cc67644d34ef に含まれる。手元のリモート追跡参照 github/feature/textbook-covers の先端もこのコミット。別ブランチ、リモート、過去の履歴は変更していない。
-
-| 履歴上のパス | 書名 | 旧記録の出典 |
-| --- | --- | --- |
-| frontend/src/covers/9781108567299.jpg | Unlock 2 Listening | AbeBooks |
-| frontend/src/covers/9781108690270.jpg | Unlock 2 Reading | AbeBooks |
-| frontend/src/covers/9784758121842.jpg | やさしい基礎生物学 | 羊土社 |
-| frontend/src/covers/9784791960378.jpg | 理工系学生のための基礎英語Ⅰ | 成美堂 |
-
-公開先の当該ブランチと過去の公開範囲は別途確認する。作業ブランチの更新だけでは別参照の画像は消えない。旧サーバーやバックアップの実ファイルも未変更。
-
-## 申請前に確認する内容
-
-- backend/app/textbook_answers.py（9c0d00e）の19ページ分の解答例には英文や自由作文例などまとまった文が含まれる。原典との一致、掲載範囲と公開許諾を確認する。
-- backend/app/textbook_vocab.py（1ae6533、9cf2863）の18ページ分は欄外と同じ順序で、読み・品詞・意味を含む。語釈の出典、配列の利用、転載の有無を確認する。
-- 解答と単語の意味は AI で作成した (利用者の申告)。公開や専用ファイルへの同梱の許諾は未確認。既存データは引き続き認証済み利用者に返す。Web版のPDF配信許諾とは別に、公開継続の判断が必要。お試しモードは架空の橋の町の教材だけを使用。
-
-## 確認手順
-
-Webは frontend で npm run build 後、リポジトリ直下で python scripts/test_local_books.py を実行する。PyMuPDF、PlaywrightとChromiumが必要。生成した架空の教材とループバックの模擬APIを使用する。BOOK_TEST_MB=180 を環境変数に設定すると非圧縮の検証用データを180MiB加えたPDFの取り込み、原本削除、再読み込み、圏外閲覧、資料の重ね合わせも確認できる。
-
-iOSはXcodeでKadaiCoreのテストとアプリのビルドを実行する。実機ではファイル選択の取消、iCloud未取得の大きなPDF、容量不足、途中取消、差し替え失敗、原本移動、再起動、機内モード、削除とログアウトを確認する。昼夜両テーマで表紙、目次・検索、復元、補正、読み上げ、引き出しの3段階、逆ジャンプ、資料重ね合わせと資料別の復元、生物学の両形式、お試しモードを確認する。
+Unlock 2 は [Cambridge の第2版の書誌一覧](https://cambridge-university-press.jp/wp-content/uploads/2022/03/Unlock2e-SB_JP_202202.pdf) にある Student’s Book 版を使用。

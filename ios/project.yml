@@ -51,14 +51,6 @@ targets:
           - UIInterfaceOrientationPortraitUpsideDown
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
-        UTExportedTypeDeclarations:
-          - UTTypeIdentifier: com.yury99zzz.kadai.textbook
-            UTTypeDescription: Stroke 教科書
-            UTTypeConformsTo:
-              - public.data
-            UTTypeTagSpecification:
-              public.filename-extension:
-                - strokebook
         CFBundleURLTypes:
           - CFBundleTypeRole: Editor
             CFBundleURLName: com.yury99zzz.kadai

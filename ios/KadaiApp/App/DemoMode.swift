@@ -4,10 +4,6 @@ import UIKit
 
 /// ログイン画面から起動する端末内のお試し。起動引数は開発時のみ使う。
 enum DemoMode {
-    static var textbookAnswers: StrokeBookHeader.Answers {
-        return Dictionary(uniqueKeysWithValues: (1...40).map { (String($0), ["本文の単語（出てくる順）": ["bridge［ブリッジ］（名）：橋", "town［タウン］（名）：町"], "練習問題": ["架空の町の橋は何本ですか？", "答え　3本"]]) })
-    }
-
     #if DEBUG
     static var isOn: Bool { UserDefaults.standard.bool(forKey: "kadai-demo") }
 
@@ -70,7 +66,7 @@ final class DemoServer: URLProtocol {
             return
         }
         let path = request.url?.path ?? ""
-        if path.hasPrefix("/api/backups/") || (path.hasPrefix("/api/materials/") && path != "/api/materials/latest") { return sendPDF(Self.lessonPDF) }
+        if path.hasPrefix("/api/backups/") || path.hasSuffix("textbooks/file") || (path.hasPrefix("/api/materials/") && path != "/api/materials/latest") { return sendPDF(path.hasSuffix("textbooks/file") ? Self.textbookPDF : Self.lessonPDF) }
         let method = request.httpMethod ?? "GET"
         Self.lock.lock()
         let items = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems ?? []
@@ -81,7 +77,7 @@ final class DemoServer: URLProtocol {
             ?? body.flatMap { try? JSONSerialization.data(withJSONObject: $0, options: .fragmentsAllowed) }
         let response = HTTPURLResponse(
             url: request.url!, statusCode: data == nil ? 404 : 200, httpVersion: "HTTP/1.1",
-            headerFields: ["Content-Type": "application/json"]
+            headerFields: ["Content-Type": path == "/api/textbooks/cover" ? "image/png" : "application/json"]
         )!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: data ?? Data("{}".utf8))
@@ -201,9 +197,12 @@ final class DemoServer: URLProtocol {
         case "/api/me/canvas/refresh": return ["refreshed": false]
         case "/api/ios/syllabus-bundle": return ["etag": "demo", "count": courses.count, "items": courses.map(syllabus)] as [String: Any]
         case "/api/courses": return courses
+        case "/api/textbooks/answers":
+            return Dictionary(uniqueKeysWithValues: (1...40).map { (String($0), ["練習問題": ["架空の町の橋は何本ですか？", "答え　3本"]]) })
+        case "/api/textbooks/cover": return sampleImage
         case "/api/textbooks":
             return [["name": "橋のある町（見本）.pdf", "size": textbookPDF.count,
-                     "template_id": 900] as [String: Any]]
+                     "cover_id": String(repeating: "a", count: 64)] as [String: Any]]
         case "/api/materials/latest":
             return [["course_id": 101, "id": 1, "name": "第13回 講義資料.pdf", "backed_up_at": iso(days: -2, 10, 0)] as [String: Any]]
         default: break

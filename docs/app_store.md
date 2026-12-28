@@ -2,12 +2,6 @@
 
 公開予定のプライバシーポリシーは `https://kadai-nu.duckdns.org/privacy.html`。iOS の接続先を基にした URL で、サーバーは ap-tokyo-1、保管はサーバー内7日・GitHub のデータ30日・授業資料3回分（2026-12-28 確認）。配信後に未ログインのブラウザから表示を確認する。
 
-## 教科書の審査準備
-
-Web版ではログインした利用者にサーバーからPDFを配信し、通常のPDF保存と、教材IDと、対応教材の解答・単語を添えたiOS用ファイルの手動ダウンロードを提供する。公開前に対象教材の配信・保存許諾を確認する。iOS版はPDFをダウンロードしない。「授業」から利用者が利用する権利のあるPDFを取り込み、端末内に保存する。長押しや管理メニューで削除できる。PDFや表紙は運営サーバーに送らない。iOS版は同梱の解答と単語を端末から表示し、別途取得しない。アクセスログと申告内容を照合する。申請前に[権利確認の記録](textbook-covers.md)の未確認項目を解決する。
-
-審査メモ　お試しモードではアプリが生成した架空の40ページの教材を「授業」から開き、「単語・解答」でページを選べます。通常のアカウントでは利用権のある教材を「ファイル」から手動で取り込みます。ログイン後のWeb版ではPDFの閲覧・保存ができ、「iOS用」で保存する .strokebook には元のPDFと教材IDに加え、対応教材の解答と単語も入ります。iOS版の「ここからインポート・管理」でこのファイルを選んでください。iOS版は教材や解答・単語をサーバーから取得せず、取り込んだ教材をアップロードしません。
-
 ## App のプライバシー
 
 [Apple の申告基準](https://developer.apple.com/app-store/app-privacy-details/)に沿った入力案。「データを収集しますか」は「はい」。下表の各項目は目的を「アプリの機能」、ユーザーへの関連付けを「はい」、トラッキングを「いいえ」とする。端末内だけの処理と、要求への応答に必要な間だけの一時処理は区別する。パスは原則としてサーバーが `backend/app/`、iOS が `ios/` からの相対パス。
@@ -32,6 +26,9 @@ Web版ではログインした利用者にサーバーからPDFを配信し、�
 - 小テスト機能は既存の設定とアカウント権限に依存する。config.py、api/me.py、api/quiz.py、jobs/quiz_auto.py と申請時の稼働設定を照合する。以下の説明は利用可能な機能全体を記載している。
 
 ## 審査メモの英語案
+
+Textbooks: after sign-in, the app and the web app download textbook PDFs from our server and cache them on the device. Any user who registers with a Canvas account can access them. The demo mode shows only a fictional sample, not these textbooks.
+
 
 Stroke is a Japanese-language assignment and course organizer. On the sign-in screen, tap “アカウントなしで試す（デモ）” (Try without an account). No credentials, Canvas account or network connection are needed. This option is available to everyone. Tap “デモを終了” to leave. All sample records are fictional. Please do not enter real credentials or select personal documents.
 

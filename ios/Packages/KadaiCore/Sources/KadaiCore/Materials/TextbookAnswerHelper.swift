@@ -84,7 +84,7 @@ public enum TextbookAnswerHelper {
     }
 
     public static func isBiologyLesson(_ name: String) -> Bool {
-        let pattern = #"^やさしい基礎生物学 第\d+回(?:（\d+月\d+日）)?$"#
+        let pattern = #"^やさしい基礎生物学 第\d+回（\d+月\d+日）$"#
         return name.range(of: pattern, options: .regularExpression) != nil
     }
 
@@ -135,69 +135,5 @@ public enum TextbookAnswerHelper {
 
     public static func sortedPageLabels(_ keys: some Collection<String>) -> [String] {
         keys.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
-    }
-}
-
-public struct PaperPages: Sendable {
-    public var anchors: [Int: Int]
-    public init(anchors: [Int: Int] = [:]) { self.anchors = anchors }
-
-    public func label(_ page: Int, original: String?) -> String {
-        if let start = anchors.keys.filter({ $0 <= page }).max(), let value = anchors[start] {
-            return String(value + (page - start))
-        }
-        if let value = original?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty {
-            return value
-        }
-        return String(page)
-    }
-}
-
-/// 共通の20バイトに続き、第2版では解答の長さとJSONを読む。整数はビッグエンディアン。
-public struct StrokeBookHeader: Sendable {
-    public static let length = 20
-    public static let maxPDFSize = 512 * 1024 * 1024
-    public typealias Answers = [String: [String: [String]]]
-    public let templateId: Int
-    public let size: Int
-    private let hasSection: Bool
-
-    public init?(_ bytes: Data) {
-        guard bytes.count == Self.length else { return nil }
-        switch String(decoding: bytes.prefix(8), as: UTF8.self) {
-        case "STROKE01": hasSection = false
-        case "STROKE02": hasSection = true
-        default: return nil
-        }
-        let rawId = bytes.dropFirst(8).prefix(4).reduce(UInt32(0)) { ($0 << 8) | UInt32($1) }
-        let rawSize = bytes.suffix(8).reduce(UInt64(0)) { ($0 << 8) | UInt64($1) }
-        guard let id = Int(exactly: rawId), let count = Int(exactly: rawSize), id > 0, count > 0, count <= Self.maxPDFSize else { return nil }
-        templateId = id
-        size = count
-    }
-
-    /// 読み取り位置をPDFの先頭に進める。旧版には解答がない。
-    public func readAnswers(from input: FileHandle, fileSize: Int) throws -> Answers {
-        let invalid = CocoaError(.fileReadCorruptFile)
-        if !hasSection {
-            guard fileSize == Self.length + size else { throw invalid }
-            return [:]
-        }
-        guard let bytes = try input.read(upToCount: 4), bytes.count == 4 else { throw invalid }
-        let length = bytes.reduce(UInt32(0)) { ($0 << 8) | UInt32($1) }
-        guard (2...1_048_576).contains(length),
-              fileSize == Self.length + 4 + Int(length) + size,
-              let data = try input.read(upToCount: Int(length)), data.count == Int(length),
-              String(data: data, encoding: .utf8) != nil else { throw invalid }
-        let answers = try JSONDecoder().decode(Answers.self, from: data)
-        guard answers.isEmpty || templateId == 400 else { throw invalid }
-        for (page, sections) in answers {
-            guard let number = Int(page), number > 0, String(number) == page,
-                  !sections.isEmpty else { throw invalid }
-            for (title, lines) in sections {
-                guard !title.isEmpty, !lines.isEmpty else { throw invalid }
-            }
-        }
-        return answers
     }
 }

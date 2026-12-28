@@ -6,8 +6,7 @@ import { api, type TextbookAnswers } from './../api'
 import { recall, remember } from '../cache'
 import Icon from '../Icon'
 import SlideOverlay, { SlideToggleButton, isInSlides, useSlideState } from '../SlideOverlay'
-import { legacyBookId, updateBook, listBooks, paper, readBook, resolveBook } from '../books'
-import { localPdf, openPdf } from '../pdfLib'
+import { openPdf } from '../pdfLib'
 import { canvasResolution, usePdfPixelRatio } from '../pdfPixelRatio'
 import { loadPdfPage, pdfPositionKey, savePdfPage } from '../pdfPosition'
 import { LoadError, Loading, usePageTitle } from '../ui'
@@ -16,39 +15,15 @@ import { LoadError, Loading, usePageTitle } from '../ui'
 // ?k= で取り出し元を選ぶ（なければ解答表示版）。
 // ホーム画面のアプリは、PDF を直接開くと戻るボタンがなく戻れなくなる（iPhone）ので、
 // 上に「← 戻る」の帯を付けて、PDF.js でページごとに描く。
-export default function PdfViewerPage({ owner }: { owner?: string }) {
+export default function PdfViewerPage() {
   const { id } = useParams()
   const [params] = useSearchParams()
   const name = params.get('n') ?? '資料.pdf'
   const kind = params.get('k')
-  if ((!id || id === '0') && (kind === 'textbook' || kind === 'web-textbook')) {
-    return <LegacyBook key={JSON.stringify([name, kind])} owner={owner} name={name} kind={kind} />
-  }
-  return <PdfViewer owner={owner} key={JSON.stringify([id, name, kind])} id={id} name={name} kind={kind} />
+  return <PdfViewer key={JSON.stringify([id, name, kind])} id={id} name={name} kind={kind} />
 }
 
-function LegacyBook({ owner, name, kind }: { owner?: string; name: string; kind: string }) {
-  const [id, setId] = useState<number | undefined>(() => {
-    // 取り込み済みの本はオフラインでも開けるよう、教材一覧の保存分を先に使う。
-    try { return legacyBookId(name, JSON.parse(localStorage.getItem('stroke.catalog') ?? '[]')) }
-    catch { return legacyBookId(name, []) }
-  })
-  useEffect(() => {
-    if (id !== undefined) return
-    let cancelled = false
-    void api.textbooks().then(books => {
-      if (!cancelled) setId(legacyBookId(name, books) ?? 0)
-    }).catch(() => { if (!cancelled) setId(0) })
-    return () => { cancelled = true }
-  }, [id, name])
-
-  if (id === undefined) return <Loading />
-  if (!id) return <LoadError message={kind === 'textbook' ? '授業の一覧からPDFを取り込んでください' : '教科書が見つかりません'}
-    onRetry={() => setId(undefined)} />
-  return <PdfViewer owner={owner} id={String(id)} name={name} kind={kind} />
-}
-
-function PdfViewer({ id, name, kind, owner }: { owner?: string; id: string | undefined; name: string; kind: string | null }) {
+function PdfViewer({ id, name, kind }: { id: string | undefined; name: string; kind: string | null }) {
   const navigate = useNavigate()
   const [file, setFile] = useState<File | null>(null)
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null)
@@ -57,10 +32,7 @@ function PdfViewer({ id, name, kind, owner }: { owner?: string; id: string | und
   const heading = usePageTitle(name)
   const [current, setCurrent] = useState(1)
   // 前回見ていたページ（開き直したらそこから）。最初の位置に戻り終えるまでは保存しない
-  const serverBook = kind === 'web-textbook'
-  const positionKey = kind === 'textbook' || serverBook
-    ? 'book.' + owner + '.' + id + (serverBook ? '.web' : '')
-    : pdfPositionKey(kind, id, name)
+  const positionKey = useMemo(() => pdfPositionKey(kind, id, name), [kind, id, name])
   const ratioKey = `ratio.${positionKey}`
   // 下の帯の高さ（ボタンが増えて2段になっても、解答とスライドがその上に出るように）
   const bar = useRef<HTMLDivElement>(null)
@@ -80,42 +52,7 @@ function PdfViewer({ id, name, kind, owner }: { owner?: string; id: string | und
   // 1ページ目の縦横比が分かるまで、各ページの高さは仮の値。その間に移動すると、後で伸びて違うページに着地する
   const [sizeReady, setSizeReady] = useState(false)
   const markSizeReady = useCallback(() => setSizeReady(true), [])
-  const [book, setBook] = useState<ReturnType<typeof resolveBook>>(null)
-  const [rawLabels, setRawLabels] = useState<string[] | null>(null)
-  const [answers, setAnswers] = useState<TextbookAnswers>({})
-  const jump = useRef<(n: number) => void>(() => {})
-  const total = book?.count ?? pdf?.numPages ?? 0
-  const offset = book?.offset ?? 0
-  const [webAnchors, setWebAnchors] = useState<Record<number, number>>(() => {
-    if (!serverBook) return {}
-    try { return JSON.parse(localStorage.getItem(positionKey + '.anchors') ?? '{}') }
-    catch { return {} }
-  })
-  const labels = useMemo(() => book || serverBook ? Array.from({ length: total }, (_, i) =>
-    paper(i + offset + 1, rawLabels, book?.meta.anchors ?? webAnchors)) : [], [book, total, offset, rawLabels, serverBook, webAnchors])
-  const answerData = Object.keys(answers).length ? { labels, answers } : null
-
-  async function correct() {
-    if (!owner || (!book && !serverBook)) return
-    const n = current + offset
-    const value = prompt('PDF ' + n + 'ページの紙面番号（空欄でこの補正を削除）\n登録済み ' +
-      Object.entries(book?.meta.anchors ?? webAnchors).map(([a,b]) => a + '→' + b).join('、'), labels[current - 1])
-    if (value === null) return
-    const anchors = { ...(book?.meta.anchors ?? webAnchors) }
-    if (!value.trim()) delete anchors[n]
-    else if (/^[1-9]\d{0,6}$/.test(value)) anchors[n] = Number(value)
-    else return alert('正の整数を入力してください')
-    if (!book) {
-      try {
-        localStorage.setItem(positionKey + '.anchors', JSON.stringify(anchors))
-        setWebAnchors(anchors)
-      } catch { alert('補正を保存できませんでした') }
-      return
-    }
-    const meta = { ...book.meta, anchors }
-    try { await updateBook(owner, meta, { anchors }); setBook({ ...book, meta }) }
-    catch { alert('補正を保存できませんでした') }
-  }
+  const [answerData, setAnswerData] = useState<{ labels: string[]; answers: TextbookAnswers } | null>(null)
   const [showAnswers, setShowAnswers] = useState(false)
   const width = useViewWidth()
   const [slides, updateSlides] = useSlideState(positionKey)
@@ -128,31 +65,20 @@ function PdfViewer({ id, name, kind, owner }: { owner?: string; id: string | und
     const landed = new Promise<void>((r) => window.setTimeout(r, document.documentElement.dataset.nav === 'open' ? 420 : 0))
     void (async () => {
       try {
-        if (serverBook) {
-          doc = await openPdf({
-            url: api.webTextbookUrl(Number(id)), withCredentials: true,
-            rangeChunkSize: 2 * 1024 * 1024, disableAutoFetch: true, disableStream: true,
-          }).promise
-          if (cancelled) { void doc.destroy(); return }
-          setRawLabels(await doc.getPageLabels().catch(() => null))
-          if (!cancelled) setPdf(doc)
-          return
-        }
         if (kind === 'textbook') {
-          const found = owner && resolveBook(await listBooks(owner), Number(id))
-          if (!found || !owner) throw Error('授業の一覧からPDFを取り込んでください')
-          const f = await readBook(owner, found.meta)
-          if (!f) throw Error('保存データが消去されています。もう一度取り込んでください')
-          if (cancelled) return
-          doc = await localPdf(f).promise
-          setRawLabels(await doc.getPageLabels().catch(() => null))
+          // 大きな PDF は丸ごと読まず、必要なページだけサーバーから取る（Range 要求）
+          doc = await openPdf({
+            url: api.textbookUrl(name),
+            withCredentials: true,
+            // 2MB ずつ（1ページの画像が約1MBなので、1ページ1〜2回で済む）、見るページの分だけ取る。先読み（全体の取得）と、小刻みの大量の要求はしない
+            rangeChunkSize: 2 * 1024 * 1024,
+            disableAutoFetch: true,
+            disableStream: true,
+          }).promise
           if (cancelled) {
             void doc.destroy()
             return
           }
-          setBook(found)
-          setFile(f)
-          setAnswers(found.meta.answers ?? {})
           setPdf(doc)
           return
         }
@@ -180,15 +106,20 @@ function PdfViewer({ id, name, kind, owner }: { owner?: string; id: string | und
   }, [id, name, kind, attempt])
 
   useEffect(() => {
-    if (!pdf || !owner || (serverBook ? Number(id) : book?.meta.id) !== 400) return
+    if (!pdf || kind !== 'textbook') return
     const controller = new AbortController()
-    void api.textbookAnswers(400, controller.signal).then(fresh => {
-      if (controller.signal.aborted || !Object.keys(fresh).length) return
-      setAnswers(fresh)
-      if (book) return updateBook(owner, book.meta, { answers: fresh })
-    }).catch(() => undefined)
+    // PDFの連番と紙面のページ番号には、未収録ページの分だけずれがある。
+    void Promise.all([pdf.getPageLabels(), api.textbookAnswers(name, controller.signal)])
+      .then(([labels, answers]) => {
+        if (!controller.signal.aborted && labels?.some((label) => Object.hasOwn(answers, label))) {
+          setAnswerData({ labels, answers })
+        }
+      })
+      .catch(() => {
+        // 解答が取得できない場合もPDFは閲覧できる。
+      })
     return () => controller.abort()
-  }, [pdf, owner, book?.meta.version, serverBook, id])
+  }, [pdf, kind, name])
 
   useEffect(() => {
     if (restored.current) return
@@ -208,7 +139,7 @@ function PdfViewer({ id, name, kind, owner }: { owner?: string; id: string | und
   useEffect(() => {
     if (!pdf) return
     if (!restored.current) {
-      if (current !== Math.min(savedPage ?? 1, total)) return
+      if (current !== savedPage) return
       restored.current = true
     }
     savePdfPage(positionKey, current)
@@ -231,10 +162,7 @@ function PdfViewer({ id, name, kind, owner }: { owner?: string; id: string | und
           {name}
         </h1>
         {file && <SaveButton file={file} />}
-        {serverBook && <a className="btn primary" download={name + '.pdf'} href={api.webTextbookUrl(Number(id), true)}>保存</a>}
-        {(book || serverBook) && <button className="small" aria-label="補正" title="紙面ページを補正" onClick={correct}>
-          {labels[current - 1] && labels[current - 1] !== String(current) ? 'p.' + labels[current - 1] : '補正'}
-        </button>}
+        {kind === 'textbook' && <TextbookSaveButton key={name} name={name} />}
       </header>
       {error && <LoadError message={error} onRetry={() => setAttempt((n) => n + 1)} />}
       {/* 届くまでは白い紙だけを1ページ目の場所に置く。一覧の行から立ち上がった紙は、ここに重なって着く（motion.tsx） */}
@@ -243,15 +171,15 @@ function PdfViewer({ id, name, kind, owner }: { owner?: string; id: string | und
           <Loading />
         </div>
       )}
-      {pdf && <Pages total={total} offset={offset} pdf={pdf} width={width} ratioKey={ratioKey} onReady={markSizeReady} />}
+      {pdf && <Pages pdf={pdf} width={width} ratioKey={ratioKey} onReady={markSizeReady} />}
       <SlideOverlay bookName={name} state={slides} update={updateSlides} />
       {showAnswers && answerData && (
-        <AnswerPanel labels={labels} go={n => jump.current(n)} page={answerData.labels[current - 1]} answers={answerData.answers} />
+        <AnswerPanel page={answerData.labels[current - 1]} answers={answerData.answers} />
       )}
       <div className="pdf-bar" ref={bar} role="toolbar" aria-label="PDFの操作">
-        {pdf && total > 1 && (
+        {pdf && pdf.numPages > 1 && (
           <PageJump
-            total={total} jump={jump}
+            total={pdf.numPages}
             current={current}
             setCurrent={setCurrent}
             startAt={sizeReady ? savedPage : undefined}
@@ -269,17 +197,13 @@ function PdfViewer({ id, name, kind, owner }: { owner?: string; id: string | und
   )
 }
 
-function AnswerPanel({ page, answers, labels, go }: { labels: string[]; go: (n: number) => void; page: string; answers: TextbookAnswers }) {
-  const groups = Object.hasOwn(answers, page) ? answers[page] : undefined
+function AnswerPanel({ page, answers }: { page: string; answers: TextbookAnswers }) {
+  const groups = answers[page]
   return (
     <>
       <div className="pdf-answer-space" aria-hidden="true" />
       <section className="card pdf-answers" aria-labelledby="pdf-answer-title" tabIndex={0} key={page}>
         <h2 id="pdf-answer-title">p.{page} の解答例</h2>
-        <select aria-label="単語・解答から移動" value={page} onChange={e => go(labels.lastIndexOf(e.target.value) + 1)}>
-          {!groups && <option value={page}>ページを選択</option>}
-          {Object.keys(answers).filter(k => labels.includes(k)).map(k => <option key={k} value={k}>p.{k}</option>)}
-        </select>
         {groups ? Object.entries(groups).map(([label, items]) => (
           <div key={label}>
             <h3>{label}</h3>
@@ -295,8 +219,7 @@ function AnswerPanel({ page, answers, labels, go }: { labels: string[]; go: (n: 
 
 // ページ指定で移動する（ページ数の多い PDF 用）。今見ているページも出す。
 // 各ページの箱に data-pdf-page を付けてあるので、そこへスクロールする
-function PageJump({ total, current, setCurrent, startAt, jump }: {
-  jump: React.MutableRefObject<(n: number) => void>
+function PageJump({ total, current, setCurrent, startAt }: {
   total: number; current: number; setCurrent: (page: number) => void; startAt?: number
 }) {
   const [text, setText] = useState('1')
@@ -357,8 +280,6 @@ function PageJump({ total, current, setCurrent, startAt, jump }: {
     setCurrent(page)
     setText(String(page))
   }
-
-  useEffect(() => { jump.current = go })
 
   // 開いた時に、前回のページへ移る。ページの高さは描くたびに確定して変わるので、
   // 利用者が触るか 2.5 秒たつまでは、変わるたびに同じページへ合わせ直す
@@ -464,6 +385,41 @@ function calcWidth(): number {
   return Math.max(240, Math.min(window.innerWidth, 640) - 40)
 }
 
+function TextbookSaveButton({ name }: { name: string }) {
+  const [file, setFile] = useState<File | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const pending = useRef<AbortController | null>(null)
+  useEffect(() => () => pending.current?.abort(), [])
+
+  async function prepare() {
+    const controller = new AbortController()
+    pending.current = controller
+    setBusy(true)
+    setError(null)
+    try {
+      setFile(await api.downloadTextbook(name, controller.signal))
+    } catch (e) {
+      if (!controller.signal.aborted) setError(e instanceof Error ? e.message : 'PDFを取り出せませんでした')
+    } finally {
+      if (!controller.signal.aborted) setBusy(false)
+    }
+  }
+
+  if (file) return <SaveButton file={file} />
+
+  // iPhoneのPWAではPDFのURLへ移動すると閲覧画面に戻れないことがある。
+  // 取得と共有を別のタップにして、共有メニューをユーザー操作から直接開く。
+  return (
+    <>
+      <button disabled={busy} onClick={() => void prepare()}>
+        {busy ? '保存の準備中…' : '保存'}
+      </button>
+      {error && <p className="error" role="alert">{error}</p>}
+    </>
+  )
+}
+
 // 共有メニューに渡す（印刷アプリなどへ）。共有できない端末ではファイルとして保存
 function SaveButton({ file }: { file: File }) {
   const [error, setError] = useState<string | null>(null)
@@ -496,13 +452,13 @@ function SaveButton({ file }: { file: File }) {
 // 縦横比が分かるまでの仮の値（横長のスライド）
 const RATIO = 0.75
 
-function Pages({ pdf, width, ratioKey, onReady, total, offset }: { total: number; offset: number; pdf: PDFDocumentProxy; width: number; ratioKey: string; onReady: () => void }) {
+function Pages({ pdf, width, ratioKey, onReady }: { pdf: PDFDocumentProxy; width: number; ratioKey: string; onReady: () => void }) {
   const [ratio, setRatio] = useState(() => recall<number>(ratioKey) ?? RATIO)
   const pixelRatio = usePdfPixelRatio()
   // 1ページ目の縦横比を、まだ描いていないページの高さの目安にする
   useEffect(() => {
     let cancelled = false
-    void pdf.getPage(1 + offset).then((p) => {
+    void pdf.getPage(1).then((p) => {
       const v = p.getViewport({ scale: 1 })
       if (!cancelled) {
         setRatio(v.height / v.width)
@@ -517,16 +473,15 @@ function Pages({ pdf, width, ratioKey, onReady, total, offset }: { total: number
 
   return (
     <div>
-      {Array.from({ length: total }, (_, i) => (
-        <PdfPage offset={offset} key={i + 1} pdf={pdf} n={i + 1} width={width} ratio={ratio} pixelRatio={pixelRatio} />
+      {Array.from({ length: pdf.numPages }, (_, i) => (
+        <PdfPage key={i + 1} pdf={pdf} n={i + 1} width={width} ratio={ratio} pixelRatio={pixelRatio} />
       ))}
     </div>
   )
 }
 
 // 画面から離れたページのキャンバスを解放し、ページの高さはそのまま保つ。
-function PdfPage({ pdf, n, width, ratio, pixelRatio, offset }: {
-  offset: number
+function PdfPage({ pdf, n, width, ratio, pixelRatio }: {
   pdf: PDFDocumentProxy; n: number; width: number; ratio: number; pixelRatio: number
 }) {
   const [box, setBox] = useState<HTMLDivElement | null>(null)
@@ -548,7 +503,7 @@ function PdfPage({ pdf, n, width, ratio, pixelRatio, offset }: {
     let task: RenderTask | null = null
 
     async function draw(c: HTMLCanvasElement) {
-      const page = await pdf.getPage(n + offset)
+      const page = await pdf.getPage(n)
       if (cancelled) return
       const base = page.getViewport({ scale: 1 })
       const layoutHeight = width * base.height / base.width

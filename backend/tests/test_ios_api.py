@@ -27,7 +27,7 @@ from app.models import (
     TimetableRow,
     User,
 )
-from app.security import SESSION_COOKIE, register_limiter
+from app.security import register_limiter
 
 NOW = datetime(2026, 12, 17, 2, 0, tzinfo=timezone.utc)  # 2026-12-17 11:00 JST (木)
 
@@ -91,13 +91,6 @@ def test_ios_register_bearer_auth_and_device_login(client: TestClient, db: Sessi
     assert login2.status_code == 200
     token2 = login2.json()["session_token"]
     assert token2 != token
-
-    # 登録と端末コードのどちらで発行しても、Cookie経由で教材を取得できない。
-    for issued in (token, token2):
-        client.cookies.set(SESSION_COOKIE, issued)
-        for path in ("file", "export"):
-            assert client.get(f"/api/textbooks/{path}?id=400").status_code == 403
-        client.cookies.clear()
 
     assert client.get("/api/me", headers={"Authorization": f"Bearer {token}"}).status_code == 200
     assert client.get("/api/me", headers={"Authorization": f"Bearer {token2}"}).status_code == 200

@@ -593,20 +593,21 @@ iOS の「写真」アプリや外部スキャナアプリ、「ファイル」�
   - コースごとの資料一覧は `GET /api/courses/{id}/materials` を使用し、モジュール別資料・その他ファイル・解答表示版（`unblocked`）・バックアップ版（`backups`）を整理して表示。
   - バックアップが存在し、かつ（ロック中であるか、Canvas 側の現在版と signature が一致する場合）は、高速なサーバーコピー `GET /api/backups/{id}` から取得する。
 - **オフライン・ピン留めキャッシュ**：
-  - 開いた授業資料は `Library/Caches/OfflineMaterials/`（端末の空きが減ると iOS が消せる）。**ピン留めした分**は、解答と一緒に `Library/Application Support/OfflineMaterials/` に移し、iCloud バックアップから外す。索引と、圏外で出す一覧の控えも後者に置く（以前の版の分は起動時に移す。索引が読めない時は、置いてあるファイルから作り直す）。解除すると Caches に戻る。設定画面に合計サイズ表示と一括削除を設ける。
-  - 一覧（教科書・授業の資料・最新の資料）は最後に取れた内容を端末に残し、取り直せない時は時刻を添えて出す。保存済みの行には「保存済み」を出し、圏外では「端末に保存済み」を上に置く。教科書は別領域にPDFと補助データを保存する。
-  - 保存した版より、一覧の大きさか更新日時が新しければ取り直す。取り直せない時は保存してある版を出して、その旨を添える。メニューの「取り直す」でも取り直せる。壊れたファイルは保存せず、開けない時は取り直しを案内する。
+  - 開いた資料と自動保存の教科書は `Library/Caches/OfflineMaterials/`（端末の空きが減ると iOS が消せる）。**ピン留めした分**は、解答と一緒に `Library/Application Support/OfflineMaterials/` に移し、iCloud バックアップから外す。索引と、圏外で出す一覧の控えも後者に置く（以前の版の分は起動時に移す。索引が読めない時は、置いてあるファイルから作り直す）。解除すると Caches に戻る。設定画面に合計サイズ表示と一括削除を設ける。
+  - 一覧（教科書・授業の資料・最新の資料）は最後に取れた内容を端末に残し、取り直せない時は時刻を添えて出す。保存済みの行には「保存済み」を出し、圏外では「端末に保存済み」を上に置く。教科書の自動保存は、単語と解答も一緒に保存する。
+  - 保存した版より、一覧の大きさか更新日時が新しければ取り直す。取り直せない時は保存してある版を出して、その旨を添える。従量制の回線の教科書は、勝手に取り直さず聞く。メニューの「取り直す」でも取り直せる。壊れたファイルは保存せず、開けない時は取り直しを案内する。
   - 読んでいたページは資料ごとに覚え、次に開く時もそこから始める。
   - ログアウトと登録の削除では、保存した資料・解答・一覧の控え・読んでいたページ・学生番号を消す（認証切れでは残し、別の人が入った時に消す）。
 - **ネイティブ `PDFKit` ビューア（`NativePdfViewer.swift`）**：
   - `PDFView`（`autoScales = true`, `displayMode = .singlePageContinuous`, `displayDirection = .vertical`, `usePageViewController(false)`）を使用。
   - 上部バー：戻るボタン、ファイル名、現在ページ / 総ページ数バッジ（タップでページ番号ジャンプ入力）、PDF 内テキスト検索ボタン（`PDFDocument.findString` ハイライト）、目次アウトラインボタン（`PDFDocument.outlineRoot` がある場合）、共有・ファイル保存ボタン。
   - 読んでいる間はタブバーを隠す。検索は今のページ以降の一致から見せ、0 件は「見つかりません」、500 件で打ち切った時は「500件以上」と出す。「QuickLook で表示」は表示だけで、書き込みは付けない。
-  - iOS版は教科書を自動取得しない。Web版で利用者が「iOS用」から保存した .strokebook は「ここからインポート・管理」から手動で選択できる。教材IDを読み、対応する枠に元PDFを取り込む。利用する権利のあるPDFをファイル選択画面から取り込む。BookLibraryがApplication Supportのアカウント別領域にコピーし、検証後に参照を切り替える。表紙は先頭ページから生成。長押しで差し替え・削除。PDF、表紙、補正は送信しない。
-  - 生物学は分冊優先。1冊の範囲設定時は表示中のPDFDocumentだけを指定範囲に絞り、元ファイルは変更しない。
+  - 保存前の教科書は 1 ページずつ出す。次のページが届くまで前のページを残し、前後 1 ページを先に取り、横になぞっても送れる。
+  - 教科書（180MB 超）：ストリーミング閲覧時は一旦テンポラリへのプログレッシブダウンロード（`URLSessionDownloadTask` + 進捗バー）またはローカルキャッシュ保存を行い、`PDFDocument(url: localFileURL)` でメモリマップド読み込みさせる（メモリ上に全バイト展開しないため 200MB 超でも RAM 消費は数十 MB で絶対にクラッシュしない）。
 - **『理工系学生のための基礎英語Ⅰ』紙面ページ連動シート（`TextbookCompanionSheet.swift`）**：
-  - 基礎英語の取り込み時と閲覧時に教材IDを指定して `GET /api/textbooks/answers?id=400` を非同期取得する。
-  - PDFViewPageChangedで、複数の補正位置、PageLabels、物理ページの優先順で紙面番号を求める。単語・解答の引き出しからも同じ番号で逆引きする。
+  - 教科書を開いた際、`GET /api/textbooks/answers?name=<name>` を非同期取得する。
+  - `NotificationCenter.default.publisher(for: .PDFViewPageChanged, object: pdfView)` を購読し、`let paperPage = pdfView.currentPage?.label`（PDF 内部の `/PageLabels` 紙面ページ番号！）を取得する。
+  - 取得した `answers` 辞書に `paperPage` のエントリが存在するページでは、画面下部に非モーダルシート（`.presentationDetents([.height(64), .fraction(0.42), .large])` かつ `.presentationBackgroundInteraction(.enabled(upThrough: .fraction(0.42)))`）を自動表示する。
   - 背景の教科書 PDF を自由にスクロール・ピンチズームしながら、下部シートでそのページの「本文の単語（カタカナ読み・品詞・意味）」や「Practice A/B/C 解答例」を参照でき、さらに英単語行をタップすると `AVSpeechSynthesizer`（`AVSpeechSynthesisVoice(language: "en-US")`, `rate = 0.47`）でネイティブ発音を読み上げる。
 
 ---

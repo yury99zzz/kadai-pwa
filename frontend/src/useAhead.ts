@@ -70,6 +70,7 @@ export function Prefetch() {
       .catch(() => undefined)
     ahead('notices', api.classNotices)
     ahead<Course[]>('courses', api.courses, keepCourses)
+    ahead('textbooks', api.textbooks)
     ahead('canvas-link', api.canvasLink)
     const t = window.setTimeout(warmUp, 300)
     return () => window.clearTimeout(t)

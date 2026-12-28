@@ -254,11 +254,11 @@ export default function App() {
           <Route path="/timetable" element={<Navigate to="/calendar?view=week&q=now" replace />} />
           <Route path="/syllabus" element={<SyllabusPage />} />
           <Route path="/syllabus/:year/:code" element={<SyllabusDetailPage />} />
-          <Route path="/materials" element={<MaterialsPage key={me.library_key ?? me.id} owner={me.library_key} />} />
+          <Route path="/materials" element={<MaterialsPage />} />
           {QuizDemoPage && (
             <Route path="/dev/quiz" element={<QuizDemoPage />} />
           )}
-          <Route path="/materials/view/:id" element={<PdfViewerPage key={me.library_key ?? me.id} owner={me.library_key} />} />
+          <Route path="/materials/view/:id" element={<PdfViewerPage />} />
           <Route path="/patch-notes" element={<PatchNotesPage />} />
           <Route path="/menu" element={<MenuPage me={me} />} />
           <Route path="/calendar" element={<CalendarPage />} />

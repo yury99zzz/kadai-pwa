@@ -19,15 +19,6 @@ struct PDFOutlineEntry: Identifiable, Equatable {
 @MainActor
 final class PDFViewerController: ObservableObject {
     @Published var currentPageNumber: Int = 1
-    var mapping = PaperPages()
-    var span: ClosedRange<Int>?
-    var originalLabels: [Int: String] = [:]
-    var offset: Int { (span?.lowerBound ?? 1) - 1 }
-
-    private func printed(_ page: PDFPage, number: Int) -> String {
-        mapping.label(number + offset, original: span == nil ? page.label : originalLabels[number])
-    }
-
     @Published var totalPages: Int = 0
     @Published var currentPageLabel: String?
     @Published var outlineEntries: [PDFOutlineEntry] = []
@@ -56,19 +47,23 @@ final class PDFViewerController: ObservableObject {
         }
     }
 
-    func goToPageLabel(_ label: String, physicalFallback: Bool = true) {
+    func goToPageLabel(_ label: String) {
         guard let pdfView, let doc = pdfView.document else { return }
         let target = label.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !target.isEmpty else { return }
 
-        // 補正済みの区間を優先。重複する紙面番号は後の区間を選ぶ。
-        for i in (0..<doc.pageCount).reversed() {
-            if let page = doc.page(at: i), printed(page, number: i + 1) == target {
+        // 1. /PageLabels に完全一致するページを探す（教科書の紙面ページ番号対応）
+        for i in 0..<doc.pageCount {
+            if let page = doc.page(at: i),
+               page.label?.trimmingCharacters(in: .whitespacesAndNewlines) == target {
                 pdfView.go(to: page)
                 return
             }
         }
-        if physicalFallback, let num = Int(target) { goToPage(oneBased: num) }
+        // 2. 見つからなければ物理ページ番号として扱う
+        if let num = Int(target) {
+            goToPage(oneBased: num)
+        }
     }
 
     func startSearch(_ query: String) {
@@ -120,7 +115,8 @@ final class PDFViewerController: ObservableObject {
         totalPages = doc.pageCount
         if let page = pdfView.currentPage {
             currentPageNumber = doc.index(for: page) + 1
-            currentPageLabel = printed(page, number: currentPageNumber)
+            let raw = page.label?.trimmingCharacters(in: .whitespacesAndNewlines)
+            currentPageLabel = (raw?.isEmpty == false) ? raw : String(currentPageNumber)
             if remember, let documentKey {
                 ReadingPositionStore().save(currentPageNumber, for: documentKey)
             }
@@ -150,7 +146,7 @@ final class PDFViewerController: ObservableObject {
         func walk(_ node: PDFOutline, level: Int) {
             guard level <= 6, out.count < 1500 else { return }
             if let label = node.label?.trimmingCharacters(in: .whitespacesAndNewlines), !label.isEmpty {
-                let idx = node.destination?.page.map { doc.index(for: $0) }.flatMap { $0 < doc.pageCount ? $0 : nil }
+                let idx = node.destination?.page.map { doc.index(for: $0) }
                 out.append(PDFOutlineEntry(title: label, level: level, pageIndex: idx))
             }
             for i in 0..<node.numberOfChildren {
@@ -238,14 +234,6 @@ private struct PDFKitDocumentView: UIViewRepresentable {
             }
 
             let doc = PDFDocument(url: url)
-            if let doc, let span = controller?.span, span.lowerBound >= 1, span.upperBound <= doc.pageCount {
-                // Preserve original labels before editing only this in-memory PDFKit document.
-                for n in span {
-                    controller?.originalLabels[n - span.lowerBound + 1] = doc.page(at: n - 1)?.label
-                }
-                while doc.pageCount > span.upperBound { doc.removePage(at: doc.pageCount - 1) }
-                for _ in 1..<span.lowerBound { doc.removePage(at: 0) }
-            }
             doc?.delegate = self
             view.document = doc
             if let doc {
@@ -308,12 +296,7 @@ struct NativePdfViewerView: View {
 
     @State private var isPinned = false
     @State private var streamPage: Int
-    @State private var editingCorrection = false
-    @State private var correction = ""
-    @State private var correctionError = false
-    private var library: BookLibrary? { model.me?.libraryKey.map { BookLibrary($0) } }
-    private var localBook: Bool { ref.kind == .textbook && !model.services.isDemo }
-    private var physical: Int { controller.currentPageNumber + controller.offset }
+    @State private var confirmsRefetch = false
     @State private var answers: [String: [String: [String]]] = [:]
     @State private var showCompanion = true
     @State private var showMaterials = false
@@ -374,17 +357,11 @@ struct NativePdfViewerView: View {
         // 読んでいる間は、紙面を広く取る
         .toolbarVisibility(.hidden, for: .tabBar)
         .toolbar { toolbarContent }
-        .alert("PDF \(physical)ページの紙面番号", isPresented: $editingCorrection) {
-            TextField("紙面番号", text: $correction).keyboardType(.numberPad)
-            Button("保存") { saveCorrection(remove: false) }
-            Button("この位置の補正を削除", role: .destructive) { saveCorrection(remove: true) }
-            Button("キャンセル", role: .cancel) {}
+        .confirmationDialog("教科書を取り直しますか？", isPresented: $confirmsRefetch, titleVisibility: .visible) {
+            Button("取り直す") { startDownload(force: true) }
+            Button("やめる", role: .cancel) {}
         } message: {
-            Text("このページから次の補正まで適用します。登録済み " +
-                controller.mapping.anchors.sorted { $0.key < $1.key }.map { "\($0.key)→\($0.value)" }.joined(separator: "、"))
-        }
-        .alert("補正を保存できませんでした。正の整数と空き容量を確認してください。", isPresented: $correctionError) {
-            Button("閉じる") {}
+            Text("\(TextbookAnswerHelper.formatByteSize(ref.size)) を通信して取り直します。")
         }
         .sheet(item: $activeSheet) { sheet in
             switch sheet {
@@ -409,7 +386,7 @@ struct NativePdfViewerView: View {
         }
         .task(id: ref.id) {
             isPinned = model.services.materialCache.entry(for: ref)?.isPinned ?? false
-            if localBook || model.services.isDemo {
+            if model.services.isDemo {
                 startDownload()
             } else if canStream {
                 // 従量制の回線では大きいものは全部は取らず、読む所だけを取る
@@ -417,17 +394,17 @@ struct NativePdfViewerView: View {
                 if cache.cachedFileURL(for: ref) != nil {
                     var hold = false
                     if cache.isOutdated(for: ref) {
-                        hold = !ref.savesOnOpen(unmetered: await MaterialNetwork.onUnmeteredNetwork())
+                        hold = !ref.savesOnOpen(unmetered: await TextbookPrefetcher.onUnmeteredNetwork())
                     }
                     startDownload(holdsLargeDownloads: hold)
-                } else if ref.savesOnOpen(unmetered: await MaterialNetwork.onUnmeteredNetwork()) {
+                } else if ref.savesOnOpen(unmetered: await TextbookPrefetcher.onUnmeteredNetwork()) {
                     startDownload()
                 }
             } else {
                 startDownload()
             }
-            if ref.kind == .textbook, model.services.isDemo {
-                answers = DemoMode.textbookAnswers
+            if ref.kind == .textbook {
+                await loadTextbookAnswers()
             }
         }
         .onChange(of: streamPage) { _, page in
@@ -477,7 +454,7 @@ struct NativePdfViewerView: View {
                 PDFKitDocumentView(
                     url: fileURL,
                     revision: downloader.revision,
-                    documentKey: localBook ? (model.me?.libraryKey ?? "") + "." + ref.cacheKey : ref.cacheKey,
+                    documentKey: ref.cacheKey,
                     controller: controller
                 )
                 .ignoresSafeArea(edges: .bottom)
@@ -497,9 +474,10 @@ struct NativePdfViewerView: View {
         ContentUnavailableView {
             Label("開けませんでした", systemImage: "exclamationmark.triangle")
         } description: {
-            Text(localBook ? "教科書一覧で長押ししてPDFを差し替えてください。" : "保存したファイルが壊れているようです。電波の良い所で取り直してください。")
+            Text("保存したファイルが壊れているようです。電波の良い所で取り直してください。")
         } actions: {
-            if !localBook { Button("取り直す") { startDownload(force: true) }.buttonStyle(.kadaiPrimary) }
+            Button("取り直す") { startDownload(force: true) }
+                .buttonStyle(.kadaiPrimary)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.bg)
@@ -545,26 +523,17 @@ struct NativePdfViewerView: View {
 
     @ViewBuilder
     private var streamingView: some View {
-        if let api = model.services.api(), let request = try? api.materialDownloadRequest(for: ref) {
+        if let api = model.services.api() {
             VStack(spacing: 0) {
                 saveStatusBar
-                StreamingPDFView(request: request, size: ref.size ?? 0, page: $streamPage)
+                StreamingPDFView(request: api.materialDownloadRequest(for: ref), size: ref.size ?? 0, page: $streamPage)
             }
         }
     }
 
     private func startDownload(force: Bool = false, holdsLargeDownloads: Bool = false) {
-        if localBook {
-            guard let id = ref.remoteId, let library, let book = library.resolve(id) else {
-                downloader.openLocal(nil)
-                return
-            }
-            controller.mapping = PaperPages(anchors: book.anchors)
-            controller.span = book.ranges[id]
-            answers = book.answers
-            downloader.openLocal(library.file(book))
-            return
-        }
+        // 裏の自動保存が同じ本を取っている最中なら、二重に取らない
+        if TextbookPrefetcher.shared.activeId == ref.id { TextbookPrefetcher.shared.stop() }
         downloader.start(
             ref: ref,
             api: model.services.api(),
@@ -575,7 +544,7 @@ struct NativePdfViewerView: View {
     }
 
     private func refetch() {
-        startDownload(force: true)
+        if ref.kind == .textbook { confirmsRefetch = true } else { startDownload(force: true) }
     }
 
     private var saveStatusBar: some View {
@@ -780,7 +749,7 @@ struct NativePdfViewerView: View {
             drawerHeight: $drawerHeight,
             maxHeight: maxHeight,
             onJumpToPageLabel: { label in
-                controller.goToPageLabel(label, physicalFallback: false)
+                controller.goToPageLabel(label)
             }
         )
     }
@@ -845,18 +814,13 @@ struct NativePdfViewerView: View {
                         } label: {
                             Label("ページ移動", systemImage: "arrow.right.doc.on.clipboard")
                         }
-                        if localBook {
-                            Button {
-                                correction = controller.currentPageLabel ?? ""
-                                editingCorrection = true
-                            } label: {
-                                Label("紙面ページを補正", systemImage: "number")
-                            }
-                        } else {
-                            Button { togglePin() } label: {
-                                Label(isPinned ? "オフラインピンを解除" : "オフラインにピン留め",
-                                      systemImage: isPinned ? "pin.slash" : "pin")
-                            }
+                        Button {
+                            togglePin()
+                        } label: {
+                            Label(
+                                isPinned ? "オフラインピンを解除" : "オフラインにピン留め",
+                                systemImage: isPinned ? "pin.slash" : "pin"
+                            )
                         }
                         Button {
                             activeSheet = .quickLook(fileURL)
@@ -868,8 +832,10 @@ struct NativePdfViewerView: View {
                         } label: {
                             Label("共有・ファイルに保存", systemImage: "square.and.arrow.up")
                         }
-                        if !localBook {
-                            Button { refetch() } label: { Label("取り直す", systemImage: "arrow.clockwise") }
+                        Button {
+                            refetch()
+                        } label: {
+                            Label("取り直す", systemImage: "arrow.clockwise")
                         }
                     } label: {
                         Image(systemName: "ellipsis.circle")
@@ -914,16 +880,17 @@ struct NativePdfViewerView: View {
         }
     }
 
-    private func saveCorrection(remove: Bool) {
-        guard let id = ref.remoteId, let library, var book = library.resolve(id) else { return }
-        if remove { book.anchors.removeValue(forKey: physical) }
-        else if let value = Int(correction), (1...9_999_999).contains(value) { book.anchors[physical] = value }
-        else { correctionError = true; return }
-        do {
-            try library.save(book)
-            controller.mapping = PaperPages(anchors: book.anchors)
-            controller.syncPageState()
-        } catch { correctionError = true }
+    private func loadTextbookAnswers() async {
+        if let cached = model.services.materialCache.loadAnswers(for: ref) {
+            answers = cached
+        }
+        guard let api = model.services.api() else { return }
+        if let fresh = try? await api.fetchTextbookAnswers(name: ref.name) {
+            answers = fresh
+            if !fresh.isEmpty {
+                try? model.services.materialCache.saveAnswers(fresh, for: ref)
+            }
+        }
     }
 }
 

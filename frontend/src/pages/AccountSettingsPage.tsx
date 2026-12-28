@@ -1,6 +1,3 @@
-import { SLIDE_STATE_KEY } from '../slideState'
-import { PDF_POSITION_KEY, parsePdfPositions } from '../pdfPosition'
-import { removeBook } from '../books'
 import { useCallback, useEffect, useState } from 'react'
 
 import { api, type DeviceSession, type Me } from './../api'
@@ -31,36 +28,18 @@ export default function AccountSettingsPage({ me, onChange }: { me: Me; onChange
     void load()
   }, [load])
 
-  async function leaveDevice() {
-    try {
-      if (me.library_key) {
-        await removeBook(me.library_key)
-        localStorage.removeItem(SLIDE_STATE_KEY + '.' + me.library_key)
-        for (const key of Object.keys(localStorage)) {
-          if (key.startsWith('book.' + me.library_key + '.') && key.endsWith('.anchors')) localStorage.removeItem(key)
-        }
-        const positions = parsePdfPositions(localStorage.getItem(PDF_POSITION_KEY))
-        for (const k of Object.keys(positions)) if (k.startsWith('book.' + me.library_key + '.')) delete positions[k]
-        localStorage.setItem(PDF_POSITION_KEY, JSON.stringify(positions))
-      }
-    } catch {
-      alert('端末の保存データを消去できませんでした。ブラウザのサイトデータを消去してください。')
-    }
-    try { localStorage.removeItem('kadai.cache.me') } catch {}
-    await clearCache()
-    window.location.assign('/')
-  }
-
   async function logout(s: DeviceSession) {
     const text = s.is_current
-      ? 'この端末の教科書を消去してログアウトします。もう一度使うには、ほかの端末か運用者に発行してもらうコードが必要です。よろしいですか？'
+      ? 'この端末からログアウトします。もう一度使うには、ほかの端末か運用者に発行してもらうコードが必要です。よろしいですか？'
       : `「${s.device}」をログアウトさせます。その端末への通知も止まります。よろしいですか？`
     if (!window.confirm(text)) return
     const ok = await run(
       async () => {
         await api.deleteSession(s.id)
-        if (s.is_current) await leaveDevice()
-        else await load()
+        if (s.is_current) {
+          await clearCache()
+          window.location.assign('/')
+        } else await load()
       },
       s.is_current ? null : 'ログアウトさせました。',
       'ログアウトできませんでした',
@@ -69,11 +48,12 @@ export default function AccountSettingsPage({ me, onChange }: { me: Me; onChange
   }
 
   async function removeMe() {
-    if (!window.confirm('この端末の教科書と登録・通知設定をすべて削除します。よろしいですか？')) return
+    if (!window.confirm('登録と通知の設定をすべて削除します。よろしいですか？')) return
     await run(
       async () => {
         await api.deleteMe()
-        await leaveDevice()
+        await clearCache()
+        window.location.assign('/')
       },
       null,
       '削除できませんでした',

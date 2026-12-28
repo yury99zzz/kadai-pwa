@@ -46,7 +46,6 @@ def build_me(db: Session, user: User, *, ios: bool = False) -> MeOut:
     push_count = web_push_count + ios_push_count
     settings = get_settings()
     return MeOut(
-        library_key=f"{user.id}-{int(user.created_at.timestamp() * 1_000_000)}",
         quiz_auto_submit=user.quiz_auto_submit,
         quiz_auto_available=settings.quiz_auto_available_for(user.is_admin),
         quiz_share_answers=user.quiz_sharing_allowed,
