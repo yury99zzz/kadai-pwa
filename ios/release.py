@@ -44,7 +44,7 @@ def check(bundle, config, suffix):
         subprocess.run(["codesign", "--force", "--sign", "-", "--entitlements", path, bundle], check=True)
     else:
         subprocess.run(["codesign", "--verify", "--strict", bundle], check=True)
-        actual = plistlib.loads(subprocess.check_output(["codesign", "-d", "--entitlements", "-", bundle]))
+        actual = plistlib.loads(subprocess.check_output(["codesign", "-d", "--entitlements", "-", "--xml", bundle]))
         profile = plistlib.loads(subprocess.check_output(["security", "cms", "-D", "-i", bundle / "embedded.mobileprovision"]))
         if actual.get("get-task-allow") or "ProvisionedDevices" in profile or profile.get("ProvisionsAllDevices"):
             raise SystemExit(f"{identifier} がストア配布用ではありません")
