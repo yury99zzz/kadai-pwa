@@ -3,7 +3,7 @@ import { flushSync } from 'react-dom'
 import { Link } from 'react-router-dom'
 
 import { api, type Course, type LatestMaterial, type Material, type Materials, type Textbook, type UnblockedMaterial } from './../api'
-import { recall, remember } from './../cache'
+import { readCache, recall, remember, writeCache } from './../cache'
 import { calm } from '../calm'
 import { fold } from './../fold'
 import { NEW_MS, materialsLead } from './../lead'
@@ -14,6 +14,11 @@ import Icon from '../Icon'
 import { Empty, LoadError, Loading, PageHeader } from '../ui'
 
 const biologyTitle = 'やさしい基礎生物学'
+function TextbookCover({ id }: { id?: string }) {
+  const [failed, setFailed] = useState<string>()
+  if (!id || failed === id) return null
+  return <img className="textbook-cover" src={'/api/textbooks/cover?id=' + encodeURIComponent(id)} alt="" onError={() => setFailed(id)} />
+}
 const biologyLessonName = /^やさしい基礎生物学 第\d+回（\d+月\d+日）$/
 
 // 授業資料。Canvas のコースの「ファイル」を一覧にし、取り出してスマホの共有メニューに渡す。
@@ -100,12 +105,12 @@ export default function MaterialsPage() {
 }
 
 function Textbooks() {
-  const [books, setBooks] = useState<Textbook[]>(() => recall('textbooks') ?? [])
+  const [books, setBooks] = useState<Textbook[]>(() => readCache('textbooks') ?? [])
   useEffect(() => {
     api
       .textbooks()
       .then((b) => {
-        remember('textbooks', b)
+        writeCache('textbooks', b)
         setBooks(b)
       })
       .catch(() => undefined)
@@ -151,7 +156,7 @@ function BiologyLessons({ lessons }: { lessons: Textbook[] }) {
         }
       }}
     >
-      <summary>{biologyTitle}</summary>
+      <summary><TextbookCover id={lessons[0]?.cover_id} /><span>{biologyTitle}</span></summary>
       {ordered.map((book) => (
         <TextbookRow key={book.name} book={book} label={book.name.slice(biologyTitle.length + 1)} />
       ))}
@@ -161,7 +166,8 @@ function BiologyLessons({ lessons }: { lessons: Textbook[] }) {
 
 function TextbookRow({ book, label = book.name }: { book: Textbook; label?: string }) {
   return (
-    <div className="row file-row">
+    <div className="row file-row textbook-row">
+      {label === book.name && <TextbookCover id={book.cover_id} />}
       <span className="file-name">
         {label}
         <small className="file-meta"> {sizeText(book.size)}</small>

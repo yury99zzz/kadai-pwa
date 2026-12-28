@@ -325,8 +325,25 @@ a.card {
 }
 
 .textbook-group > summary {
-  min-height: 52px;
+  padding: 12px 0;
+  gap: 8px;
   font-weight: 600;
+}
+
+.textbook-group > summary > span {
+  flex: 1;
+}
+
+.textbook-cover {
+  flex: none;
+  height: 56px;
+  width: auto;
+  border-radius: 3px;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 22%);
+}
+
+.textbook-row .file-name {
+  min-width: 0;
 }
 
 .textbook-group > .row {

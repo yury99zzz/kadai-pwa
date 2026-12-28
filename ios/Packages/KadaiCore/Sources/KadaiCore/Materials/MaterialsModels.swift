@@ -233,6 +233,7 @@ public struct CourseMaterialsResponse: Codable, Sendable, Equatable {
 public struct TextbookInfo: Codable, Sendable, Equatable, Identifiable {
     public var name: String
     public var size: Int
+    public var coverId: String?
 
     public var id: String { name }
 

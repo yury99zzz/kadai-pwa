@@ -7,6 +7,10 @@
 
 from __future__ import annotations
 
+import hashlib
+import re
+from pathlib import Path
+
 from fastapi import APIRouter, Depends, HTTPException, Response
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
@@ -28,6 +32,31 @@ textbooks_limiter = RateLimiter(max_calls=1200)
 class TextbookOut(BaseModel):
     name: str
     size: int
+    cover_id: str | None = None
+
+
+def _covers(names: list[str]) -> dict[str, tuple[str, Path]]:
+    """PDF と同名の JPEG。分冊の授業は共通の表紙を一度だけ読む。"""
+    root = get_settings().textbooks_path / "covers"
+    if root.is_symlink() or not root.is_dir():
+        return {}
+    files: dict[Path, str] = {}
+    result = {}
+    for name in names:
+        title = re.sub(r" 第\d+回（\d+月\d+日）$", "", name)
+        path = root / f"{title}.jpg"
+        try:
+            if path not in files:
+                if path.is_symlink() or not path.is_file() or path.stat().st_size > 2_000_000:
+                    continue
+                data = path.read_bytes()
+                if not data.startswith(b"\xff\xd8\xff"):
+                    continue
+                files[path] = hashlib.sha256(data).hexdigest()
+            result[name] = (files[path], path)
+        except OSError:
+            continue
+    return result
 
 
 def _listing() -> dict[str, tuple[str, int]]:
@@ -42,10 +71,23 @@ def _listing() -> dict[str, tuple[str, int]]:
     return out
 
 
-@router.get("/textbooks", response_model=list[TextbookOut])
+@router.get("/textbooks", response_model=list[TextbookOut], response_model_exclude_none=True)
 def list_textbooks(user: User = Depends(get_current_user)) -> list[TextbookOut]:
     textbooks_limiter.check(f"user:{user.id}")
-    return [TextbookOut(name=n, size=s) for n, (_f, s) in _listing().items()]
+    books = _listing()
+    covers = _covers(list(books))
+    return [TextbookOut(name=n, size=s, cover_id=covers[n][0] if n in covers else None)
+            for n, (_f, s) in books.items()]
+
+
+@router.get("/textbooks/cover")
+def get_cover(id: str, user: User = Depends(get_current_user)) -> FileResponse:
+    textbooks_limiter.check(f"user:{user.id}")
+    for key, path in _covers(list(_listing())).values():
+        if key == id:
+            return FileResponse(path, media_type="image/jpeg",
+                                headers={"Cache-Control": "private, max-age=31536000, immutable"})
+    raise HTTPException(status_code=404, detail="表紙が見つかりません")
 
 
 @router.get("/textbooks/answers")

@@ -22,6 +22,10 @@ extension URLSessionKadaiAPI {
         return try decode([TextbookInfo].self, from: data)
     }
 
+    public func fetchTextbookCover(id: String) async throws -> Data {
+        try await call("api/textbooks/cover", query: [URLQueryItem(name: "id", value: id)])
+    }
+
     /// ページラベルキーや「本文の単語（出てくる順）」などの日本語キーを変質させないため、標準 JSONDecoder で読む。
     public func fetchTextbookAnswers(name: String) async throws -> [String: [String: [String]]] {
         let req = makeRequest(

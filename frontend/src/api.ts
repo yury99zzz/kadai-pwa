@@ -385,6 +385,7 @@ export type BackupMaterial = {
 export type Textbook = {
   name: string
   size: number
+  cover_id?: string
 }
 
 export type TextbookAnswers = Record<string, Record<string, string[]>>

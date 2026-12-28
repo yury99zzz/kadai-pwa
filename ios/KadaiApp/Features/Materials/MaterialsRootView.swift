@@ -10,6 +10,7 @@ struct MaterialsRootView: View {
     @State private var turned = false
     @State private var path: [MaterialsDestination] = []
     @State private var textbooks: [TextbookInfo] = []
+    @State private var coverImages: [String: UIImage] = [:]
     @State private var cachedEntries: [CachedMaterialEntry] = []
     /// 保存済みの資料の鍵。行ごとにディスクを読まないようにする
     @State private var savedKeys: Set<String> = []
@@ -111,7 +112,7 @@ struct MaterialsRootView: View {
                     let bounds = proxy.frame(in: .global)
                     let width = bounds.width * 260 / 300
                     let height = bounds.height * 440 / 580
-                    BookCover()
+                    BookCover(image: coverImage(opening.ref.name))
                         .frame(width: enlarged ? width : start.width, height: enlarged ? height : start.height)
                         .rotation3DEffect(.degrees(turned ? -105 : 0), axis: (x: 0, y: 1, z: 0),
                                           anchor: .leading, perspective: 0.5)
@@ -124,6 +125,7 @@ struct MaterialsRootView: View {
             }
         }
         .task(id: opening?.id) { await turnCover() }
+        .task(id: textbooks) { await loadCovers() }
         .onDisappear { resetCover() }
         .onChange(of: path) { _, next in
             if let opening, next.last != .viewer(opening.ref) { resetCover() }
@@ -135,8 +137,33 @@ struct MaterialsRootView: View {
         }
     }
 
-    private func cover(_ key: String) -> some View {
-        BookCover()
+    private func coverImage(_ name: String) -> UIImage? {
+        guard let id = textbooks.first(where: { $0.name == name })?.coverId else { return nil }
+        return coverImages[id]
+    }
+
+    private func loadCovers() async {
+        let cache = model.services.materialCache
+        let ids = Set(textbooks.compactMap(\.coverId))
+        coverImages = coverImages.filter { ids.contains($0.key) }
+        for id in ids where coverImages[id] == nil {
+            guard id.count == 64, id.allSatisfy({ $0.isHexDigit }) else { continue }
+            let key = "cover-" + id
+            if let cached = cache.loadList(Data.self, named: key), let image = UIImage(data: cached.value) {
+                coverImages[id] = image
+                continue
+            }
+            guard let api = model.services.api(),
+                  let data = try? await api.fetchTextbookCover(id: id),
+                  let image = UIImage(data: data) else { continue }
+            guard !Task.isCancelled, model.loggedIn else { return }
+            coverImages[id] = image
+            cache.saveList(data, named: key)
+        }
+    }
+
+    private func cover(_ key: String, title: String) -> some View {
+        BookCover(image: coverImage(title))
             .frame(width: 42, height: 56)
             .accessibilityHidden(true)
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
@@ -240,7 +267,14 @@ struct MaterialsRootView: View {
                                 textbookRow(book: lesson.book, label: lesson.label)
                                     .disclosureRow(index)
                             }
-                        } label: { Text(title) }
+                        } label: {
+                            HStack {
+                                BookCover(image: lessons.first.flatMap { coverImage($0.book.name) })
+                                    .frame(width: 42, height: 56)
+                                    .accessibilityHidden(true)
+                                Text(title)
+                            }
+                        }
                     }
                 }
             } header: {
@@ -392,7 +426,7 @@ struct MaterialsRootView: View {
             open(entry.ref, key: "saved-" + entry.ref.cacheKey)
         } label: {
             HStack(spacing: 12) {
-                if entry.ref.kind == .textbook { cover("saved-" + entry.ref.cacheKey) }
+                if entry.ref.kind == .textbook { cover("saved-" + entry.ref.cacheKey, title: entry.ref.name) }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(entry.ref.name)
                         .font(.body)
@@ -422,7 +456,7 @@ struct MaterialsRootView: View {
             open(ref, key: ref.cacheKey)
         } label: {
             HStack {
-                cover(ref.cacheKey)
+                cover(ref.cacheKey, title: book.name)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(label)
                         .font(.subheadline)
@@ -913,11 +947,21 @@ private struct BookOpening {
 }
 
 private struct BookCover: View {
+    let image: UIImage?
+
     var body: some View {
-        RoundedRectangle(cornerRadius: 5)
-            .fill(LinearGradient(colors: [
-                Color(red: 143.0 / 255, green: 152.0 / 255, blue: 1),
-                Color(red: 232.0 / 255, green: 121.0 / 255, blue: 249.0 / 255)
-            ], startPoint: .topLeading, endPoint: .bottomTrailing))
+        if let image {
+            Image(uiImage: image)
+                .resizable()
+                .scaledToFit()
+                .clipShape(RoundedRectangle(cornerRadius: 3))
+                .shadow(color: .black.opacity(0.2), radius: 2, y: 1)
+        } else {
+            RoundedRectangle(cornerRadius: 5)
+                .fill(LinearGradient(colors: [
+                    Color(red: 143.0 / 255, green: 152.0 / 255, blue: 1),
+                    Color(red: 232.0 / 255, green: 121.0 / 255, blue: 249.0 / 255)
+                ], startPoint: .topLeading, endPoint: .bottomTrailing))
+        }
     }
 }

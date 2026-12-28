@@ -47,6 +47,7 @@ def client(
 
 def test_未ログインでは見られない(client: TestClient) -> None:
     client.cookies.clear()
+    assert client.get("/api/textbooks/cover?id=abc").status_code == 401
     assert client.get("/api/textbooks").status_code == 401
     assert client.get("/api/textbooks/file", params={"name": "Unlock 2"}).status_code == 401
     assert client.get("/api/textbooks/answers", params={"name": SCIENCE_ENGLISH_TITLE}).status_code == 401
@@ -54,6 +55,30 @@ def test_未ログインでは見られない(client: TestClient) -> None:
 
 def test_メンバーにPDFだけを一覧表示する(client: TestClient) -> None:
     assert client.get("/api/textbooks").json() == [{"name": "Unlock 2", "size": len(DATA)}]
+
+
+def test_表紙は分冊で共有し差し替えでIDが変わる(client: TestClient) -> None:
+    root = textbooks_api.get_settings().textbooks_path
+    folder = root / "covers"
+    folder.mkdir()
+    for i in (1, 2):
+        (root / f"やさしい基礎生物学 第{i}回（4月1日）.pdf").write_bytes(DATA)
+    cover = folder / "やさしい基礎生物学.jpg"
+    cover.write_bytes(b"\xff\xd8\xfftest")
+    (folder / "Unlock 2.jpg").write_bytes(b"not a JPEG")
+    books = client.get("/api/textbooks").json()
+    assert "cover_id" not in books[0]
+    key = books[1]["cover_id"]
+    assert books[2]["cover_id"] == key
+    url = "/api/textbooks/cover"
+    res = client.get(url, params={"id": key})
+    assert res.content == cover.read_bytes()
+    assert res.headers["content-type"] == "image/jpeg"
+    assert "private" in res.headers["cache-control"]
+    cover.write_bytes(b"\xff\xd8\xffnew")
+    assert client.get("/api/textbooks").json()[1]["cover_id"] != key
+    for bad in (key, "../memo.txt", "missing"):
+        assert client.get(url, params={"id": bad}).status_code == 404
 
 
 def test_メンバーにPDFを返し_Range要求に応える(client: TestClient) -> None:
