@@ -183,6 +183,7 @@ private extension DemoFlowTests {
             app.launch()
             try tap(app.buttons["アカウントなしで試す（デモ）"])
             passFirstRunScreens(app)
+            try tap(app.tabBars.buttons["課題"])
             try ready(app.buttons["デモを終了"])
             try ready(app.tabBars.buttons["課題"])
         }
@@ -206,7 +207,9 @@ private extension DemoFlowTests {
     func openMenu(_ app: XCUIApplication, _ number: String) throws {
         try stage("demo-\(number)-menu", "メニューの設定項目") {
             try tap(app.tabBars.buttons["メニュー"])
-            try ready(button(app, containing: "アカウント"))
+            try ready(app.buttons.matching(NSPredicate(
+                format: "label BEGINSWITH %@ AND NOT (label BEGINSWITH %@)", "アカウント", "アカウントなしで"
+            )).firstMatch)
         }
     }
 }
