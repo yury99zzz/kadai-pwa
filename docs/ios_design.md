@@ -1,4 +1,4 @@
-# 課題リマインダー iOS ネイティブアプリ 詳細実装設計書
+# Stroke iOS ネイティブアプリ 詳細実装設計書
 
 最終更新: 2026-12-17  
 位置づけ: `docs/spec.md`「iOSアプリ」節の詳細実装正本。**どの AI モデル・開発セッションが担当しても、設計判断に迷わず一貫した品質で実装・テストを完遂できること**を目的とする。
@@ -20,7 +20,7 @@
    - **唯一の例外は「小テスト（New Quizzes / Classic Quizzes）のアプリ内受験中の直接通信」**：現行 PWA と同じく、サーバーの `POST /api/assignments/{id}/quiz-launch` で短命トークンを受け取った後、受験中の問題取得・提出は端末の `URLSession` から `https://*.instructure.com` へ直接通信する（Canvas 側から見える IP を本人の IP にするため）。
    - **Canvas のアクセストークン平文は絶対に iOS 端末へ返却・保存しない**。端末が保持するのは本アプリのセッショントークン（`Bearer`）のみとする。
 4. **既存 PWA の破壊禁止と後方互換**
-   - 既存の Cookie 認証（`session` Cookie）と既存の `/api/*` の入出力型は一切壊さない。友人メンバーや PC ブラウザ、`/seat/` の Web 招待 URL はそのまま動き続ける状態を維持する。
+   - 既存の Cookie 認証（`session` Cookie）と既存の `/api/*` の入出力型は一切壊さない。友人メンバーや PC ブラウザはそのまま動き続ける状態を維持する。
    - DB の変更は必ず **Alembic マイグレーション（`0025` 以降）** で行い、起動時の `alembic upgrade head` と上げ下げ（`upgrade` / `downgrade`）の単体テストを通す。
 5. **時刻・プライバシー・テスト規律**
    - 時刻はサーバー DB・ローカル DB・API 通信すべて **UTC（ISO8601 `Z` または `+00:00`）**。画面表示と通知文面でのみ日本時間（`Asia/Tokyo`, UTC+9）に変換する。
@@ -91,7 +91,7 @@ ios/
 │  │  ├─ Quiz/                         # QuizTakeView, QuestionViews/*, SharedAnswersPanel
 │  │  ├─ Calendar/                     # CalendarRootView, WeekTimetableGrid, MonthCalendarView, EventFormSheet
 │  │  ├─ Materials/                    # MaterialsRootView, NativePdfViewer, TextbookCompanionSheet, SyllabusSearchView
-│  │  ├─ Menu/                         # MenuView, NoticesView, SettingsView, PatchNotesView, SeatGameView
+│  │  ├─ Menu/                         # MenuView, NoticesView, SettingsView, PatchNotesView
 │  │  └─ Admin/                        # AdminConsoleView (Face ID Guarded)
 │  └─ Resources/                       # Assets.xcassets, Localizable.xcstrings, Info.plist
 ├─ KadaiWidgets/                       # WidgetKit Extension (Widgets + Live Activities)
@@ -106,11 +106,11 @@ ios/
 ```
 
 **`ios/project.yml` の必須設定仕様**：
-- `options.bundleIdPrefix`: 既定値 `jp.ac.nu.cit.kadai`（CI 署名時にプロファイルが Explicit Bundle ID を要求する場合は環境変数 `APP_BUNDLE_ID` で上書き可能にする）。
+- `options.bundleIdPrefix`: 既定値 `com.yury99zzz.kadai`（CI 署名時は固定のプロファイルならその ID、完全なワイルドカードなら既定値、接頭辞付きなら接頭辞に kadai を付けた ID を使う）。
 - 3ターゲットの Bundle ID 階層（iOS の仕様上、Extension の Bundle ID は必ず Main App の Bundle ID に `.xxx` を付けた子階層でなければならない）：
-  - `KadaiApp`: `${APP_BUNDLE_ID}`（既定 `jp.ac.nu.cit.kadai.app`）
-  - `KadaiWidgets`: `${APP_BUNDLE_ID}.widgets`
-  - `KadaiShareExtension`: `${APP_BUNDLE_ID}.share`
+  - `KadaiApp`: `com.yury99zzz.kadai`
+  - `KadaiWidgets`: `com.yury99zzz.kadai.widgets`
+  - `KadaiShareExtension`: `com.yury99zzz.kadai.share`
 - `KadaiApp` の `Info.plist` に必ず入れるキー：
   - `CFBundleURLTypes`: URL Scheme `kadai`（ディープリンク `kadai://...` 受信用）
   - `NSSupportsLiveActivities`: `true`（Live Activity ローカル開始に必須。Entitlement ではなく Info.plist キーなので購入署名・無料署名すべてで動作する）
@@ -144,12 +144,12 @@ FastAPI に `GET /api/ios/gbox-repo.json?key=<repo_token>`（`.env` の `IOS_REP
 
 ```json
 {
-  "name": "課題リマインダー Private Repo",
-  "identifier": "jp.ac.nu.cit.kadai.repo",
+  "name": "Stroke Private Repo",
+  "identifier": "com.yury99zzz.kadai.repo",
   "apps": [
     {
-      "name": "課題リマインダー",
-      "bundleIdentifier": "jp.ac.nu.cit.kadai.app",
+      "name": "Stroke",
+      "bundleIdentifier": "com.yury99zzz.kadai",
       "version": "1.0.0",
       "versionDate": "2026-12-17T12:00:00+09:00",
       "versionDescription": "最新の更新内容（patch_notes.json の先頭から自動生成）",
@@ -212,7 +212,7 @@ public final class SharedStorage: Sendable {
         let probeAccount = "__team_id_probe__"
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: "jp.ac.nu.cit.kadai.probe",
+            kSecAttrService as String: "com.yury99zzz.kadai.probe",
             kSecAttrAccount as String: probeAccount,
             kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock,
             kSecReturnAttributes as String: true
@@ -235,7 +235,7 @@ public final class SharedStorage: Sendable {
 
     /// Extension から呼ばれた場合でも親アプリの Bundle ID を返す
     public static func mainAppBundleIdentifier() -> String {
-        let id = Bundle.main.bundleIdentifier ?? "jp.ac.nu.cit.kadai.app"
+        let id = Bundle.main.bundleIdentifier ?? "com.yury99zzz.kadai"
         if Bundle.main.bundleURL.pathExtension == "appex",
            let lastDot = id.lastIndex(of: ".") {
             return String(id[..<lastDot])
@@ -508,7 +508,7 @@ WidgetKit のメモリ上限（30MB）と高速描画を守るため、**2KB 未
   1. **課題**（SF Symbol: `list.clipboard`）：課題一覧 → 課題詳細 → 提出用 PDF スタジオ / 小テスト受験
   2. **カレンダー**（SF Symbol: `calendar`）：週表示（時間割、初期表示）⇔ 月表示 ⇔ Q時間割表
   3. **授業**（SF Symbol: `graduationcap`）：シラバス検索入口・教科書・コース別授業資料（通常 / 解答表示版 / バックアップ）
-  4. **メニュー**（SF Symbol: `line.3.horizontal`）：大学からのお知らせ・せーので席決め・設定・パッチノート・管理コンソール（`is_admin` のみ表示）
+  4. **メニュー**（SF Symbol: `line.3.horizontal`）：大学からのお知らせ・設定・パッチノート・管理コンソール（`is_admin` のみ表示）
 
 ### 5.2 課題一覧（ホーム）と課題詳細の実装細則
 
@@ -569,7 +569,7 @@ WidgetKit のメモリ上限（30MB）と高速描画を守るため、**2KB 未
 
 ### 5.4 Share Extension（`KadaiShareExtension`）の完結設計
 
-iOS の「写真」アプリや外部スキャナアプリ、「ファイル」アプリで画像・PDF を選択し、共有メニューから **「課題リマインダーで提出」** を選んだ時の処理：
+iOS の「写真」アプリや外部スキャナアプリ、「ファイル」アプリで画像・PDF を選択し、共有メニューから **「Strokeに提出」** を選んだ時の処理：
 1. `SharedStorage.shared` から Bearer トークンと `student_number_v2` を読み取る（未ログインなら案内を表示）。
 2. `GET /api/ios/widget-summary`（または `/api/assignments?status=pending`）で提出可能な構造力学等の未提出課題リストを即座に取得してピッカー表示。
 3. 課題を選ぶと自動で `31356－第２回.pdf` 等の名前を付与してプレビュー表示し、Share Extension シート内から直接 `POST /api/assignments/{id}/submit`（ロック中なら `schedule-submit`）へアップロードして完了ハプティクスを鳴らす。メインアプリを起動し直す手間すら不要。
@@ -669,7 +669,7 @@ iOS の「写真」アプリや外部スキャナアプリ、「ファイル」�
 
 ---
 
-## 第7章 WidgetKit・Live Activity・AppIntents・管理画面・せーので席決め
+## 第7章 WidgetKit・Live Activity・AppIntents・管理画面
 
 ### 7.1 WidgetKit（ホーム画面 Interactive Widgets ＆ ロック画面 Widgets）
 
@@ -709,17 +709,6 @@ iOS の「写真」アプリや外部スキャナアプリ、「ファイル」�
 
 > 実装（2026-12-27）：管理画面はアプリの「メニュー → 管理」。タブは「状況・コース・メンバー・ブロック・授業日程」（新しいデザインにする前の Web 版の管理画面と同じ区切り）。大学ポータルと学部時間割は「状況」に置く。
 
-### 7.4 「せーので席決め」リアルタイム SSE ＋ `CoreHaptics` 演出
-
-- **バックエンド追加（`backend/app/api/seat.py`）**：
-  - 既存の全 REST API（`POST /api/seat/rooms`, `GET`, `/join`, `/leave`, `/start`, `/pick`, `/reset`）は 1 ミリも変えない（Web 版 `/seat/` から参加する飲み会メンバーと完全互換で同じ部屋に入れる！）。
-  - 追加するのは **`GET /api/seat/rooms/{code}/stream`（Server-Sent Events）** のみ。uvicorn は単一ワーカープロセスであるため、`seat_game.py` で部屋の状態が変化（参加・レディ・判定・リセット）するたびに部屋ごとの `asyncio.Event`（または `asyncio.Queue` 購読リスト）へ変更通知をブロードキャストし、SSE で最新状態 JSON を即時ストリーム配信する（15秒ごとの `: keepalive` コメント送信、切断時自動クリーンアップ）。
-- **iOS ネイティブ画面（`SeatGameView`）**：
-  - 招待共有：`https://<DOMAIN>/seat/#<code>.<key>` の Web URL（アプリを持っていない友人全員が LINE からそのままブラウザで参加できる！）と QR コードをその場で表示・共有。また `kadai://seat?room=<code>&key=<key>` でも直接開ける。
-  - `CoreHaptics` 演出：
-    - 他の参加者が「レディ」になるたびに小気味よい短振動。
-    - 全員がレディになりターン判定が確定した瞬間、`CHHapticEngine` で **0.6秒間のドラムロール漸増パルス → 自分の席が決定したら重厚な成功ダブルタップ振動／かぶって弾かれたら鋭いバウンス振動** を再生し、作戦ボード（人×ターン履歴・強気チップ・禁止席・向かい/隣表示）をアニメーション更新する。
-
 ---
 
 ## 第8章 開発ステップ（`I-0` 〜 `I-8`）と実装・テスト進行手順
@@ -728,7 +717,6 @@ iOS の「写真」アプリや外部スキャナアプリ、「ファイル」�
 
 > **見た目の手本と残りの進め方（2026-12-26 決定）**：iPhone アプリは、大きなデザイン変更をする前の Web 版（git の目印 `old-design`）を手本に、画面・言葉・配色をそろえる。残りは次の順で作る：① 今ある画面の見た目とメニュー → ② カレンダー・予定 → ③ お知らせ・更新履歴 → ④ 設定の残り → ⑤ 小テスト（自分で解いて提出する部分）→ ⑥ ウィジェット・カウントダウン・管理。
 > - **小テスト（I-7）のうち、自動受験・自動提出、他の人の回答の一括入力、解いている最中の「共有された正答／みんなの回答」は iPhone アプリには入れない。** I-7・6.3・6.4 の該当部分は作らない。
-> - 「せーので席決め」は Web 版へのリンクのままにする（I-8 のネイティブ版は作らない）。
 > - 画面の確認は、DEBUG ビルドのダミーデータで行う（`-kadai-demo 1 -kadai-link kadai://menu` を付けて起動。`ios/KadaiApp/App/DemoMode.swift`）。本番のサーバーにはつながらない。
 
 ### Step I-0：GBox 購入署名検査・XcodeGen 最小構成・実機プロトタイプ検証
@@ -784,6 +772,6 @@ iOS の「写真」アプリや外部スキャナアプリ、「ファイル」�
 - **実装範囲**：`NqNativeClient`、`ClassicQuizClient`、`AnswerIdentityV2`（署名 URL 正規化含む）、全対応設問の SwiftUI コンポーネント、1問ごとの `quiz_drafts` 下書き保存＆再開時競合選択 UI、設問直下の「共有された正答 / みんなの回答（集計％＋氏名詳細）」、Classic 確認済み正解の一括入力、最終確認シートからの安全な提出フロー。
 - **完了条件**：模擬 LTI / Classic クイズサーバーに対する開始・全設問形式入力・version 2 照合・不一致停止・通信失敗時の回答保持テストが全て通り、実機で閲覧・動作確認できること。
 
-### Step I-8：本番 WidgetKit・Live Activity・AppIntents・管理コンソール・せーので席決め・OTA 導線
-- **実装範囲**：Interactive Home Widgets（その場で提出済みチェック可能な課題 Widget ＋ 休講/教室変更反映の次教室 Widget）、ロック画面 Widgets、本番 Live Activity + ショートカット自動化用 `AppIntents` + `CoreSpotlight` インデックス登録、Face ID 保護付き運用者管理コンソール全機能、バックエンド `GET /api/seat/rooms/{code}/stream` (SSE) ＋ `CoreHaptics` 付きネイティブ「せーので席決め」、GBox ソース更新 / アプリ内アップデート案内。
+### Step I-8：本番 WidgetKit・Live Activity・AppIntents・管理コンソール・OTA 導線
+- **実装範囲**：Interactive Home Widgets（その場で提出済みチェック可能な課題 Widget ＋ 休講/教室変更反映の次教室 Widget）、ロック画面 Widgets、本番 Live Activity + ショートカット自動化用 `AppIntents` + `CoreSpotlight` インデックス登録、Face ID 保護付き運用者管理コンソール全機能、GBox ソース更新 / アプリ内アップデート案内。
 - **完了条件**：全機能の通し確認、バックエンド・フロントエンド・`KadaiCore` 全テスト通過、本番デプロイおよびパッチノート記録。

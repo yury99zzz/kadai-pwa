@@ -125,10 +125,10 @@ def test_explicit_app_group_provision_and_p12_match(tmp_path: Path, capsys: pyte
         "ProvisionedDevices": ["00008130-0011223344556677"],
         "DeveloperCertificates": [cert_der],
         "Entitlements": {
-            "application-identifier": "A1B2C3D4E5.jp.ac.nu.cit.kadai.app",
+            "application-identifier": "A1B2C3D4E5.com.yury99zzz.kadai",
             "get-task-allow": True,
             "keychain-access-groups": ["A1B2C3D4E5.*"],
-            "com.apple.security.application-groups": ["group.jp.ac.nu.cit.kadai.app"],
+            "com.apple.security.application-groups": ["group.com.yury99zzz.kadai"],
         },
     }
     prov_file = tmp_path / "test.mobileprovision"
@@ -180,7 +180,7 @@ def test_invalid_mobileprovision_raises() -> None:
         extract_plist_from_mobileprovision(b"not-a-valid-cms-blob")
 
 
-def test_ci_prepare_signing_wildcard_keeps_widgets(tmp_path: Path) -> None:
+def test_ci_prepare_signing_wildcard_keeps_widgets_and_share(tmp_path: Path) -> None:
     from scripts.ci_prepare_signing import prepare_signed_bundle
 
     now = dt.datetime(2026, 12, 17, 3, 0, tzinfo=dt.timezone.utc)
@@ -209,18 +209,23 @@ def test_ci_prepare_signing_wildcard_keeps_widgets(tmp_path: Path) -> None:
     ext_dir.mkdir(parents=True)
     (app_dir / "Info.plist").write_bytes(plistlib.dumps({"CFBundleIdentifier": "orig.app"}))
     (ext_dir / "Info.plist").write_bytes(plistlib.dumps({"CFBundleIdentifier": "orig.app.widgets"}))
+    share = app_dir / "PlugIns" / "KadaiShareExtension.appex"
+    share.mkdir()
+    (share / "Info.plist").write_bytes(plistlib.dumps({"CFBundleIdentifier": "orig.app.share"}))
 
     out_certs = tmp_path / "out_certs"
     res = prepare_signed_bundle(prov_file, app_dir, out_certs)
 
     assert res["team_id"] == "T123456789"
-    assert res["main_bundle_id"] == "jp.ac.nu.cit.kadai.app"
-    assert res["kept_extensions"] == ["KadaiWidgets.appex"]
+    assert res["main_bundle_id"] == "com.yury99zzz.kadai"
+    assert res["kept_extensions"] == ["KadaiShareExtension.appex", "KadaiWidgets.appex"]
+    share_plist = plistlib.loads((share / "Info.plist").read_bytes())
+    assert share_plist["CFBundleIdentifier"] == "com.yury99zzz.kadai.share"
     assert (app_dir / "embedded.mobileprovision").is_file()
     assert (ext_dir / "embedded.mobileprovision").is_file()
 
     ext_plist = plistlib.loads((ext_dir / "Info.plist").read_bytes())
-    assert ext_plist["CFBundleIdentifier"] == "jp.ac.nu.cit.kadai.app.widgets"
+    assert ext_plist["CFBundleIdentifier"] == "com.yury99zzz.kadai.widgets"
     ext_ent = plistlib.loads((out_certs / "KadaiWidgets.entitlements").read_bytes())
     assert "T123456789.kadai.shared" in ext_ent["keychain-access-groups"]
 

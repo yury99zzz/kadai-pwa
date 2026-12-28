@@ -9,9 +9,6 @@ import { usePending } from '../useAhead'
 import { useClock } from '../useClock'
 import { PageHeader } from '../ui'
 
-// 席決めページ（/seat/）はアプリとは別の静的ページ。アプリから開いた時だけ「課題アプリに戻る」を出すための目印
-export const SEAT_FROM_APP_KEY = 'seat:from-app'
-
 // メニューの行：アイコン＋名前と説明＋右端の山形
 function RowBody({ icon, title, desc }: { icon: IconName; title: string; desc: ReactNode }) {
   return (
@@ -94,27 +91,6 @@ export default function MenuPage({ me }: { me: Me }) {
             <RowBody icon="admin" title="管理" desc="運用者だけ" />
           </Link>
         )}
-      </div>
-
-      <h2 className="section">遊び</h2>
-      <div className="card menu">
-        <a
-          href="/seat/index.html"
-          className="menu-row"
-          onClick={() => {
-            try {
-              sessionStorage.setItem(SEAT_FROM_APP_KEY, '1')
-            } catch {
-              // 保存できなくても開ける（戻るリンクが出ないだけ）
-            }
-          }}
-        >
-          <RowBody
-            icon="seat"
-            title="せーので席決め"
-            desc="飲み会などの席を、みんなで「せーの」で決める。ログインなしで誰でも参加できる"
-          />
-        </a>
       </div>
 
       <p className="muted center app-version" id="app-version">

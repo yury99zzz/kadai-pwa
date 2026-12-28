@@ -370,7 +370,7 @@ def test_ios_sync_widget_summary_and_syllabus_bundle_use_db_only(
     assert client.get("/api/ios/gbox-repo.json?key=wrong").status_code == 404
     repo_ok = client.get("/api/ios/gbox-repo.json?key=secret-repo-token-123")
     assert repo_ok.status_code == 200
-    assert repo_ok.json()["apps"][0]["bundleIdentifier"] == "jp.ac.nu.cit.kadai.app"
+    assert repo_ok.json()["apps"][0]["bundleIdentifier"] == "com.yury99zzz.kadai"
 
 
 def test_apns_token_is_saved_once_per_iphone(client: TestClient, db: Session) -> None:

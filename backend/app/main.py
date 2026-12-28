@@ -16,7 +16,7 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from fastapi import Depends, FastAPI, Response
 from sqlalchemy.orm import Session
 
-from .api import ios as ios_api, portal as portal_api, classic_quiz, admin, patch_notes as patch_notes_api, seat as seat_api, assignments, auth, canvas_link, materials, me, push, quiz, scheduled_submit, submit, syllabus as syllabus_api, textbooks, timetable as timetable_api, calendar as calendar_api, events as events_api
+from .api import ios as ios_api, portal as portal_api, classic_quiz, admin, patch_notes as patch_notes_api, assignments, auth, canvas_link, materials, me, push, quiz, scheduled_submit, submit, syllabus as syllabus_api, textbooks, timetable as timetable_api, calendar as calendar_api, events as events_api
 from .api.auth import cleanup_device_codes
 from .push import encrypt_pending_subscriptions
 from .config import get_settings
@@ -306,7 +306,7 @@ async def lifespan(app_: FastAPI) -> AsyncIterator[None]:
         scheduler.shutdown(wait=False)
 
 
-app = FastAPI(title="課題リマインダーPWA", lifespan=lifespan)
+app = FastAPI(title="Stroke", lifespan=lifespan)
 
 # 授業・課題のデータを返すものは、Canvas と連携した人（と運用者）だけ
 linked_only = [Depends(require_canvas_link)]
@@ -331,8 +331,6 @@ app.include_router(push.router)
 app.include_router(admin.router)
 app.include_router(patch_notes_api.router)
 app.include_router(ios_api.router)
-# 席決めページ（ログイン不要。課題アプリのデータには触れない）
-app.include_router(seat_api.router)
 
 
 # UptimeRobot などの監視は既定で HEAD を投げてくるので、HEAD も受ける

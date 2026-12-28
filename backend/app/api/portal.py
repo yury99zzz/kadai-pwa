@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import mimetypes
 from datetime import datetime, timedelta, timezone
 from typing import Literal
 from urllib.parse import quote
@@ -234,11 +233,25 @@ def get_message_file(
     if base not in path.parents or not path.is_file():
         raise HTTPException(status.HTTP_404_NOT_FOUND, "見つかりません")
     filename = str(a.get("filename") or f"{a.get('name') or 'file'}{path.suffix}")
-    media = mimetypes.guess_type(filename)[0] or "application/octet-stream"
+    # 拡張子だけを偽った HTML などもダウンロードに限定する。
+    with path.open("rb") as stream:
+        head = stream.read(8)
+    media = "application/octet-stream"
+    if filename.lower().endswith(".pdf") and head.startswith(b"%PDF-"):
+        media = "application/pdf"
+    elif filename.lower().endswith((".jpg", ".jpeg")) and head.startswith(b"\xff\xd8\xff"):
+        media = "image/jpeg"
+    elif filename.lower().endswith(".png") and head == b"\x89PNG\r\n\x1a\n":
+        media = "image/png"
+    disposition = "attachment" if media == "application/octet-stream" else "inline"
     return FileResponse(
         path,
         media_type=media,
-        headers={"Content-Disposition": f"inline; filename*=UTF-8''{quote(filename)}", "Cache-Control": "private, max-age=3600"},
+        headers={
+            "Content-Disposition": f"{disposition}; filename*=UTF-8''{quote(filename, safe='')}",
+            "Cache-Control": "private, max-age=3600",
+            "X-Content-Type-Options": "nosniff",
+        },
     )
 
 

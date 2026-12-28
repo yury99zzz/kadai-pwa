@@ -20,7 +20,7 @@ def prepare_signed_bundle(
     app_dir: Path,
     out_certs_dir: Path,
     *,
-    default_bundle_id: str = "jp.ac.nu.cit.kadai.app",
+    default_bundle_id: str = "com.yury99zzz.kadai",
     extension_profiles: dict[str, Path] | None = None,
 ) -> dict[str, object]:
     """プロファイルの Team ID・Wildcard/Explicit・App Groups に合わせて Info.plist と署名用 entitlements を生成する。"""
@@ -99,7 +99,9 @@ def prepare_signed_bundle(
                     raise ValueError(f"{appex.stem} のプロファイルが本体と合いません: {ext_bid}")
                 sign_extension(appex, ext_bid, ext_path, ext_summary)
             elif summary.is_wildcard:
-                suffix = appex.stem.lower().replace("kadai", "") or "ext"
+                suffix = {"KadaiShareExtension": "share", "KadaiWidgets": "widgets"}.get(
+                    appex.stem, appex.stem.lower().replace("kadai", "") or "ext"
+                )
                 sign_extension(appex, f"{main_bid}.{suffix}", provision_path, summary)
             else:
                 # 単一 Explicit App ID プロファイルでは別 Bundle ID を持つ .appex を署名できないため除外する

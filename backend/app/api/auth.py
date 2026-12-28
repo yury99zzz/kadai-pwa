@@ -116,6 +116,7 @@ async def register_account(request: Request, db: Session) -> tuple[MeOut, str]:
                 set_link_expiry(link, expiry, now)
             token = new_session_token()
             db.add(link)
+            canvas_link.remember_identity(db, user.id, canvas_id)
             db.add(UserSession(user_id=user.id, token_hash=hash_token(token),
                                user_agent=request.headers.get("User-Agent")))
             db.flush()

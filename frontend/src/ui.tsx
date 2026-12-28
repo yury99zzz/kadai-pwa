@@ -18,7 +18,7 @@ export function usePageTitle(title: string | null) {
     firstPage = false
   }, [])
   useEffect(() => {
-    document.title = title ? `${title} - 課題リマインダー` : '課題リマインダー'
+    document.title = title ? `${title} - Stroke` : 'Stroke'
   }, [title])
   return ref
 }

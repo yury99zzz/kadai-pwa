@@ -65,13 +65,6 @@ const PATHS = {
       <path d="M4 4.5V9h4.5M12 8v4l3 2" />
     </>
   ),
-  seat: (
-    <>
-      <path d="M7 11V5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v6" />
-      <rect x="5" y="11" width="14" height="4" rx="1" />
-      <path d="M7 15v6M17 15v6" />
-    </>
-  ),
   portal: (
     <>
       <path d="M3 21h18M5 21V9l7-5 7 5v12" />

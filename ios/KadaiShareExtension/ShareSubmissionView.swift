@@ -115,7 +115,7 @@ struct ShareSubmissionView: View {
     var body: some View {
         NavigationStack {
             form
-            .navigationTitle("課題に提出")
+            .navigationTitle("Strokeに提出")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -179,7 +179,7 @@ struct ShareSubmissionView: View {
                 }
             }
         } else if !loggedIn {
-            messageSection("先に「課題リマインダー」アプリでログインしてください。")
+            messageSection("先に「Stroke」アプリでログインしてください。")
         } else if sourceCount == 0 {
             messageSection("画像または PDF を読み込めませんでした。")
         } else if !canSubmitDirectly {

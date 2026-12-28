@@ -10,7 +10,9 @@ from __future__ import annotations
 import hashlib
 import secrets
 import time
-from collections import defaultdict, deque
+from collections import OrderedDict, deque
+from ipaddress import ip_address
+from threading import Lock
 
 from fastapi import HTTPException, Request, Response, status
 
@@ -73,13 +75,20 @@ class RateLimiter:
     def __init__(self, max_calls: int = RATE_LIMIT_MAX, window_sec: int = RATE_LIMIT_WINDOW_SEC):
         self.max_calls = max_calls
         self.window_sec = window_sec
-        self._hits: dict[str, deque[float]] = defaultdict(deque)
+        self._hits: OrderedDict[str, deque[float]] = OrderedDict()
+        self._lock = Lock()
 
     def check(self, key: str, now: float | None = None) -> None:
         """超えていれば 429 を返す。"""
-        now = now if now is not None else time.monotonic()
-        hits = self._hits[key]
-        while hits and now - hits[0] > self.window_sec:
+        with self._lock:
+            self._check(key, now if now is not None else time.monotonic())
+
+    def _check(self, key: str, now: float) -> None:
+        # 最終受付が古い順に、全記録が期限切れになったキーを取り除く。
+        while self._hits and now - next(iter(self._hits.values()))[-1] >= self.window_sec:
+            self._hits.popitem(last=False)
+        hits = self._hits.setdefault(key, deque())
+        while hits and now - hits[0] >= self.window_sec:
             hits.popleft()
         if len(hits) >= self.max_calls:
             raise HTTPException(
@@ -87,16 +96,21 @@ class RateLimiter:
                 detail="試行が多すぎます。1分ほど待ってからやり直してください。",
             )
         hits.append(now)
+        self._hits.move_to_end(key)
 
     def reset(self) -> None:
-        self._hits.clear()
+        with self._lock:
+            self._hits.clear()
 
 
 def client_ip(request: Request) -> str:
-    """Caddy の後ろにいるので X-Forwarded-For を見る。"""
-    forwarded = request.headers.get("X-Forwarded-For")
-    if forwarded:
-        return forwarded.split(",")[0].strip()
+    """Caddy が上書きした単一の IP だけを使う。"""
+    values = request.headers.getlist("X-Real-IP")
+    if len(values) == 1 and "%" not in values[0]:
+        try:
+            return str(ip_address(values[0].strip()))
+        except ValueError:
+            pass
     return request.client.host if request.client else "unknown"
 
 

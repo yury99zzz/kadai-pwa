@@ -7,7 +7,7 @@
      全コースを覆うように選ぶ
   2. 締切のない課題の確認：Planner には締切のない課題が出てこないので、今のQのコースを
      毎分確認する（UNDATED_CHECK_ALL=false なら1回に1コースずつ順番に）
-  3. 通常取得：次の取得時刻を過ぎた人を最大8人まで、その人の全コース・提出状況を取る（各人15分ごと）
+  3. 通常取得：次の取得時刻を過ぎた人を最大20人まで、その人の全コース・提出状況を取る（各人15分ごと）
 
 失敗した時は人ごとに再試行の時刻を延ばす（1分から2倍ずつ、最大2時間）。運用者の取得状態や
 /healthz には影響させない。401 か復号できない時は連携を「切れた」にし、通知ジョブが本人に知らせる。
@@ -693,15 +693,16 @@ async def run_member_sync(
         )
 
         if member_enabled:
-            # 8人/分で15分に120人。通信の総数はCanvasClientの共通上限にも従う。
+            # 20人/分で15分に300人。通信の総数はCanvasClientの共通上限にも従う。
             ids = list(db.scalars(
                 select(CanvasLink.user_id).where(
                     CanvasLink.status == "ok",
                     (CanvasLink.retry_after.is_(None)) | (CanvasLink.retry_after <= now),
                     (CanvasLink.next_sync_at.is_(None)) | (CanvasLink.next_sync_at <= now),
-                ).order_by(CanvasLink.next_sync_at, CanvasLink.user_id).limit(8)
+                ).order_by(CanvasLink.next_sync_at, CanvasLink.user_id).limit(20)
             ))
-            slots = asyncio.Semaphore(3)
+            db.commit()  # 通信中は対象選択用の接続をプールに返す
+            slots = asyncio.Semaphore(10)
 
             async def sync_one(uid: int) -> None:
                 async with slots:

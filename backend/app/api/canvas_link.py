@@ -25,7 +25,7 @@ from ..db import SessionLocal, get_db
 from ..jobs.member_sync import remove_link, sync_member_now
 from ..jobs.token_expiry import read_expiry, set_link_expiry
 from .submit import uses_admin_token
-from ..models import CanvasBlock, CanvasLink, SyncState, User
+from ..models import CanvasBlock, CanvasIdentity, CanvasLink, SyncState, User
 from ..schemas import CanvasLinkOut, CanvasRefreshOut
 from ..security import RateLimiter, client_ip
 from .deps import get_current_user
@@ -115,6 +115,15 @@ def lock_identity(db: Session, canvas_user_id: int, user_id: int | None = None) 
     return first and db.scalar(select(User.id).limit(1)) is None
 
 
+def remember_identity(db: Session, user_id: int, canvas_user_id: int) -> None:
+    """連携を解除しても、削除した時にブロックできるように残す。"""
+    from sqlalchemy.dialects.sqlite import insert
+
+    db.execute(insert(CanvasIdentity).values(
+        user_id=user_id, canvas_user_id=canvas_user_id
+    ).on_conflict_do_nothing())
+
+
 async def verify_canvas(request: Request) -> tuple[int, str, bool, datetime | None]:
     settings = get_settings()
     if not settings.canvas_base_url or not is_available(settings.canvas_token_key):
@@ -169,6 +178,7 @@ async def put_link(
 
     def save() -> CanvasLink:
         lock_identity(db, canvas_user_id, user.id)
+        remember_identity(db, user.id, canvas_user_id)
         now = datetime.now(timezone.utc)
         link = db.get(CanvasLink, user.id)
         if link is not None and link.canvas_user_id != canvas_user_id:

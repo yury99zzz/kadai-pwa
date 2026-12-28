@@ -10,9 +10,9 @@ precacheAndRoute(self.__WB_MANIFEST)
 cleanupOutdatedCaches()
 
 // どの画面の URL で開いても（通知から /a/… を開く・/calendar を開き直すなど）、保存してある画面を返す。
-// これがないと、圏外では「/」以外がブラウザのエラーになる。サーバーが返すもの・席決めは対象にしない
+// これがないと、圏外では「/」以外がブラウザのエラーになる。サーバーが返すものは対象にしない
 const appShell = createHandlerBoundToURL('/index.html')
-const NOT_APP = /^\/(api|healthz|seat|assets)(\/|$)|\.[a-z0-9]+$/i
+const NOT_APP = /^\/(api|healthz|assets)(\/|$)|\.[a-z0-9]+$/i
 self.addEventListener('fetch', (event) => {
   if (event.request.mode !== 'navigate') return
   const url = new URL(event.request.url)
@@ -32,7 +32,7 @@ type PushPayload = { title?: string; body?: string; url?: string; tag?: string; 
 
 // 端末がつながらず遅れて届いた時に、「あと24時間で締切」のまま出さない
 function reminderTitle(payload: PushPayload): string {
-  const title = payload.title ?? '課題リマインダー'
+  const title = payload.title ?? 'Stroke'
   // サーバーが遅れて送る時は「あと30分」「あと2時間30分」の形にもなる
   const m = /^あと(?:(\d+)時間)?(?:(\d+)分)?で締切$/.exec(title)
   const due = payload.due_at ? Date.parse(payload.due_at) : NaN

@@ -15,7 +15,6 @@ services:
       MATERIALS_DIR: /data/materials
       # 予約提出のPDF（暗号化して置く。提出・取り消しですぐ消す）
       SCHEDULED_DIR: /data/scheduled
-      SEAT_STATE_FILE: /data/seat_state.json
       # IPA 配置先
       IOS_RELEASE_DIR: /data/ios_releases
     volumes:

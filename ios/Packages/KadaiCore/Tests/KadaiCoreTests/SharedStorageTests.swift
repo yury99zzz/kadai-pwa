@@ -6,17 +6,17 @@ final class SharedStorageTests: XCTestCase {
     func testMainAppBundleIdentifierStripsAppexExtension() {
         XCTAssertEqual(
             SharedStorage.mainAppBundleIdentifier(
-                bundleID: "jp.ac.nu.cit.kadai.app.widgets",
+                bundleID: "com.yury99zzz.kadai.widgets",
                 bundlePathExtension: "appex"
             ),
-            "jp.ac.nu.cit.kadai.app"
+            "com.yury99zzz.kadai"
         )
         XCTAssertEqual(
             SharedStorage.mainAppBundleIdentifier(
-                bundleID: "jp.ac.nu.cit.kadai.app",
+                bundleID: "com.yury99zzz.kadai",
                 bundlePathExtension: "app"
             ),
-            "jp.ac.nu.cit.kadai.app"
+            "com.yury99zzz.kadai"
         )
     }
 
@@ -34,7 +34,7 @@ final class SharedStorageTests: XCTestCase {
     }
 
     func testCodableSnapshotStorageRoundTrip() throws {
-        let storage = SharedStorage(service: "jp.ac.nu.cit.kadai.test.\(UUID().uuidString)", useKeychain: false)
+        let storage = SharedStorage(service: "com.yury99zzz.kadai.test.\(UUID().uuidString)", useKeychain: false)
         let sample = Sample(title: "第０８回授業内演習", at: Date(timeIntervalSince1970: 1_797_000_000))
 
         try storage.setCompressedCodable(sample, forKey: "test_codable")

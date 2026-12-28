@@ -6,7 +6,7 @@ import UIKit
 /// 画面の確認用のダミーデータ。DEBUG ビルドで、起動の引数に `-kadai-demo 1` を付けた時だけ動く。
 /// サーバーの代わりをこのファイルの中だけで行い、本番のサーバーにもログイン情報にも触れない。
 ///
-///     xcrun simctl launch booted jp.ac.nu.cit.kadai.app -kadai-demo 1 -kadai-link kadai://menu
+///     xcrun simctl launch booted com.yury99zzz.kadai -kadai-demo 1 -kadai-link kadai://menu
 enum DemoMode {
     static var isOn: Bool { UserDefaults.standard.bool(forKey: "kadai-demo") }
 
@@ -19,7 +19,7 @@ enum DemoMode {
     static func start() -> SessionStore {
         URLProtocol.registerClass(DemoServer.self)
         // 本物のログイン情報と混ざらないよう、別の入れ物を使う
-        let store = SessionStore(storage: SharedStorage(service: "jp.ac.nu.cit.kadai.demo", useKeychain: false))
+        let store = SessionStore(storage: SharedStorage(service: "com.yury99zzz.kadai.demo", useKeychain: false))
         try? store.save(token: "demo", serverURL: URL(string: "https://\(DemoServer.host)")!)
         return store
     }

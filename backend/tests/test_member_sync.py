@@ -342,7 +342,7 @@ def test_2回目以降に見つかった課題は新着になる(db: Session, se
     assert db.get(Assignment, "assignment:9").no_new_notice is False
 
 
-def test_通常取得は同時に3人までで失敗を隔離する(db, session_factory, canvas, base, monkeypatch):
+def test_通常取得は同時に10人までで失敗を隔離する(db, session_factory, canvas, base, monkeypatch):
     active = peak = 0
     original = FakeClient.fetch_courses
 
@@ -355,18 +355,18 @@ def test_通常取得は同時に3人までで失敗を隔離する(db, session_
         return await original(self)
 
     monkeypatch.setattr(FakeClient, "fetch_courses", delayed)
-    for i in range(10):
+    for i in range(22):
         user = User(display_name=f"学生{i}")
         db.add(user)
         db.flush()
         link(db, user.id, f"tok-{i}")
     canvas.errors["tok-2"] = RuntimeError("取得失敗")
     result = run(session_factory, canvas)
-    assert peak == 3
-    assert len([t for t, kind, _ in canvas.calls if kind == "planner" and t.startswith("tok-")]) == 7
-    assert len({t for t, kind, _ in canvas.calls if kind == "courses"}) == 8
+    assert peak == 10
+    assert len([t for t, kind, _ in canvas.calls if kind == "planner" and t.startswith("tok-")]) == 19
+    assert len({t for t, kind, _ in canvas.calls if kind == "courses"}) == 20
     run(session_factory, canvas, NOW + timedelta(minutes=1))
-    assert len({t for t, kind, _ in canvas.calls if kind == "courses"}) == 10
+    assert len({t for t, kind, _ in canvas.calls if kind == "courses"}) == 22
 
 
 # --- 高速取得 ---
@@ -689,3 +689,70 @@ def test_100人の通常取得が15分ごとに重複なく回る(db, session_fa
             run(session_factory, canvas, NOW + timedelta(minutes=cycle * 15 + minute))
         full = [t for t, kind, scope in canvas.calls if kind == "planner" and scope is None]
         assert sorted(full) == sorted(tokens)
+
+
+def test_100人を独立したSQLite接続で並列同期する(tmp_path, migrated_engine, canvas, monkeypatch):
+    from app.db import create_db_engine
+
+    engine = create_db_engine(f"sqlite:///{(tmp_path / 'members.db').as_posix()}")
+    sf = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
+    original = FakeClient.fetch_courses
+    peak = 0
+
+    async def delayed(self):
+        nonlocal peak
+        peak = max(peak, engine.pool.checkedout())
+        await asyncio.sleep(0)
+        return await original(self)
+
+    monkeypatch.setattr(FakeClient, "fetch_courses", delayed)
+    try:
+        with migrated_engine.connect() as src, engine.connect() as dest:
+            src.connection.driver_connection.backup(dest.connection.driver_connection)
+        with sf.begin() as db:
+            for i in range(100):
+                user = User(display_name=f"学生{i}")
+                db.add(user)
+                db.flush()
+                link(db, user.id, f"負荷試験{i}")
+        for minute in range(5):
+            run(sf, canvas, NOW + timedelta(minutes=minute))
+            assert engine.pool.checkedout() == 0
+            with sf() as db:
+                links = list(db.scalars(select(CanvasLink)))
+                assert all(row.fail_count == 0 for row in links)
+                assert sum(row.last_sync_at is not None for row in links) == 20 * (minute + 1)
+        assert peak == 10
+    finally:
+        engine.dispose()
+
+
+@pytest.mark.parametrize("code", [429, 403])
+def test_レート制限の本人だけ再試行する(db, session_factory, canvas, base, code, monkeypatch):
+    import httpx
+    from app.canvas.client import CanvasClient
+
+    original = FakeClient.fetch_courses
+
+    async def fetch_courses(self):
+        if self.token == "a":
+            transport = httpx.MockTransport(lambda _: httpx.Response(code, text="Rate Limit Exceeded"))
+            async with httpx.AsyncClient(transport=transport) as http:
+                await CanvasClient("https://canvas.example", self.token, client=http).fetch_courses()
+        return await original(self)
+
+    a = link(db, base["a"], "a")
+    b = link(db, base["b"], "b")
+    with monkeypatch.context() as patch:
+        patch.setattr(FakeClient, "fetch_courses", fetch_courses)
+        run(session_factory, canvas)
+    db.expire_all()
+    assert a.status == "ok" and a.retry_after == NOW + timedelta(minutes=1)
+    assert b.last_sync_at == NOW and b.retry_after is None
+    canvas.calls.clear()
+    run(session_factory, canvas, NOW + timedelta(seconds=59))
+    assert not any(t in {"a", "b"} for t, *_ in canvas.calls)
+    run(session_factory, canvas, NOW + timedelta(minutes=1))
+    db.expire_all()
+    assert a.retry_after is None and a.last_sync_at == NOW + timedelta(minutes=1)
+    assert b.last_sync_at == NOW

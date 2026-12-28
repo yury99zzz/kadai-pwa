@@ -484,6 +484,18 @@ class CanvasBlock(Base):
     canvas_user_id: Mapped[int] = mapped_column(Integer, primary_key=True)
 
 
+class CanvasIdentity(Base):
+    """利用者が連携したことのある Canvas の利用者ID。
+
+    連携を解除しても残し、運用者が削除した時に全部ブロックする。
+    """
+
+    __tablename__ = "canvas_identities"
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    canvas_user_id: Mapped[int] = mapped_column(Integer, primary_key=True)
+
+
 class CanvasLink(Base):
     """メンバーの Canvas 連携と取得の状態（spec「メンバーのCanvas連携」）。
 
@@ -990,6 +1002,7 @@ ALL_TABLES = (
     "sessions",
     "invites",
     "canvas_blocks",
+    "canvas_identities",
     "device_codes",
     "push_subscriptions",
     "courses",

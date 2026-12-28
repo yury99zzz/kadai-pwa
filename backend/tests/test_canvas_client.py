@@ -133,8 +133,8 @@ def test_ページ送りを追う() -> None:
     asyncio.run(run())
 
 
-def test_通常の同時通信は3本まで() -> None:
-    """通常取得は3本まで。残り1枠は優先操作用。"""
+def test_通常の同時通信は10本まで() -> None:
+    """通常取得は10本まで。残り1枠は優先操作用。"""
     in_flight = 0
     max_in_flight = 0
 
@@ -148,8 +148,8 @@ def test_通常の同時通信は3本まで() -> None:
 
     async def run() -> None:
         async with _client(httpx.MockTransport(handler)) as client:
-            await asyncio.gather(*(client.fetch_planner_items() for _ in range(5)))
-        assert max_in_flight == 3
+            await asyncio.gather(*(client.fetch_planner_items() for _ in range(15)))
+        assert max_in_flight == 10
 
     asyncio.run(run())
 

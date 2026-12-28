@@ -46,7 +46,7 @@ export default function RegisterPage({ onRegistered }: { onRegistered: (me: Me) 
     return (
       <>
         <header className="top">
-          <h1>課題リマインダー</h1>
+          <h1>Stroke</h1>
         </header>
         <div className="card">
           <p>LINE のブラウザでは通知を登録できません。</p>
@@ -63,7 +63,7 @@ export default function RegisterPage({ onRegistered }: { onRegistered: (me: Me) 
     return (
       <>
         <header className="top">
-          <h1>課題リマインダー</h1>
+          <h1>Stroke</h1>
         </header>
         <div className="card">
           <p>
@@ -88,7 +88,7 @@ export default function RegisterPage({ onRegistered }: { onRegistered: (me: Me) 
   return (
     <>
       <header className="top">
-        <h1>課題リマインダー</h1>
+        <h1>Stroke</h1>
       </header>
 
       <div className="tabs" role="tablist">

@@ -701,12 +701,12 @@ def gbox_repo_manifest(request: Request, response: Response, key: str = Query(de
             pass
 
     return {
-        "name": "課題リマインダー Private Repo",
-        "identifier": "jp.ac.nu.cit.kadai.repo",
+        "name": "Stroke Private Repo",
+        "identifier": "com.yury99zzz.kadai.repo",
         "apps": [
             {
-                "name": "課題リマインダー",
-                "bundleIdentifier": "jp.ac.nu.cit.kadai.app",
+                "name": "Stroke",
+                "bundleIdentifier": "com.yury99zzz.kadai",
                 "version": version,
                 "versionDate": f"{latest['date']}T12:00:00+09:00",
                 "versionDescription": f"{latest['title']}\n{latest.get('summary', '')}".strip(),

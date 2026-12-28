@@ -583,3 +583,24 @@ def test_端末追加コードのハッシュと期限切れ削除(client, db, s
     assert client.post("/api/device-login", json={"code": code}).status_code == 400
     cleanup_device_codes(session_factory)
     assert db.query(DeviceCode).count() == 0
+
+
+def test_連携を解除してから削除された人も登録し直せない(client, db, seed):
+    from app.api.canvas_link import lock_identity, remember_identity
+    from app.jobs.member_sync import remove_link
+    from app.models import CanvasBlock
+    from fastapi import HTTPException
+
+    admin = register(client)
+    admin_cookie = client.cookies.get("session")
+    member = register(client, name="友人")
+    remember_identity(db, member["id"], 4242)
+    remove_link(db, member["id"])
+    db.commit()
+    client.cookies.set("session", admin_cookie)
+    assert admin["id"] != member["id"]
+    assert client.delete(f"/api/admin/users/{member['id']}").status_code == 204
+    assert db.get(CanvasBlock, 4242) is not None
+    with pytest.raises(HTTPException) as err:
+        lock_identity(db, 4242)
+    assert err.value.status_code == 403

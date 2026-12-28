@@ -13,7 +13,6 @@ enum MenuDestination: Hashable, Sendable {
 }
 
 /// メニュー。並びと言葉は、新しいデザインにする前の Web 版（MenuPage.tsx）と同じ。
-/// まだアプリに入っていない画面は、Web 版を開く（行の右に外へ出る矢印を付ける）。
 struct MenuView: View {
     @EnvironmentObject private var model: AppModel
     @State private var path: [MenuDestination] = []
@@ -68,17 +67,8 @@ struct MenuView: View {
                     }
                 } header: {
                     SectionTitle("このアプリについて")
-                }
-
-                Section {
-                    webRow(
-                        "seat/index.html", "せーので席決め",
-                        "飲み会などの席を、みんなで「せーの」で決める。ログインなしで誰でも参加できる", icon: "chair"
-                    )
-                } header: {
-                    SectionTitle("遊び")
                 } footer: {
-                    Text("矢印（↗）の付いた項目は、Web 版が開きます。\nアプリの版：\(Self.version)")
+                    Text("アプリの版：\(Self.version)")
                 }
             }
             .kadaiList()
@@ -135,24 +125,6 @@ struct MenuView: View {
         .kadaiRow()
     }
 
-    @ViewBuilder
-    private func webRow(_ page: String, _ title: String, _ desc: String, icon: String, isAlert: Bool = false) -> some View {
-        if let url = model.services.session.serverURL?.appendingPathComponent(page) {
-            Link(destination: url) {
-                HStack(spacing: 8) {
-                    MenuRow(icon: icon, title: title, desc: desc, isAlert: isAlert)
-                    Spacer(minLength: 0)
-                    Image(systemName: "arrow.up.right")
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(Theme.muted)
-                        .accessibilityLabel("Web 版で開く")
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .kadaiRow()
-        }
-    }
 
     private var noticesDesc: String {
         let count = model.unreadNoticeIds.count

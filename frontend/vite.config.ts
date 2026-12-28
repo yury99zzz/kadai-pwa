@@ -41,8 +41,8 @@ export default defineConfig({
       // 大きいアイコンはホーム画面に追加する時しか使わない。先にキャッシュしない（下の globIgnores も同じ）
       includeManifestIcons: false,
       manifest: {
-        name: '課題リマインダー',
-        short_name: '課題',
+        name: 'Stroke',
+        short_name: 'Stroke',
         description: '未提出の課題だけを締切前に知らせます',
         lang: 'ja',
         start_url: '/',
@@ -65,8 +65,7 @@ export default defineConfig({
         // API は絶対にキャッシュしない
         globPatterns: ['**/*.{js,css,html,png,svg,woff2}'],
         // PDF を描くライブラリは大きいので、最初の読み込みで先にキャッシュしない（開いた時に読む）
-        // 席決めページ（/seat/）はアプリとは別。古い版が残らないよう常にネットから読む
-        globIgnores: ['**/pdfjs-*.js', '**/pdf.worker*.js', 'seat/**', '*-512x512.png'],
+        globIgnores: ['**/pdfjs-*.js', '**/pdf.worker*.js', '*-512x512.png'],
       },
       devOptions: { enabled: false },
     }),

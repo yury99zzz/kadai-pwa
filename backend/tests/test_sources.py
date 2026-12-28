@@ -337,8 +337,8 @@ def test_通知判定は同時に2つ走らない(monkeypatch: pytest.MonkeyPatc
     assert max_running == 1
 
 
-def test_別々のクライアントでも通常通信は合計3本まで() -> None:
-    """運用者とメンバーで通常通信3本の上限を共有する。"""
+def test_別々のクライアントでも通常通信は合計10本まで() -> None:
+    """運用者とメンバーで通常通信10本の上限を共有する。"""
     in_flight = 0
     max_in_flight = 0
 
@@ -360,9 +360,9 @@ def test_別々のクライアントでも通常通信は合計3本まで() -> N
     async def run() -> None:
         async with make("admin") as a, make("member") as b:
             await asyncio.gather(
-                *(a.fetch_planner_items() for _ in range(3)),
-                *(b.fetch_planner_items() for _ in range(3)),
+                *(a.fetch_planner_items() for _ in range(6)),
+                *(b.fetch_planner_items() for _ in range(6)),
             )
 
     asyncio.run(run())
-    assert max_in_flight == 3
+    assert max_in_flight == 10

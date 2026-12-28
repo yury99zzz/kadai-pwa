@@ -1,6 +1,6 @@
 name: Kadai
 options:
-  bundleIdPrefix: jp.ac.nu.cit.kadai
+  bundleIdPrefix: com.yury99zzz.kadai
   deploymentTarget:
     iOS: "26.0"
   xcodeVersion: "26.0"
@@ -29,7 +29,7 @@ targets:
     info:
       path: Config/Generated/KadaiApp-Info.plist
       properties:
-        CFBundleDisplayName: 課題リマインダー
+        CFBundleDisplayName: Stroke
         # アプリの最初の色（ダーク）の下地に合わせる。端末がライトでも起動で白く光らせない
         UILaunchScreen:
           UIColorName: LaunchBackground
@@ -53,12 +53,12 @@ targets:
           - UIInterfaceOrientationLandscapeRight
         CFBundleURLTypes:
           - CFBundleTypeRole: Editor
-            CFBundleURLName: jp.ac.nu.cit.kadai
+            CFBundleURLName: com.yury99zzz.kadai
             CFBundleURLSchemes:
               - kadai
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: jp.ac.nu.cit.kadai.app
+        PRODUCT_BUNDLE_IDENTIFIER: com.yury99zzz.kadai
         CODE_SIGN_ENTITLEMENTS: Config/KadaiApp.entitlements
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
@@ -77,12 +77,12 @@ targets:
     info:
       path: Config/Generated/KadaiWidgets-Info.plist
       properties:
-        CFBundleDisplayName: 課題ウィジェット
+        CFBundleDisplayName: Stroke
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: jp.ac.nu.cit.kadai.app.widgets
+        PRODUCT_BUNDLE_IDENTIFIER: com.yury99zzz.kadai.widgets
         CODE_SIGN_ENTITLEMENTS: Config/KadaiWidgets.entitlements
         SKIP_INSTALL: YES
     dependencies:
@@ -100,7 +100,7 @@ targets:
     info:
       path: Config/Generated/KadaiShareExtension-Info.plist
       properties:
-        CFBundleDisplayName: 課題に提出
+        CFBundleDisplayName: Strokeに提出
         NSExtension:
           NSExtensionPointIdentifier: com.apple.share-services
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController
@@ -117,7 +117,7 @@ targets:
               ).@count >= 1
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: jp.ac.nu.cit.kadai.app.share
+        PRODUCT_BUNDLE_IDENTIFIER: com.yury99zzz.kadai.share
         CODE_SIGN_ENTITLEMENTS: Config/KadaiShare.entitlements
         SKIP_INSTALL: YES
     dependencies:

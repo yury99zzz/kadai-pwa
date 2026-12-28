@@ -18,7 +18,7 @@ extension KadaiAPIError {
     static func logDecoding(_ what: String, _ error: Error) {
         #if canImport(os)
         let detail = String(String(describing: error).prefix(500))
-        Logger(subsystem: "jp.ac.nu.cit.kadai", category: "api")
+        Logger(subsystem: "com.yury99zzz.kadai", category: "api")
             .error("読み込みに失敗: \(what, privacy: .public) \(detail, privacy: .private)")
         #endif
     }

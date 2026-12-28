@@ -32,6 +32,7 @@ from ..models import (
     CanvasLink,
     Course,
     CanvasBlock,
+    CanvasIdentity,
     IosDevice,
     PushSubscription,
     QuarterPeriod,
@@ -478,9 +479,15 @@ def delete_user(
     user = db.get(User, user_id)
     if user is None:
         raise HTTPException(status_code=404, detail="メンバーが見つかりません")
+    # 削除の前に本人が連携を解除・付け替えしていても、使ったことのあるIDは全部止める
+    canvas_ids = set(db.scalars(
+        select(CanvasIdentity.canvas_user_id).where(CanvasIdentity.user_id == user.id)
+    ))
     link = db.get(CanvasLink, user.id)
     if link:
-        db.merge(CanvasBlock(canvas_user_id=link.canvas_user_id))
+        canvas_ids.add(link.canvas_user_id)
+    for canvas_id in canvas_ids:
+        db.merge(CanvasBlock(canvas_user_id=canvas_id))
     remove_link(db, user.id)
     scheduled.purge_user(db, get_settings(), user.id)  # 予約提出のPDFも消す
     db.delete(user)

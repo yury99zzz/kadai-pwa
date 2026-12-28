@@ -427,6 +427,7 @@ def test_monitor_runs_users_concurrently_with_a_three_user_limit(db, setup, sess
             active -= 1
             return {"workflow_state": "unsubmitted"}
     config = settings()
+    config.canvas_request_concurrency = 4  # 通常枠が監視人数より少ない設定も検証する
     config.quiz_monitor_concurrency = workers
     asyncio.run(run_quiz_results_job(session_factory, now=NOW, settings=config, client_factory=Client))
     assert peak == min(workers, 3) and count == 4 and active == 0

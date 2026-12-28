@@ -542,3 +542,24 @@ def test_old_messages_also_get_their_body(db: Session) -> None:
                            received_at=NOW - timedelta(days=200), read=False)
     assert want(old)
     assert not want(parse.MessageRow(index=1, msg_id=2, kind="伝言", title="x", sender="y", received_at=NOW, read=False))
+
+
+@pytest.mark.parametrize(("name", "data", "media"), [
+    ("攻撃.html", b"<script>alert(1)</script>", None),
+    ("図.svg", b'<svg onload="alert(1)"/>', None),
+    ("偽装.pdf", b"<script>alert(1)</script>", None),
+    ("写真.JPG", b"\xff\xd8\xff", "image/jpeg"),
+    ("図.png", b"\x89PNG\r\n\x1a\n", "image/png"),
+    ("資料.pdf", b"%PDF-1.4", "application/pdf"),
+])
+def test_添付の表示制限(client, db, portal_env, name, data, media):
+    _timetable(client, db)
+    wide, _ = _messages(db, portal_env)
+    (portal_env / "portal" / name).write_bytes(data)
+    wide.attachments_json = json.dumps([{"filename": name, "file": name}])
+    db.flush()
+    res = client.get(f"/api/portal/messages/{wide.id}/files/0")
+    assert res.status_code == 200 and res.content == data
+    assert res.headers["x-content-type-options"] == "nosniff"
+    assert res.headers["content-type"] == (media or "application/octet-stream")
+    assert res.headers["content-disposition"].startswith("inline;" if media else "attachment;")

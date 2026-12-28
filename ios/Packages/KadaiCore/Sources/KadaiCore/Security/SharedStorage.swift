@@ -51,7 +51,7 @@ public final class SharedStorage: @unchecked Sendable {
         bundleID: String? = Bundle.main.bundleIdentifier,
         bundlePathExtension: String = Bundle.main.bundleURL.pathExtension
     ) -> String {
-        let id = bundleID ?? "jp.ac.nu.cit.kadai.app"
+        let id = bundleID ?? "com.yury99zzz.kadai"
         if bundlePathExtension == "appex", let lastDot = id.lastIndex(of: ".") {
             return String(id[..<lastDot])
         }
@@ -204,7 +204,7 @@ public final class SharedStorage: @unchecked Sendable {
         let probeAccount = "__team_id_probe__"
         let baseQuery: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: "jp.ac.nu.cit.kadai.probe",
+            kSecAttrService as String: "com.yury99zzz.kadai.probe",
             kSecAttrAccount as String: probeAccount
         ]
         var matchQuery = baseQuery

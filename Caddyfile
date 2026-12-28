@@ -17,11 +17,17 @@
 	header @page Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self' blob: data: https://*.instructure.com; worker-src 'self' blob:; font-src 'self' data:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'"
 
 	handle /api/* {
-		reverse_proxy backend:8000
+		reverse_proxy backend:8000 {
+			header_up -X-Forwarded-For
+			header_up X-Real-IP {args[0]}
+		}
 	}
 
 	handle /healthz {
-		reverse_proxy backend:8000
+		reverse_proxy backend:8000 {
+			header_up -X-Forwarded-For
+			header_up X-Real-IP {args[0]}
+		}
 	}
 
 	# ビルドで名前に中身のハッシュが付くファイル。無ければ 404 を返す（index.html を返すと
@@ -45,12 +51,13 @@
 # 本番。HTTPS の証明書は Caddy が自動で取得・更新する
 {$DOMAIN:localhost} {
 	header Strict-Transport-Security "max-age=31536000"
-	import app
+	import app {remote_host}
 }
 
 # Cloudflare Tunnel 用（TLS はトンネル側が終端するので、ここは平文で受ける）
 :8080 {
-	import app
+	# Docker は localhost にだけ公開する。トンネルが設定した値で上書きする。
+	import app {http.request.header.CF-Connecting-IP}
 }
 
 # 単語アプリ（本人専用。別プロジェクト ~/tango）。止まっていても、上の課題PWAには影響しない

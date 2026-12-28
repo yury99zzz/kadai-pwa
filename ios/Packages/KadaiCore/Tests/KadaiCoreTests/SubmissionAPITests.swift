@@ -99,7 +99,7 @@ final class SubmissionAPITests: XCTestCase {
     }
 
     func testStudentNumberStoreValidationAndPersistence() {
-        let storage = SharedStorage(service: "jp.ac.nu.cit.kadai.student.\(UUID().uuidString)", useKeychain: false)
+        let storage = SharedStorage(service: "com.yury99zzz.kadai.student.\(UUID().uuidString)", useKeychain: false)
         let store = StudentNumberStore(storage: storage)
         XCTAssertEqual(store.load(), "")
 
