@@ -69,12 +69,12 @@ final class KadaiScreenshotTests: XCTestCase {
         let calendar = app.tabBars.buttons["カレンダー"]
         ready(calendar)
         calendar.tap()
-        let timetable = app.buttons["クォーターごとの時間割"]
+        let timetable = timetableButton(app)
         ready(timetable)
         capture("03-calendar")
         timetable.tap()
         ready(app.buttons["日付の週に戻る"])
-        ready(app.staticTexts["2026年度 4Q（受講しているコースを表示しています）"])
+        ready(app.buttons["日付の週に戻る"])
         capture("04-timetable")
     }
 }

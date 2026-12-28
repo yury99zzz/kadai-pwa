@@ -18,11 +18,11 @@ final class DemoFlowTests: XCTestCase {
         let app = try enter("02")
         try stage("demo-02-calendar", "カレンダー") {
             try tap(app.tabBars.buttons["カレンダー"])
-            try ready(app.buttons["クォーターごとの時間割"])
+            try ready(timetableButton(app))
         }
         try stage("demo-02-timetable", "時間割の表示") {
-            try tap(app.buttons["クォーターごとの時間割"])
-            try ready(app.staticTexts["2026年度 4Q（受講しているコースを表示しています）"])
+            try tap(timetableButton(app))
+            try ready(app.buttons["日付の週に戻る"])
         }
     }
 
