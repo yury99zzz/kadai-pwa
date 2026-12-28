@@ -8,7 +8,7 @@ final class KadaiScreenshotTests: XCTestCase {
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         app.launchArguments = [
             "-AppleLanguages", "(ja)", "-AppleLocale", "ja_JP",
-            "-appearance", "light", "-home.tab", "assignments"
+            "-appearance", "dark"
         ]
         app.launch()
 

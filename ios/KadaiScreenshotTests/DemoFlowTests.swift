@@ -178,7 +178,7 @@ private extension DemoFlowTests {
     func enter(_ number: String) throws -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(ja)", "-AppleLocale", "ja_JP",
-                               "-appearance", "light", "-home.tab", "assignments"]
+                               "-appearance", "dark"]
         try stage("demo-\(number)-start", "ログイン画面からデモに入る") {
             app.launch()
             try tap(app.buttons["アカウントなしで試す（デモ）"])

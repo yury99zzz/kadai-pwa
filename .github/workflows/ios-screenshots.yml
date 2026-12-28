@@ -26,7 +26,7 @@ jobs:
           fi
           xcodegen generate --spec ios/project.yml
 
-      - name: 6.9インチのシミュレータを日本語・ライト表示に設定
+      - name: 6.9インチのシミュレータを日本語・ダーク表示に設定
         run: |
           udid=$(python3 <<'PY'
           import json, subprocess
@@ -65,7 +65,7 @@ jobs:
           xcrun simctl spawn "$udid" defaults write NSGlobalDomain AppleLocale -string ja_JP
           xcrun simctl shutdown "$udid"
           xcrun simctl bootstatus "$udid" -b
-          xcrun simctl ui "$udid" appearance light
+          xcrun simctl ui "$udid" appearance dark
           xcrun simctl status_bar "$udid" override --time "9:41" --batteryState charged --batteryLevel 100
 
       - name: デモで4画面を撮影
