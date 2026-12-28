@@ -426,8 +426,8 @@ struct NativePdfViewerView: View {
             } else {
                 startDownload()
             }
-            if ref.kind == .textbook {
-                await loadTextbookAnswers()
+            if ref.kind == .textbook, model.services.isDemo {
+                answers = DemoMode.textbookAnswers
             }
         }
         .onChange(of: streamPage) { _, page in
@@ -924,19 +924,6 @@ struct NativePdfViewerView: View {
             controller.mapping = PaperPages(anchors: book.anchors)
             controller.syncPageState()
         } catch { correctionError = true }
-    }
-
-    private func loadTextbookAnswers() async {
-        guard let id = ref.remoteId, id == 400 || model.services.isDemo,
-              let api = model.services.api() else { return }
-        let source = library
-        if let fresh = try? await api.fetchTextbookAnswers(id: id), !fresh.isEmpty, !Task.isCancelled {
-            answers = fresh
-            if !model.services.isDemo, let source, var book = source.read(id) {
-                book.answers = fresh
-                try? source.save(book)
-            }
-        }
     }
 }
 

@@ -11,7 +11,9 @@ struct ImportedBook: Codable, Identifiable, Sendable {
     let cover: Data
     var ranges: [Int: ClosedRange<Int>] = [:]
     var anchors: [Int: Int] = [:]
-    var answers: [String: [String: [String]]] = [:]
+    // 旧アプリがAPIから保存した answers と同梱データを区別する。
+    let bundledAnswers: StrokeBookHeader.Answers?
+    var answers: StrokeBookHeader.Answers { bundledAnswers ?? [:] }
 }
 
 /// Only the atomic JSON pointer makes a validated, immutable file visible.
@@ -79,23 +81,27 @@ struct BookLibrary: Sendable {
                 let input = try FileHandle(forReadingFrom: url)
                 defer { try? input.close() }
                 let id: Int
+                let answers: StrokeBookHeader.Answers
                 if let target {
+                    answers = [:]
                     id = target
                 } else {
                     guard let bytes = try input.read(upToCount: StrokeBookHeader.length),
-                          let header = StrokeBookHeader(bytes), allowed.contains(header.templateId),
-                          expected == 0 || expected - StrokeBookHeader.length == header.size else {
+                          let header = StrokeBookHeader(bytes), allowed.contains(header.templateId) else {
                         throw CocoaError(.fileReadCorruptFile)
                     }
                     id = header.templateId
+                    answers = try header.readAnswers(from: input, fileSize: expected)
                     expected = header.size
                 }
+                guard expected <= StrokeBookHeader.maxPDFSize else { throw CocoaError(.fileReadTooLarge) }
                 try Data().write(to: destination, options: .withoutOverwriting)
                 let output = try FileHandle(forWritingTo: destination)
                 defer { try? output.close() }
                 var count = 0
                 while let part = try input.read(upToCount: 1_048_576), !part.isEmpty {
                     try Task.checkCancellation()
+                    guard count + part.count <= StrokeBookHeader.maxPDFSize else { throw CocoaError(.fileReadTooLarge) }
                     if count == 0, part.prefix(1024).range(of: Data("%PDF-".utf8)) == nil {
                         throw CocoaError(.fileReadCorruptFile)
                     }
@@ -115,7 +121,7 @@ struct BookLibrary: Sendable {
                       document.page(at: document.pageCount - 1) != nil,
                       let cover = first.thumbnail(of: CGSize(width: 126, height: 168), for: .mediaBox)
                         .jpegData(compressionQuality: 0.85) else { throw CocoaError(.fileReadCorruptFile) }
-                return ImportedBook(id: id, version: version, size: count, pages: document.pageCount, cover: cover)
+                return ImportedBook(id: id, version: version, size: count, pages: document.pageCount, cover: cover, bundledAnswers: answers)
             }
         }
         do {

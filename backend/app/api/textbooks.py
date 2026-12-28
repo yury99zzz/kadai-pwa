@@ -1,5 +1,6 @@
 """共通の教材一覧・紙面別データと、Webログイン専用のPDF閲覧・保存。"""
 
+import json
 import re
 import struct
 from collections.abc import Iterator
@@ -145,17 +146,21 @@ def export_for_ios(
     if not item:
         raise HTTPException(status_code=404, detail="教科書が見つかりません")
     path, size = item
-    header = struct.pack(">8sIQ", b"STROKE01", id, size)
+    answers = json.dumps(_answers(id), ensure_ascii=False, separators=(",", ":")).encode()
+    if not 0 < size <= 512 * 1024 * 1024 or len(answers) > 1024 * 1024:
+        raise HTTPException(status_code=413, detail="教材のサイズが取り込み上限を超えています")
+    header = struct.pack(">8sIQI", b"STROKE02", id, size, len(answers))
 
     def stream() -> Iterator[bytes]:
         with path.open("rb") as source:
             yield header
+            yield answers
             while chunk := source.read(1024 * 1024):
                 yield chunk
 
     return StreamingResponse(stream(), media_type="application/octet-stream", headers={
         "Content-Disposition": _disposition(path.stem + ".strokebook"),
-        "Content-Length": str(len(header) + size),
+        "Content-Length": str(len(header) + len(answers) + size),
         "Cache-Control": "private, no-store",
         "X-Content-Type-Options": "nosniff",
     })
@@ -170,6 +175,10 @@ def get_textbook_answers(
     response.headers["Cache-Control"] = "private, no-store"
     if id is None and name:
         id = _template_id(re.sub(r"\.pdf$", "", name, flags=re.IGNORECASE))
+    return _answers(id)
+
+
+def _answers(id: int | None) -> dict[str, dict[str, list[str]]]:
     if id == SCIENCE:
         merged = {page: dict(groups) for page, groups in SCIENCE_ENGLISH_ANSWERS.items()}
         for page, words in SCIENCE_ENGLISH_VOCAB.items():

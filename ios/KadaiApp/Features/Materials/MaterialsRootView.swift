@@ -140,7 +140,19 @@ struct MaterialsRootView: View {
         }
         .task(id: opening?.id) { await turnCover() }
         .onChange(of: textbooks, initial: true) { _, _ in reloadBooks() }
-        .onChange(of: model.me?.libraryKey) { _, _ in reloadBooks() }
+        .onChange(of: model.me?.libraryKey) { previous, _ in
+            importTask?.cancel()
+            if let previous, let pendingBook {
+                try? FileManager.default.removeItem(at: BookLibrary(previous).file(pendingBook))
+            }
+            pendingBook = nil
+            picking = false
+            deleting = nil
+            rangeBook = nil
+            opening = nil
+            path = []
+            reloadBooks()
+        }
         .fileImporter(isPresented: $picking, allowedContentTypes: targetBook == nil ? [Self.strokeBookType] : [.pdf]) { result in
             switch result {
             case .success(let url): importBook(url, id: targetBook)
@@ -274,14 +286,6 @@ struct MaterialsRootView: View {
         let id = book.id
         if id == BookLibrary.whole { rangeBook = book }
         if lessons.contains(where: { $0.templateId == id }) { biologyExpanded = true }
-        if id == 400, let api = model.services.api() {
-            Task { @MainActor in
-                guard let answers = try? await api.fetchTextbookAnswers(id: id),
-                      var latest = library.read(id), latest.version == book.version else { return }
-                latest.answers = answers
-                try? library.save(latest)
-            }
-        }
     }
 
     @ViewBuilder
@@ -430,7 +434,7 @@ struct MaterialsRootView: View {
                             }
                         }
                         if imported.isEmpty {
-                            Text("利用する権利のあるPDFを選んでください。iPhoneアプリはPDFを自動取得しません。PDFは端末内だけに保存し、補助データの取得時に教材IDを送ります。長押しで削除できます。")
+                            Text("利用する権利のあるPDFを選んでください。iPhoneアプリはPDFを自動取得しません。PDFと同梱の解答・単語は端末内だけに保存します。長押しで削除できます。")
                         }
                     }
                 }
@@ -619,6 +623,13 @@ struct MaterialsRootView: View {
                     Text(label)
                         .font(.subheadline)
                         .foregroundStyle(.primary)
+                    if !model.services.isDemo, book.companion != nil || id == 400,
+                       item?.answers.isEmpty != false {
+                        Text("解答と単語は、Web版の「iOS用」から保存したファイルを取り込むと使えます。")
+                            .font(.caption)
+                            .foregroundStyle(Theme.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                     HStack(spacing: 6) {
                         Text(isCached ? TextbookAnswerHelper.formatByteSize(item?.size ?? book.size) : "PDFを追加")
                         if isCached {

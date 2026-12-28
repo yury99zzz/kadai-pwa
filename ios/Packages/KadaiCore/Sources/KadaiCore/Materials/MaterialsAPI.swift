@@ -39,22 +39,6 @@ extension URLSessionKadaiAPI {
         return try decode([TextbookInfo].self, from: data)
     }
 
-    /// ページラベルキーや「本文の単語（出てくる順）」などの日本語キーを変質させないため、標準 JSONDecoder で読む。
-    public func fetchTextbookAnswers(id: Int) async throws -> [String: [String: [String]]] {
-        let req = makeRequest(
-            path: "api/textbooks/answers",
-            query: [URLQueryItem(name: "id", value: String(id))]
-        )
-        let (data, http) = try await perform(req)
-        try check(http)
-        do {
-            return try JSONDecoder().decode([String: [String: [String]]].self, from: data)
-        } catch {
-            KadaiAPIError.logDecoding("TextbookAnswers", error)
-            throw KadaiAPIError.decoding
-        }
-    }
-
     /// `extra`・`textbooks`・`references` の日本語キーをそのまま保持するため、明示的 CodingKeys + 標準 JSONDecoder で読む。
     public func fetchSyllabusDetail(year: Int, code: String) async throws -> SyllabusDetail {
         let encodedCode = code.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? code

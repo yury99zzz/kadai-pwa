@@ -4,6 +4,10 @@ import UIKit
 
 /// ログイン画面から起動する端末内のお試し。起動引数は開発時のみ使う。
 enum DemoMode {
+    static var textbookAnswers: StrokeBookHeader.Answers {
+        return Dictionary(uniqueKeysWithValues: (1...40).map { (String($0), ["本文の単語（出てくる順）": ["bridge［ブリッジ］（名）：橋", "town［タウン］（名）：町"], "練習問題": ["架空の町の橋は何本ですか？", "答え　3本"]]) })
+    }
+
     #if DEBUG
     static var isOn: Bool { UserDefaults.standard.bool(forKey: "kadai-demo") }
 
@@ -197,8 +201,6 @@ final class DemoServer: URLProtocol {
         case "/api/me/canvas/refresh": return ["refreshed": false]
         case "/api/ios/syllabus-bundle": return ["etag": "demo", "count": courses.count, "items": courses.map(syllabus)] as [String: Any]
         case "/api/courses": return courses
-        case "/api/textbooks/answers":
-            return Dictionary(uniqueKeysWithValues: (1...40).map { (String($0), ["本文の単語（出てくる順）": ["bridge［ブリッジ］（名）：橋", "town［タウン］（名）：町"], "練習問題": ["架空の町の橋は何本ですか？", "答え　3本"]]) })
         case "/api/textbooks":
             return [["name": "橋のある町（見本）.pdf", "size": textbookPDF.count,
                      "template_id": 900] as [String: Any]]

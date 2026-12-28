@@ -191,6 +191,38 @@ final class MaterialsAndSyllabusTests: XCTestCase {
         XCTAssertNil(StrokeBookHeader(Data(repeating: 0, count: 20)))
     }
 
+    func testStrokeBookAnswers() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: url) }
+        func read(_ version: String, _ section: Data, extra: Int = 0) throws -> StrokeBookHeader.Answers {
+            let prefix = Data(version.utf8) + Data([0, 0, 1, 144, 0, 0, 0, 0, 0, 0, 0, 5])
+            let pdf = Data("%PDF-".utf8)
+            let file = prefix + section + pdf
+            try file.write(to: url)
+            let input = try FileHandle(forReadingFrom: url)
+            defer { try? input.close() }
+            let bytes = try XCTUnwrap(try input.read(upToCount: StrokeBookHeader.length))
+            let header = try XCTUnwrap(StrokeBookHeader(bytes))
+            let answers = try header.readAnswers(from: input, fileSize: file.count + extra)
+            XCTAssertEqual(try input.readToEnd(), pdf)
+            return answers
+        }
+        func section(_ json: String) -> Data {
+            Data([0, 0, 0, UInt8(json.utf8.count)]) + Data(json.utf8)
+        }
+        let data = section(#"{"60":{"単語":["橋"],"解答":["3"]}}"#)
+        XCTAssertEqual(try read("STROKE02", data), ["60": ["単語": ["橋"], "解答": ["3"]]])
+        XCTAssertTrue(try read("STROKE01", Data()).isEmpty)
+        XCTAssertTrue(try read("STROKE02", section("{}")).isEmpty)
+        XCTAssertThrowsError(try read("STROKE01", data))
+        XCTAssertThrowsError(try read("STROKE02", data, extra: -1))
+        XCTAssertThrowsError(try read("STROKE02", data, extra: 1))
+        XCTAssertThrowsError(try read("STROKE02", section("{!")))
+        XCTAssertThrowsError(try read("STROKE02", section(#"{"60":{"解答":[1]}}"#)))
+        XCTAssertThrowsError(try read("STROKE02", Data([0, 16, 0, 1]), extra: 1_048_577))
+        XCTAssertNil(StrokeBookHeader(Data("STROKE02".utf8) + Data([0,0,0,1,0,0,0,0,32,0,0,1])))
+    }
+
     func testImportedPaperPages() {
         let map = PaperPages(anchors: [14: 10, 18: 16])
         XCTAssertEqual(map.label(1, original: nil), "1")
@@ -427,12 +459,6 @@ final class MaterialsAndSyllabusTests: XCTestCase {
                 let resp = HTTPURLResponse(url: req.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
                 return (resp, Data("[{\"name\":\"理工系学生のための基礎英語Ⅰ\",\"size\":188743680}]".utf8))
             }
-            if path == "/api/textbooks/answers" {
-                let q = URLComponents(url: req.url!, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "id" })?.value
-                XCTAssertEqual(q, "400")
-                let resp = HTTPURLResponse(url: req.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
-                return (resp, Data("{\"60\":{\"本文の単語（出てくる順）\":[\"electric［イレクトリック］（形）：電気の\"]}}".utf8))
-            }
             if path == "/api/syllabus/2026/c101" {
                 let resp = HTTPURLResponse(url: req.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
                 return (resp, Data("{\"year\":2026,\"code\":\"c101\",\"name\":\"構造力学\",\"extra\":{\"場所\":\"実籾\"},\"textbooks\":[],\"references\":[],\"plan\":[],\"classrooms\":[]}".utf8))
@@ -446,9 +472,6 @@ final class MaterialsAndSyllabusTests: XCTestCase {
 
         let books = try await api.fetchTextbooks()
         XCTAssertEqual(books.count, 1)
-
-        let ans = try await api.fetchTextbookAnswers(id: 400)
-        XCTAssertEqual(ans["60"]?[TextbookAnswerHelper.vocabSectionLabel]?.first, "electric［イレクトリック］（形）：電気の")
 
         let syl = try await api.fetchSyllabusDetail(year: 2026, code: "c101")
         XCTAssertEqual(syl.extra["場所"], "実籾")

@@ -16,6 +16,7 @@ BOOKS = [{"name": "Sample", "template_id": 400}] + [
     {"name": f"やさしい基礎生物学 第{n:02}回", "template_id": 300 + n, "lesson": n}
     for n in LESSONS
 ]
+ANSWERS = {"60": {"Words": ["bridge"]}, "61": {"Quiz": ["three"]}}
 requests = []
 
 
@@ -36,8 +37,10 @@ class Handler(SimpleHTTPRequestHandler):
                 self.send_header("Content-Type", "application/octet-stream")
                 self.send_header("Content-Disposition", 'attachment; filename="Sample.strokebook"')
                 self.end_headers()
-                self.wfile.write(b"STROKE01" + (400).to_bytes(4, "big") +
-                                 len(self.published).to_bytes(8, "big") + self.published)
+                answers = json.dumps(ANSWERS).encode()
+                self.wfile.write(b"STROKE02" + (400).to_bytes(4, "big") +
+                                 len(self.published).to_bytes(8, "big") +
+                                 len(answers).to_bytes(4, "big") + answers + self.published)
                 return
             if self.path.startswith("/api/textbooks/file?id=400"):
                 self.send_response(200)
@@ -61,7 +64,7 @@ class Handler(SimpleHTTPRequestHandler):
                 ], "backups": [], "unblocked": []},
                 "/api/me": {"id": 1, "library_key": self.account, "display_name": "Example"},
                 "/api/textbooks": BOOKS,
-                "/api/textbooks/answers?id=400": {"60": {"Words": ["bridge"]}, "61": {"Quiz": ["three"]}},
+                "/api/textbooks/answers?id=400": ANSWERS,
             }.get(self.path, [])
             self.send_response(200)
             self.send_header("Content-Type", "application/json")

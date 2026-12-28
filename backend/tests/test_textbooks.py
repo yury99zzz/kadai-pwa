@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -107,10 +108,17 @@ def test_web_download_and_native_catalog(client: TestClient, tmp_path: Path) -> 
     package = client.get("/api/textbooks/export?id=303")
     assert package.status_code == 200
     assert title + ".strokebook" in unquote(package.headers["content-disposition"])
-    assert package.content[:8] == b"STROKE01"
+    assert package.content[:8] == b"STROKE02"
     assert int.from_bytes(package.content[8:12], "big") == 303
     assert int.from_bytes(package.content[12:20], "big") == len(data)
-    assert package.content[20:] == data
+    assert package.content[20:24] == (2).to_bytes(4, "big")
+    assert package.content[24:] == b"{}" + data
+    english = client.get("/api/textbooks/export?id=400")
+    assert int(english.headers["content-length"]) == len(english.content)
+    assert int.from_bytes(english.content[8:12], "big") == 400
+    offset = 24 + int.from_bytes(english.content[20:24], "big")
+    assert json.loads(english.content[24:offset]) == client.get("/api/textbooks/answers?id=400").json()
+    assert english.content[offset:] == data
     assert client.get("/api/textbooks/export?id=999").status_code == 404
     assert client.get(url, params={"name": title}).content == data
     for name in ("unlisted", "../unlisted", "missing"):
