@@ -9,6 +9,7 @@ struct LessonOverlay: View {
     @Binding var isOpen: Bool
     @EnvironmentObject private var model: AppModel
     @State private var courseID: Int?
+    @State private var choosingCourse = false
     @State private var groups: [MaterialGroup] = []
     @State private var file: MaterialFile?
     @State private var loading = true
@@ -79,15 +80,44 @@ struct LessonOverlay: View {
 
     private var picker: some View {
         VStack(spacing: 4) {
-            if let id = selectedID {
-                Picker("授業", selection: Binding(get: { id }, set: {
-                    restore = false
-                    courseID = $0
-                    groups = []
-                })) {
-                    ForEach(courses, id: \.id) { Text($0.name).tag($0.id) }
+            if let id = selectedID, let selected = courses.first(where: { $0.id == id }) {
+                Button { choosingCourse = true } label: {
+                    HStack {
+                        MaterialCourseLabel(courseId: id, name: selected.name)
+                        Image(systemName: "chevron.down").accessibilityHidden(true)
+                    }
                 }
-                .pickerStyle(.menu)
+                .accessibilityHint("授業を選び直す")
+                .sheet(isPresented: $choosingCourse) {
+                    NavigationStack {
+                        List(courses, id: \.id) { course in
+                            Button {
+                                if course.id != id {
+                                    restore = false
+                                    courseID = course.id
+                                    groups = []
+                                }
+                                choosingCourse = false
+                            } label: {
+                                HStack {
+                                    MaterialCourseLabel(courseId: course.id, name: course.name)
+                                    Spacer()
+                                    if course.id == id {
+                                        Image(systemName: "checkmark").accessibilityHidden(true)
+                                    }
+                                }
+                            }
+                            .accessibilityAddTraits(course.id == id ? .isSelected : [])
+                        }
+                        .navigationTitle("授業")
+                        .toolbar {
+                            ToolbarItem(placement: .cancellationAction) {
+                                Button("閉じる") { choosingCourse = false }
+                            }
+                        }
+                    }
+                    .presentationDetents([.medium, .large])
+                }
                 if loading {
                     ProgressView().frame(maxHeight: .infinity)
                 } else if let message {

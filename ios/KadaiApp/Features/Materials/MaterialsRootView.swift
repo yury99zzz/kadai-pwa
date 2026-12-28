@@ -602,6 +602,23 @@ private struct OpenBadge: View {
     }
 }
 
+struct MaterialCourseLabel: View {
+    let courseId: Int
+    let name: String
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Capsule()
+                .fill(Theme.courseDot(courseId, among: model.courses.filter(\.selected).map(\.id)))
+                .frame(width: 3, height: 13)
+                .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 2 }
+                .accessibilityHidden(true)
+            Text(name)
+        }
+    }
+}
+
 /// 1 科目の授業資料だけを開く画面。課題の詳細や授業の行から、シートで出す
 struct CourseMaterialsScreen: View {
     let courseId: Int
@@ -639,6 +656,11 @@ struct CourseMaterialsScreen: View {
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .principal) {
+                    MaterialCourseLabel(courseId: courseId, name: title)
+                        .font(.headline)
+                        .accessibilityAddTraits(.isHeader)
+                }
                 ToolbarItem(placement: .cancellationAction) {
                     Button("閉じる") { dismiss() }
                 }
@@ -898,7 +920,8 @@ private struct CourseMaterialsSectionView: View {
             )
         } label: {
             VStack(alignment: .leading, spacing: 4) {
-                Text(course.name).font(.body.weight(.semibold))
+                MaterialCourseLabel(courseId: course.id, name: course.name)
+                    .font(.body.weight(.semibold))
                 if !course.timetable.isEmpty { ClassroomLines(slots: course.timetable) }
             }
             .padding(.vertical, 2)
