@@ -342,12 +342,31 @@ def test_2回目以降に見つかった課題は新着になる(db: Session, se
     assert db.get(Assignment, "assignment:9").no_new_notice is False
 
 
-def test_通常取得は1回に1人だけ(db: Session, session_factory: sessionmaker, canvas: FakeCanvas, base: dict) -> None:
-    for name in ("a", "b", "c"):
-        link(db, base[name], f"tok-{name}")
-    run(session_factory, canvas)
-    tokens = {c[0] for c in canvas.calls if c[1] == "courses"}
-    assert len(tokens) == 1
+def test_通常取得は同時に3人までで失敗を隔離する(db, session_factory, canvas, base, monkeypatch):
+    active = peak = 0
+    original = FakeClient.fetch_courses
+
+    async def delayed(self):
+        nonlocal active, peak
+        active += 1
+        peak = max(peak, active)
+        await asyncio.sleep(0)
+        active -= 1
+        return await original(self)
+
+    monkeypatch.setattr(FakeClient, "fetch_courses", delayed)
+    for i in range(10):
+        user = User(display_name=f"学生{i}")
+        db.add(user)
+        db.flush()
+        link(db, user.id, f"tok-{i}")
+    canvas.errors["tok-2"] = RuntimeError("取得失敗")
+    result = run(session_factory, canvas)
+    assert peak == 3
+    assert len([t for t, kind, _ in canvas.calls if kind == "planner" and t.startswith("tok-")]) == 7
+    assert len({t for t, kind, _ in canvas.calls if kind == "courses"}) == 8
+    run(session_factory, canvas, NOW + timedelta(minutes=1))
+    assert len({t for t, kind, _ in canvas.calls if kind == "courses"}) == 10
 
 
 # --- 高速取得 ---
@@ -655,3 +674,18 @@ def test_course_error_does_not_pause_conditions(db, session_factory, canvas, bas
     db.expire_all()
     assert db.get(CanvasLink, base["a"]).last_error is None
     assert member_sync.state.may_run(db, NOW)
+
+
+def test_100人の通常取得が15分ごとに重複なく回る(db, session_factory, canvas):
+    tokens = [f"student-{i}" for i in range(100)]
+    for token in tokens:
+        user = User(display_name=token)
+        db.add(user)
+        db.flush()
+        link(db, user.id, token)
+    for cycle in range(2):
+        canvas.calls.clear()
+        for minute in range(15):
+            run(session_factory, canvas, NOW + timedelta(minutes=cycle * 15 + minute))
+        full = [t for t, kind, scope in canvas.calls if kind == "planner" and scope is None]
+        assert sorted(full) == sorted(tokens)

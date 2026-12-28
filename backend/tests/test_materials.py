@@ -18,6 +18,7 @@ from app.canvas.token_crypto import encrypt_token
 from app.config import Settings
 from app.db import get_db
 from app.main import app
+from conftest import existing_login
 from app.models import CanvasLink, Course, Invite
 from app.security import register_limiter
 
@@ -92,7 +93,7 @@ def client(db: Session, session_factory: object, canvas: FakeCanvas, monkeypatch
     app.state.canvas_client_factory = canvas
     app.dependency_overrides[get_db] = lambda: db
     with TestClient(app) as c:
-        uid = c.post("/api/register", json={"invite_code": "ABC123", "display_name": "a"}).json()["id"]
+        uid = existing_login(c, "a").json()["id"]
         c.uid = uid  # type: ignore[attr-defined]
         c.streamed = streamed  # type: ignore[attr-defined]
         yield c

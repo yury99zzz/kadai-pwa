@@ -156,7 +156,7 @@ private struct AdminUserDetail: View {
         .disabled(busy)
         .navigationTitle(user.displayName)
         .navigationBarTitleDisplayMode(.inline)
-        .alert("\(user.displayName) の登録を削除しますか？", isPresented: $asksDelete) {
+        .alert("\(user.displayName) の登録を削除し、連携中のCanvasアカウントの再登録をブロックしますか？", isPresented: $asksDelete) {
             Button("削除する（元に戻せません）", role: .destructive) { Task { await delete() } }
             Button("やめる", role: .cancel) {}
         }

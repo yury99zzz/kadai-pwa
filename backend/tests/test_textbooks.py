@@ -14,6 +14,7 @@ from app.api import textbooks as textbooks_api
 from app.config import Settings
 from app.db import get_db
 from app.main import app
+from conftest import existing_login
 from app.models import Invite, User
 from app.security import register_limiter
 from app.textbook_answers import SCIENCE_ENGLISH_TITLE
@@ -39,8 +40,8 @@ def client(
     app.state.session_factory = session_factory
     monkeypatch.setitem(app.dependency_overrides, get_db, lambda: db)
     with TestClient(app) as c:
-        member = c.post("/api/register", json={"invite_code": "ABC123", "display_name": "メンバー"})
-        assert member.status_code == 201
+        member = existing_login(c, "メンバー")
+        assert member.status_code == 200
         assert member.json()["is_admin"] is False
         yield c
 

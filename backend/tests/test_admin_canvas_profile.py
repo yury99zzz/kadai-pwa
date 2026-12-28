@@ -21,6 +21,7 @@ from app.config import Settings
 from app.db import get_db
 from app.jobs import member_sync
 from app.main import app
+from conftest import existing_login
 from app.models import CanvasLink, Invite, User
 from app.security import register_limiter
 
@@ -122,8 +123,8 @@ def client(
 
 def _register(client: TestClient, db: Session, name: str, *, admin: bool = False) -> int:
     client.cookies.clear()
-    res = client.post("/api/register", json={"invite_code": "ABC123", "display_name": name})
-    assert res.status_code == 201, res.text
+    res = existing_login(client, name)
+    assert res.status_code == 200, res.text
     uid = res.json()["id"]
     if admin:
         user = db.get(User, uid)

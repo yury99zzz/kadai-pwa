@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.db import get_db
 from app.main import app
+from conftest import existing_login
 from app.models import Assignment, Course, Invite, User, UserCourse
 from app.security import register_limiter
 
@@ -68,66 +69,19 @@ def seed(db: Session) -> dict[str, object]:
     return {"invite": "ABC123"}
 
 
-def register(client: TestClient, code: str = "ABC123", name: str = "そういち") -> dict:
-    res = client.post("/api/register", json={"invite_code": code, "display_name": name})
-    assert res.status_code == 201, res.text
+def register(client: TestClient, name: str = "そういち") -> dict:
+    res = existing_login(client, name)
+    assert res.status_code == 200, res.text
     return res.json()
 
 
 # --- 登録 ---
 
 
-def test_招待コードで登録できセッションが張られる(client: TestClient, seed: dict) -> None:
-    me = register(client)
-    assert me["display_name"] == "そういち"
-    # 最初の登録者は運用者
-    assert me["is_admin"] is True
-    # 初期選択のコースに最初からチェックが入る
-    assert me["course_count"] == 1
-
-    assert client.get("/api/me").status_code == 200
-
-
-def test_招待コードは小文字や空白でも通る(client: TestClient, seed: dict) -> None:
-    res = client.post("/api/register", json={"invite_code": " abc 123 ", "display_name": "太郎"})
-    assert res.status_code == 201
-
-
-def test_間違った招待コードでは登録できない(client: TestClient, seed: dict) -> None:
-    res = client.post("/api/register", json={"invite_code": "ZZZZZZ", "display_name": "太郎"})
-    assert res.status_code == 400
-
-
-def test_無効化された招待コードでは登録できない(client: TestClient, db: Session, seed: dict) -> None:
-    db.get(Invite, "ABC123").revoked = True
-    db.flush()
-    assert client.post(
-        "/api/register", json={"invite_code": "ABC123", "display_name": "太郎"}
-    ).status_code == 400
-
-
-def test_期限切れの招待コードでは登録できない(client: TestClient, db: Session, seed: dict) -> None:
-    db.get(Invite, "ABC123").expires_at = NOW - timedelta(days=1)
-    db.flush()
-    assert client.post(
-        "/api/register", json={"invite_code": "ABC123", "display_name": "太郎"}
-    ).status_code == 400
-
-
-def test_使用上限に達した招待コードでは登録できない(client: TestClient, db: Session, seed: dict) -> None:
-    invite = db.get(Invite, "ABC123")
-    invite.max_uses = 1
-    invite.used_count = 1
-    db.flush()
-    assert client.post(
-        "/api/register", json={"invite_code": "ABC123", "display_name": "太郎"}
-    ).status_code == 400
-
-
 def test_登録は1分に10回まで(client: TestClient, seed: dict) -> None:
     for _ in range(10):
         client.post("/api/register", json={"invite_code": "ZZZZZZ", "display_name": "太郎"})
-    res = client.post("/api/register", json={"invite_code": "ABC123", "display_name": "太郎"})
+    res = client.post("/api/ios/register", json={"token": "x" * 30, "display_name": "太郎"})
     assert res.status_code == 429
 
 
@@ -476,20 +430,6 @@ def test_運用者はメンバーの小テスト自動提出のオンオフを�
     assert rows()[member["id"]] == (True, True)
 
 
-def test_運用者は招待コードを発行して無効化できる(client: TestClient, seed: dict) -> None:
-    register(client)
-    created = client.post("/api/admin/invites", json={"expires_in_days": 14, "max_uses": 3}).json()
-    assert len(created["code"]) == 6
-    assert created["max_uses"] == 3
-
-    revoked = client.delete(f"/api/admin/invites/{created['code']}").json()
-    assert revoked["revoked"] is True
-
-    client.cookies.clear()
-    assert client.post(
-        "/api/register", json={"invite_code": created["code"], "display_name": "太郎"}
-    ).status_code == 400
-
 
 def test_運用者は自分を削除できない(client: TestClient, seed: dict) -> None:
     me = register(client)
@@ -562,3 +502,26 @@ def test_管理画面のメンバーに通知オフと最後に通知が届い�
     assert users["運用者"]["last_push_at"] is not None
     assert users["友人"]["push_count"] == 0 and users["友人"]["last_push_at"] is None
     assert member["id"] == users["友人"]["id"]
+
+
+def test_他人の端末と未選択課題を変更できない(client, db, seed):
+    register(client)
+    sid = client.get("/api/me/sessions").json()[0]["id"]
+    register(client, name="学生")
+    assert client.delete(f"/api/me/sessions/{sid}").status_code == 404
+    for flag in ("done", "mute"):
+        assert client.put(f"/api/assignments/assignment:11/{flag}").status_code == 404
+    assert client.get("/api/assignments/assignment:11/my-submission").status_code == 404
+    assert client.delete("/api/admin/canvas-blocks/123").status_code == 403
+
+
+def test_宛先だけで別の人の通知先を変更できない(client, db, seed):
+    from app.models import PushSubscription
+    from sqlalchemy import select
+    first = register(client)
+    path = "/api/push/subscriptions"
+    sub = {"endpoint": "https://fcm.googleapis.com/fcm/send/abc", "p256dh": "key", "auth": "secret"}
+    assert client.post(path, json=sub).status_code == 204
+    register(client, name="学生")
+    assert client.post(path, json={**sub, "auth": "different"}).status_code == 409
+    assert db.scalar(select(PushSubscription.user_id)) == first["id"]

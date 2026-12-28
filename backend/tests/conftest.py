@@ -65,3 +65,25 @@ def db(db_connection: Connection) -> Iterator[Session]:
 def session_factory(db_connection: Connection) -> sessionmaker:
     """アプリの起動処理やジョブに渡す、テスト用のセッション工場。"""
     return sessionmaker(bind=db_connection, autoflush=False, expire_on_commit=False)
+
+
+def existing_login(client, name):
+    """移行前から利用中で、共通授業も選択済みの端末を用意する。"""
+    from sqlalchemy import select
+    from app.api.auth import issue_device_code, DEVICE_CODE_TTL
+    from app.db import get_db
+    from app.models import Course, User, UserCourse
+
+    db = client.app.dependency_overrides[get_db]()
+    user = User(display_name=name, is_admin=db.scalar(select(User.id)) is None)
+    db.add(user)
+    db.flush()
+    for course in db.scalars(select(Course).where(Course.is_default, ~Course.is_hidden, Course.is_active)):
+        db.add(UserCourse(user_id=user.id, course_id=course.id))
+    db.flush()
+    from app.course_selection import auto_select_for_user
+    from app.terms import current_quarter_from_db
+    auto_select_for_user(db, user, current_quarter_from_db(db))
+    code = issue_device_code(db, user.id, DEVICE_CODE_TTL)
+    db.commit()
+    return client.post("/api/device-login", json={"code": code.code})

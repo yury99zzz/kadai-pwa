@@ -29,10 +29,11 @@ from ..config import Settings, get_settings
 from ..jobs import state
 from ..db import get_db
 from ..jobs.member_sync import invalidate
-from ..models import Assignment, CanvasLink, User, UserAssignmentState
+from ..models import CanvasLink, User, UserAssignmentState
 from ..jobs.sync import admin_user_id
 from ..schemas import MySubmissionOut, SubmissionCommentOut, SubmitOut, SubmittedFileOut
 from ..security import RateLimiter
+from .assignments import selected_assignment
 from .deps import get_current_user
 
 logger = logging.getLogger(__name__)
@@ -103,9 +104,7 @@ async def submit(
     submit_limiter.check(f"user:{user.id}")
     settings = get_settings()
 
-    assignment = db.get(Assignment, assignment_id)
-    if assignment is None or assignment.deleted_at is not None:
-        raise HTTPException(status_code=404, detail="課題が見つかりません")
+    assignment = selected_assignment(db, user, assignment_id)
     kind, _, canvas_id = assignment_id.partition(":")
     if kind != "assignment" or not canvas_id.isdigit():
         raise HTTPException(status_code=400, detail="この課題はアプリから提出できません")
@@ -193,9 +192,7 @@ async def my_submission(
     """
     my_submission_limiter.check(f"user:{user.id}")
     settings = get_settings()
-    assignment = db.get(Assignment, assignment_id)
-    if assignment is None or assignment.deleted_at is not None:
-        raise HTTPException(status_code=404, detail="課題が見つかりません")
+    assignment = selected_assignment(db, user, assignment_id)
     kind, _, canvas_id = assignment_id.partition(":")
     # クラシッククイズ（quiz:）は、点数が付くのは対応する課題（assignment_id）の側
     if kind not in ("assignment", "quiz") or not canvas_id.isdigit():

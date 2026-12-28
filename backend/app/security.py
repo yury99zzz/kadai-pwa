@@ -1,4 +1,4 @@
-"""セッション、招待コード、連続アクセスの制限（spec「セキュリティ・プライバシー」）。
+"""セッション、端末追加コード、連続アクセスの制限（spec「セキュリティ・プライバシー」）。
 
 - セッションはランダムな32バイトのトークン。DB にはハッシュだけを保存する
 - Cookie は HttpOnly・Secure・SameSite=Lax、有効期限は1年
@@ -17,7 +17,7 @@ from fastapi import HTTPException, Request, Response, status
 SESSION_COOKIE = "session"
 SESSION_MAX_AGE_SEC = 365 * 24 * 60 * 60  # 1年
 
-# 招待コード・端末コードに使う文字。読み間違えやすい 0/O/1/I/l は入れない
+# 端末コードに使う文字。読み間違えやすい 0/O/1/I/l は入れない
 CODE_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
 
 RATE_LIMIT_MAX = 10
@@ -35,7 +35,7 @@ def hash_token(token: str) -> str:
 
 
 def new_code(length: int = 6) -> str:
-    """招待コード・端末追加コード（6文字）。"""
+    """端末追加コード（6文字）。"""
     return "".join(secrets.choice(CODE_ALPHABET) for _ in range(length))
 
 

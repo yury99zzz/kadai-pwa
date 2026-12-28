@@ -39,15 +39,8 @@ final class AppLogicTests: XCTestCase {
         func text(_ error: Error, registering: Bool = true) -> String {
             LoginRules.message(for: error, registering: registering)
         }
-        XCTAssertEqual(
-            text(ServerMessage(status: 400, text: "招待コードの期限が切れています")),
-            "招待コードの期限が切れています。運用者に新しい招待コードをもらってください"
-        )
-        XCTAssertEqual(
-            text(ServerMessage(status: 400, text: "この招待コードは使用上限に達しています")),
-            "この招待コードは使用上限に達しています。運用者に新しい招待コードをもらってください"
-        )
-        XCTAssertEqual(text(ServerMessage(status: 400, text: "招待コードが正しくありません")), "招待コードが正しくありません")
+        let message = "これまでの端末でワンタイムコードを発行して追加してください"
+        XCTAssertEqual(text(ServerMessage(status: 409, text: message)), message)
         XCTAssertEqual(
             text(ServerMessage(status: 400, text: "コードが正しくないか、期限が切れています"), registering: false),
             "コードが正しくないか、期限が切れています。使えている端末か運用者に、新しいコードを出してもらってください"

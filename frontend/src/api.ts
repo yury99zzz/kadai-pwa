@@ -597,14 +597,6 @@ export type AdminCanvasProfile = {
   error: string | null
 }
 
-export type Invite = {
-  code: string
-  expires_at: string | null
-  max_uses: number | null
-  used_count: number
-  revoked: boolean
-}
-
 // 自分の Canvas 連携の状態。トークンは返ってこない
 export type CanvasLink = {
   available: boolean
@@ -756,10 +748,10 @@ export const api = {
   latestMaterials: () => request<LatestMaterial[]>('/api/materials/latest'),
   materials: (courseId: number) => request<Materials>(`/api/courses/${courseId}/materials`),
 
-  register: (inviteCode: string, displayName: string) =>
+  register: (token: string, displayName: string) =>
     request<Me>('/api/register', {
       method: 'POST',
-      body: JSON.stringify({ invite_code: inviteCode, display_name: displayName }),
+      body: JSON.stringify({ token, display_name: displayName }),
     }),
 
   deviceLogin: (code: string) =>
@@ -914,12 +906,8 @@ export const api = {
   deleteAdminUser: (userId: number) =>
     request<void>(`/api/admin/users/${userId}`, { method: 'DELETE' }),
   adminViewLogs: () => request<AdminViewLog[]>('/api/admin/view-logs'),
-  adminInvites: () => request<Invite[]>('/api/admin/invites'),
-  createInvite: (expiresInDays: number | null, maxUses: number | null) =>
-    request<Invite>('/api/admin/invites', {
-      method: 'POST',
-      body: JSON.stringify({ expires_in_days: expiresInDays, max_uses: maxUses }),
-    }),
+  adminBlocks: () => request<number[]>('/api/admin/canvas-blocks'),
+  unblock: (id: number) => request<void>('/api/admin/canvas-blocks/' + id, { method: 'DELETE' }),
   adminQuarters: () => request<Quarters>('/api/admin/quarters'),
   putAdminQuarters: (
     year: number,
@@ -929,6 +917,5 @@ export const api = {
       method: 'PUT',
       body: JSON.stringify({ year, periods }),
     }),
-  revokeInvite: (code: string) =>
-    request<Invite>(`/api/admin/invites/${encodeURIComponent(code)}`, { method: 'DELETE' }),
+
 }

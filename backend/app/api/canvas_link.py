@@ -25,7 +25,7 @@ from ..db import SessionLocal, get_db
 from ..jobs.member_sync import remove_link, sync_member_now
 from ..jobs.token_expiry import read_expiry, set_link_expiry
 from .submit import uses_admin_token
-from ..models import CanvasLink, User
+from ..models import CanvasBlock, CanvasLink, SyncState, User
 from ..schemas import CanvasLinkOut, CanvasRefreshOut
 from ..security import RateLimiter, client_ip
 from .deps import get_current_user
@@ -100,14 +100,22 @@ def get_link(
     return _to_out(db.get(CanvasLink, user.id), uses_admin_token(db, user, get_settings()))
 
 
-@router.put("", response_model=CanvasLinkOut)
-async def put_link(
-    request: Request,
-    db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
-) -> CanvasLinkOut:
-    """トークンを確かめて連携する。連携し直し（切れた後など）にも使う。"""
-    canvas_link_limiter.check(client_ip(request))
+def lock_identity(db: Session, canvas_user_id: int, user_id: int | None = None) -> bool:
+    """SQLiteの書き込み権を先に取り、重複判定と初回判定を直列化する。"""
+    from sqlalchemy.dialects.sqlite import insert
+
+    first = db.execute(insert(SyncState).values(
+        key="registration_started", value="0"
+    ).on_conflict_do_nothing()).rowcount == 1
+    if db.get(CanvasBlock, canvas_user_id):
+        raise HTTPException(403, "このCanvasアカウントは利用できません")
+    owner = db.scalar(select(CanvasLink.user_id).where(CanvasLink.canvas_user_id == canvas_user_id))
+    if owner is not None and owner != user_id:
+        raise HTTPException(409, "これまでの端末でワンタイムコードを発行して追加してください")
+    return first and db.scalar(select(User.id).limit(1)) is None
+
+
+async def verify_canvas(request: Request) -> tuple[int, str, bool, datetime | None]:
     settings = get_settings()
     if not settings.canvas_base_url or not is_available(settings.canvas_token_key):
         raise HTTPException(status_code=503, detail="Canvas連携は準備中です")
@@ -134,25 +142,33 @@ async def put_link(
         raise HTTPException(
             status_code=400, detail="トークンが正しくないか、期限が切れています"
         ) from None
-    except CanvasError:
+    except (CanvasError, ValueError):
         raise HTTPException(
             status_code=502, detail="Canvasに接続できませんでした。少し待ってからやり直してください"
         ) from None
-    canvas_user_id = int(me["id"])
+    try:
+        if type(me["id"]) not in (str, int):
+            raise ValueError
+        canvas_user_id = int(me["id"])
+        if not 0 < canvas_user_id < 2**63:
+            raise ValueError
+    except (KeyError, ValueError, TypeError, OverflowError):
+        raise HTTPException(502, "Canvasの本人確認に失敗しました") from None
+    return canvas_user_id, encrypt_token(token, settings.canvas_token_key), expiry_known, expires_at
 
-    other = db.execute(
-        select(CanvasLink).where(
-            CanvasLink.canvas_user_id == canvas_user_id, CanvasLink.user_id != user.id
-        )
-    ).scalar_one_or_none()
-    if other is not None:
-        raise HTTPException(
-            status_code=409, detail="このCanvasアカウントは別の人が連携しています"
-        )
 
-    token_enc = encrypt_token(token, settings.canvas_token_key)
+@router.put("", response_model=CanvasLinkOut)
+async def put_link(
+    request: Request,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> CanvasLinkOut:
+    """トークンを確かめて連携する。連携し直し（切れた後など）にも使う。"""
+    canvas_link_limiter.check(client_ip(request))
+    canvas_user_id, token_enc, expiry_known, expires_at = await verify_canvas(request)
 
     def save() -> CanvasLink:
+        lock_identity(db, canvas_user_id, user.id)
         now = datetime.now(timezone.utc)
         link = db.get(CanvasLink, user.id)
         if link is not None and link.canvas_user_id != canvas_user_id:

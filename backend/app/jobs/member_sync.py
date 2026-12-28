@@ -7,7 +7,7 @@
      全コースを覆うように選ぶ
   2. 締切のない課題の確認：Planner には締切のない課題が出てこないので、今のQのコースを
      毎分確認する（UNDATED_CHECK_ALL=false なら1回に1コースずつ順番に）
-  3. 通常取得：次の取得時刻を過ぎた人を1人だけ、その人の全コース・提出状況を取る（各人15分ごと）
+  3. 通常取得：次の取得時刻を過ぎた人を最大8人まで、その人の全コース・提出状況を取る（各人15分ごと）
 
 失敗した時は人ごとに再試行の時刻を延ばす（1分から2倍ずつ、最大2時間）。運用者の取得状態や
 /healthz には影響させない。401 か復号できない時は連携を「切れた」にし、通知ジョブが本人に知らせる。
@@ -15,6 +15,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import logging
@@ -182,20 +183,6 @@ def plan_fast_fetch(
     return plan
 
 
-def pick_due_link(db: Session, now: datetime) -> CanvasLink | None:
-    """通常取得の番の人。次の取得時刻を一番過ぎている人を1人だけ。"""
-    for link in db.execute(
-        select(CanvasLink)
-        .where(CanvasLink.status == "ok")
-        .order_by(CanvasLink.next_sync_at, CanvasLink.user_id)
-    ).scalars():
-        if not _usable(link, now):
-            continue
-        if link.next_sync_at is None or link.next_sync_at <= now:
-            return link
-    return None
-
-
 # --- 取得して反映する ---
 
 
@@ -337,9 +324,9 @@ def _handle_error(link: CanvasLink, now: datetime, e: CanvasError, out: MemberSy
         out.invalidated.append(link.user_id)
         logger.warning("連携が切れた（401）: user_id=%s", link.user_id)
     else:
-        record_failure(link, now, str(e))
+        record_failure(link, now, type(e).__name__)
         logger.warning(
-            "メンバーの取得に失敗（user_id=%s、%d回連続）: %s", link.user_id, link.fail_count, e
+            "メンバーの取得に失敗（user_id=%s、%d回連続）: %s", link.user_id, link.fail_count, type(e).__name__
         )
 
 
@@ -423,26 +410,26 @@ async def sync_link_full(
                 # 見ていない間に採点された古い課題を、今の「採点されました」として通知しない
                 emit_feedback=not backfill,
             )
+            # 受講コースに新しく加わった今のQのコースを、本人の選択に足す（連携時の自動チェックもこれ）
+            user = db.get(User, link.user_id)
+            if user is not None and added:
+                auto_select_for_user(db, user, current_quarter_from_db(db, now), only=added)
+
+            record_success(link)
+            link.last_sync_at = now
+            link.next_sync_at = now + timedelta(seconds=settings.member_sync_interval_sec)
+            if initial:
+                link.initial_synced_at = now
+            if backfill:
+                link.backfilled_at = now
+                logger.info("過去の課題の提出状況をさかのぼって反映した: user_id=%s 取得%d件", link.user_id, result.fetched)
+            out.results.append(result)
+            # 取得の結果を確定してから、トークンの期限を確かめる（書き込みの錠を持ったまま Canvas を待たない）
+            db.commit()
+
         except CanvasError as e:
             _handle_error(link, now, e, out)
             return
-
-    # 受講コースに新しく加わった今のQのコースを、本人の選択に足す（連携時の自動チェックもこれ）
-    user = db.get(User, link.user_id)
-    if user is not None and added:
-        auto_select_for_user(db, user, current_quarter_from_db(db, now), only=added)
-
-    record_success(link)
-    link.last_sync_at = now
-    link.next_sync_at = now + timedelta(seconds=settings.member_sync_interval_sec)
-    if initial:
-        link.initial_synced_at = now
-    if backfill:
-        link.backfilled_at = now
-        logger.info("過去の課題の提出状況をさかのぼって反映した: user_id=%s 取得%d件", link.user_id, result.fetched)
-    out.results.append(result)
-    # 取得の結果を確定してから、トークンの期限を確かめる（書き込みの錠を持ったまま Canvas を待たない）
-    db.commit()
 
     # トークンの期限を1日1回読み直し、残りが少なければ延ばす（通常取得と同じクライアントは閉じたので、開き直す）
     if link_needs_check(link, now):
@@ -681,8 +668,18 @@ async def run_member_sync(
             plan = plan_fast_fetch(db, now, cur, include_admin_courses=admin_down)
             for user_id, course_ids in plan.items():
                 link = db.get(CanvasLink, user_id)
-                await fast_fetch(db, link, course_ids, now, settings, client_factory, out)
-                db.commit()
+                if link is None:
+                    continue
+                try:
+                    await fast_fetch(db, link, course_ids, now, settings, client_factory, out)
+                    db.commit()
+                except Exception:
+                    db.rollback()
+                    logger.error("高速取得に失敗: user_id=%s", user_id)
+                    failed = db.get(CanvasLink, user_id)
+                    if failed is not None:
+                        record_failure(failed, now, "高速取得に失敗しました")
+                        db.commit()
 
         await check_undated(
             db, now, cur, settings, client_factory, out,
@@ -696,10 +693,34 @@ async def run_member_sync(
         )
 
         if member_enabled:
-            link = pick_due_link(db, now)
-            if link is not None:
-                await sync_link_full(db, link, now, settings, client_factory, out)
-                db.commit()
+            # 8人/分で15分に120人。通信の総数はCanvasClientの共通上限にも従う。
+            ids = list(db.scalars(
+                select(CanvasLink.user_id).where(
+                    CanvasLink.status == "ok",
+                    (CanvasLink.retry_after.is_(None)) | (CanvasLink.retry_after <= now),
+                    (CanvasLink.next_sync_at.is_(None)) | (CanvasLink.next_sync_at <= now),
+                ).order_by(CanvasLink.next_sync_at, CanvasLink.user_id).limit(8)
+            ))
+            slots = asyncio.Semaphore(3)
+
+            async def sync_one(uid: int) -> None:
+                async with slots:
+                    try:
+                        with session_factory() as worker:
+                            link = worker.get(CanvasLink, uid)
+                            if link is None or not _usable(link, now):
+                                return
+                            await sync_link_full(worker, link, now, settings, client_factory, out)
+                            worker.commit()
+                    except Exception:
+                        logger.error("通常取得に失敗: user_id=%s", uid)
+                        with session_factory() as retry:
+                            link = retry.get(CanvasLink, uid)
+                            if link is not None:
+                                record_failure(link, now, "通常取得に失敗しました")
+                                retry.commit()
+
+            await asyncio.gather(*(sync_one(uid) for uid in ids))
 
     return out
 

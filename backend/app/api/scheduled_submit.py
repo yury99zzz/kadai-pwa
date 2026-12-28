@@ -19,9 +19,10 @@ from .. import scheduled
 from ..canvas.token_crypto import is_available
 from ..config import get_settings
 from ..db import get_db
-from ..models import Assignment, ScheduledSubmission, User
+from ..models import ScheduledSubmission, User
 from ..schemas import ScheduleOut
 from ..security import RateLimiter
+from .assignments import selected_assignment
 from .deps import get_current_user
 from .submit import MAX_FILES, MAX_TOTAL_BYTES, _own_token, _safe_name
 
@@ -90,9 +91,7 @@ def create_schedule(
     if not is_available(settings.canvas_token_key):
         raise HTTPException(status_code=503, detail="予約提出は今、使えません（運用者に連絡してください）")
 
-    assignment = db.get(Assignment, assignment_id)
-    if assignment is None or assignment.deleted_at is not None:
-        raise HTTPException(status_code=404, detail="課題が見つかりません")
+    assignment = selected_assignment(db, user, assignment_id)
     kind, _, canvas_id = assignment_id.partition(":")
     if kind != "assignment" or not canvas_id.isdigit():
         raise HTTPException(status_code=400, detail="この課題はアプリから提出できません")

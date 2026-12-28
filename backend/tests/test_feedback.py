@@ -24,6 +24,7 @@ from app.db import get_db
 from app.jobs.notify import compose_message, notify_once
 from app.jobs.sync import apply_planner_items, user_source
 from app.main import app
+from conftest import existing_login
 from app.models import (
     Assignment,
     AssignmentSource,
@@ -301,9 +302,9 @@ def client(db: Session, session_factory: object, monkeypatch: pytest.MonkeyPatch
     app.dependency_overrides[get_db] = lambda: db
     with TestClient(app) as c:
         # 運用者を先に作り、2人目（テストの人）は運用者にしない
-        c.post("/api/register", json={"invite_code": "ABC123", "display_name": "運用者"})
+        existing_login(c, "運用者")
         c.cookies.clear()
-        uid = c.post("/api/register", json={"invite_code": "ABC123", "display_name": "友人"}).json()["id"]
+        uid = existing_login(c, "友人").json()["id"]
         db.merge(UserCourse(user_id=uid, course_id=1))
         db.flush()
         c.uid = uid  # type: ignore[attr-defined]

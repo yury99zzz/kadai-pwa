@@ -25,6 +25,7 @@ from app.canvas.token_crypto import encrypt_token
 from app.config import Settings
 from app.db import get_db
 from app.main import app
+from conftest import existing_login
 from app.models import Assignment, CanvasLink, Course, Invite, UserCourse
 from app.security import register_limiter
 
@@ -183,8 +184,8 @@ def client(db: Session, session_factory: object, world: World, monkeypatch: pyte
 
 def register(client: TestClient, name: str = "友人") -> int:
     client.cookies.clear()
-    res = client.post("/api/register", json={"invite_code": "ABC123", "display_name": name})
-    assert res.status_code == 201, res.text
+    res = existing_login(client, name)
+    assert res.status_code == 200, res.text
     return res.json()["id"]
 
 
@@ -734,3 +735,16 @@ def test_quiz_matrix_revision(client, db, world, kind):
         item["updated_at"] = "2026-02-01T00:00:00Z"
         assert watch() == [aid]
         assert row.quiz_version == before + 1
+
+
+def test_共通授業の選択だけでは回答に触れない(client, db, world, monkeypatch):
+    from app.api import quiz
+    from types import SimpleNamespace
+    uid = register_friend(client)
+    setup(db, uid)
+    monkeypatch.setattr(quiz, "get_settings", lambda: SimpleNamespace(
+        quiz_sharing_enabled=True, quiz_answer_sharing_enabled=True))
+    path = "/api/assignments/assignment:10/"
+    for suffix in ("quiz-answers", "quiz-responses", "quiz-responses/detail"):
+        assert client.get(path + suffix).status_code == 403
+    assert client.post(path + "quiz-answers/refresh").status_code == 403

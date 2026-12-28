@@ -395,7 +395,7 @@ iPhone の Bark アプリがカスタムサーバー登録時に叩くのは `/p
    - 以降の `UserSession.token_hash == hash_token(token)` 照合、`LAST_SEEN_WRITE_INTERVAL`（10分間隔での書き込み錠競合回避）は既存コードと **100% 共通** にする。
 2. **iOS 用セッション発行 API（`backend/app/api/ios.py` に新設）**：
    - 既存の `POST /api/register` と `POST /api/device-login` は Web 向けに `HttpOnly` Cookie だけを発行し JSON 本文にはトークンを含めない。既存スキーマ `MeOut` を変えないため、内部の登録・ワンタイムコード検証処理を共通関数に切り出した上で、以下の2エンドポイントを `/api/ios` 配下に用意する：
-     - `POST /api/ios/register`：入力 `RegisterIn` → 出力 `IosAuthOut(session_token: str, me: MeOut)`
+     - `POST /api/ios/register`：入力 `token` と `display_name`（登録と Canvas 連携を同時に行う） → 出力 `IosAuthOut(session_token: str, me: MeOut)`
      - `POST /api/ios/device-login`：入力 `DeviceLoginIn` → 出力 `IosAuthOut(session_token: str, me: MeOut)`
    - どちらも既存の `register_limiter`（同一 IP から1分10回まで）を必ず通す。`session_token` はログに絶対出力しない。
 
@@ -872,11 +872,11 @@ iOS の「写真」アプリや外部スキャナアプリ、「ファイル」�
 - 現行 Web 管理画面の全機能をネイティブ実装する：
   1. **稼働状況**：最終取得時刻、直近エラー、登録者数、通知有効数（Web Push + Bark 合算）、運用者・メンバーのトークン自動延長状態、パッチノート試験通知送信ボタン（`POST /api/patch-notes/test-push` ※全員送信の `PATCH_NOTIFY_ID` は誤爆防止のため従来通り `.env` 明示ルールを守る）。
   2. **大学ポータル管理**：最終取り込み時刻、手動「今すぐ取得」（`POST /api/admin/portal/sync`）、お知らせごとの公開設定（`auto` / `show` / `hide`）セグメント切替。
-  3. **コース・日程管理**：コースの表示名変更・非表示・初期選択トグル、1Q〜4Q 期間編集（`PUT /api/admin/quarters`）、大学授業日程（`academic_days`）の追加・削除。
+  3. **コース・日程管理**：コースの表示名変更・非表示、1Q〜4Q 期間編集（`PUT /api/admin/quarters`）、大学授業日程（`academic_days`）の追加・削除。
   4. **メンバー管理**：選択コースの確認・代理変更、機種変更救済用 24 時間ワンタイムコード発行（`POST /api/admin/users/{id}/device-code` → 1タップで LINE 共有コピー）、オンデマンド Canvas プロフィール照会（DB 非保存）、メンバー削除。
-  5. **招待コード管理**：期限（7日 / 14日 / 30日 / 無期限）を選んで発行・ワンタップ招待文コピー・無効化。
+  5. **ブロック管理**　削除時に記録した Canvas 利用者IDの一覧とブロック解除。
 
-> 実装（2026-12-27）：管理画面はアプリの「メニュー → 管理」。タブは「状況・コース・メンバー・招待・授業日程」（新しいデザインにする前の Web 版の管理画面と同じ区切り）。大学ポータルと学部時間割は「状況」に置く。
+> 実装（2026-12-27）：管理画面はアプリの「メニュー → 管理」。タブは「状況・コース・メンバー・ブロック・授業日程」（新しいデザインにする前の Web 版の管理画面と同じ区切り）。大学ポータルと学部時間割は「状況」に置く。
 
 ### 7.4 「せーので席決め」リアルタイム SSE ＋ `CoreHaptics` 演出
 

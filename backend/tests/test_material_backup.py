@@ -21,6 +21,7 @@ from app.db import get_db
 from app.jobs import material_backup as job
 from app.jobs.material_backup import run_material_backup_job
 from app.main import app
+from conftest import existing_login
 from app.models import (
     CanvasLink,
     CanvasLinkCourse,
@@ -246,7 +247,7 @@ def client(
     app.state.session_factory = session_factory
     app.dependency_overrides[get_db] = lambda: db
     with TestClient(app) as c:
-        c.uid = c.post("/api/register", json={"invite_code": "ABC123", "display_name": "a"}).json()["id"]  # type: ignore[attr-defined]
+        c.uid = existing_login(c, "a").json()["id"]  # type: ignore[attr-defined]
         # 受講コースは自動で入るので、「コースがない」状態から始める
         db.execute(UserCourse.__table__.delete())
         db.flush()
@@ -384,3 +385,14 @@ def test_ロックされていない資料は今の版と一致するバック�
     assert backup_id() is None  # 古い版は使わず、Canvas から取る
     state["locked"] = True  # その後ロックされた：今の版は確かめられないので、保存済みの最新版を使う
     assert backup_id() == old_id
+
+
+def test_共通授業の選択だけでは保存資料を読めない(client, db, env):
+    env["add"](10, 1, "第01回.pdf", b"%PDF-1.4 hello")
+    env["run"]()
+    bid = rows(env)[0].id
+    uid = existing_login(client, "学生").json()["id"]
+    db.merge(UserCourse(user_id=uid, course_id=10))
+    db.flush()
+    assert client.get(f"/api/backups/{bid}").status_code == 404
+    assert client.get("/api/materials/latest").json() == []

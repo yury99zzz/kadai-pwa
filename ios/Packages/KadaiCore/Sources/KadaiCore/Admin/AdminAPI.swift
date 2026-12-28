@@ -138,20 +138,6 @@ public struct AdminViewLog: Codable, Sendable, Equatable, Identifiable {
     public var createdAt: Date
 }
 
-public struct AdminInvite: Codable, Sendable, Equatable, Identifiable {
-    public var code: String
-    public var expiresAt: Date?
-    public var maxUses: Int?
-    public var usedCount: Int
-    public var revoked: Bool
-
-    public var id: String { code }
-
-    public func isUsable(now: Date) -> Bool {
-        !revoked && (expiresAt.map { $0 > now } ?? true) && (maxUses.map { usedCount < $0 } ?? true)
-    }
-}
-
 public struct AdminQuarterPeriod: Codable, Sendable, Equatable {
     public var year: Int
     public var quarter: Int
@@ -207,11 +193,10 @@ extension URLSessionKadaiAPI {
     }
 
     public func adminCourses() async throws -> [AdminCourse] { try await get([AdminCourse].self, "api/admin/courses") }
-    public func adminPatchCourse(id: Int, displayName: String? = nil, isHidden: Bool? = nil, isDefault: Bool? = nil) async throws -> AdminCourse {
+    public func adminPatchCourse(id: Int, displayName: String? = nil, isHidden: Bool? = nil) async throws -> AdminCourse {
         var body: [String: Any] = [:]
         if let displayName { body["display_name"] = displayName }
         if let isHidden { body["is_hidden"] = isHidden }
-        if let isDefault { body["is_default"] = isDefault }
         return try await adminRequest(AdminCourse.self, "api/admin/courses/\(id)", method: "PATCH", body: body)
     }
 
@@ -231,14 +216,11 @@ extension URLSessionKadaiAPI {
     public func adminDeleteUser(id: Int) async throws { _ = try await call("api/admin/users/\(id)", method: "DELETE", timeout: 60) }
     public func adminViewLogs() async throws -> [AdminViewLog] { try await get([AdminViewLog].self, "api/admin/view-logs") }
 
-    public func adminInvites() async throws -> [AdminInvite] { try await get([AdminInvite].self, "api/admin/invites") }
-    public func adminCreateInvite(expiresInDays: Int?, maxUses: Int?) async throws -> AdminInvite {
-        try await adminRequest(AdminInvite.self, "api/admin/invites", method: "POST", body: [
-            "expires_in_days": expiresInDays.map { $0 as Any } ?? NSNull(), "max_uses": maxUses.map { $0 as Any } ?? NSNull(),
-        ])
+    public func adminBlocks() async throws -> [Int] {
+        try await get([Int].self, "api/admin/canvas-blocks")
     }
-    public func adminRevokeInvite(code: String) async throws {
-        _ = try await call("api/admin/invites/\(code)", method: "DELETE")
+    public func adminUnblock(id: Int) async throws {
+        _ = try await call("api/admin/canvas-blocks/\(id)", method: "DELETE")
     }
 
     public func adminQuarters() async throws -> AdminQuarters { try await get(AdminQuarters.self, "api/admin/quarters") }

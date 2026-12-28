@@ -15,6 +15,7 @@ from app.db import get_db
 from app.jobs import state
 from app.jobs.sync import upsert_courses
 from app.main import app
+from conftest import existing_login
 from app.models import CanvasLink, CanvasLinkCourse, Course, Invite, User, UserCourse
 from app.security import register_limiter
 from app.terms import current_quarter_from_db
@@ -174,12 +175,12 @@ def client(db: Session, session_factory: object) -> Iterator[TestClient]:
 
 
 def _register(client: TestClient, name: str = "そういち") -> dict:
-    res = client.post("/api/register", json={"invite_code": "ABC123", "display_name": name})
-    assert res.status_code == 201, res.text
+    res = existing_login(client, name)
+    assert res.status_code == 200, res.text
     return res.json()
 
 
-def test_運用者が登録すると受講コースが最初から入る(client: TestClient, db: Session) -> None:
+def test_既存の運用者の選択を保持する(client: TestClient, db: Session) -> None:
     # API は実際の今日で判定するので、今日の Q に合わせてコースを作る
     cur = current_quarter_from_db(db)
     assert cur is not None
@@ -187,7 +188,7 @@ def test_運用者が登録すると受講コースが最初から入る(client:
     db.add(_course(1, cur.quarter, year=cur.year))
     db.add(_course(2, cur.quarter, year=cur.year - 1))  # 前年度の授業は入らない
     c3 = _course(3, None)
-    c3.is_default = True  # 運用者の初期選択も引き続き効く
+    c3.is_default = True  # 旧設定で選択済み
     db.add(c3)
     db.flush()
 

@@ -19,7 +19,7 @@ function isInAppBrowser(): boolean {
 
 export default function RegisterPage({ onRegistered }: { onRegistered: (me: Me) => void }) {
   const [mode, setMode] = useState<'register' | 'device'>('register')
-  const [inviteCode, setInviteCode] = useState('')
+  const [token, setToken] = useState('')
   const [displayName, setDisplayName] = useState('')
   const [deviceCode, setDeviceCode] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -32,7 +32,7 @@ export default function RegisterPage({ onRegistered }: { onRegistered: (me: Me) 
     try {
       const me =
         mode === 'register'
-          ? await api.register(inviteCode, displayName)
+          ? await api.register(token, displayName)
           : await api.deviceLogin(deviceCode)
       onRegistered(me)
     } catch (e) {
@@ -79,7 +79,7 @@ export default function RegisterPage({ onRegistered }: { onRegistered: (me: Me) 
             <li>「追加」を押す</li>
             <li>ホーム画面にできたアイコンから開く</li>
           </ol>
-          <p className="muted">追加したら、招待コードを入力して登録します。</p>
+          <p className="muted">追加したら、Canvas API トークンと表示名を入力して登録します。</p>
         </div>
       </>
     )
@@ -104,14 +104,14 @@ export default function RegisterPage({ onRegistered }: { onRegistered: (me: Me) 
         {mode === 'register' ? (
           <>
             <label className="field">
-              <span>招待コード（6文字）</span>
+              <span>Canvas API トークン</span>
               <input
-                type="text"
-                value={inviteCode}
-                onChange={(e) => setInviteCode(e.target.value)}
-                autoCapitalize="characters"
+                type="password"
+                value={token}
+                onChange={(e) => setToken(e.target.value)}
+                autoCapitalize="none"
                 autoComplete="off"
-                placeholder="ABC123"
+                placeholder="Canvas の設定で発行したトークン"
                 required
               />
             </label>
@@ -152,7 +152,7 @@ export default function RegisterPage({ onRegistered }: { onRegistered: (me: Me) 
 
       <div className="card privacy">
         <p className="muted">
-          登録で保存するのは、<strong>表示名</strong>、<strong>受講しているコース</strong>、
+          Canvas API トークンは暗号化して保存します。ほかに保存するのは、<strong>表示名</strong>、<strong>受講しているコース</strong>、
           <strong>提出済み・ミュートの記録</strong>、<strong>カレンダーの予定</strong>、
           <strong>通知の送り先</strong>です。大学の ID やパスワードは預かりません。
         </p>

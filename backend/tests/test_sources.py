@@ -240,6 +240,7 @@ def client_api(db: Session, session_factory: object, courses: None):  # noqa: AN
 
     from app.db import get_db
     from app.main import app
+    from conftest import existing_login
     from app.models import Invite, UserCourse
     from app.security import register_limiter
 
@@ -250,7 +251,7 @@ def client_api(db: Session, session_factory: object, courses: None):  # noqa: AN
     app.state.session_factory = session_factory
     app.dependency_overrides[get_db] = lambda: db
     with TestClient(app) as c:
-        res = c.post("/api/register", json={"invite_code": "ABC123", "display_name": "a"})
+        res = existing_login(c, "a")
         uid = res.json()["id"]
         db.merge(UserCourse(user_id=uid, course_id=C1))
         db.flush()

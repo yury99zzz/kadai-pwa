@@ -23,6 +23,7 @@ from app.config import Settings
 from app.db import get_db
 from app.jobs import member_sync
 from app.main import app
+from conftest import existing_login
 from app.models import (
     AssignmentSource,
     CanvasLink,
@@ -130,8 +131,8 @@ def client(
 
 def register(client: TestClient, name: str = "友人") -> int:
     client.cookies.clear()
-    res = client.post("/api/register", json={"invite_code": "ABC123", "display_name": name})
-    assert res.status_code == 201, res.text
+    res = existing_login(client, name)
+    assert res.status_code == 200, res.text
     return res.json()["id"]
 
 
@@ -394,3 +395,68 @@ def test_連携するまでは授業と課題を使えない(client: TestClient,
     assert client.get("/api/me").json()["canvas_required"] is False
     assert client.get("/api/assignments").status_code == 200
 
+
+
+@pytest.fixture
+def registration(client, db, started):
+    # 登録失敗時のロールバックを、テスト全体の外側のトランザクションから分ける。
+    with Session(bind=db.connection(), join_transaction_mode="create_savepoint",
+                 expire_on_commit=False, autoflush=False) as session:
+        app.dependency_overrides[get_db] = lambda: session
+        yield session
+
+
+def test_登録と重複と削除ブロック(client, registration, started, caplog):
+    from app.models import User, UserSession, Course
+    from sqlalchemy import select
+    db = registration
+    db.add(Course(id=88, name="共通", is_default=True, first_synced_at=NOW))
+    db.commit()
+    admin = client.post("/api/register", json={"token": TOKEN, "display_name": " 管理 "})
+    assert admin.status_code == 201 and admin.json()["is_admin"]
+    assert admin.json()["course_count"] == 0
+    assert decrypt_token(db.get(CanvasLink, admin.json()["id"]).token_enc, KEY) == TOKEN
+    body = {"token": TOKEN2, "display_name": "学生", "is_admin": True}
+    reg = client.post("/api/ios/register", json=body)
+    assert reg.status_code == 201
+    me = reg.json()["me"]
+    assert not me["is_admin"] and me["course_count"] == 0
+    headers = {"Authorization": "Bearer " + reg.json()["session_token"]}
+    assert client.get("/api/admin/canvas-blocks", headers=headers).status_code == 403
+    for path in ("/api/register", "/api/ios/register"):
+        duplicate = client.post(path, json=body)
+        assert duplicate.status_code == 409 and "ワンタイムコード" in duplicate.text
+        assert "set-cookie" not in duplicate.headers and "session_token" not in duplicate.text
+    assert len(list(db.scalars(select(UserSession)))) == 2
+    assert len(list(db.scalars(select(User)))) == 2
+    assert client.delete(f"/api/admin/users/{me['id']}").status_code == 204
+    assert client.get("/api/me", headers=headers).status_code == 401
+    assert client.get("/api/admin/canvas-blocks").json() == [222]
+    assert client.post("/api/register", json=body).status_code == 403
+    assert client.put("/api/me/canvas", json=body).status_code == 403
+    db.rollback()
+    assert client.delete("/api/admin/canvas-blocks/222").status_code == 204
+    assert client.delete("/api/me").status_code == 204
+    assert not client.post("/api/register", json=body).json()["is_admin"]
+    assert len(started) == 3
+    assert TOKEN not in caplog.text and TOKEN2 not in caplog.text
+
+
+def test_旧アプリと登録途中の失敗(client, registration, started, monkeypatch, caplog):
+    from sqlalchemy import select
+    from app.models import User, UserSession
+    db = registration
+    old = client.post("/api/ios/register", json={"invite_code": "ABC123", "display_name": "旧"})
+    assert old.status_code == 400 and "更新してください" in old.text
+    for payload in ({"token": TOKEN}, {"token": TOKEN, "display_name": []},
+                    {"token": TOKEN + "abc", "display_name": "学生"}):
+        res = client.post("/api/register", json=payload)
+        assert res.status_code == 400 and TOKEN not in res.text
+    def fail(*args):
+        raise RuntimeError("保存途中")
+    monkeypatch.setattr("app.api.auth.build_me", fail)
+    with pytest.raises(RuntimeError, match="保存途中"):
+        client.post("/api/register", json={"token": TOKEN, "display_name": "学生"})
+    for model in (User, CanvasLink, UserSession):
+        assert db.scalar(select(model)) is None
+    assert not started and TOKEN not in caplog.text

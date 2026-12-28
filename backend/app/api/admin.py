@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import json
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
@@ -31,7 +31,7 @@ from ..models import (
     Assignment,
     CanvasLink,
     Course,
-    Invite,
+    CanvasBlock,
     IosDevice,
     PushSubscription,
     QuarterPeriod,
@@ -50,15 +50,12 @@ from ..schemas import (
     CoursesIn,
     CurrentQuarterOut,
     DeviceCodeOut,
-    InviteIn,
-    InviteOut,
     QuarterPeriodOut,
     QuartersOut,
     QuarterYearIn,
     TimetableStatusOut,
     TimetableSyncOut,
 )
-from ..security import new_code
 from ..terms import (
     CurrentQuarter,
     course_term,
@@ -248,7 +245,7 @@ def list_all_courses(db: Session = Depends(get_db)) -> list[AdminCourseOut]:
 def patch_course(
     course_id: int, payload: AdminCoursePatch, db: Session = Depends(get_db)
 ) -> AdminCourseOut:
-    """表示名・表示/非表示・初期選択を変える。"""
+    """表示名・表示/非表示を変える。"""
     course = db.get(Course, course_id)
     if course is None:
         raise HTTPException(status_code=404, detail="コースが見つかりません")
@@ -481,6 +478,9 @@ def delete_user(
     user = db.get(User, user_id)
     if user is None:
         raise HTTPException(status_code=404, detail="メンバーが見つかりません")
+    link = db.get(CanvasLink, user.id)
+    if link:
+        db.merge(CanvasBlock(canvas_user_id=link.canvas_user_id))
     remove_link(db, user.id)
     scheduled.purge_user(db, get_settings(), user.id)  # 予約提出のPDFも消す
     db.delete(user)
@@ -489,58 +489,17 @@ def delete_user(
     logger.info("運用者が登録を削除した: admin_id=%s 削除したuser_id=%s（%s）", admin.id, user_id, user.display_name)
 
 
-@router.get("/invites", response_model=list[InviteOut])
-def list_invites(db: Session = Depends(get_db)) -> list[InviteOut]:
-    invites = db.execute(select(Invite).order_by(Invite.created_at.desc())).scalars()
-    return [
-        InviteOut(
-            code=i.code,
-            expires_at=i.expires_at,
-            max_uses=i.max_uses,
-            used_count=i.used_count,
-            revoked=i.revoked,
-        )
-        for i in invites
-    ]
+@router.get("/canvas-blocks")
+def list_blocks(db: Session = Depends(get_db)) -> list[int]:
+    return list(db.scalars(select(CanvasBlock.canvas_user_id)))
 
 
-@router.post("/invites", response_model=InviteOut, status_code=status.HTTP_201_CREATED)
-def create_invite(payload: InviteIn, db: Session = Depends(get_db)) -> InviteOut:
-    code = new_code()
-    while db.get(Invite, code) is not None:
-        code = new_code()
-    expires_at = (
-        datetime.now(timezone.utc) + timedelta(days=payload.expires_in_days)
-        if payload.expires_in_days
-        else None
-    )
-    invite = Invite(code=code, expires_at=expires_at, max_uses=payload.max_uses)
-    db.add(invite)
-    db.commit()
-    return InviteOut(
-        code=invite.code,
-        expires_at=invite.expires_at,
-        max_uses=invite.max_uses,
-        used_count=0,
-        revoked=False,
-    )
-
-
-@router.delete("/invites/{code}", response_model=InviteOut)
-def revoke_invite(code: str, db: Session = Depends(get_db)) -> InviteOut:
-    """招待コードを無効化する（記録は残す）。"""
-    invite = db.get(Invite, code.upper())
-    if invite is None:
-        raise HTTPException(status_code=404, detail="招待コードが見つかりません")
-    invite.revoked = True
-    db.commit()
-    return InviteOut(
-        code=invite.code,
-        expires_at=invite.expires_at,
-        max_uses=invite.max_uses,
-        used_count=invite.used_count,
-        revoked=invite.revoked,
-    )
+@router.delete("/canvas-blocks/{canvas_user_id}", status_code=204)
+def unblock(canvas_user_id: int, db: Session = Depends(get_db)) -> None:
+    block = db.get(CanvasBlock, canvas_user_id)
+    if block:
+        db.delete(block)
+        db.commit()
 
 
 def _quarters_out(db: Session) -> QuartersOut:

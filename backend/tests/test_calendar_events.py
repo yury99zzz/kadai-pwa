@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.jobs.calendar_notify import notify_calendar_invites
 from app.main import app
+from conftest import existing_login
 from app.models import CalendarEventMember, SyllabusCourse, User, UserCourse
 from app.syllabus_exams import exam_label, exam_lessons, exam_plan, lesson_date
 from tests.test_timetable_week import _reset, client, course, r, setup  # noqa: F401  (fixture の再利用)
@@ -27,8 +28,8 @@ def _two_users(client: TestClient, db: Session) -> tuple[int, int, TestClient]:
         ],
     )
     other = TestClient(app)
-    res = other.post("/api/register", json={"invite_code": "ABC123", "display_name": "花子"})
-    assert res.status_code == 201, res.text
+    res = existing_login(other, "花子")
+    assert res.status_code == 200, res.text
     hid = res.json()["id"]
     for uc in db.query(UserCourse).filter(UserCourse.user_id == hid).all():
         db.delete(uc)
@@ -265,8 +266,8 @@ def _biology(client: TestClient, db: Session) -> TestClient:
     plan[13]["body"] = "授業内容：授業内試験（到達度確認2）およびその解説"
     db.add(SyllabusCourse(year=2026, code="1105031", name="生物環境科学", plan_json=json.dumps(plan, ensure_ascii=False)))
     other = TestClient(app)
-    res = other.post("/api/register", json={"invite_code": "ABC123", "display_name": "花子"})
-    assert res.status_code == 201, res.text
+    res = existing_login(other, "花子")
+    assert res.status_code == 200, res.text
     hid = res.json()["id"]
     if db.get(UserCourse, (hid, 21)) is None:  # 登録の時に今のQのコースが自動で選ばれることがある
         db.add(UserCourse(user_id=hid, course_id=21))

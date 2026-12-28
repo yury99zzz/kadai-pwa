@@ -83,7 +83,7 @@ export default function App() {
   const [openedRegistered, setOpenedRegistered] = useState(false)
 
   // 登録済みかどうかを確かめられなかった（サーバーの不調・圏外）。未登録とは区別する：
-  // 登録画面を出すと、登録済みの人が招待コードで登録し直して別のアカウントができてしまう
+  // 登録画面を出すと、登録済みの人が新規登録と間違えやすい
   const [loadFailed, setLoadFailed] = useState(false)
   // 今の登録をサーバーで確かめ終わったか（前回の内容で出している間は false）
   const [verified, setVerified] = useState(false)

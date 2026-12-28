@@ -45,6 +45,7 @@ async def refresh_quiz_answers(assignment_id: str, request: Request, response: R
     if not settings.quiz_sharing_enabled:
         raise HTTPException(status_code=404, detail="正答共有は無効です")
     assignment = _own_assignment(db, user, assignment_id)
+    _require_enrollment(db, user, assignment)
     if assignment.quiz_kind not in ("new", "classic"):
         raise HTTPException(status_code=404, detail="小テストではありません")
     quiz_refresh_limiter.check(f"user:{user.id}")
@@ -60,19 +61,14 @@ def quiz_answers(assignment_id: str, response: Response, db: Session = Depends(g
     if not get_settings().quiz_sharing_enabled:
         raise HTTPException(status_code=404, detail="正答共有は無効です")
     assignment = _own_assignment(db, user, assignment_id)
+    _require_enrollment(db, user, assignment)
     if assignment.quiz_kind not in ("new", "classic"):
         raise HTTPException(status_code=404, detail="小テストではありません")
     response.headers["Cache-Control"] = "no-store"
     return shared_catalog(db, assignment_id, datetime.now(timezone.utc))
 
 
-def _responses_gate(db: Session, user: User, assignment_id: str, response: Response, kinds=("new", "classic")) -> None:
-    settings = get_settings()
-    if not (settings.quiz_sharing_enabled and settings.quiz_answer_sharing_enabled):
-        raise HTTPException(status_code=404, detail="みんなの回答は無効です")
-    assignment = _own_assignment(db, user, assignment_id)
-    if assignment.quiz_kind not in kinds:
-        raise HTTPException(status_code=404, detail="小テストではありません")
+def _require_enrollment(db: Session, user: User, assignment: Assignment) -> None:
     # 名前と得点が出るので、Canvas との連携で受講を確かめられた人だけ（コースを選ぶだけでは見られない）
     # 終わったQのコースは Canvas の受講一覧から消えることがあるので、本人の課題・結果の記録があればそれでもよい
     if not (
@@ -82,6 +78,16 @@ def _responses_gate(db: Session, user: User, assignment_id: str, response: Respo
         or db.get(QuizResultSnapshot, (user.id, assignment.id))
     ):
         raise HTTPException(status_code=403, detail="Canvasと連携して、受講を確認できた人だけが見られます")
+
+
+def _responses_gate(db: Session, user: User, assignment_id: str, response: Response, kinds=("new", "classic")) -> None:
+    settings = get_settings()
+    if not (settings.quiz_sharing_enabled and settings.quiz_answer_sharing_enabled):
+        raise HTTPException(status_code=404, detail="みんなの回答は無効です")
+    assignment = _own_assignment(db, user, assignment_id)
+    _require_enrollment(db, user, assignment)
+    if assignment.quiz_kind not in kinds:
+        raise HTTPException(status_code=404, detail="小テストではありません")
     response.headers["Cache-Control"] = "no-store"
 
 

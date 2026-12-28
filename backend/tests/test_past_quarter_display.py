@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.db import get_db
 from app.main import app
+from conftest import existing_login
 from app.models import Assignment, Course, Invite, QuarterPeriod, UserCourse
 from app.security import register_limiter
 from app.terms import today_jst
@@ -54,8 +55,8 @@ def world(client: TestClient, db: Session) -> dict[str, int]:
         db.add(Assignment(id=f"assignment:{cid}", course_id=cid, type="assignment", title=f"課題{cid}",
                           due_at=NOW - timedelta(days=3), first_seen_at=NOW))
     db.flush()
-    res = client.post("/api/register", json={"invite_code": "ABC123", "display_name": "太郎"})
-    assert res.status_code == 201, res.text
+    res = existing_login(client, "太郎")
+    assert res.status_code == 200, res.text
     uid = res.json()["id"]
     for uc in db.query(UserCourse).filter(UserCourse.user_id == uid).all():
         db.delete(uc)

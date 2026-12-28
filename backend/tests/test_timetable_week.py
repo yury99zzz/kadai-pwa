@@ -13,6 +13,7 @@ from app.db import get_db
 from app.google_sheets import SheetData
 from app.jobs import timetable_sync as ts
 from app.main import app
+from conftest import existing_login
 from app.models import Course, Invite, QuarterPeriod, User, UserCourse
 from app.security import register_limiter
 
@@ -60,8 +61,8 @@ def setup(
     db.add(Invite(code="ABC123", max_uses=5))
     db.flush()
     ts.sync_timetable(db, lambda: SheetData("令和８年度時間割_学部", "学部", [HEADER, *rows]), NOW)
-    res = client.post("/api/register", json={"invite_code": "ABC123", "display_name": "太郎"})
-    assert res.status_code == 201, res.text
+    res = existing_login(client, "太郎")
+    assert res.status_code == 200, res.text
     uid = res.json()["id"]
     # 登録の時に、今のQのコースが自動で選ばれる。テストでは選択を決め直す
     for uc in db.query(UserCourse).filter(UserCourse.user_id == uid).all():

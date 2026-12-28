@@ -113,9 +113,13 @@ def setup(db):
     db.flush()
     db.add(Assignment(id="assignment:10", course_id=1, title="Quiz", type="assignment", quiz_kind="new"))
     db.flush()
+    from app.models import CanvasLinkCourse
     for u in users:
         db.add(UserCourse(user_id=u.id, course_id=1))
         db.add(CanvasLink(user_id=u.id, canvas_user_id=u.id+100, token_enc=encrypt_token(f"token-{u.id}", KEY), status="ok"))
+    db.flush()
+    for u in users:
+        db.add(CanvasLinkCourse(user_id=u.id, course_id=1))
     db.commit()
     return users
 

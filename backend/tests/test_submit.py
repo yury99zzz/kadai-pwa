@@ -24,6 +24,7 @@ from app.config import Settings
 from app.db import get_db
 from app.locks import PriorityLock
 from app.main import app
+from conftest import existing_login
 from app.models import Assignment, CanvasLink, Course, Invite, UserAssignmentState
 from app.security import register_limiter
 
@@ -197,7 +198,10 @@ def client(db: Session, session_factory: object, canvas: FakeCanvas, monkeypatch
     app.state.canvas_client_factory = canvas
     app.dependency_overrides[get_db] = lambda: db
     with TestClient(app) as c:
-        res = c.post("/api/register", json={"invite_code": "ABC123", "display_name": "a"})
+        res = existing_login(c, "a")
+        from app.models import UserCourse
+        db.merge(UserCourse(user_id=res.json()["id"], course_id=10))
+        db.flush()
         c.uid = res.json()["id"]  # type: ignore[attr-defined]
         yield c
     app.dependency_overrides.clear()
@@ -345,7 +349,7 @@ def test_メンバーはenvのトークンを使えない(
 ) -> None:
     _admin_settings(monkeypatch)
     client.cookies.clear()
-    client.post("/api/register", json={"invite_code": "ABC123", "display_name": "友人"})
+    existing_login(client, "友人")
     assert client.get("/api/me/canvas").json()["admin_token"] is False
     res = client.post("/api/assignments/assignment:20/submit", files=_files("a.pdf"))
     assert res.status_code == 400 and "連携" in res.json()["detail"]

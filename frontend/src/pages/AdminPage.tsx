@@ -7,7 +7,6 @@ import {
   type AdminStatus,
   type AdminUser,
   type AdminViewLog,
-  type Invite,
   type Quarters,
   type TimetableStatus,
 } from './../api'
@@ -35,14 +34,14 @@ function AdminExtendRow({ status }: { status: AdminStatus }) {
   )
 }
 
-type Tab = 'status' | 'courses' | 'users' | 'invites' | 'quarters'
+type Tab = 'status' | 'courses' | 'users' | 'blocks' | 'quarters'
 
 export default function AdminPage() {
   const [tab, setTab] = useState<Tab>('status')
   const [status, setStatus] = useState<AdminStatus | null>(null)
   const [courses, setCourses] = useState<AdminCourse[] | null>(null)
   const [users, setUsers] = useState<AdminUser[] | null>(null)
-  const [invites, setInvites] = useState<Invite[] | null>(null)
+  const [blocks, setBlocks] = useState<number[] | null>(null)
   const [quarters, setQuarters] = useState<Quarters | null>(null)
   const [timetable, setTimetable] = useState<TimetableStatus | null>(null)
   const [timetableBusy, setTimetableBusy] = useState(false)
@@ -101,7 +100,7 @@ export default function AdminPage() {
         setUsers(users)
         setCourses(courses)
       }
-      if (which === 'invites') setInvites(await api.adminInvites())
+      if (which === 'blocks') setBlocks(await api.adminBlocks())
       if (which === 'quarters') setQuarters(await api.adminQuarters())
     } catch (e) {
       setError(e instanceof Error ? e.message : '読み込めませんでした')
@@ -146,39 +145,6 @@ export default function AdminPage() {
     }
   }
 
-  // 招待コードの期限（日数。0 は期限なし）と、コピーした直後のコード（「コピーしました」を出す）
-  const [inviteDays, setInviteDays] = useState(14)
-  // コードが外に漏れても使い放題にならないよう、使える人数を決めて発行する
-  const [inviteUses, setInviteUses] = useState(5)
-  const [copiedCode, setCopiedCode] = useState<string | null>(null)
-
-  async function copyInvite(code: string) {
-    try {
-      await navigator.clipboard.writeText(code)
-      setCopiedCode(code)
-      window.setTimeout(() => setCopiedCode((c) => (c === code ? null : c)), 2000)
-    } catch {
-      setError('コピーできませんでした。コードを長押しして選んでください。')
-    }
-  }
-
-  async function newInvite() {
-    try {
-      await api.createInvite(inviteDays === 0 ? null : inviteDays, inviteUses === 0 ? null : inviteUses)
-      setInvites(await api.adminInvites())
-    } catch (e) {
-      setError(e instanceof Error ? e.message : '発行できませんでした')
-    }
-  }
-
-  async function revoke(code: string) {
-    try {
-      await api.revokeInvite(code)
-      setInvites(await api.adminInvites())
-    } catch (e) {
-      setError(e instanceof Error ? e.message : '無効化できませんでした')
-    }
-  }
 
   // ログインが外れたメンバーに渡すワンタイムコード（発行した分だけ、この画面の間だけ出す）
   const [loginCodes, setLoginCodes] = useState<Record<number, { code: string; expires_at: string }>>({})
@@ -194,7 +160,7 @@ export default function AdminPage() {
   }
 
   async function removeUser(u: AdminUser) {
-    if (!window.confirm(`${u.display_name} の登録を削除します。よろしいですか？`)) return
+    if (!window.confirm(`${u.display_name} の登録を削除し、連携中のCanvasアカウントの再登録をブロックします。よろしいですか？`)) return
     try {
       await api.deleteAdminUser(u.id)
       setUsers(await api.adminUsers())
@@ -235,63 +201,8 @@ export default function AdminPage() {
             />
             <label htmlFor={`hidden-${c.id}`}>一覧に出さない（非表示）</label>
           </div>
-          <div className="row">
-            <input
-              id={`default-${c.id}`}
-              type="checkbox"
-              checked={c.is_default}
-              onChange={(e) => void patchCourse(c.id, { is_default: e.target.checked })}
-            />
-            <label htmlFor={`default-${c.id}`}>新しく登録した人に最初からチェックを入れる</label>
-          </div>
         </div>
   )
-
-  const inviteTable = (list: Invite[]) => (
-          <div className="card">
-            <table className="admin">
-              <thead>
-                <tr>
-                  <th>コード</th>
-                  <th>期限</th>
-                  <th>使用</th>
-                  <th />
-                </tr>
-              </thead>
-              <tbody>
-                {list.map((i) => (
-                  <tr key={i.code}>
-                    <td style={{ textDecoration: i.revoked ? 'line-through' : undefined }}>
-                      {i.code}
-                    </td>
-                    <td>{i.expires_at ? formatFull(i.expires_at) : '期限なし'}</td>
-                    <td>
-                      {i.used_count}
-                      {i.max_uses ? ` / ${i.max_uses}` : ''}
-                    </td>
-                    <td>
-                      {!i.revoked && (
-                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                          <button onClick={() => void copyInvite(i.code)}>
-                            {copiedCode === i.code ? 'コピーしました' : 'コピー'}
-                          </button>
-                          <button onClick={() => void revoke(i.code)}>無効化</button>
-                        </div>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-  )
-
-  const isInviteActive = (i: Invite) =>
-    !i.revoked &&
-    (!i.expires_at || new Date(i.expires_at).getTime() > Date.now()) &&
-    (!i.max_uses || i.used_count < i.max_uses)
-  const activeInvites = (invites ?? []).filter(isInviteActive)
-  const inactiveInvites = (invites ?? []).filter((i) => !isInviteActive(i))
 
   return (
     <>
@@ -311,7 +222,7 @@ export default function AdminPage() {
             ['status', '状況'],
             ['courses', 'コース'],
             ['users', 'メンバー'],
-            ['invites', '招待'],
+            ['blocks', 'ブロック'],
             ['quarters', '授業日程'],
           ] as const
         ).map(([key, label]) => (
@@ -633,52 +544,21 @@ export default function AdminPage() {
           ))
         ))}
 
-      {tab === 'invites' && (
-        <>
-          <div className="btn-row" style={{ alignItems: 'center' }}>
-            <select
-              aria-label="招待コードの期限"
-              value={inviteDays}
-              onChange={(e) => setInviteDays(Number(e.target.value))}
-              style={{ width: 'auto' }}
-            >
-              <option value={7}>7日間</option>
-              <option value={14}>14日間</option>
-              <option value={30}>30日間</option>
-              <option value={0}>期限なし</option>
-            </select>
-            <select
-              aria-label="招待コードを使える人数"
-              value={inviteUses}
-              onChange={(e) => setInviteUses(Number(e.target.value))}
-              style={{ width: 'auto' }}
-            >
-              <option value={1}>1人まで</option>
-              <option value={5}>5人まで</option>
-              <option value={10}>10人まで</option>
-              <option value={0}>人数の上限なし</option>
-            </select>
-            <button className="primary" onClick={() => void newInvite()}>
-              新しい招待コードを発行
-            </button>
-          </div>
-          {invites === null ? (
-            <Loading />
-          ) : invites.length === 0 ? (
-            <div className="card">まだ招待コードがありません。</div>
-          ) : (
-            <>
-              {inviteTable(activeInvites)}
-              {inactiveInvites.length > 0 && (
-                <details className="fold">
-                  <summary>使えないコード（期限切れ・使い切り・無効化。{inactiveInvites.length}件）</summary>
-                  {inviteTable(inactiveInvites)}
-                </details>
-              )}
-            </>
-          )}
-        </>
-      )}
+      {tab === 'blocks' && blocks?.map(id => (
+        <div className="card row" key={id}>
+          Canvas 利用者ID {id}
+          <button onClick={async () => {
+            if (!confirm('この利用者の再登録を許可しますか？')) return
+            try {
+              await api.unblock(id)
+              await load('blocks')
+            } catch {
+              setError('解除できませんでした')
+            }
+          }}>ブロック解除</button>
+        </div>
+      ))}
+      {tab === 'blocks' && blocks?.length === 0 && <p>ブロック中の利用者はいません。</p>}
     </>
   )
 }

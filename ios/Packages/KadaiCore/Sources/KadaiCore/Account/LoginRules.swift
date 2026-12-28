@@ -23,9 +23,6 @@ public enum LoginRules {
                     : "入力した内容を確かめてください"
             }
             if e.status == 429 { return e.text }
-            if registering, e.text.contains("期限") || e.text.contains("上限") {
-                return "\(e.text)。運用者に新しい招待コードをもらってください"
-            }
             if !registering, e.text.contains("期限") {
                 return "\(e.text)。使えている端末か運用者に、新しいコードを出してもらってください"
             }

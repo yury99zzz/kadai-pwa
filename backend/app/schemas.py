@@ -10,18 +10,6 @@ from datetime import date, datetime
 from pydantic import BaseModel, Field, field_validator
 
 
-class RegisterIn(BaseModel):
-    invite_code: str = Field(min_length=1, max_length=32)
-    display_name: str = Field(min_length=1, max_length=32)
-
-    @field_validator("display_name")
-    @classmethod
-    def _strip(cls, v: str) -> str:
-        v = v.strip()
-        if not v:
-            raise ValueError("表示名を入れてください")
-        return v
-
 
 class DeviceLoginIn(BaseModel):
     code: str = Field(min_length=1, max_length=32)
@@ -332,7 +320,6 @@ class AdminCourseOut(BaseModel):
 class AdminCoursePatch(BaseModel):
     display_name: str | None = Field(default=None, max_length=64)
     is_hidden: bool | None = None
-    is_default: bool | None = None
 
 
 class AdminUserOut(BaseModel):
@@ -374,19 +361,6 @@ class AdminCanvasProfileOut(BaseModel):
     email: str | None = None
     # 一覧確認で、その人だけ取得に失敗した時の理由（単体確認ではHTTPエラーにするのでNone）
     error: str | None = None
-
-
-class InviteOut(BaseModel):
-    code: str
-    expires_at: datetime | None
-    max_uses: int | None
-    used_count: int
-    revoked: bool
-
-
-class InviteIn(BaseModel):
-    expires_in_days: int | None = Field(default=14, ge=1, le=365)
-    max_uses: int | None = Field(default=None, ge=1, le=1000)
 
 
 class QuarterPeriodOut(BaseModel):

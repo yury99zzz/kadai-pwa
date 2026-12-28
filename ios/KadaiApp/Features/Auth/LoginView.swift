@@ -1,7 +1,7 @@
 import SwiftUI
 import KadaiCore
 
-/// 初回登録（招待コード）とワンタイムコードでのログイン。
+/// 初回登録（Canvas API トークン）とワンタイムコードでのログイン。
 struct LoginView: View {
     @EnvironmentObject private var model: AppModel
 
@@ -11,11 +11,11 @@ struct LoginView: View {
         var id: String { rawValue }
     }
 
-    private enum Field { case invite, name, code }
+    private enum Field { case token, name, code }
 
     /// この端末で使っていた人には、登録し直さないようにコードでのログインを先に出す
     @State private var mode: Mode = LoginHint.current == nil ? .register : .code
-    @State private var inviteCode = ""
+    @State private var token = ""
     @State private var displayName = ""
     @State private var oneTimeCode = ""
     @State private var busy = false
@@ -49,7 +49,7 @@ struct LoginView: View {
         Section {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Canvas の課題を、締切の前に知らせます。")
-                Text("1. 登録　2. Canvas と連携　3. 通知を許可")
+                Text("1. 登録と Canvas 連携　2. 通知を許可")
                     .font(.footnote)
                     .foregroundStyle(Theme.muted)
             }
@@ -71,7 +71,7 @@ struct LoginView: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(hint == .expired ? "ログインが外れました。" : "ログアウトしました。")
                     .font(.subheadline.weight(.semibold))
-                Text("登録し直さず、「コードでログイン」を使ってください。登録し直すと別のアカウントになり、提出済みの記録と Canvas 連携は引き継がれません。")
+                Text("これまでの端末でワンタイムコードを発行して、「コードでログイン」を使ってください。")
                     .font(.footnote)
                     .foregroundStyle(Theme.muted)
             }
@@ -82,10 +82,10 @@ struct LoginView: View {
     @ViewBuilder
     private var registerSections: some View {
         Section {
-            TextField("招待コード", text: $inviteCode)
-                .textInputAutocapitalization(.characters)
+            SecureField("Canvas API トークン", text: $token)
+                .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
-                .focused($focus, equals: .invite)
+                .focused($focus, equals: .token)
                 .submitLabel(.next)
                 .onSubmit { focus = .name }
             TextField("表示名", text: $displayName)
@@ -106,7 +106,7 @@ struct LoginView: View {
                 Text("表示名は\(LoginRules.displayNameMax)文字までです。")
                     .foregroundStyle(Theme.dangerRed)
             }
-            Text("招待コードは運用者から受け取ってください。表示名はあとから変えられます。")
+            Text("Canvasのアカウント設定でトークンを発行してください。表示名はあとから変えられます。")
             Text("カレンダーの予定などで、ほかのメンバーに表示名が見えます。大学の ID やパスワードは使いません。")
         }
     }
@@ -116,7 +116,7 @@ struct LoginView: View {
         Section {
             DisclosureGroup("保存するもの・ほかの人に見えるもの") {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("登録で保存するのは、表示名、受講しているコース、提出済み・ミュートの記録、カレンダーの予定、通知の送り先です。大学の ID やパスワードは預かりません。")
+                    Text("Canvas API トークンは暗号化して保存します。ほかに保存するのは、表示名、受講しているコース、提出済み・ミュートの記録、カレンダーの予定、通知の送り先です。大学の ID やパスワードは預かりません。")
                     Text("・表示名は、カレンダーの予定に人を加える時に、ほかのメンバーにも見えます。")
                     Text("・課題の提出状況は、ほかのメンバーには見えません。運用者は、管理のために確認できます。")
                     Text("・Canvas と連携して使います。小テストの回答と得点の掲載や、正答の再利用は任意です。初期設定はオフです。")
@@ -172,7 +172,7 @@ struct LoginView: View {
     private var canSubmit: Bool {
         switch mode {
         case .register:
-            return !trimmed(inviteCode).isEmpty && !trimmed(displayName).isEmpty
+            return !trimmed(token).isEmpty && !trimmed(displayName).isEmpty
                 && !LoginRules.isDisplayNameTooLong(displayName)
         case .code:
             return !trimmed(oneTimeCode).isEmpty
@@ -199,7 +199,7 @@ struct LoginView: View {
         do {
             let auth: IosAuth
             if registering {
-                auth = try await api.register(inviteCode: trimmed(inviteCode), displayName: trimmed(displayName))
+                auth = try await api.register(token: trimmed(token), displayName: trimmed(displayName))
             } else {
                 auth = try await api.deviceLogin(code: trimmed(oneTimeCode))
             }

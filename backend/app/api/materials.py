@@ -29,7 +29,7 @@ from ..config import get_settings
 from ..db import get_db
 from ..pdf_unblock import display_name, stored_path
 from ..material_backup import backup_path, file_version, is_pdf
-from ..models import Course, MaterialBackup, UnblockedMaterial, User, UserCourse
+from ..models import CanvasLinkCourse, Course, MaterialBackup, UnblockedMaterial, User, UserCourse
 from ..schemas import BackupOut, LatestMaterialOut, MaterialGroupOut, MaterialOut, MaterialsOut, UnblockedOut
 from ..security import RateLimiter
 from ..slides import (
@@ -85,6 +85,13 @@ def _module_file_out(item: dict[str, Any], known: dict[int, MaterialOut]) -> Mat
         content_type=None,
         updated_at=None,
         locked=bool(details.get("locked_for_user")),
+    )
+
+
+def _can_read_copy(db: Session, user: User, course_id: int) -> bool:
+    """共通授業や手動選択だけでは、他の人が保存した資料を渡さない。"""
+    return db.get(UserCourse, (user.id, course_id)) is not None and (
+        user.is_admin or db.get(CanvasLinkCourse, (user.id, course_id)) is not None
     )
 
 
@@ -182,7 +189,7 @@ async def list_materials(
         .order_by(MaterialBackup.id)
     ).all():
         by_file.setdefault(b.canvas_file_id, []).append((b.id, b.signature))  # 新しい版が後に来る
-    if db.get(UserCourse, (user.id, course_id)) is not None:
+    if _can_read_copy(db, user, course_id):
         for g in groups:
             for f in g.files:
                 versions = by_file.get(f.id)
@@ -226,7 +233,7 @@ def _disposition(name: str, kind: str = "attachment") -> str:
 
 def _unblocked_list(db: Session, user: User, course_id: int) -> list[UnblockedOut]:
     """そのコースの解答表示版。そのコースを選んでいる人にだけ見せる。"""
-    if db.get(UserCourse, (user.id, course_id)) is None:
+    if not _can_read_copy(db, user, course_id):
         return []
     rows = db.execute(
         select(UnblockedMaterial)
@@ -241,7 +248,7 @@ def _unblocked_list(db: Session, user: User, course_id: int) -> list[UnblockedOu
 
 def _backup_list(db: Session, user: User, course_id: int) -> list[BackupOut]:
     """そのコースのバックアップ。そのコースを選んでいる人にだけ見せる。新しい順。"""
-    if db.get(UserCourse, (user.id, course_id)) is None:
+    if not _can_read_copy(db, user, course_id):
         return []
     rows = db.execute(
         select(MaterialBackup)
@@ -264,7 +271,9 @@ def latest_materials(
         select(MaterialBackup)
         .join(UserCourse, (UserCourse.course_id == MaterialBackup.course_id) & (UserCourse.user_id == user.id))
         .join(Course, Course.id == MaterialBackup.course_id)
-        .where(Course.is_hidden.is_(False))
+        .where(Course.is_hidden.is_(False), True if user.is_admin else MaterialBackup.course_id.in_(
+            select(CanvasLinkCourse.course_id).where(CanvasLinkCourse.user_id == user.id)
+        ))
         .order_by(MaterialBackup.created_at.desc(), MaterialBackup.id.desc())
     ).scalars()
     latest: dict[int, LatestMaterialOut] = {}
@@ -285,7 +294,7 @@ def get_backup(
     """バックアップした資料。そのコースを選んでいる人だけ。PDF はその場で表示、ほかは保存のみ。"""
     files_limiter.check(f"user:{user.id}")
     row = db.get(MaterialBackup, backup_id)
-    if row is None or db.get(UserCourse, (user.id, row.course_id)) is None:
+    if row is None or not _can_read_copy(db, user, row.course_id):
         raise HTTPException(status_code=404, detail="資料が見つかりません")
     path = backup_path(get_settings(), row.course_id, row.stored_name)
     if path is None or not path.is_file():
@@ -315,7 +324,7 @@ def get_unblocked(
     row = db.get(UnblockedMaterial, file_id)
     if row is None or row.status != "done" or not row.stored_name:
         raise HTTPException(status_code=404, detail="資料が見つかりません")
-    if db.get(UserCourse, (user.id, row.course_id)) is None:
+    if not _can_read_copy(db, user, row.course_id):
         raise HTTPException(status_code=404, detail="資料が見つかりません")
     path = stored_path(get_settings(), file_id)
     if not path.is_file():

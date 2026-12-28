@@ -61,7 +61,7 @@ def test_全テーブルができる(migrated_db: str) -> None:
     # 小テスト自動提出の実行履歴（0026）。
     # 運用者がメンバーの情報を見た記録で1個追加（0027）。
     # 分かれる教室の本人の選択で1個追加（0028）。
-    assert len(ALL_TABLES) == 36
+    assert len(ALL_TABLES) == 37
 
 
 def test_notifications_の一意キー(migrated_db: str) -> None:

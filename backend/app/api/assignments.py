@@ -141,14 +141,7 @@ def get_assignment(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ) -> AssignmentDetailOut:
-    assignment = db.get(Assignment, assignment_id)
-    if assignment is None or assignment.deleted_at is not None:
-        raise HTTPException(status_code=404, detail="課題が見つかりません")
-
-    # 一覧と同じく、自分が選んだコースの課題だけ見せる（ID を知っていれば誰でも開ける、をなくす）
-    if db.get(UserCourse, {"user_id": user.id, "course_id": assignment.course_id}) is None:
-        raise HTTPException(status_code=404, detail="課題が見つかりません")
-
+    assignment = selected_assignment(db, user, assignment_id)
     course = db.get(Course, assignment.course_id)
     state = _my_state(db, user.id, assignment_id)
     base = _to_out(
@@ -161,11 +154,18 @@ def get_assignment(
     )
 
 
+def selected_assignment(db: Session, user: User, assignment_id: str) -> Assignment:
+    assignment = db.get(Assignment, assignment_id)
+    if (assignment is None or assignment.deleted_at is not None
+            or db.get(UserCourse, (user.id, assignment.course_id)) is None):
+        raise HTTPException(status_code=404, detail="課題が見つかりません")
+    return assignment
+
+
 def _set_flag(
     db: Session, user: User, assignment_id: str, field: str, value: datetime | None
 ) -> None:
-    if db.get(Assignment, assignment_id) is None:
-        raise HTTPException(status_code=404, detail="課題が見つかりません")
+    selected_assignment(db, user, assignment_id)
 
     state = _my_state(db, user.id, assignment_id)
     if state is None:

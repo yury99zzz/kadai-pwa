@@ -201,7 +201,7 @@ class UserSession(Base):
 
 
 class Invite(Base):
-    """招待コード。これがないと登録できない。"""
+    """旧招待コード。移行前の記録を保持する。"""
 
     __tablename__ = "invites"
 
@@ -468,6 +468,12 @@ class Notification(Base):
         ),
         CheckConstraint("status IN ('sent', 'skipped', 'held')", name="status_known"),
     )
+
+
+class CanvasBlock(Base):
+    __tablename__ = "canvas_blocks"
+
+    canvas_user_id: Mapped[int] = mapped_column(Integer, primary_key=True)
 
 
 class CanvasLink(Base):
@@ -982,6 +988,7 @@ ALL_TABLES = (
     "users",
     "sessions",
     "invites",
+    "canvas_blocks",
     "device_codes",
     "push_subscriptions",
     "courses",

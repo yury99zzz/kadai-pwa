@@ -28,6 +28,7 @@ from app.jobs import state
 from app.jobs import unblock as unblock_job
 from app.jobs.unblock import collect_candidates, run_unblock_job
 from app.main import app
+from conftest import existing_login
 from app.models import Course, Invite, UnblockedMaterial, UserCourse
 from app.pdf_unblock import PdfUnblockError, display_name, unblock_pdf
 from app.security import register_limiter
@@ -416,7 +417,7 @@ def client(
     app.state.session_factory = session_factory
     app.dependency_overrides[get_db] = lambda: db
     with TestClient(app) as c:
-        c.uid = c.post("/api/register", json={"invite_code": "ABC123", "display_name": "a"}).json()["id"]  # type: ignore[attr-defined]
+        c.uid = existing_login(c, "a").json()["id"]  # type: ignore[attr-defined]
         # 受講コースは自動で入るので、「コースがない」状態から始める
         db.execute(UserCourse.__table__.delete())
         db.flush()

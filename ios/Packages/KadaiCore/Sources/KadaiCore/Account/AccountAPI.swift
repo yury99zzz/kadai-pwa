@@ -13,9 +13,9 @@ extension URLSessionKadaiAPI {
         return data
     }
 
-    /// 招待コードで新規登録。Bearer トークンが返る（ログに出さない）。断られた理由はサーバーの言葉を持つ。
-    public func register(inviteCode: String, displayName: String) async throws -> IosAuth {
-        let body = try JSONEncoder().encode(["invite_code": inviteCode, "display_name": displayName])
+    /// Canvas API トークンで新規登録。Bearer トークンが返る（ログに出さない）。断られた理由はサーバーの言葉を持つ。
+    public func register(token: String, displayName: String) async throws -> IosAuth {
+        let body = try JSONEncoder().encode(["token": token, "display_name": displayName])
         let data = try await call("api/ios/register", method: "POST", json: body)
         return try decode(IosAuth.self, from: data)
     }

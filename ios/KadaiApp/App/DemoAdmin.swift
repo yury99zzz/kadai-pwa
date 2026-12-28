@@ -38,12 +38,7 @@ extension DemoServer {
         if path.hasSuffix("/api/admin/users") {
             return [user(1, "テスト 太郎", true, 2, "ok"), user(2, "見本 花子", false, 1, "ok"), user(3, "例 次郎", false, 0, "invalid")]
         }
-        if path.hasSuffix("/api/admin/invites") && method == "GET" {
-            return [
-                ["code": "DEMO7K2M", "expires_at": later(24 * 10), "max_uses": 5, "used_count": 2, "revoked": false],
-                ["code": "DEMOOLD1", "expires_at": later(-24), "max_uses": 1, "used_count": 1, "revoked": false],
-            ] as [[String: Any]]
-        }
+        if path.hasSuffix("/api/admin/canvas-blocks") { return [Int]() }
         if path.hasSuffix("/api/admin/quarters") {
             let periods = [(1, "04-06", "06-06"), (2, "06-08", "07-25"), (3, "09-21", "11-14"), (4, "11-16", "01-23")].map {
                 ["year": 2026, "quarter": $0.0, "start_date": "2026-\($0.1)", "end_date": ($0.0 == 4 ? "2027-" : "2026-") + $0.2] as [String: Any]

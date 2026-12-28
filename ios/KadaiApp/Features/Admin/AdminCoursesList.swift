@@ -34,7 +34,6 @@ struct AdminCoursesList: View {
             HStack(spacing: 6) {
                 if c.isCurrent { TagLabel("今のQ", .blue) }
                 if c.isHidden { TagLabel("非表示") }
-                if c.isDefault { TagLabel("最初からチェック") }
                 Text("\(c.selectedCount)人が選択").font(.footnote).foregroundStyle(Theme.muted)
             }
         }
@@ -88,7 +87,6 @@ private struct AdminCourseEditor: View {
             .kadaiRow()
             Section {
                 Toggle("一覧に出さない（非表示）", isOn: Binding(get: { course.isHidden }, set: { v in Task { await patch(isHidden: v) } }))
-                Toggle("新しく登録した人に最初からチェックを入れる", isOn: Binding(get: { course.isDefault }, set: { v in Task { await patch(isDefault: v) } }))
             }
             .disabled(busy)
             .kadaiRow()
@@ -100,12 +98,12 @@ private struct AdminCourseEditor: View {
         .onAppear { name = course.displayName ?? "" }
     }
 
-    private func patch(displayName: String? = nil, isHidden: Bool? = nil, isDefault: Bool? = nil) async {
+    private func patch(displayName: String? = nil, isHidden: Bool? = nil) async {
         guard let api = model.services.api() else { return }
         busy = true
         defer { busy = false }
         do {
-            course = try await api.adminPatchCourse(id: course.id, displayName: displayName, isHidden: isHidden, isDefault: isDefault)
+            course = try await api.adminPatchCourse(id: course.id, displayName: displayName, isHidden: isHidden)
             name = course.displayName ?? ""
             changed(course)
             error = nil

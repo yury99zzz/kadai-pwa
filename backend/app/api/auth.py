@@ -1,6 +1,6 @@
 """登録と端末の追加（spec「利用開始フロー」「API設計」）。
 
-パスワードはなく、招待コードと表示名だけで登録する。別の端末は、設定画面で発行する
+パスワードはなく、Canvasトークンと表示名だけで登録する。別の端末は、設定画面で発行する
 ワンタイムコード（有効10分）で同じアカウントにログインする。
 """
 
@@ -10,13 +10,14 @@ import logging
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
-from sqlalchemy import func, select
+from fastapi.concurrency import run_in_threadpool
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
-from ..course_selection import auto_select_for_user
+from ..jobs.token_expiry import set_link_expiry
 from ..db import get_db
-from ..models import Course, DeviceCode, Invite, User, UserCourse, UserSession
-from ..schemas import DeviceCodeOut, DeviceLoginIn, MeOut, RegisterIn
+from ..models import CanvasLink, DeviceCode, SyncState, User, UserSession
+from ..schemas import DeviceCodeOut, DeviceLoginIn, MeOut
 from ..security import (
     client_ip,
     cookie_secure,
@@ -27,7 +28,7 @@ from ..security import (
     register_limiter,
     set_session_cookie,
 )
-from ..terms import current_quarter_from_db
+from . import canvas_link
 from .deps import get_current_user
 from .me import build_me
 
@@ -51,6 +52,20 @@ def issue_device_code(db: Session, user_id: int, ttl: timedelta) -> DeviceCode:
     return row
 
 
+def consume_device_code(db: Session, code: str) -> User:
+    """両端末から同時に使っても、削除に成功した一方だけにセッションを発行する。"""
+    user_id = db.scalar(
+        delete(DeviceCode).where(
+            DeviceCode.code == normalize_code(code),
+            DeviceCode.expires_at > datetime.now(timezone.utc),
+        ).returning(DeviceCode.user_id).execution_options(synchronize_session=False)
+    )
+    user = db.get(User, user_id) if user_id is not None else None
+    if user is None:
+        raise HTTPException(400, "コードが正しくないか、期限が切れています")
+    return user
+
+
 def _issue_session(db: Session, user: User, response: Response, request: Request) -> None:
     """この端末用のセッションを1つ増やす。他の端末のセッションは切らない。"""
     token = new_session_token()
@@ -65,49 +80,56 @@ def _issue_session(db: Session, user: User, response: Response, request: Request
     set_session_cookie(response, token, secure=cookie_secure())
 
 
-@router.post("/register", response_model=MeOut, status_code=status.HTTP_201_CREATED)
-def register(
-    payload: RegisterIn,
-    request: Request,
-    response: Response,
-    db: Session = Depends(get_db),
-) -> MeOut:
-    """招待コードと表示名で登録し、セッションを発行する。"""
+async def register_account(request: Request, db: Session) -> tuple[MeOut, str]:
     register_limiter.check(client_ip(request))
+    try:
+        body = await request.json()
+    except ValueError:
+        body = None
+    if isinstance(body, dict) and "invite_code" in body:
+        raise HTTPException(400, "登録方法が変わりました。アプリを更新してください")
+    name = body.get("display_name") if isinstance(body, dict) else None
+    if not isinstance(name, str) or not 1 <= len(name.strip()) <= 32:
+        raise HTTPException(400, "表示名を1〜32文字で入力してください")
+    canvas_id, encrypted, known, expiry = await canvas_link.verify_canvas(request)
 
-    code = normalize_code(payload.invite_code)
-    now = datetime.now(timezone.utc)
-    invite = db.get(Invite, code)
-    if invite is None or invite.revoked:
-        raise HTTPException(status_code=400, detail="招待コードが正しくありません")
-    if invite.expires_at is not None and invite.expires_at <= now:
-        raise HTTPException(status_code=400, detail="招待コードの期限が切れています")
-    if invite.max_uses is not None and invite.used_count >= invite.max_uses:
-        raise HTTPException(status_code=400, detail="この招待コードは使用上限に達しています")
+    def save() -> tuple[MeOut, str]:
+        try:
+            first = canvas_link.lock_identity(db, canvas_id)
+            # 退会前の同期やメモリ上のキャッシュを別人が引き継がないようIDを再利用しない。
+            marker = db.get(SyncState, "registration_started")
+            uid = max(int(marker.value), db.scalar(select(func.max(User.id))) or 0) + 1
+            marker.value = str(uid)
+            user = User(id=uid, display_name=name.strip(), is_admin=first)
+            db.add(user)
+            db.flush()
+            now = datetime.now(timezone.utc)
+            link = CanvasLink(user_id=user.id, canvas_user_id=canvas_id, token_enc=encrypted,
+                              auth_kind="token", status="ok", linked_at=now)
+            if known:
+                set_link_expiry(link, expiry, now)
+            token = new_session_token()
+            db.add(link)
+            db.add(UserSession(user_id=user.id, token_hash=hash_token(token),
+                               user_agent=request.headers.get("User-Agent")))
+            db.flush()
+            me = build_me(db, user)
+            db.commit()
+            return me, token
+        except Exception:
+            db.rollback()
+            raise
 
-    # 最初に登録した人を運用者にする
-    is_first = db.execute(select(func.count()).select_from(User)).scalar_one() == 0
+    me, token = await run_in_threadpool(save)
+    canvas_link.start_initial_sync(request, me.id)
+    return me, token
 
-    user = User(display_name=payload.display_name, is_admin=is_first)
-    db.add(user)
-    db.flush()
 
-    # 運用者が初期選択にしたコースには、最初からチェックを入れる
-    defaults = db.execute(
-        select(Course.id).where(
-            Course.is_default.is_(True), Course.is_hidden.is_(False), Course.is_active.is_(True)
-        )
-    ).scalars()
-    for course_id in defaults:
-        db.add(UserCourse(user_id=user.id, course_id=course_id))
-    db.flush()
-    # 今のQのコースにも最初からチェックを入れる（運用者が初期選択にしていなくても）
-    auto_select_for_user(db, user, current_quarter_from_db(db, now))
-
-    invite.used_count += 1
-    _issue_session(db, user, response, request)
-    logger.info("登録: user_id=%s admin=%s", user.id, user.is_admin)
-    return build_me(db, user)
+@router.post("/register", response_model=MeOut, status_code=status.HTTP_201_CREATED)
+async def register(request: Request, response: Response, db: Session = Depends(get_db)) -> MeOut:
+    me, token = await register_account(request, db)
+    set_session_cookie(response, token, secure=cookie_secure())
+    return me
 
 
 @router.post("/device-codes", response_model=DeviceCodeOut)
@@ -133,16 +155,7 @@ def device_login(
     """
     register_limiter.check(client_ip(request))
 
-    now = datetime.now(timezone.utc)
-    row = db.get(DeviceCode, normalize_code(payload.code))
-    if row is None or row.expires_at <= now:
-        raise HTTPException(status_code=400, detail="コードが正しくないか、期限が切れています")
-
-    user = db.get(User, row.user_id)
-    if user is None:
-        raise HTTPException(status_code=400, detail="登録が見つかりません")
-
-    db.delete(row)  # 1回だけ使える
+    user = consume_device_code(db, payload.code)
     _issue_session(db, user, response, request)
     logger.info("端末追加コードでログインした: user_id=%s", user.id)
     return build_me(db, user)

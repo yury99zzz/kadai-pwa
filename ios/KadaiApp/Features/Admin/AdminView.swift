@@ -5,7 +5,7 @@ import SwiftUI
 /// 運用者の管理画面。開く時に Face ID（なければパスコード）で確かめ、アプリを離れたら掛け直す。
 struct AdminView: View {
     enum Tab: String, CaseIterable, Identifiable {
-        case status = "状況", courses = "コース", users = "メンバー", invites = "招待", calendar = "授業日程"
+        case status = "状況", courses = "コース", users = "メンバー", blocks = "ブロック", calendar = "授業日程"
         var id: String { rawValue }
     }
 
@@ -36,7 +36,7 @@ struct AdminView: View {
                     case .status: AdminStatusList(usesLock: $usesLock)
                     case .courses: AdminCoursesList()
                     case .users: AdminUsersList()
-                    case .invites: AdminInvitesList()
+                    case .blocks: AdminBlocksList()
                     case .calendar: AdminCalendarList()
                     }
                 }

@@ -36,12 +36,16 @@ def add_subscription(
     db: Session = Depends(get_db),
     auth: tuple[User, UserSession] = Depends(get_current_user_and_session),
 ) -> None:
-    """通知の送り先を登録する。同じ endpoint が既にあれば持ち主を付け替える。"""
+    """通知の送り先を登録する。同じブラウザの購読鍵が一致するときだけ持ち主を付け替える。"""
     user, session_row = auth
     existing = db.execute(
         select(PushSubscription).where(PushSubscription.endpoint == payload.endpoint)
     ).scalar_one_or_none()
     if existing is not None:
+        if existing.user_id != user.id and (
+            existing.p256dh != payload.p256dh or existing.auth != payload.auth
+        ):
+            raise HTTPException(409, "通知の購読を解除してから、もう一度登録してください")
         existing.user_id = user.id
         existing.p256dh = payload.p256dh
         existing.auth = payload.auth

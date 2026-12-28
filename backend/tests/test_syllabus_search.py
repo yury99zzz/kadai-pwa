@@ -14,6 +14,7 @@ from app.db import get_db
 from app.google_sheets import SheetData
 from app.jobs import timetable_sync as ts
 from app.main import app
+from conftest import existing_login
 from app.models import Invite, SyllabusCourse
 from app.security import register_limiter
 from app.syllabus import SearchParams, fts_delete, fts_put, search
@@ -144,7 +145,7 @@ def client(db: Session, session_factory: object) -> Iterator[TestClient]:
 def login(client: TestClient, db: Session) -> None:
     db.add(Invite(code="ABC123", max_uses=5))
     db.flush()
-    assert client.post("/api/register", json={"invite_code": "ABC123", "display_name": "太郎"}).status_code == 201
+    assert existing_login(client, "太郎").status_code == 200
 
 
 def test_api_requires_login(client: TestClient, data: None) -> None:

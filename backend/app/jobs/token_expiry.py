@@ -153,7 +153,7 @@ async def read_expiry(client: CanvasClient) -> tuple[bool, datetime | None]:
     try:
         info = await client.fetch_token_info()
     except CanvasError as e:
-        logger.warning("トークンの期限を読めなかった: %s", str(e)[:120])
+        logger.warning("トークンの期限を読めなかった: %s", type(e).__name__)
         return False, None
     if info is None:
         return False, None

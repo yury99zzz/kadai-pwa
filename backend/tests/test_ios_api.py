@@ -35,6 +35,12 @@ NOW = datetime(2026, 12, 17, 2, 0, tzinfo=timezone.utc)  # 2026-12-17 11:00 JST 
 
 @pytest.fixture(autouse=True)
 def _clean_env(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    from itertools import count
+    ids = count(100)
+    async def verify(request):
+        return next(ids), "暗号文", False, None
+    monkeypatch.setattr("app.api.canvas_link.verify_canvas", verify)
+    monkeypatch.setattr("app.api.canvas_link.start_initial_sync", lambda *_: None)
     register_limiter.reset()
     monkeypatch.setenv("CANVAS_TOKEN_KEY", Fernet.generate_key().decode("ascii"))
     monkeypatch.setenv("IOS_REPO_TOKEN", "secret-repo-token-123")
@@ -59,7 +65,7 @@ def test_ios_register_bearer_auth_and_device_login(client: TestClient, db: Sessi
     db.commit()
 
     # 1) /api/ios/register で Bearer トークンが発行される（Cookie 無しでも全 API が使える）
-    reg = client.post("/api/ios/register", json={"invite_code": "ios234", "display_name": "そういち"})
+    reg = client.post("/api/ios/register", json={"token": "x" * 25, "display_name": "そういち"})
     assert reg.status_code == 201
     assert reg.headers.get("cache-control") == "no-store"
     data = reg.json()
@@ -97,7 +103,7 @@ def test_web_quiz_choice_follows_account_to_ios(client: TestClient, db: Session,
     get_settings.cache_clear()
     db.add(Invite(code="WEB234", max_uses=1))
     db.commit()
-    body = {"invite_code": "web234", "display_name": "次郎"}
+    body = {"token": "x" * 25, "display_name": "次郎"}
     if choice is not None:
         body["quiz_data_consent"] = choice
     me = client.post("/api/register", json=body).json()
@@ -127,7 +133,7 @@ def test_ios_quiz_settings_round_trip(client: TestClient, db: Session, monkeypat
     get_settings.cache_clear()
     db.add(Invite(code="IOS234", max_uses=1))
     db.commit()
-    auth = client.post("/api/ios/register", json={"invite_code": "ios234", "display_name": "次郎"}).json()
+    auth = client.post("/api/ios/register", json={"token": "x" * 25, "display_name": "次郎"}).json()
     assert auth["me"]["quiz_auto_submit"] is False
     assert auth["me"]["quiz_consent_required"] is True
     assert auth["me"]["quiz_share_answers"] is auth["me"]["quiz_data_consent"] is False
@@ -160,7 +166,7 @@ def test_ios_quiz_settings_round_trip(client: TestClient, db: Session, monkeypat
 def test_ios_device_pairing_never_echoes_secret_keys(client: TestClient, db: Session) -> None:
     db.add(Invite(code="PAIR23", max_uses=2))
     db.commit()
-    token = client.post("/api/ios/register", json={"invite_code": "PAIR23", "display_name": "太郎"}).json()[
+    token = client.post("/api/ios/register", json={"token": "x" * 25, "display_name": "太郎"}).json()[
         "session_token"
     ]
     headers = {"Authorization": f"Bearer {token}"}
@@ -327,9 +333,12 @@ def test_ios_sync_widget_summary_and_syllabus_bundle_use_db_only(
     )
     db.commit()
 
-    token = client.post("/api/ios/register", json={"invite_code": "SYNC23", "display_name": "次郎"}).json()[
-        "session_token"
-    ]
+    from app.models import UserCourse
+    auth = client.post("/api/ios/register", json={"token": "x" * 25, "display_name": "次郎"}).json()
+    token = auth["session_token"]
+    db.add(UserCourse(user_id=auth["me"]["id"], course_id=200))
+    db.flush()
+
     headers = {"Authorization": f"Bearer {token}"}
 
     # 1) /api/ios/sync
@@ -387,8 +396,8 @@ def test_ios_sync_widget_summary_and_syllabus_bundle_use_db_only(
 def test_apns_token_is_saved_once_per_iphone(client: TestClient, db: Session) -> None:
     db.add(Invite(code="IOS234", max_uses=3))
     db.commit()
-    first = client.post("/api/ios/register", json={"invite_code": "ios234", "display_name": "A"}).json()
-    second = client.post("/api/ios/register", json={"invite_code": "ios234", "display_name": "B"}).json()
+    first = client.post("/api/ios/register", json={"token": "x" * 25, "display_name": "A"}).json()
+    second = client.post("/api/ios/register", json={"token": "x" * 25, "display_name": "B"}).json()
     client.cookies.clear()
     token = "CD" * 32
     for session in (first, second):

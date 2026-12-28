@@ -28,6 +28,7 @@ from app.db import get_db
 from app.jobs import scheduled_submit as job
 from app.jobs.scheduled_submit import GIVE_UP_AFTER, run_scheduled_submit_job
 from app.main import app
+from conftest import existing_login
 from app.models import (
     Assignment,
     CanvasLink,
@@ -124,7 +125,10 @@ def client(db: Session, session_factory: Any, settings_: Settings) -> Iterator[T
     app.state.session_factory = session_factory
     app.dependency_overrides[get_db] = lambda: db
     with TestClient(app) as c:
-        res = c.post("/api/register", json={"invite_code": "ABC123", "display_name": "a"})
+        res = existing_login(c, "a")
+        from app.models import UserCourse
+        db.merge(UserCourse(user_id=res.json()["id"], course_id=10))
+        db.flush()
         c.uid = res.json()["id"]  # type: ignore[attr-defined]
         yield c
     app.dependency_overrides.clear()
@@ -234,7 +238,7 @@ def test_他の人の予約は見えず_取り消せない(client: TestClient, d
     link(db, client.uid)  # type: ignore[attr-defined]
     schedule(client)
     other = TestClient(app)
-    other.post("/api/register", json={"invite_code": "ABC123", "display_name": "b"})
+    existing_login(other, "b")
     assert other.get("/api/assignments/assignment:20/schedule-submit").json() == {
         "status": "none", "submit_at": None, "attempts": 0, "last_error": None,
         "finished_at": None, "file_names": []}

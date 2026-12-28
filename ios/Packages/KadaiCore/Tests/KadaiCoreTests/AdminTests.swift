@@ -25,13 +25,7 @@ final class AdminTests: XCTestCase {
         XCTAssertEqual(portal.summary?["notices_new"]?.intValue, 1)
     }
 
-    func testInviteUsable() {
-        let now = Date()
-        var invite = AdminInvite(code: "A", expiresAt: nil, maxUses: 1, usedCount: 0, revoked: false)
-        XCTAssertTrue(invite.isUsable(now: now))
-        invite.usedCount = 1
-        XCTAssertFalse(invite.isUsable(now: now))
-        invite = AdminInvite(code: "B", expiresAt: now.addingTimeInterval(-1), maxUses: nil, usedCount: 0, revoked: false)
-        XCTAssertFalse(invite.isUsable(now: now))
+    func testBlockedIDs() throws {
+        XCTAssertEqual(try JSONDecoder().decode([Int].self, from: Data("[123,456]".utf8)), [123, 456])
     }
 }

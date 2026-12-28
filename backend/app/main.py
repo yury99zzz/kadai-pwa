@@ -35,8 +35,6 @@ from .jobs.portal_notify import notify_portal_notices
 from .jobs.calendar_notify import notify_calendar_invites
 from .jobs.unblock import run_unblock_job
 from .locks import sync_job_lock
-from .models import Invite, User
-from .security import new_code
 
 logger = logging.getLogger(__name__)
 LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"
@@ -91,25 +89,6 @@ class NotifyHealth:
 
 
 notify_health = NotifyHealth()
-
-
-def ensure_bootstrap_invite(session_factory: Callable[[], Session]) -> None:
-    """まだ誰も登録していなければ、最初の招待コードを1つ作ってログに出す。
-
-    最初に登録した人が運用者になる。コードはログにしか出さないので、
-    公開前に docker compose logs で確認して使う。
-    """
-    from sqlalchemy import func, select
-
-    with session_factory() as db:
-        has_user = db.execute(select(func.count()).select_from(User)).scalar_one() > 0
-        has_invite = db.execute(select(func.count()).select_from(Invite)).scalar_one() > 0
-        if has_user or has_invite:
-            return
-        code = new_code()
-        db.add(Invite(code=code, max_uses=1))
-        db.commit()
-        logger.warning("最初の招待コード（運用者用、1回だけ使える）: %s", code)
 
 
 async def _sync_job(session_factory: Callable[[], Session]) -> None:
@@ -221,7 +200,6 @@ async def lifespan(app_: FastAPI) -> AsyncIterator[None]:
 
     # テストから差し替えられるようにする（既定は本番の SessionLocal）
     session_factory = getattr(app_.state, "session_factory", SessionLocal)
-    ensure_bootstrap_invite(session_factory)
 
     # スケジューラは起動ごとに作る（同じプロセスで2回起動してもジョブが衝突しない）
     scheduler = AsyncIOScheduler(timezone="UTC")

@@ -29,15 +29,12 @@ from .. import apns_push
 from ..bark_push import is_valid_bark_cipher_key, send_bark_one
 from ..canvas.token_crypto import TokenCryptoUnavailable, encrypt_token
 from ..config import get_settings
-from ..course_selection import auto_select_for_user
 from ..db import get_db
 from ..jobs.notify import JST, canvas_unsubmitted, compute_pending_state_hash
 from ..models import (
     Assignment,
     CanvasLink,
     Course,
-    DeviceCode,
-    Invite,
     IosDevice,
     ScheduledSubmission,
     SyllabusCourse,
@@ -49,12 +46,11 @@ from ..models import (
 from ..patch_notes import load_notes
 from ..portal_overlay import today_jst
 from ..push import TAG_TEST
-from ..schemas import AssignmentOut, CourseOut, DeviceLoginIn, MeOut, RegisterIn, WeekTimetableOut
+from ..schemas import AssignmentOut, CourseOut, DeviceLoginIn, MeOut, WeekTimetableOut
 from ..security import (
     client_ip,
     hash_token,
     new_session_token,
-    normalize_code,
     register_limiter,
 )
 from ..terms import current_quarter_from_db
@@ -206,45 +202,12 @@ def compute_syllabus_etag(db: Session) -> str:
 
 
 @router.post("/register", response_model=IosAuthOut, status_code=status.HTTP_201_CREATED)
-def ios_register(
-    payload: RegisterIn,
-    request: Request,
-    response: Response,
-    db: Session = Depends(get_db),
-) -> IosAuthOut:
-    """iOS アプリ用の新規登録。Cookie ではなく JSON 本文で Bearer トークンを返す。"""
-    register_limiter.check(client_ip(request))
+async def ios_register(request: Request, response: Response, db: Session = Depends(get_db)) -> IosAuthOut:
+    from .auth import register_account
+
     response.headers["Cache-Control"] = "no-store"
-
-    code = normalize_code(payload.invite_code)
-    now = datetime.now(timezone.utc)
-    invite = db.get(Invite, code)
-    if invite is None or invite.revoked:
-        raise HTTPException(status_code=400, detail="招待コードが正しくありません")
-    if invite.expires_at is not None and invite.expires_at <= now:
-        raise HTTPException(status_code=400, detail="招待コードの期限が切れています")
-    if invite.max_uses is not None and invite.used_count >= invite.max_uses:
-        raise HTTPException(status_code=400, detail="この招待コードは使用上限に達しています")
-
-    is_first = db.execute(select(func.count()).select_from(User)).scalar_one() == 0
-    user = User(display_name=payload.display_name, is_admin=is_first)
-    db.add(user)
-    db.flush()
-
-    defaults = db.execute(
-        select(Course.id).where(
-            Course.is_default.is_(True), Course.is_hidden.is_(False), Course.is_active.is_(True)
-        )
-    ).scalars()
-    for course_id in defaults:
-        db.add(UserCourse(user_id=user.id, course_id=course_id))
-    db.flush()
-    auto_select_for_user(db, user, current_quarter_from_db(db, now))
-
-    invite.used_count += 1
-    token = _create_bearer_session(db, user, request)
-    logger.info("iOS登録: user_id=%s admin=%s", user.id, user.is_admin)
-    return IosAuthOut(session_token=token, me=build_me(db, user))
+    me, token = await register_account(request, db)
+    return IosAuthOut(session_token=token, me=me)
 
 
 @router.post("/device-login", response_model=IosAuthOut)
@@ -258,16 +221,9 @@ def ios_device_login(
     register_limiter.check(client_ip(request))
     response.headers["Cache-Control"] = "no-store"
 
-    now = datetime.now(timezone.utc)
-    row = db.get(DeviceCode, normalize_code(payload.code))
-    if row is None or row.expires_at <= now:
-        raise HTTPException(status_code=400, detail="コードが正しくないか、期限が切れています")
+    from .auth import consume_device_code
 
-    user = db.get(User, row.user_id)
-    if user is None:
-        raise HTTPException(status_code=400, detail="登録が見つかりません")
-
-    db.delete(row)
+    user = consume_device_code(db, payload.code)
     token = _create_bearer_session(db, user, request)
     logger.info("iOS端末追加ログイン: user_id=%s", user.id)
     return IosAuthOut(session_token=token, me=build_me(db, user))
