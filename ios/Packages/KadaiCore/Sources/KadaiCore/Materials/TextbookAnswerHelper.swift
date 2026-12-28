@@ -84,7 +84,7 @@ public enum TextbookAnswerHelper {
     }
 
     public static func isBiologyLesson(_ name: String) -> Bool {
-        let pattern = #"^やさしい基礎生物学 第\d+回（\d+月\d+日）$"#
+        let pattern = #"^やさしい基礎生物学 第\d+回(?:（\d+月\d+日）)?$"#
         return name.range(of: pattern, options: .regularExpression) != nil
     }
 
@@ -135,5 +135,20 @@ public enum TextbookAnswerHelper {
 
     public static func sortedPageLabels(_ keys: some Collection<String>) -> [String] {
         keys.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    }
+}
+
+public struct PaperPages: Sendable {
+    public var anchors: [Int: Int]
+    public init(anchors: [Int: Int] = [:]) { self.anchors = anchors }
+
+    public func label(_ page: Int, original: String?) -> String {
+        if let start = anchors.keys.filter({ $0 <= page }).max(), let value = anchors[start] {
+            return String(value + (page - start))
+        }
+        if let value = original?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty {
+            return value
+        }
+        return String(page)
     }
 }

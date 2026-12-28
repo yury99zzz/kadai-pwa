@@ -5,6 +5,7 @@ import type { ResponseDetail, ResponseSummary } from './quiz/memberResponses'
 import type { PatchNote } from './patchNotes'
 
 export type Me = {
+  library_key?: string
   id: number
   display_name: string
   is_admin: boolean
@@ -385,11 +386,15 @@ export type BackupMaterial = {
   backed_up_at: string
 }
 
-// 教科書（運用者だけが見られる自分用の PDF）
 export type Textbook = {
+  template_id: number
   name: string
   size: number
-  cover_id?: string
+  lesson?: number
+  companion?: string
+  edition?: number
+  isbn: string
+  order: number
 }
 
 export type TextbookAnswers = Record<string, Record<string, string[]>>
@@ -441,9 +446,6 @@ async function downloadSlides(id: number, name: string, signal: AbortSignal, onC
   }
 }
 
-function textbookUrl(name: string): string {
-  return `/api/textbooks/file?name=${encodeURIComponent(name)}`
-}
 
 const OFFLINE_MESSAGE = '通信できませんでした。電波の状態を確かめて、もう一度お試しください。'
 
@@ -741,10 +743,8 @@ export const api = {
   downloadBackup,
   downloadSlides,
   textbooks: () => request<Textbook[]>('/api/textbooks'),
-  textbookUrl,
-  downloadTextbook: (name: string, signal: AbortSignal) => downloadFile(textbookUrl(name), `${name}.pdf`, signal),
-  textbookAnswers: (name: string, signal: AbortSignal) =>
-    request<TextbookAnswers>(`/api/textbooks/answers?name=${encodeURIComponent(name)}`, { signal }),
+  textbookAnswers: (id: number, signal: AbortSignal) =>
+    request<TextbookAnswers>(`/api/textbooks/answers?id=${id}`, { signal }),
   latestMaterials: () => request<LatestMaterial[]>('/api/materials/latest'),
   materials: (courseId: number) => request<Materials>(`/api/courses/${courseId}/materials`),
 

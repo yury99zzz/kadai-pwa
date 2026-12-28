@@ -42,6 +42,7 @@ public struct MaterialDocumentRef: Codable, Sendable, Equatable, Hashable, Ident
     public var cacheKey: String {
         switch kind {
         case .textbook:
+            if let remoteId { return "textbook-id-\(remoteId)" }
             let digest = SHA256.hash(data: Data(name.utf8))
             let hex = digest.map { String(format: "%02x", $0) }.joined()
             return "textbook-\(hex)"
@@ -59,12 +60,13 @@ public struct MaterialDocumentRef: Codable, Sendable, Equatable, Hashable, Ident
 
     /// 全部の保存を待たず、読むページから開けるか。サーバーが一部分だけの読み出し（Range）に応えるものだけ。
     /// Canvas から直接流す資料（.material）は応えない。
-    public var opensByPages: Bool { kind != .material && isPDF }
+    public var opensByPages: Bool { kind != .textbook && kind != .material && isPDF }
 
     /// 開いた時に、裏で全部を端末に保存するか。従量制の回線では、小さい資料だけ保存する
     public func savesOnOpen(unmetered: Bool) -> Bool {
+        guard kind != .textbook else { return false }
         if unmetered { return true }
-        guard kind != .textbook, let size else { return false }
+        guard let size else { return false }
         return size <= 20 * 1024 * 1024
     }
 
@@ -239,7 +241,12 @@ public struct CourseMaterialsResponse: Codable, Sendable, Equatable {
 public struct TextbookInfo: Codable, Sendable, Equatable, Identifiable {
     public var name: String
     public var size: Int
-    public var coverId: String?
+    public var templateId: Int?
+    public var lesson: Int?
+    public var companion: String?
+    public var edition: Int?
+    public var isbn: String?
+    public var order: Int?
 
     public var id: String { name }
 
@@ -251,7 +258,7 @@ public struct TextbookInfo: Codable, Sendable, Equatable, Identifiable {
     public func toDocumentRef() -> MaterialDocumentRef {
         MaterialDocumentRef(
             kind: .textbook,
-            remoteId: nil,
+            remoteId: templateId,
             name: name,
             size: size,
             contentType: "application/pdf"

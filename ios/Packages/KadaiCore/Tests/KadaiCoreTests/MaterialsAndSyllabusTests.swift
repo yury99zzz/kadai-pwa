@@ -182,6 +182,19 @@ final class MaterialsAndSyllabusTests: XCTestCase {
         XCTAssertEqual(offline.classrooms.first?.rooms, "39202")
     }
 
+    func testImportedPaperPages() {
+        let map = PaperPages(anchors: [14: 10, 18: 16])
+        XCTAssertEqual(map.label(1, original: nil), "1")
+        XCTAssertEqual(map.label(2, original: " 60 "), "60")
+        XCTAssertEqual(map.label(14, original: "64"), "10")
+        XCTAssertEqual(map.label(17, original: nil), "13")
+        XCTAssertEqual(map.label(19, original: "65"), "17")
+        XCTAssertTrue(TextbookAnswerHelper.isBiologyLesson("やさしい基礎生物学 第03回"))
+        let ref = MaterialDocumentRef(kind: .textbook, remoteId: 400, name: "本")
+        XCTAssertFalse(ref.opensByPages)
+        XCTAssertFalse(ref.savesOnOpen(unmetered: true))
+    }
+
     func testTextbookAnswerHelperParsingAndGrouping() {
         let v1 = TextbookAnswerHelper.parseVocabLine("ampere (amps)［アンピア（アンプス）］（名）：アンペア（電流の単位）")
         XCTAssertEqual(v1.english, "ampere (amps)")
@@ -406,8 +419,8 @@ final class MaterialsAndSyllabusTests: XCTestCase {
                 return (resp, Data("[{\"name\":\"理工系学生のための基礎英語Ⅰ\",\"size\":188743680}]".utf8))
             }
             if path == "/api/textbooks/answers" {
-                let q = URLComponents(url: req.url!, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "name" })?.value
-                XCTAssertEqual(q, "理工系学生のための基礎英語Ⅰ")
+                let q = URLComponents(url: req.url!, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "id" })?.value
+                XCTAssertEqual(q, "400")
                 let resp = HTTPURLResponse(url: req.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
                 return (resp, Data("{\"60\":{\"本文の単語（出てくる順）\":[\"electric［イレクトリック］（形）：電気の\"]}}".utf8))
             }
@@ -425,14 +438,12 @@ final class MaterialsAndSyllabusTests: XCTestCase {
         let books = try await api.fetchTextbooks()
         XCTAssertEqual(books.count, 1)
 
-        let ans = try await api.fetchTextbookAnswers(name: "理工系学生のための基礎英語Ⅰ")
+        let ans = try await api.fetchTextbookAnswers(id: 400)
         XCTAssertEqual(ans["60"]?[TextbookAnswerHelper.vocabSectionLabel]?.first, "electric［イレクトリック］（形）：電気の")
 
         let syl = try await api.fetchSyllabusDetail(year: 2026, code: "c101")
         XCTAssertEqual(syl.extra["場所"], "実籾")
 
-        let dlReq = api.materialDownloadRequest(for: books[0].toDocumentRef())
-        XCTAssertEqual(dlReq.value(forHTTPHeaderField: "Authorization"), "Bearer bearer-materials-token")
-        XCTAssertTrue(dlReq.url?.absoluteString.contains("api/textbooks/file") == true)
+        XCTAssertThrowsError(try api.materialDownloadRequest(for: books[0].toDocumentRef()))
     }
 }

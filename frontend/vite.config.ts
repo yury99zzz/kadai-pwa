@@ -63,9 +63,8 @@ export default defineConfig({
       },
       injectManifest: {
         // API は絶対にキャッシュしない
-        globPatterns: ['**/*.{js,css,html,png,svg,woff2}'],
-        // PDF を描くライブラリは大きいので、最初の読み込みで先にキャッシュしない（開いた時に読む）
-        globIgnores: ['**/pdfjs-*.js', '**/pdf.worker*.js', '*-512x512.png'],
+        globPatterns: ['**/*.{js,css,html,png,svg,woff2,bcmap,pfb,ttf}'],
+        globIgnores: ['*-512x512.png'],
       },
       devOptions: { enabled: false },
     }),

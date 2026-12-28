@@ -123,7 +123,7 @@ struct AccountSettingsView: View {
             Button("ログアウト", role: .destructive) { Task { await logoutHere() } }
             Button("やめる", role: .cancel) {}
         } message: {
-            Text(logoutMessage)
+            Text(logoutMessage + " この端末に取り込んだ教科書も削除されます。")
         }
         .alert("サーバーに届きませんでした", isPresented: $confirmOfflineLogout) {
             Button("この端末だけログアウト", role: .destructive) { model.logout() }

@@ -4,7 +4,7 @@ extension URLSessionKadaiAPI {
     /// PDF はそのまま取得し、PowerPoint は変換が終わるまで待つ。
     public func lessonPDF(_ file: MaterialFile) async throws -> Data {
         var request = file.isPDF
-            ? materialDownloadRequest(for: file.toDocumentRef())
+            ? try materialDownloadRequest(for: file.toDocumentRef())
             : makeRequest(path: "api/materials/\(file.id)/slides")
         request.timeoutInterval = 120
         let deadline = Date().addingTimeInterval(480)
@@ -39,15 +39,11 @@ extension URLSessionKadaiAPI {
         return try decode([TextbookInfo].self, from: data)
     }
 
-    public func fetchTextbookCover(id: String) async throws -> Data {
-        try await call("api/textbooks/cover", query: [URLQueryItem(name: "id", value: id)])
-    }
-
     /// ページラベルキーや「本文の単語（出てくる順）」などの日本語キーを変質させないため、標準 JSONDecoder で読む。
-    public func fetchTextbookAnswers(name: String) async throws -> [String: [String: [String]]] {
+    public func fetchTextbookAnswers(id: Int) async throws -> [String: [String: [String]]] {
         let req = makeRequest(
             path: "api/textbooks/answers",
-            query: [URLQueryItem(name: "name", value: name)]
+            query: [URLQueryItem(name: "id", value: String(id))]
         )
         let (data, http) = try await perform(req)
         try check(http)
@@ -73,15 +69,11 @@ extension URLSessionKadaiAPI {
     }
 
     /// URLSessionDownloadTask でディスクへ直接ストリーミングするための認証付きリクエストを作る。
-    public func materialDownloadRequest(for ref: MaterialDocumentRef) -> URLRequest {
+    public func materialDownloadRequest(for ref: MaterialDocumentRef) throws -> URLRequest {
         var req: URLRequest
         switch ref.kind {
         case .textbook:
-            req = makeRequest(
-                path: "api/textbooks/file",
-                query: [URLQueryItem(name: "name", value: ref.name)]
-            )
-            req.timeoutInterval = 600
+            throw URLError(.unsupportedURL)
         case .unblocked:
             req = makeRequest(path: "api/unblocked/\(ref.remoteId ?? 0)")
             req.timeoutInterval = 120

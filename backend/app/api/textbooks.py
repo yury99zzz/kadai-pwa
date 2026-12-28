@@ -1,124 +1,59 @@
-"""ログイン済みのメンバー向けの教科書 PDF（spec「教科書」）。
+"""教科書の書誌情報と紙面別の補助データ。PDF・表紙にはアクセスしない。"""
 
-- 置き場所は `<MATERIALS_DIR>/textbooks/*.pdf`。サーバーに直接コピーする（数百MBなのでアプリ経由では上げない）
-- URL に来た名前は、そのフォルダの一覧と照らすだけで、パスには使わない
-- 少しずつ読めるよう Range 要求に応える（FileResponse が対応）。大きな PDF をスマホで開くため
-"""
-
-from __future__ import annotations
-
-import hashlib
-import re
-from pathlib import Path
-
-from fastapi import APIRouter, Depends, HTTPException, Response
-from fastapi.responses import FileResponse
+from fastapi import APIRouter, Depends, Response
 from pydantic import BaseModel
 
-from ..config import get_settings
 from ..models import User
 from ..security import RateLimiter
 from ..textbook_answers import SCIENCE_ENGLISH_ANSWERS, SCIENCE_ENGLISH_TITLE
 from ..textbook_vocab import SCIENCE_ENGLISH_VOCAB, VOCAB_LABEL
 from .deps import get_current_user
-from .materials import _disposition
 
 router = APIRouter(prefix="/api", tags=["textbooks"])
-
-# PDF の閲覧画面は Range 要求を何十回も出すため、ユーザーごとの上限を大きくする
-textbooks_limiter = RateLimiter(max_calls=1200)
+textbooks_limiter = RateLimiter(max_calls=120)
 
 
 class TextbookOut(BaseModel):
+    template_id: int
     name: str
-    size: int
-    cover_id: str | None = None
+    edition: int | None
+    isbn: str
+    order: int
+    lesson: int | None = None
+    companion: str | None = None
+    page_mapping: str = "anchors-labels-physical"
+    size: int = 0  # 旧クライアント互換。実サイズは端末で取得
 
 
-def _covers(names: list[str]) -> dict[str, tuple[str, Path]]:
-    """PDF と同名の JPEG。分冊の授業は共通の表紙を一度だけ読む。"""
-    root = get_settings().textbooks_path / "covers"
-    if root.is_symlink() or not root.is_dir():
-        return {}
-    files: dict[Path, str] = {}
-    result = {}
-    for name in names:
-        title = re.sub(r" 第\d+回（\d+月\d+日）$", "", name)
-        path = root / f"{title}.jpg"
-        try:
-            if path not in files:
-                if path.is_symlink() or not path.is_file() or path.stat().st_size > 2_000_000:
-                    continue
-                data = path.read_bytes()
-                if not data.startswith(b"\xff\xd8\xff"):
-                    continue
-                files[path] = hashlib.sha256(data).hexdigest()
-            result[name] = (files[path], path)
-        except OSError:
-            continue
-    return result
+SCIENCE = 400
+LESSONS = (3, 4, 5, 6, 8, 9, 10, 11, 12, 13)
+CATALOG = [
+    TextbookOut(template_id=100, order=1, edition=2, isbn="9781108567299",
+                name="Unlock 2 - Listening Speaking and Critical Thinking - Second Edition"),
+    TextbookOut(template_id=200, order=2, edition=2, isbn="9781108690270",
+                name="Unlock 2 - Reading Writing and Critical Thinking - Second Edition"),
+    *(TextbookOut(template_id=300 + n, order=30 + n, edition=3, isbn="9784758121842",
+                  name=f"やさしい基礎生物学 第{n:02}回", lesson=n) for n in LESSONS),
+    TextbookOut(template_id=SCIENCE, order=50, edition=None, isbn="9784791960378",
+                name=SCIENCE_ENGLISH_TITLE, companion="science-english-vocab-answers"),
+]
 
 
-def _listing() -> dict[str, tuple[str, int]]:
-    """表示名（拡張子なし）→（ファイル名, 大きさ）。通常のファイルの .pdf だけ（リンクは除く）。"""
-    root = get_settings().textbooks_path
-    out: dict[str, tuple[str, int]] = {}
-    if not root.is_dir():
-        return out
-    for p in sorted(root.iterdir()):
-        if p.suffix.lower() == ".pdf" and p.is_file() and not p.is_symlink():
-            out[p.stem] = (p.name, p.stat().st_size)
-    return out
-
-
-@router.get("/textbooks", response_model=list[TextbookOut], response_model_exclude_none=True)
+@router.get("/textbooks")
 def list_textbooks(user: User = Depends(get_current_user)) -> list[TextbookOut]:
     textbooks_limiter.check(f"user:{user.id}")
-    books = _listing()
-    covers = _covers(list(books))
-    return [TextbookOut(name=n, size=s, cover_id=covers[n][0] if n in covers else None)
-            for n, (_f, s) in books.items()]
-
-
-@router.get("/textbooks/cover")
-def get_cover(id: str, user: User = Depends(get_current_user)) -> FileResponse:
-    textbooks_limiter.check(f"user:{user.id}")
-    for key, path in _covers(list(_listing())).values():
-        if key == id:
-            return FileResponse(path, media_type="image/jpeg",
-                                headers={"Cache-Control": "private, max-age=31536000, immutable"})
-    raise HTTPException(status_code=404, detail="表紙が見つかりません")
+    return CATALOG
 
 
 @router.get("/textbooks/answers")
 def get_textbook_answers(
-    name: str, response: Response, user: User = Depends(get_current_user)
+    id: int, response: Response, user: User = Depends(get_current_user)
 ) -> dict[str, dict[str, list[str]]]:
-    """掲載中の基礎英語Ⅰの解答例を紙面ページ番号で返す。"""
     textbooks_limiter.check(f"user:{user.id}")
     response.headers["Cache-Control"] = "private, no-store"
-    if name == SCIENCE_ENGLISH_TITLE and name in _listing():
-        # 練習問題の解答例に、本文ページの単語の意味を足して返す
+    if id == SCIENCE:
         merged = {page: dict(groups) for page, groups in SCIENCE_ENGLISH_ANSWERS.items()}
         for page, words in SCIENCE_ENGLISH_VOCAB.items():
             merged.setdefault(page, {})[VOCAB_LABEL] = words
         return merged
     return {}
-
-
-@router.get("/textbooks/file")
-def get_textbook(name: str, user: User = Depends(get_current_user)) -> FileResponse:
-    """教科書の PDF。Range 要求に応える。名前は一覧にあるものだけ。"""
-    textbooks_limiter.check(f"user:{user.id}")
-    found = _listing().get(name)
-    if found is None:
-        raise HTTPException(status_code=404, detail="教科書が見つかりません")
-    return FileResponse(
-        get_settings().textbooks_path / found[0],
-        media_type="application/pdf",
-        headers={
-            "Content-Disposition": _disposition(found[0], "inline"),
-            "X-Content-Type-Options": "nosniff",
-            "Cache-Control": "private, no-cache",
-        },
-    )

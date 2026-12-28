@@ -108,11 +108,6 @@ class Settings(BaseSettings):
     database_url: str = "sqlite:///./app.db"
 
     @property
-    def textbooks_path(self) -> Path:
-        """教科書 PDF の置き場所。"""
-        return Path(self.materials_dir) / "textbooks"
-
-    @property
     def slides_path(self) -> Path:
         """pptx を PDF にした授業スライドの置き場所。"""
         return Path(self.materials_dir) / "slides"

@@ -1,5 +1,7 @@
 import KadaiCore
 import SwiftUI
+import PDFKit
+import UniformTypeIdentifiers
 
 struct MaterialsRootView: View {
     @EnvironmentObject private var model: AppModel
@@ -11,6 +13,16 @@ struct MaterialsRootView: View {
     @State private var path: [MaterialsDestination] = []
     @State private var textbooks: [TextbookInfo] = []
     @State private var coverImages: [String: UIImage] = [:]
+    @State private var imported: [Int: ImportedBook] = [:]
+    @State private var picking = false
+    @State private var targetBook = 0
+    @State private var rangeBook: ImportedBook?
+    @State private var deleting: ImportedBook?
+    @State private var importProgress: Double?
+    @State private var importTask: Task<Void, Never>?
+    @State private var bookError: String?
+    private var library: BookLibrary? { model.me?.libraryKey.map { BookLibrary($0) } }
+    private var lessons: [TextbookInfo] { textbooks.filter { $0.lesson != nil } }
     @State private var cachedEntries: [CachedMaterialEntry] = []
     /// 保存済みの資料の鍵。行ごとにディスクを読まないようにする
     @State private var savedKeys: Set<String> = []
@@ -125,7 +137,37 @@ struct MaterialsRootView: View {
             }
         }
         .task(id: opening?.id) { await turnCover() }
-        .task(id: textbooks) { await loadCovers() }
+        .onChange(of: textbooks, initial: true) { _, _ in reloadBooks() }
+        .onChange(of: model.me?.libraryKey) { _, _ in reloadBooks() }
+        .fileImporter(isPresented: $picking, allowedContentTypes: [.pdf]) { result in
+            switch result {
+            case .success(let url): importBook(url, id: targetBook)
+            case .failure(let error):
+                if (error as NSError).code != NSUserCancelledError { bookError = "ファイルを開けませんでした。" }
+            }
+        }
+        .sheet(item: $rangeBook) { book in
+            LessonRanges(lessons: lessons, book: book) { ranges in
+                guard let library else { throw CocoaError(.fileNoSuchFile) }
+                var updated = book
+                updated.ranges = ranges
+                try library.save(updated)
+                biologyExpanded = true
+                reloadBooks()
+            }
+        }
+        .alert("このPDFと関連する設定を削除しますか？", isPresented: Binding(
+            get: { deleting != nil }, set: { if !$0 { deleting = nil } }
+        ), presenting: deleting) { book in
+            Button("削除", role: .destructive) {
+                do { try library?.delete(book); reloadBooks() }
+                catch { bookError = "削除できませんでした。" }
+            }
+            Button("キャンセル", role: .cancel) {}
+        }
+        .alert("教科書", isPresented: Binding(get: { bookError != nil }, set: { if !$0 { bookError = nil } })) {
+            Button("閉じる") { bookError = nil }
+        } message: { Text(bookError ?? "") }
         .onDisappear { resetCover() }
         .onChange(of: path) { _, next in
             if let opening, next.last != .viewer(opening.ref) { resetCover() }
@@ -137,28 +179,91 @@ struct MaterialsRootView: View {
         }
     }
 
-    private func coverImage(_ name: String) -> UIImage? {
-        guard let id = textbooks.first(where: { $0.name == name })?.coverId else { return nil }
-        return coverImages[id]
+    private func coverImage(_ name: String) -> UIImage? { coverImages[name] }
+
+    private func resolved(_ id: Int) -> ImportedBook? {
+        if let single = imported[id] { return single }
+        let full = imported[BookLibrary.whole]
+        return full?.ranges[id] == nil ? nil : full
     }
 
-    private func loadCovers() async {
-        let cache = model.services.materialCache
-        let ids = Set(textbooks.compactMap(\.coverId))
-        coverImages = coverImages.filter { ids.contains($0.key) }
-        for id in ids where coverImages[id] == nil {
-            guard id.count == 64, id.allSatisfy({ $0.isHexDigit }) else { continue }
-            let key = "cover-" + id
-            if let cached = cache.loadList(Data.self, named: key), let image = UIImage(data: cached.value) {
-                coverImages[id] = image
-                continue
+    private func reloadBooks() {
+        imported = [:]
+        coverImages = [:]
+        if model.services.isDemo {
+            if let name = textbooks.first?.name {
+                coverImages[name] = PDFDocument(data: DemoServer.textbookPDF)?.page(at: 0)?
+                    .thumbnail(of: CGSize(width: 126, height: 168), for: .mediaBox)
             }
-            guard let api = model.services.api(),
-                  let data = try? await api.fetchTextbookCover(id: id),
-                  let image = UIImage(data: data) else { continue }
-            guard !Task.isCancelled, model.loggedIn else { return }
-            coverImages[id] = image
-            cache.saveList(data, named: key)
+        } else if let library {
+            for id in textbooks.compactMap(\.templateId) + [BookLibrary.whole] {
+                imported[id] = library.read(id)
+            }
+            for book in textbooks {
+                if let id = book.templateId, let item = resolved(id) {
+                    coverImages[book.name] = UIImage(data: item.cover)
+                }
+            }
+        }
+        reloadCachedEntries()
+    }
+
+    private func pick(_ id: Int) {
+        guard importTask == nil else { return }
+        guard library != nil else { bookError = "オンラインでアカウントを更新してください。"; return }
+        targetBook = id
+        picking = true
+    }
+
+    private func importBook(_ source: URL, id: Int) {
+        guard let library, let owner = model.me?.libraryKey else { return }
+        importProgress = 0
+        let report: @Sendable (Double) -> Void = { value in
+            Task { @MainActor in if importTask != nil { importProgress = value } }
+        }
+        let worker = Task.detached(priority: .userInitiated) {
+            try library.prepare(source, id: id, progress: report)
+        }
+        importTask = Task { @MainActor in
+            defer { importTask = nil; importProgress = nil }
+            do {
+                let book = try await withTaskCancellationHandler {
+                    try await worker.value
+                } onCancel: { worker.cancel() }
+                do {
+                    guard !Task.isCancelled, model.loggedIn, model.me?.libraryKey == owner else { throw CancellationError() }
+                    try library.save(book, replacing: true)
+                } catch {
+                    try? FileManager.default.removeItem(at: library.file(book))
+                    throw error
+                }
+                reloadBooks()
+                if id == BookLibrary.whole { rangeBook = book }
+                if id == 400, let api = model.services.api() {
+                    Task { @MainActor in
+                        guard let answers = try? await api.fetchTextbookAnswers(id: id),
+                              var latest = library.read(id), latest.version == book.version else { return }
+                        latest.answers = answers
+                        try? library.save(latest)
+                    }
+                }
+            } catch is CancellationError {
+            } catch {
+                bookError = "取り込めませんでした。空き容量、iCloudの接続、PDFの破損やパスワード保護を確認してください。"
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func bookActions(_ id: Int) -> some View {
+        Button(imported[id] == nil ? "PDFを追加" : "PDFを差し替える") { pick(id) }
+        if let book = imported[id] {
+            if id == BookLibrary.whole {
+                Button("授業回のページ範囲") { rangeBook = book }
+            }
+            Button("PDFを削除", role: .destructive) { deleting = book }
+        } else if let full = imported[BookLibrary.whole], id > 300, id < 400 {
+            Button("授業回のページ範囲") { rangeBook = full }
         }
     }
 
@@ -269,7 +374,7 @@ struct MaterialsRootView: View {
                             }
                         } label: {
                             HStack {
-                                BookCover(image: lessons.first.flatMap { coverImage($0.book.name) })
+                                BookCover(image: lessons.compactMap { coverImage($0.book.name) }.first)
                                     .frame(width: 42, height: 56)
                                     .accessibilityHidden(true)
                                 Text(title)
@@ -280,6 +385,24 @@ struct MaterialsRootView: View {
             } header: {
                 sectionTitle("教科書")
             } footer: {
+                if !model.services.isDemo {
+                    if let importProgress {
+                        ProgressView(value: importProgress)
+                        Button("取り込みを中止") { importTask?.cancel() }
+                    } else {
+                        Menu("ここからインポート・管理") {
+                            Menu("やさしい基礎生物学（1冊まとめて）") { bookActions(BookLibrary.whole) }
+                            ForEach(textbooks) { book in
+                                if let id = book.templateId {
+                                    Menu(book.name) { bookActions(id) }
+                                }
+                            }
+                        }
+                        if imported.isEmpty {
+                            Text("利用する権利のあるPDFを選んでください。市販PDFの配信はありません。PDFは端末内だけに保存し、補助データの取得時に教材IDを送ります。長押しで削除できます。")
+                        }
+                    }
+                }
                 if let textbooksStaleAt {
                     Text(staleListText(textbooksStaleAt))
                 }
@@ -451,9 +574,13 @@ struct MaterialsRootView: View {
 
     private func textbookRow(book: TextbookInfo, label: String) -> some View {
         let ref = book.toDocumentRef()
-        let isCached = savedKeys.contains(ref.cacheKey)
+        let id = book.templateId ?? 0
+        let item = resolved(id)
+        let isCached = model.services.isDemo || item != nil
         return Button {
-            open(ref, key: ref.cacheKey)
+            if isCached { open(ref, key: ref.cacheKey) }
+            else if book.lesson != nil, let full = imported[BookLibrary.whole] { rangeBook = full }
+            else { pick(id) }
         } label: {
             HStack {
                 cover(ref.cacheKey, title: book.name)
@@ -462,7 +589,7 @@ struct MaterialsRootView: View {
                         .font(.subheadline)
                         .foregroundStyle(.primary)
                     HStack(spacing: 6) {
-                        Text(TextbookAnswerHelper.formatByteSize(book.size))
+                        Text(isCached ? TextbookAnswerHelper.formatByteSize(item?.size ?? book.size) : "PDFを追加")
                         if isCached {
                             Label("保存済み", systemImage: "checkmark.circle.fill")
                                 .foregroundStyle(Theme.accent)
@@ -472,11 +599,13 @@ struct MaterialsRootView: View {
                     .foregroundStyle(Theme.muted)
                 }
                 Spacer()
-                OpenBadge(text: "開く")
+                if isCached { OpenBadge(text: "開く") }
+                else { Image(systemName: "plus.circle").foregroundStyle(Theme.accent) }
             }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .contextMenu { if !model.services.isDemo { bookActions(id) } }
     }
 
     private func bindingForCourse(_ courseId: Int) -> Binding<Bool> {
@@ -500,7 +629,13 @@ struct MaterialsRootView: View {
     }
 
     private func reloadCachedEntries() {
-        cachedEntries = model.services.materialCache.allEntries()
+        cachedEntries = model.services.materialCache.allEntries().filter { $0.ref.kind != .textbook }
+        for book in textbooks {
+            guard let id = book.templateId, let item = resolved(id) else { continue }
+            let ref = book.toDocumentRef()
+            cachedEntries.append(CachedMaterialEntry(key: ref.cacheKey, ref: ref, fileName: book.name,
+                byteSize: Int64(item.size), savedAt: .distantPast, isPinned: false))
+        }
         savedKeys = Set(cachedEntries.map(\.key))
     }
 
@@ -508,7 +643,7 @@ struct MaterialsRootView: View {
     private func restoreLists() {
         let cache = model.services.materialCache
         if textbooks.isEmpty, let saved = cache.loadList([TextbookInfo].self, named: "textbooks") {
-            textbooks = saved.value
+            textbooks = saved.value.filter { $0.templateId != nil }
         }
         if latest.isEmpty, let saved = cache.loadList([LatestMaterial].self, named: "latest") {
             latest = Dictionary(saved.value.map { ($0.courseId, $0) }, uniquingKeysWith: { first, _ in first })
@@ -534,12 +669,20 @@ struct MaterialsRootView: View {
         if !force, isFresh(textbooksFetchedAt) { return }
         guard let api = model.services.api() else { return }
         do {
-            let fresh = try await api.fetchTextbooks()
-            textbooks = fresh
+            var fresh = try await api.fetchTextbooks()
+            let old = model.services.materialCache.loadList([TextbookInfo].self, named: "textbooks")?.value ?? []
+            for i in fresh.indices where fresh[i].lesson != nil {
+                guard let number = fresh[i].lesson else { continue }
+                let pattern = "^やさしい基礎生物学 第0*\(number)回（[0-9]+月[0-9]+日）$"
+                if let previous = old.first(where: { $0.name.range(of: pattern, options: .regularExpression) != nil }) {
+                    fresh[i].name = previous.name
+                }
+            }
+            textbooks = fresh.filter { $0.templateId != nil }
             textbooksFetchedAt = Date()
             textbooksStaleAt = nil
             isOffline = false
-            if model.loggedIn { model.services.materialCache.saveList(fresh, named: "textbooks") }
+            if model.loggedIn { model.services.materialCache.saveList(textbooks, named: "textbooks") }
         } catch let e as KadaiAPIError where e == .unauthorized {
             model.handleUnauthorized()
         } catch {
@@ -547,7 +690,6 @@ struct MaterialsRootView: View {
             textbooksStaleAt = model.services.materialCache.loadList([TextbookInfo].self, named: "textbooks")?.savedAt
             if let e = error as? KadaiAPIError, e == .network { isOffline = true }
         }
-        TextbookPrefetcher.shared.start(services: model.services, books: textbooks)
     }
 
     private func loadLatest(force: Bool = false) async {

@@ -3,7 +3,7 @@ import PDFKit
 import SwiftUI
 import UIKit
 
-/// 必要な所だけを Range 要求で取りながら PDF を読む。数百MBの教科書を、全部の保存を待たずに開くため。
+/// 必要な所だけを Range 要求で取りながら PDF を読む。大きな授業資料を、全部の保存を待たずに開くため。
 final class RemotePDF: @unchecked Sendable {
     private let queue = DispatchQueue(label: "kadai.remote-pdf", qos: .userInitiated)
     private let source: Source
@@ -176,7 +176,7 @@ final class RemotePDF: @unchecked Sendable {
     }
 }
 
-/// 保存が終わる前の教科書を読む画面（1ページずつ）。
+/// 保存が終わる前の授業資料を読む画面（1ページずつ）。
 struct StreamingPDFView: View {
     let request: URLRequest
     let size: Int

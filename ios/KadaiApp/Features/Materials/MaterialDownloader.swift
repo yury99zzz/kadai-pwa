@@ -3,7 +3,7 @@ import Foundation
 import KadaiCore
 import UIKit
 
-/// URLSessionDownloadTask でディスクへ直接ストリーミングし、180MB 超の教科書も省メモリで保存・表示する。
+/// URLSessionDownloadTask でディスクへ直接ストリーミングし、大きな授業資料も省メモリで保存・表示する。
 @MainActor
 final class MaterialDownloader: ObservableObject {
     enum State: Equatable {
@@ -188,7 +188,7 @@ final class MaterialDownloader: ObservableObject {
     }
 
     private static func valid(_ info: MaterialDownloadInfo) -> Bool {
-        available && !invalidateAll && !invalidated.contains(info.ref.cacheKey)
+        info.ref.kind != .textbook && available && !invalidateAll && !invalidated.contains(info.ref.cacheKey)
             && info.matches(token: AppServices.shared.session.token, activeID: ids[info.ref.cacheKey])
     }
 
@@ -262,6 +262,13 @@ final class MaterialDownloader: ObservableObject {
         return isUpdating
     }
 
+    func openLocal(_ url: URL?) {
+        refresh = .none
+        revision += 1
+        if let url { state = .ready(url) }
+        else { state = .failed("教科書一覧からPDFを取り込んでください。") }
+    }
+
     func start(
         ref: MaterialDocumentRef,
         api: URLSessionKadaiAPI?,
@@ -323,7 +330,8 @@ final class MaterialDownloader: ObservableObject {
             state = .failed("保存の準備ができませんでした。")
             return
         }
-        let download = Self.session.downloadTask(with: api.materialDownloadRequest(for: ref))
+        guard let request = try? api.materialDownloadRequest(for: ref) else { return }
+        let download = Self.session.downloadTask(with: request)
         download.taskDescription = description
         Self.ids[ref.cacheKey] = info.id.uuidString
         begin(download, ref: ref, copy: copy)

@@ -2,8 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { Link } from 'react-router-dom'
 
-import { api, type Course, type LatestMaterial, type Material, type Materials, type Textbook, type UnblockedMaterial } from './../api'
-import { readCache, recall, remember, writeCache } from './../cache'
+import { api, type Course, type LatestMaterial, type Material, type Materials, type UnblockedMaterial } from './../api'
+import { recall, remember } from './../cache'
 import { calm } from '../calm'
 import { fold } from './../fold'
 import { NEW_MS, materialsLead } from './../lead'
@@ -13,19 +13,13 @@ import { slotOrder } from '../ClassroomLines'
 import Icon from '../Icon'
 import { Empty, LoadError, Loading, PageHeader } from '../ui'
 
-const biologyTitle = 'やさしい基礎生物学'
-function TextbookCover({ id }: { id?: string }) {
-  const [failed, setFailed] = useState<string>()
-  if (!id || failed === id) return null
-  return <img className="textbook-cover" src={'/api/textbooks/cover?id=' + encodeURIComponent(id)} alt="" onError={() => setFailed(id)} />
-}
-const biologyLessonName = /^やさしい基礎生物学 第\d+回（\d+月\d+日）$/
+import BookShelf from './BookShelf'
 
 // 授業資料。Canvas のコースの「ファイル」を一覧にし、取り出してスマホの共有メニューに渡す。
 // 共有メニューからファイルに保存したり、ほかのアプリに渡せる。
 // 学校のプリンターへの、スマホからの直接の印刷は使えない（2026-10-30に確認：学校の印刷サーバーが
 // PDF をそのまま受け付けず、公式アプリ Print Utility でも異常終了する。spec「授業資料」）。
-export default function MaterialsPage() {
+export default function MaterialsPage({ owner }: { owner?: string }) {
   const [courses, setCourses] = useState<Course[] | null>(() => recall('courses'))
   const files = useLatest()
   const latest: Record<number, LatestMaterial> = Object.fromEntries((files ?? []).map((x) => [x.course_id, x]))
@@ -55,7 +49,7 @@ export default function MaterialsPage() {
     <>
       {/* 下のタブ「授業」の最初の画面。教科書、今の授業の資料の順に出し、たまに使うシラバスは下に */}
       <PageHeader title="授業" lead={files && now.length ? materialsLead(now.flatMap((c) => latest[c.id] ?? [])) : undefined} />
-      <Textbooks />
+      {owner && <BookShelf owner={owner} />}
       {error ? (
         <LoadError message={error} onRetry={load} />
       ) : courses === null ? (
@@ -101,81 +95,6 @@ export default function MaterialsPage() {
         学校のプリンターで印刷する時は、学校のパソコンを使ってください（スマホからは印刷できません）。
       </p>
     </>
-  )
-}
-
-function Textbooks() {
-  const [books, setBooks] = useState<Textbook[]>(() => readCache('textbooks') ?? [])
-  useEffect(() => {
-    api
-      .textbooks()
-      .then((b) => {
-        writeCache('textbooks', b)
-        setBooks(b)
-      })
-      .catch(() => undefined)
-  }, [])
-  if (books.length === 0) return null
-  const biologyLessons = books.filter(({ name }) => biologyLessonName.test(name))
-  const firstBiologyLesson = biologyLessons[0]
-  return (
-    <section>
-      <h2 className="section">教科書</h2>
-      <div className="card rows">
-        {books.map((book) => {
-          if (book === firstBiologyLesson) return <BiologyLessons key={biologyTitle} lessons={biologyLessons} />
-          if (biologyLessonName.test(book.name)) return null
-          return <TextbookRow key={book.name} book={book} />
-        })}
-      </div>
-    </section>
-  )
-}
-
-function BiologyLessons({ lessons }: { lessons: Textbook[] }) {
-  const storageKey = 'kadai.materials.open.textbook.biology'
-  const [open, setOpen] = useState(() => {
-    try {
-      return sessionStorage.getItem(storageKey) === '1'
-    } catch {
-      return false
-    }
-  })
-  const ordered = [...lessons].sort((a, b) => a.name.localeCompare(b.name, 'ja', { numeric: true }))
-  return (
-    <details
-      className="textbook-group"
-      open={open}
-      onToggle={(event) => {
-        const isOpen = event.currentTarget.open
-        setOpen(isOpen)
-        try {
-          sessionStorage.setItem(storageKey, isOpen ? '1' : '0')
-        } catch {
-          // 保存できなくても、開閉はできる。
-        }
-      }}
-    >
-      <summary><TextbookCover id={lessons[0]?.cover_id} /><span>{biologyTitle}</span></summary>
-      {ordered.map((book) => (
-        <TextbookRow key={book.name} book={book} label={book.name.slice(biologyTitle.length + 1)} />
-      ))}
-    </details>
-  )
-}
-
-function TextbookRow({ book, label = book.name }: { book: Textbook; label?: string }) {
-  return (
-    <div className="row file-row textbook-row">
-      {label === book.name && <TextbookCover id={book.cover_id} />}
-      <span className="file-name">
-        {label}
-        <small className="file-meta"> {sizeText(book.size)}</small>
-      </span>
-      <Link className="btn small" aria-label={`${label}を開く`} to={`/materials/view/0?k=textbook&n=${encodeURIComponent(book.name)}`}>
-        開く
-      </Link>
-    </div>
   )
 }
 

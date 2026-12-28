@@ -34,7 +34,6 @@ struct RootView: View {
                     .task {
                         await model.refreshNotificationStatus()
                         await model.syncIfStale()
-                        TextbookPrefetcher.shared.start(services: model.services)
                     }
                     .onChange(of: model.deepLink) { _, _ in openPendingLink() }
                     // 受験や入力の画面を閉じたら、待たせていた行き先を開く

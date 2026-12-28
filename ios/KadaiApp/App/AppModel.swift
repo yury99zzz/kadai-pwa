@@ -215,7 +215,7 @@ final class AppModel: ObservableObject {
     /// 次に使う人に、保存した資料・解答・読んでいたページ・学生番号・開いた添付が残らないようにする。
     /// 認証切れ（同じ人が入り直す）では呼ばない
     private func clearPersonalFiles() {
-        TextbookPrefetcher.shared.stop()
+        if let key = me?.libraryKey { BookLibrary(key).clear() }
         MaterialDownloader.cancelAll()
         services.materialCache.removeEverything()
         ReadingPositionStore().removeAll()

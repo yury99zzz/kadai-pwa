@@ -4,6 +4,7 @@ import Foundation
 // デコードは KadaiJSON.decoder（snake_case → camelCase。URL は htmlUrl のように Url になる点に注意）。
 
 public struct MeInfo: Codable, Sendable, Equatable {
+    public var libraryKey: String? = nil
     public var id: Int
     public var displayName: String
     public var isAdmin: Bool
