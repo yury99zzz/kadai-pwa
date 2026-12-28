@@ -9,6 +9,11 @@ struct QuizSettingsView: View {
 
     var body: some View {
         List {
+            Section {
+                QuizBetaNotice()
+            }
+            .kadaiRow()
+
             if saveFailed {
                 Section {
                     Text("小テストの設定を保存できませんでした。通信状態を確認してください。")
@@ -62,7 +67,7 @@ struct QuizSettingsView: View {
         }
         .kadaiList()
         .tint(Theme.accent)
-        .navigationTitle("小テスト")
+        .navigationTitle("小テスト（β版）")
         .navigationBarTitleDisplayMode(.inline)
         .alert("自動受験・提出をオンにしますか？", isPresented: $confirmingAuto) {
             Button("キャンセル", role: .cancel) {}

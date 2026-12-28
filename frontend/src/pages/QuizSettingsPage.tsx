@@ -1,4 +1,5 @@
 import type { Me } from './../api'
+import { QuizBetaNotice } from '../quiz/QuizFacts'
 import { CardTitle, PageHeader, SwitchRow } from '../ui'
 import { useSaver } from './settingsShared'
 
@@ -7,7 +8,8 @@ export default function QuizSettingsPage({ me, onChange }: { me: Me; onChange: (
   const { busy, patch, toast } = useSaver(onChange)
   return (
     <>
-      <PageHeader title="小テスト" back={{ to: '/menu', label: 'メニュー' }} />
+      <PageHeader title="小テスト（β版）" back={{ to: '/menu', label: 'メニュー' }} />
+      <QuizBetaNotice />
       {toast}
 
       <div className="card">

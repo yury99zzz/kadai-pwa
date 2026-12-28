@@ -3,6 +3,10 @@ import { useEffect } from 'react'
 import type { QuizInfo } from '../api'
 import { factSpan, infoRows } from '../quizInfo'
 
+export function QuizBetaNotice() {
+  return <p className="muted">アプリの小テスト機能はβ版です。試験運用中のため、提出後は Canvas でも提出状況を確認してください。</p>
+}
+
 /** 受ける前の条件。3列の升目に並べる（1行ずつの表だと、受けるボタンが下のメニューに隠れる） */
 export function QuizFacts({ info }: { info: QuizInfo }) {
   return (

@@ -217,6 +217,7 @@ struct QuizTakeView: View {
                 Text("小テスト（\(quiz.isClassic ? "クラシッククイズ" : "New Quizzes")）をこのアプリで受けます")
                     .font(.subheadline)
                     .foregroundStyle(Theme.muted)
+                QuizBetaNotice()
                 QuizConditions(info: info)
                 if info.inApp != true {
                     Text(info.inAppReason ?? "この設定はCanvasで受けてください。").font(.subheadline)

@@ -1,6 +1,14 @@
 import KadaiCore
 import SwiftUI
 
+struct QuizBetaNotice: View {
+    var body: some View {
+        Text("アプリの小テスト機能はβ版です。試験運用中のため、提出後は Canvas でも提出状況を確認してください。")
+            .font(.footnote)
+            .foregroundStyle(Theme.muted)
+    }
+}
+
 /// 課題の詳細の「小テスト」欄：受験前の条件と、アプリで受けるボタン。条件は読み取りだけで、受験は始めない。
 struct QuizCard: View {
     let quizKind: String
@@ -15,6 +23,7 @@ struct QuizCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("小テスト（\(quizKind == "new" ? "New Quizzes" : "クラシッククイズ")）").font(.headline)
+            QuizBetaNotice()
             if unpublished {
                 Text("まだ公開されていません。公開時に条件を再確認します。")
                     .font(.subheadline).foregroundStyle(Theme.muted)

@@ -15,7 +15,7 @@ import { clearDraft, draftConflicts, initialEntries, loadDraft, saveDraft, unsup
 import { makeEntry, unansweredNumbers } from '../quiz/response'
 import type { ResponseEntry, ResponseValue } from '../quiz/types'
 import { attemptsText } from '../quizInfo'
-import { useHideTabs } from '../quiz/QuizFacts'
+import { QuizBetaNotice, useHideTabs } from '../quiz/QuizFacts'
 import { PageHeader } from '../ui'
 
 export default function ClassicQuizTakePage({ item, info, responses }: { item: AssignmentDetail; info: QuizInfo; responses: { summary: ResponseSummary | null; error: string } }) {
@@ -126,6 +126,7 @@ export default function ClassicQuizTakePage({ item, info, responses }: { item: A
     {completed && <div className="card" data-testid="classic-result"><p>提出済みです。採点結果の詳細はCanvasで確認してください。</p></div>}
     {completed && info.in_app && current && !canRetake && <p className="muted">{attempts?.remaining === 0 ? '受験できる回数を使い切っています。' : '残りの受験回数を確認できません。もう一度受ける時は、Canvasで確認してください。'}</p>}
     {!taking && session && info.in_app && (!completed || canRetake) && <div className="card">
+      <QuizBetaNotice />
       <p>クラシッククイズをアプリで受けます。開始すると受験回数を1回使い、提出は取り消せません。{completed && attempts && `受験回数：${attemptsText(attempts)}`}</p>
       <label><input type="checkbox" checked={understood} onChange={e=>setUnderstood(e.target.checked)} />説明を理解して開始します</label>
       <button className="primary" disabled={!understood || busy} onClick={() => void start()}>{completed ? 'もう一度受験する' : '受験を開始する'}</button>

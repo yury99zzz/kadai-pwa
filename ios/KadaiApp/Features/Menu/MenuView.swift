@@ -39,7 +39,7 @@ struct MenuView: View {
                     }
                     .kadaiRow()
                     NavigationLink(value: MenuDestination.quiz) {
-                        MenuRow(icon: "list.clipboard", title: "小テスト", desc: quizDesc)
+                        MenuRow(icon: "list.clipboard", title: "小テスト（β版）", desc: quizDesc)
                     }
                     .kadaiRow()
                     NavigationLink(value: MenuDestination.account) {

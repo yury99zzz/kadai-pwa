@@ -3,7 +3,7 @@ import { closed, type useQuizDetail } from '../useQuizDetail'
 import { useLocation, useNavigate } from 'react-router-dom'
 
 import { type AssignmentDetail } from './../api'
-import { QuizFacts } from '../quiz/QuizFacts'
+import { QuizBetaNotice, QuizFacts } from '../quiz/QuizFacts'
 import { unavailableText, warnings } from './../quizInfo'
 import { CardTitle } from '../ui'
 
@@ -26,6 +26,7 @@ export default function QuizCard({ item, data, reload }: { item: AssignmentDetai
   return (
     <div className="card" id="quiz-card">
       <CardTitle>小テスト（{kindLabel}）</CardTitle>
+      <QuizBetaNotice />
 
       {info === null && !loadFailed && <p className="muted">条件を確認中…</p>}
       {loadFailed && <p className="muted">条件を読み込めませんでした。受ける前に、Canvasの画面で回数と制限時間を確認してください。</p>}

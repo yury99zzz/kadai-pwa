@@ -77,7 +77,7 @@ export default function MenuPage({ me }: { me: Me }) {
           <RowBody icon="link" title="Canvas連携" desc={canvasDesc(link)} />
         </Link>
         <Link to="/settings/quiz" className="menu-row">
-          <RowBody icon="quiz" title="小テスト" desc={quizDesc(me)} />
+          <RowBody icon="quiz" title="小テスト（β版）" desc={quizDesc(me)} />
         </Link>
         <Link to="/settings/account" className="menu-row">
           <RowBody icon="user" title="アカウント" desc={`${me.display_name}・ログインしている端末`} />
