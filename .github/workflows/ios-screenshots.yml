@@ -77,6 +77,7 @@ jobs:
             -parallel-testing-enabled NO -resultBundlePath "$GITHUB_WORKSPACE/Screenshots.xcresult"
 
       - name: 添付画像を取り出して寸法を検証
+        if: always()
         run: |
           xcrun xcresulttool export attachments --path Screenshots.xcresult --output-path attachments
           python3 <<'PY'
@@ -88,19 +89,24 @@ jobs:
           files = [item for test in manifest for item in test["attachments"]]
           output = Path("screenshots")
           output.mkdir()
+          failed = []
           for name in ("01-assignments", "02-assignment-detail", "03-calendar", "04-timetable"):
               matches = [source / item["exportedFileName"] for item in files
                          if name in item["suggestedHumanReadableName"]]
               if len(matches) != 1:
-                  raise SystemExit(f"{name} の添付が {len(matches)} 件です。{files}")
+                  failed.append(f"{name} の添付が {len(matches)} 件です")
+                  continue
               with matches[0].open("rb") as image:
                   header = image.read(24)
               if header[:8] != b"\x89PNG\r\n\x1a\n" or struct.unpack(">II", header[16:]) != (1320, 2868):
                   raise SystemExit(f"{name} が 1320×2868 の PNG ではありません")
               shutil.copyfile(matches[0], output / f"{name}.png")
+          if failed:
+              raise SystemExit("、".join(failed))
           PY
 
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: screenshots
           path: screenshots/*.png

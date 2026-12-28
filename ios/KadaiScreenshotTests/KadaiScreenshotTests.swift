@@ -30,6 +30,7 @@ final class KadaiScreenshotTests: XCTestCase {
                 if element.waitForExistence(timeout: 1), element.isHittable { return }
                 Thread.sleep(forTimeInterval: 0.2)
             }
+            print("UITREE-BEGIN\n\(app.debugDescription)\nUITREE-END")
             XCTFail("操作できる状態になりませんでした \(element)")
         }
 

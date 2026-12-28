@@ -22,7 +22,7 @@ func passFirstRunScreens(_ app: XCUIApplication) {
 /// カレンダー右上の時間割ボタン。ツールバーでは画面の文字「時間割」で認識されることがある。
 @MainActor
 func timetableButton(_ app: XCUIApplication) -> XCUIElement {
-    app.navigationBars.buttons.matching(
-        NSPredicate(format: "label == %@ OR label == %@", "時間割", "クォーターごとの時間割")
+    app.buttons.matching(
+        NSPredicate(format: "label CONTAINS %@", "時間割")
     ).firstMatch
 }
