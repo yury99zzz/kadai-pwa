@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from 'react'
 
 import { api, type DeviceSession, type Me } from './../api'
 import { formatFull } from './../time'
+import { clearCache } from '../cache'
 import Icon from '../Icon'
 import { CardTitle, LoadError, PageHeader } from '../ui'
 import { useSaver } from './settingsShared'
@@ -46,6 +47,7 @@ export default function AccountSettingsPage({ me, onChange }: { me: Me; onChange
       alert('端末の保存データを消去できませんでした。ブラウザのサイトデータを消去してください。')
     }
     try { localStorage.removeItem('kadai.cache.me') } catch {}
+    await clearCache()
     window.location.assign('/')
   }
 

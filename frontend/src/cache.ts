@@ -2,6 +2,8 @@
 // 小テストの詳細は条件が変わるまで再利用できる。登録が外れた時・別の人に替わった時は全部消す。
 //
 // 残すのは、本人の課題の一覧と今日の予定、自分の設定、小テストの詳細。版が変わると形が変わりうるので、版ごとに分ける。
+import { clearSlides } from './slideCache'
+
 const PREFIX = 'kadai.cache.'
 const VERSION = __BUILD_TIME__
 
@@ -33,7 +35,8 @@ export const remember = (key: string, data: unknown): void => void kept.set(key,
 const cleaners: (() => void)[] = []
 export const onClear = (f: () => void): void => void cleaners.push(f)
 
-export function clearCache(): void {
+export function clearCache() {
+  const cleared = clearSlides()
   kept.clear()
   for (const f of cleaners) f()
   try {
@@ -41,4 +44,5 @@ export function clearCache(): void {
   } catch {
     // 使えない環境では残ってもいない
   }
+  return cleared
 }

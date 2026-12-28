@@ -2,6 +2,7 @@ import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
 import { Link, Navigate, Route, Routes, useLocation, useNavigationType } from 'react-router-dom'
 
 import { ApiError, UNAUTHORIZED_EVENT, api, type Me } from './api'
+import { setSlideOwner } from './slideCache'
 import { clearCache, readCache, writeCache } from './cache'
 import ErrorBoundary from './ErrorBoundary'
 import Icon, { type IconName } from './Icon'
@@ -96,6 +97,7 @@ export default function App() {
       const fresh = await api.me()
       // 別の人に替わっていたら、前の人の一覧を見せない
       if (cached && cached.id !== fresh.id) clearCache()
+      setSlideOwner(fresh.id)
       setMe(fresh)
       setVerified(true)
       setOpenedRegistered(true)
@@ -110,8 +112,10 @@ export default function App() {
 
   // 次に開いた時のために残す。登録が外れたら、一覧なども含めて消す
   useEffect(() => {
-    if (me) writeCache('me', me)
-    else if (!loading && !loadFailed) clearCache()
+    if (me) {
+      setSlideOwner(me.id)
+      writeCache('me', me)
+    } else if (!loading && !loadFailed) clearCache()
   }, [me, loading, loadFailed])
 
   useEffect(() => {
@@ -212,7 +216,7 @@ export default function App() {
     return (
       <main className="app">
         <ErrorBoundary resetKey={pathname}>
-          <Routes>
+          <Routes key={me.id}>
             <Route path="/settings/account" element={<AccountSettingsPage me={me} onChange={setMe} />} />
             <Route path="*" element={<LinkGatePage onLinked={refreshMe} />} />
           </Routes>
@@ -241,7 +245,7 @@ export default function App() {
       <main className="app">
         <ErrorBoundary resetKey={pathname}>
         <Suspense fallback={<Loading />}>
-        <Routes>
+        <Routes key={me.id}>
           <Route path="/" element={<HomePage key={me.id} pushOff={pushOff && me.push_count === 0} onPushEnabled={() => void api.me().then(setMe).catch(() => undefined)} />} />
           <Route path="/a/:id" element={<AssignmentDetailPage />} />
           <Route path="/a/:id/take" element={<QuizTakePage />} />

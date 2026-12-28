@@ -259,14 +259,82 @@ public final class MaterialCacheStore: @unchecked Sendable {
         return try? JSONDecoder().decode([String: [String: [String]]].self, from: data)
     }
 
+    // 元の PowerPoint やピン留め済みの資料とは別に、表示用の PDF だけを保存する。
+    private var lessonGeneration = 0
+    private var lessons: URL { baseDirectory.appendingPathComponent("lessons", isDirectory: true) }
+
+    private func lessonURL(_ file: MaterialFile, user: Int) -> URL {
+        lessons.appendingPathComponent("\(user)-\(file.id)-\(file.lessonVersion).pdf")
+    }
+
+    public func lessonData(_ file: MaterialFile, user: Int) -> Data? {
+        lock.lock()
+        defer { lock.unlock() }
+        guard file.canOpenLesson else { return nil }
+        return try? Data(contentsOf: lessonURL(file, user: user), options: .mappedIfSafe)
+    }
+
+    public func removeLesson(_ file: MaterialFile, user: Int) {
+        lock.lock()
+        defer { lock.unlock() }
+        lessonGeneration += 1
+        try? fm.removeItem(at: lessonURL(file, user: user))
+    }
+
+    // 大きな PDF の書き込みで画面を止めず、削除前に予約した保存も破棄する。
+    public func saveLessonInBackground(_ data: Data, file: MaterialFile, user: Int) {
+        let generation = lock.withLock { lessonGeneration }
+        DispatchQueue.global(qos: .utility).async { [self] in
+            try? saveLesson(data, file: file, user: user, generation: generation)
+        }
+    }
+
+    func saveLesson(_ data: Data, file: MaterialFile, user: Int,
+                    limit: Int = 200 * 1024 * 1024, generation: Int? = nil) throws {
+        lock.lock()
+        defer { lock.unlock() }
+        if let generation, generation != lessonGeneration { return }
+        guard file.canOpenLesson, data.count <= limit else { return }
+        try fm.createDirectory(at: lessons, withIntermediateDirectories: true)
+        let keys: Set<URLResourceKey> = [.fileSizeKey, .contentModificationDateKey]
+        let urls = try fm.contentsOfDirectory(at: lessons, includingPropertiesForKeys: Array(keys))
+        var total = data.count
+        var old: [(url: URL, date: Date, size: Int)] = []
+        for url in urls {
+            if url.lastPathComponent.hasPrefix("\(user)-\(file.id)-") {
+                try fm.removeItem(at: url)
+                continue
+            }
+            let values = try url.resourceValues(forKeys: keys)
+            let size = values.fileSize ?? 0
+            total += size
+            old.append((url, values.contentModificationDate ?? .distantPast, size))
+        }
+        for item in old.sorted(by: { $0.date < $1.date }) {
+            if total <= limit { break }
+            try fm.removeItem(at: item.url)
+            total -= item.size
+        }
+        try data.write(to: lessonURL(file, user: user), options: .atomic)
+    }
+
     public func totalBytes() -> Int64 {
-        allEntries().reduce(0) { $0 + $1.byteSize }
+        let materials = allEntries().reduce(Int64(0)) { $0 + $1.byteSize }
+        lock.lock()
+        defer { lock.unlock() }
+        let urls = try? fm.contentsOfDirectory(at: lessons, includingPropertiesForKeys: [.fileSizeKey])
+        return (urls ?? []).reduce(materials) { sum, url in
+            let values = try? url.resourceValues(forKeys: [.fileSizeKey])
+            return sum + Int64(values?.fileSize ?? 0)
+        }
     }
 
     public func clearAll(keepPinned: Bool) throws {
         defer { notifyChange() }
         lock.lock()
         defer { lock.unlock() }
+        lessonGeneration += 1
+        try? fm.removeItem(at: lessons)
         var entries = loadIndexLocked()
         for (key, entry) in entries {
             if keepPinned && entry.isPinned { continue }
@@ -281,6 +349,7 @@ public final class MaterialCacheStore: @unchecked Sendable {
         defer { notifyChange() }
         lock.lock()
         defer { lock.unlock() }
+        lessonGeneration += 1
         try? fm.removeItem(at: baseDirectory)
         try? fm.removeItem(at: pinnedDirectory)
     }

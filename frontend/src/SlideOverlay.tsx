@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObje
 import type { PDFDocumentProxy, RenderTask } from 'pdfjs-dist'
 
 import { api, type Course, type Material } from './api'
+import { lessonLocked, slideCache, slideDeck } from './slideCache'
 import Icon from './Icon'
 import { openPdf } from './pdfLib'
 import { canvasResolution, usePdfPixelRatio } from './pdfPixelRatio'
@@ -85,8 +86,34 @@ export default function SlideOverlay({ bookName, state, update }: Props & { book
     }
   }, [everOpened])
 
-  if (!everOpened) return null
   const deck = state.deck
+  // 旧版の記録には版の情報がない。初回だけ一覧で補ってから取得する。
+  const [legacyFallback, setLegacyFallback] = useState(false)
+  useEffect(() => {
+    if (!state.open || !deck) return
+    let cancelled = false
+    void api.materials(deck.courseId).then(list => {
+      if (cancelled) return
+      if (!list.available && !list.groups.length) {
+        setLegacyFallback(true)
+        return
+      }
+      const file = list.groups.flatMap(g => g.files).find(f => f.id === deck.fileId)
+      if (!file || !(isSlidePdf(file) || isSlideFileName(file.name)) ||
+          lessonLocked(file)) {
+        void slideCache(deck).then(cache => cache?.save())
+        update(s => s.deck === deck ? { ...s, deck: null } : s)
+        return
+      }
+      const fresh = slideDeck(deck.courseId, file)
+      if (fresh.version !== deck.version) update(s => s.deck === deck ? pickDeck(s, fresh) : s)
+    }).catch(() => {
+      if (!cancelled && !deck.version) setLegacyFallback(true)
+    })
+    return () => { cancelled = true }
+  }, [state.open, deck, update])
+
+  if (!everOpened) return null
   return (
     <>
       <div className="slide-space" aria-hidden="true" />
@@ -104,7 +131,8 @@ export default function SlideOverlay({ bookName, state, update }: Props & { book
           />
         )}
         {/* 選んでいる間も消さない（「やめる」で戻った時に、取り直さない） */}
-        {deck && (
+        {deck && !deck.version && !legacyFallback && <Loading />}
+        {deck && (deck.version || legacyFallback) && (
           <div hidden={choosing}>
             <SlideViewer
               key={deck.fileId}
@@ -206,8 +234,7 @@ function DeckPicker({ bookName, current, pages, onPick, onCancel }: {
           <h3>{g.name}</h3>
           {g.files.map((f) => {
             const page = pages[String(f.id)]
-            const pdf = isSlidePdf(f)
-            const locked = f.locked && !(pdf && f.backup_id)
+            const locked = lessonLocked(f)
             return (
               <button
                 key={f.id}
@@ -215,7 +242,7 @@ function DeckPicker({ bookName, current, pages, onPick, onCancel }: {
                 className="slide-pick"
                 aria-current={current?.fileId === f.id}
                 disabled={locked}
-                onClick={() => onPick({ courseId: courseId!, fileId: f.id, name: f.name, pdf, backupId: pdf ? f.backup_id ?? undefined : undefined })}
+                onClick={() => onPick(slideDeck(courseId!, f))}
               >
                 <span>{f.name}</span>
                 {locked ? <small>先生がロック中</small> : page ? <small>前回 {page}枚目</small> : null}
@@ -248,20 +275,25 @@ function SlideViewer({ deck, savedPage, onPage, onChange }: {
     setError(null)
     setConverting(false)
     void (async () => {
+      const cache = await slideCache(deck)
       try {
-        const file = deck.pdf
+        if (controller.signal.aborted) return
+        const file = cache?.blob ?? (deck.pdf
           ? deck.backupId
             ? await api.downloadBackup(deck.backupId, deck.name, controller.signal)
             : await api.downloadMaterial(deck.fileId, deck.name, controller.signal)
-          : await api.downloadSlides(deck.fileId, deck.name, controller.signal, () => setConverting(true))
+          : await api.downloadSlides(deck.fileId, deck.name, controller.signal, () => setConverting(true)))
         doc = await openPdf({ data: new Uint8Array(await file.arrayBuffer()) }).promise
         if (controller.signal.aborted) {
           void doc.destroy()
           return
         }
+        if (!cache?.blob) void cache?.save(file)
         setPdf(doc)
         setPage((p) => clampPage(p, doc!.numPages))
       } catch (e) {
+        if (controller.signal.aborted) return
+        if (cache?.blob) await cache.save()
         if (!controller.signal.aborted) setError(messageOf(e, '資料を開けませんでした'))
       }
     })()
@@ -269,7 +301,7 @@ function SlideViewer({ deck, savedPage, onPage, onChange }: {
       controller.abort()
       if (doc) void doc.destroy()
     }
-  }, [deck.fileId, deck.name, deck.pdf, deck.backupId, attempt])
+  }, [deck, attempt])
 
   const total = pdf?.numPages ?? 0
   function go(n: number) {

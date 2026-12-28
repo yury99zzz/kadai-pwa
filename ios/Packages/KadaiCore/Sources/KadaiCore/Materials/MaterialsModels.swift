@@ -108,6 +108,20 @@ public struct MaterialFile: Codable, Sendable, Equatable, Identifiable {
         name.lowercased().hasSuffix(".pdf") || (contentType ?? "").lowercased().contains("pdf")
     }
 
+    public var canOpenLesson: Bool {
+        isLessonCandidate && (!locked || (isPDF && backupId != nil))
+    }
+
+    public var lessonVersion: String {
+        var copy = self
+        copy.locked = false
+        if !isPDF { copy.backupId = nil }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        let data = (try? encoder.encode(copy)) ?? Data()
+        return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }
+
     public var isLessonCandidate: Bool {
         let ext = (name as NSString).pathExtension.lowercased()
         return isPDF || ["pptx", "ppt", "pptm", "ppsx"].contains(ext)

@@ -356,10 +356,12 @@ struct NativePdfViewerView: View {
             ZStack(alignment: .bottom) {
                 contentBody
 
-                if showMaterials, !showSearchBar {
-                    LessonOverlay(book: ref, height: geo.size.height, isOpen: $showMaterials)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                }
+                LessonOverlay(book: ref, height: geo.size.height, isOpen: $showMaterials)
+                    .id("lesson.\(model.me?.id ?? 0).\(ref.cacheKey)")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    .opacity(showMaterials && !showSearchBar ? 1 : 0)
+                    .allowsHitTesting(showMaterials && !showSearchBar)
+                    .accessibilityHidden(!showMaterials || showSearchBar)
 
                 if case .ready = downloader.state, hasAnswers, showCompanion, !showMaterials, !showSearchBar {
                     companionDrawer(maxHeight: geo.size.height)
