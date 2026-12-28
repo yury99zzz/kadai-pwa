@@ -167,8 +167,8 @@ struct MaterialsRootView: View {
         }
         .sheet(item: $rangeBook) { book in
             LessonRanges(lessons: lessons, book: book) { ranges in
-                guard let library else { throw CocoaError(.fileNoSuchFile) }
-                var updated = book
+                guard let library, var updated = library.read(book.id),
+                      updated.version == book.version else { throw CocoaError(.fileNoSuchFile) }
                 updated.ranges = ranges
                 try library.save(updated)
                 biologyExpanded = true

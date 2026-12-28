@@ -10,11 +10,11 @@ from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel
 
 from ..config import get_settings
-from ..models import User
+from ..models import User, UserSession
 from ..security import RateLimiter
 from ..textbook_answers import SCIENCE_ENGLISH_ANSWERS, SCIENCE_ENGLISH_TITLE
 from ..textbook_vocab import SCIENCE_ENGLISH_VOCAB, VOCAB_LABEL
-from .deps import bearer_token, get_current_user
+from .deps import bearer_token, get_current_user, get_current_user_and_session
 from .materials import _disposition
 
 router = APIRouter(prefix="/api", tags=["textbooks"])
@@ -47,15 +47,23 @@ CATALOG = [
 ]
 
 
-def _published() -> dict[int, tuple[Path, int]]:
-    """既存の配信ディレクトリから教材枠に一致する通常ファイルだけを選ぶ。"""
-    root = Path(get_settings().materials_dir) / "textbooks"
+def _template_id(name: str) -> int | None:
     names = {book.name: book.template_id for book in CATALOG}
     names.update({
         "Unlock 2 Listening & Speaking": 100,
         "Unlock 2 Reading & Writing": 200,
         "理工系学生のための基礎英語Ⅰ": SCIENCE,
     })
+    key = names.get(name)
+    match = re.fullmatch(r"やさしい基礎生物学 第([0-9]{1,2})回(?:（\d+月\d+日）)?", name)
+    if match and int(match[1]) in LESSONS:
+        key = 300 + int(match[1])
+    return key
+
+
+def _published() -> dict[int, tuple[Path, int]]:
+    """既存の配信ディレクトリから教材枠に一致する通常ファイルだけを選ぶ。"""
+    root = Path(get_settings().materials_dir) / "textbooks"
     files: dict[int, tuple[Path, int]] = {}
     try:
         if root.is_symlink() or not root.is_dir():
@@ -66,10 +74,7 @@ def _published() -> dict[int, tuple[Path, int]]:
     for path in paths:
         if path.suffix.lower() != ".pdf":
             continue
-        key = names.get(path.stem)
-        match = re.fullmatch(r"やさしい基礎生物学 第([0-9]{1,2})回(?:（\d+月\d+日）)?", path.stem)
-        if match and int(match[1]) in LESSONS:
-            key = 300 + int(match[1])
+        key = _template_id(path.stem)
         if key is None:
             continue
         try:
@@ -99,14 +104,21 @@ def list_textbooks(request: Request, user: User = Depends(get_current_user)) -> 
     return books
 
 
+def _web_user(
+    request: Request, auth: tuple[User, UserSession] = Depends(get_current_user_and_session),
+) -> User:
+    user, session = auth
+    if session.is_ios or bearer_token(request):
+        raise HTTPException(status_code=403, detail="Web版から利用してください")
+    return user
+
+
 @router.get("/textbooks/file")
 def web_pdf(
     request: Request, id: int | None = None, name: str | None = None,
-    download: bool = False, user: User = Depends(get_current_user),
+    download: bool = False, user: User = Depends(_web_user),
 ) -> FileResponse:
     """Webの閲覧はRange対応。保存はブラウザのダウンロード機能へ直接渡す。"""
-    if bearer_token(request):
-        raise HTTPException(status_code=403, detail="Web版から利用してください")
     textbooks_limiter.check(f"user:{user.id}")
     files = _published()
     # 旧Web版のリンクも一覧との完全一致で解決し、入力からパスを組み立てない。
@@ -125,11 +137,9 @@ def web_pdf(
 
 @router.get("/textbooks/export")
 def export_for_ios(
-    id: int, request: Request, user: User = Depends(get_current_user)
+    id: int, request: Request, user: User = Depends(_web_user)
 ) -> StreamingResponse:
     """Webから手動で保存する専用ファイル。既存PDFの内容やファイル名は変更しない。"""
-    if bearer_token(request):
-        raise HTTPException(status_code=403, detail="Web版から利用してください")
     textbooks_limiter.check(f"user:{user.id}")
     item = _published().get(id)
     if not item:
@@ -153,10 +163,13 @@ def export_for_ios(
 
 @router.get("/textbooks/answers")
 def get_textbook_answers(
-    id: int, response: Response, user: User = Depends(get_current_user)
+    response: Response, id: int | None = None, name: str | None = None,
+    user: User = Depends(get_current_user)
 ) -> dict[str, dict[str, list[str]]]:
     textbooks_limiter.check(f"user:{user.id}")
     response.headers["Cache-Control"] = "private, no-store"
+    if id is None and name:
+        id = _template_id(re.sub(r"\.pdf$", "", name, flags=re.IGNORECASE))
     if id == SCIENCE:
         merged = {page: dict(groups) for page, groups in SCIENCE_ENGLISH_ANSWERS.items()}
         for page, words in SCIENCE_ENGLISH_VOCAB.items():

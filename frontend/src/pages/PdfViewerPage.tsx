@@ -6,7 +6,7 @@ import { api, type TextbookAnswers } from './../api'
 import { recall, remember } from '../cache'
 import Icon from '../Icon'
 import SlideOverlay, { SlideToggleButton, isInSlides, useSlideState } from '../SlideOverlay'
-import { updateBook, listBooks, paper, readBook, resolveBook } from '../books'
+import { legacyBookId, updateBook, listBooks, paper, readBook, resolveBook } from '../books'
 import { localPdf, openPdf } from '../pdfLib'
 import { canvasResolution, usePdfPixelRatio } from '../pdfPixelRatio'
 import { loadPdfPage, pdfPositionKey, savePdfPage } from '../pdfPosition'
@@ -21,7 +21,31 @@ export default function PdfViewerPage({ owner }: { owner?: string }) {
   const [params] = useSearchParams()
   const name = params.get('n') ?? '資料.pdf'
   const kind = params.get('k')
+  if ((!id || id === '0') && (kind === 'textbook' || kind === 'web-textbook')) {
+    return <LegacyBook key={JSON.stringify([name, kind])} owner={owner} name={name} kind={kind} />
+  }
   return <PdfViewer owner={owner} key={JSON.stringify([id, name, kind])} id={id} name={name} kind={kind} />
+}
+
+function LegacyBook({ owner, name, kind }: { owner?: string; name: string; kind: string }) {
+  const [id, setId] = useState<number | undefined>(() => {
+    // 取り込み済みの本はオフラインでも開けるよう、教材一覧の保存分を先に使う。
+    try { return legacyBookId(name, JSON.parse(localStorage.getItem('stroke.catalog') ?? '[]')) }
+    catch { return legacyBookId(name, []) }
+  })
+  useEffect(() => {
+    if (id !== undefined) return
+    let cancelled = false
+    void api.textbooks().then(books => {
+      if (!cancelled) setId(legacyBookId(name, books) ?? 0)
+    }).catch(() => { if (!cancelled) setId(0) })
+    return () => { cancelled = true }
+  }, [id, name])
+
+  if (id === undefined) return <Loading />
+  if (!id) return <LoadError message={kind === 'textbook' ? '授業の一覧からPDFを取り込んでください' : '教科書が見つかりません'}
+    onRetry={() => setId(undefined)} />
+  return <PdfViewer owner={owner} id={String(id)} name={name} kind={kind} />
 }
 
 function PdfViewer({ id, name, kind, owner }: { owner?: string; id: string | undefined; name: string; kind: string | null }) {

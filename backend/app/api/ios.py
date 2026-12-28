@@ -175,6 +175,7 @@ def _create_bearer_session(db: Session, user: User, request: Request) -> str:
         UserSession(
             user_id=user.id,
             token_hash=hash_token(token),
+            is_ios=True,
             user_agent=request.headers.get("User-Agent"),
         )
     )
@@ -195,7 +196,7 @@ async def ios_register(request: Request, response: Response, db: Session = Depen
     from .auth import register_account
 
     response.headers["Cache-Control"] = "no-store"
-    me, token = await register_account(request, db)
+    me, token = await register_account(request, db, is_ios=True)
     return IosAuthOut(session_token=token, me=me)
 
 

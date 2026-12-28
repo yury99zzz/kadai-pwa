@@ -326,3 +326,26 @@ def test_既存の通知先を保って暗号化する(tmp_path, monkeypatch, wi
         assert row.auth_digest == hash_token("secret")
         assert decrypt_token(row.auth, key) == "secret"
     engine.dispose()
+
+
+def test_端末に紐づくセッションだけを移行する(tmp_path: Path) -> None:
+    path = tmp_path / "sessions.db"
+    _alembic(path, "upgrade", "0037")
+    engine = create_engine(f"sqlite:///{path.as_posix()}")
+    with engine.begin() as conn:
+        conn.execute(text(
+            "INSERT INTO users (id, display_name, is_admin, notify_24h, notify_3h, notify_1h,"
+            " notify_new, notify_feedback, quiet_start, quiet_end, created_at)"
+            " VALUES (1, 'a', 0, 1, 1, 1, 1, 1, 0, 7, CURRENT_TIMESTAMP)"
+        ))
+        conn.execute(text(
+            "INSERT INTO sessions (id, user_id, token_hash, created_at) VALUES "
+            "(1, 1, 'web', CURRENT_TIMESTAMP), (2, 1, 'ios', CURRENT_TIMESTAMP)"
+        ))
+        conn.execute(text(
+            "INSERT INTO ios_devices (user_id, session_id, created_at) VALUES (1, 2, CURRENT_TIMESTAMP)"
+        ))
+    _alembic_upgrade(path)
+    with engine.connect() as conn:
+        assert conn.execute(text("SELECT is_ios FROM sessions ORDER BY id")).scalars().all() == [0, 1]
+    engine.dispose()

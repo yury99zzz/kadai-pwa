@@ -1,4 +1,4 @@
-import type { TextbookAnswers } from './api'
+import type { Textbook, TextbookAnswers } from './api'
 
 export type Anchors = Record<number, number>
 export type Span = [number, number]
@@ -13,6 +13,19 @@ export type BookMeta = {
   answers?: TextbookAnswers
 }
 export const whole = 300
+
+const oldTitles = new Map([
+  ['Unlock 2 Listening & Speaking', 100],
+  ['Unlock 2 Reading & Writing', 200],
+  ['理工系学生のための基礎英語Ⅰ', 400],
+])
+
+export function legacyBookId(name: string, catalog: Pick<Textbook, 'name' | 'template_id' | 'lesson'>[]) {
+  const title = name.replace(/\.pdf$/i, '')
+  const lesson = /^やさしい基礎生物学 第(\d{1,2})回(?:（\d+月\d+日）)?$/.exec(title)
+  return catalog.find(b => b.name === title || (lesson && b.lesson === Number(lesson[1])))?.template_id
+    || oldTitles.get(title)
+}
 
 export function paper(page: number, labels: string[] | null, anchors: Anchors) {
   const start = Math.max(0, ...Object.keys(anchors).map(Number).filter(n => n <= page))

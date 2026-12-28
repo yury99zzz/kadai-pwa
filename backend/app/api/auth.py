@@ -86,7 +86,7 @@ def _issue_session(db: Session, user: User, response: Response, request: Request
     set_session_cookie(response, token, secure=cookie_secure())
 
 
-async def register_account(request: Request, db: Session) -> tuple[MeOut, str]:
+async def register_account(request: Request, db: Session, *, is_ios: bool) -> tuple[MeOut, str]:
     register_limiter.check(client_ip(request))
     try:
         body = await request.json()
@@ -117,7 +117,7 @@ async def register_account(request: Request, db: Session) -> tuple[MeOut, str]:
             token = new_session_token()
             db.add(link)
             canvas_link.remember_identity(db, user.id, canvas_id)
-            db.add(UserSession(user_id=user.id, token_hash=hash_token(token),
+            db.add(UserSession(user_id=user.id, token_hash=hash_token(token), is_ios=is_ios,
                                user_agent=request.headers.get("User-Agent")))
             db.flush()
             me = build_me(db, user)
@@ -134,7 +134,7 @@ async def register_account(request: Request, db: Session) -> tuple[MeOut, str]:
 
 @router.post("/register", response_model=MeOut, status_code=status.HTTP_201_CREATED)
 async def register(request: Request, response: Response, db: Session = Depends(get_db)) -> MeOut:
-    me, token = await register_account(request, db)
+    me, token = await register_account(request, db, is_ios=False)
     set_session_cookie(response, token, secure=cookie_secure())
     return me
 

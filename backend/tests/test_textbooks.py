@@ -68,6 +68,10 @@ def test_companion_without_files(client: TestClient) -> None:
     assert response.status_code == 200
     assert response.headers["cache-control"] == "private, no-store"
     answers = response.json()
+    for name in (SCIENCE_ENGLISH_TITLE, "理工系学生のための基礎英語Ⅰ", "理工系学生のための基礎英語Ⅰ.pdf"):
+        assert client.get(url, params={"name": name}).json() == answers
+    assert client.get(url, params={"name": "未知の書名"}).json() == {}
+    assert client.get(url, params={"id": 100, "name": SCIENCE_ENGLISH_TITLE}).json() == {}
     assert set(answers) == {
         "61", "63", "65", "67", "70", "73", "75", "77", "83", "85",
         "87", "89", "95", "97", "99", "103", "105", "107", "109",

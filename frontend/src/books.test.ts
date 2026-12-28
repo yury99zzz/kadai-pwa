@@ -1,7 +1,19 @@
 import { describe, expect, it } from 'vitest'
-import { paper, resolveBook, validSpan, type BookMeta } from './books'
+import { legacyBookId, paper, resolveBook, validSpan, type BookMeta } from './books'
 
 describe('local textbooks', () => {
+  it('旧リンクの書名から端末版と配信版で共通の教材IDを取得する', () => {
+    const catalog = [
+      { name: 'やさしい基礎生物学 第03回', template_id: 303, lesson: 3 },
+      { name: '理工系学生のための基礎英語Ⅰ（Fundamental Science in English I）', template_id: 400 },
+    ]
+    expect(legacyBookId(catalog[1].name, catalog)).toBe(400)
+    expect(legacyBookId('やさしい基礎生物学 第3回（11月30日）', catalog)).toBe(303)
+    expect(legacyBookId('理工系学生のための基礎英語Ⅰ.pdf', [])).toBe(400)
+    expect(legacyBookId('Unlock 2 Reading & Writing', [])).toBe(200)
+    expect(legacyBookId('未知の書名', catalog)).toBeUndefined()
+  })
+
   it('uses physical pages, labels, then piecewise corrections in both directions', () => {
     expect(paper(10, null, {})).toBe('10')
     const labels = Array.from({ length: 20 }, (_, i) => String(i + 60))
