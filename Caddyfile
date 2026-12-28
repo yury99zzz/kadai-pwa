@@ -13,7 +13,7 @@
 	# PWA が使うもの（Service Worker・PDF.js のワーカー・blob:/data:・インラインスタイル・
 	# New Quizzes の *.instructure.com への直接通信）は許す。
 	# /api には付けない：その場で表示する PDF に付けると、ブラウザの PDF 表示が止まることがある
-	@page not path /api/* /bark/* /healthz
+	@page not path /api/* /healthz
 	header @page Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self' blob: data: https://*.instructure.com; worker-src 'self' blob:; font-src 'self' data:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'"
 
 	handle /api/* {
@@ -22,17 +22,6 @@
 
 	handle /healthz {
 		reverse_proxy backend:8000
-	}
-
-	# iOS Bark アプリからの端末登録・疎通確認のみ許可（プッシュ送信 /push は外部から遮断し backend 内部通信のみ）
-	handle_path /bark/* {
-		@bark_public path /ping /register /register/*
-		handle @bark_public {
-			reverse_proxy bark:8080
-		}
-		handle {
-			respond "Forbidden" 403
-		}
 	}
 
 	# ビルドで名前に中身のハッシュが付くファイル。無ければ 404 を返す（index.html を返すと
@@ -55,6 +44,7 @@
 
 # 本番。HTTPS の証明書は Caddy が自動で取得・更新する
 {$DOMAIN:localhost} {
+	header Strict-Transport-Security "max-age=31536000"
 	import app
 }
 
@@ -65,6 +55,7 @@
 
 # 単語アプリ（本人専用。別プロジェクト ~/tango）。止まっていても、上の課題PWAには影響しない
 toeic-word.duckdns.org {
+	header Strict-Transport-Security "max-age=31536000"
 	encode gzip
 	reverse_proxy tango:8010
 }

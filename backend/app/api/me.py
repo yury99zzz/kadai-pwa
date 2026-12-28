@@ -22,13 +22,13 @@ from ..security import SESSION_COOKIE, clear_session_cookie, cookie_secure, set_
 from ..terms import course_term, current_quarter_from_db, is_in_quarter, is_past, term_label
 from ..timetable import RoomSpec, display_rooms, is_room_certain
 from ..timetable_lookup import rows_for_courses
-from .deps import get_current_user, get_current_user_and_session, needs_canvas_link
+from .deps import bearer_token, get_current_user, get_current_user_and_session, needs_canvas_link
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api", tags=["me"])
 
 
-def build_me(db: Session, user: User) -> MeOut:
+def build_me(db: Session, user: User, *, ios: bool = False) -> MeOut:
     course_count = db.execute(
         select(func.count()).select_from(UserCourse).where(UserCourse.user_id == user.id)
     ).scalar_one()
@@ -51,7 +51,10 @@ def build_me(db: Session, user: User) -> MeOut:
         quiz_share_answers=user.quiz_sharing_allowed,
         quiz_data_consent=user.quiz_sharing_allowed,
         quiz_consent_available=settings.quiz_sharing_enabled,
-        quiz_consent_required=settings.quiz_sharing_enabled and not user.quiz_choice_current,
+        quiz_consent_required=(
+            settings.quiz_sharing_enabled and not user.quiz_choice_current
+            and (ios or not user.quiz_sharing_allowed)
+        ),
         quiz_share_available=settings.quiz_sharing_enabled and settings.quiz_answer_sharing_enabled,
         id=user.id,
         display_name=user.display_name,
@@ -83,11 +86,12 @@ def get_me(
     token = request.cookies.get(SESSION_COOKIE)
     if token:
         set_session_cookie(response, token, secure=cookie_secure())
-    return build_me(db, user)
+    return build_me(db, user, ios=bool(bearer_token(request)))
 
 
 @router.patch("/me", response_model=MeOut)
 def patch_me(
+    request: Request,
     payload: MePatch,
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
@@ -99,6 +103,7 @@ def patch_me(
     legacy = changes.pop("quiz_share_answers", None)
     if legacy is False and "quiz_data_consent" not in changes:
         # 旧画面での停止は尊重し、新しい説明文を確認した記録にはしない。
+        user.quiz_share_inherited = False
         user.quiz_share_answers = False
         user.quiz_data_consent = False
         user.quiz_consent_version = None
@@ -108,13 +113,14 @@ def patch_me(
     if "quiz_data_consent" in changes:
         if version != QUIZ_CONSENT_VERSION:
             raise HTTPException(status_code=409, detail="最新版で回答の提供範囲を確認してください")
+        user.quiz_share_inherited = False
         user.quiz_consent_at = utcnow()
         user.quiz_consent_version = version
         changes["quiz_share_answers"] = changes["quiz_data_consent"]
     for field, value in changes.items():
         setattr(user, field, value.strip() if field == "display_name" else value)
     db.commit()
-    return build_me(db, user)
+    return build_me(db, user, ios=bool(bearer_token(request)))
 
 
 @router.delete("/me", status_code=status.HTTP_204_NO_CONTENT, response_model=None)

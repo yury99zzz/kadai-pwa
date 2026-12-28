@@ -16,8 +16,7 @@ services:
       # 予約提出のPDF（暗号化して置く。提出・取り消しですぐ消す）
       SCHEDULED_DIR: /data/scheduled
       SEAT_STATE_FILE: /data/seat_state.json
-      # iOS ネイティブアプリ向け Bark 内部送信先と IPA 配置先
-      BARK_INTERNAL_URL: http://bark:8080
+      # IPA 配置先
       IOS_RELEASE_DIR: /data/ios_releases
     volumes:
       - db_data:/data
@@ -29,24 +28,6 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
-
-  # iOS アプリ向け APNs ブリッジ（内蔵証明書で APNs へ中継。外部ポートは開けない）
-  bark:
-    # 版を固定する（知らないうちに中身が替わらないように）。上げる時は手で書き替えて確かめる
-    image: finab/bark-server:v2.4.1
-    restart: unless-stopped
-    # 余分な権限を持たせない
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
-    volumes:
-      - bark_data:/data
-    expose:
-      - "8080"
-    logging:
-      driver: json-file
-      options:
-        max-size: "5m"
-        max-file: "2"
 
   # 画面をビルドして web ボリュームに置いたら終了するコンテナ
   frontend:
@@ -88,7 +69,6 @@ services:
 
 volumes:
   db_data:
-  bark_data:
   web:
   caddy_data:
   caddy_config:

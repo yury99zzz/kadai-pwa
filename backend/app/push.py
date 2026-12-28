@@ -17,7 +17,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from . import apns_push
-from .bark_push import send_bark_one
+from .canvas.token_crypto import decrypt_token, encrypt_token, is_available
+from .security import hash_token
 from .config import get_settings
 from .models import PushSubscription
 
@@ -43,6 +44,17 @@ def _vapid_claims() -> dict[str, str]:
     return {"sub": subject}
 
 
+def encrypt_pending_subscriptions(session_factory, key: str) -> None:
+    """鍵なしで移行した環境では、鍵を設定した後の起動時に既存分を保護する。"""
+    if not is_available(key):
+        return
+    with session_factory() as db:
+        for sub in db.scalars(select(PushSubscription).where(PushSubscription.auth_digest.is_(None))):
+            sub.auth_digest = hash_token(sub.auth)
+            sub.auth = encrypt_token(sub.auth, key)
+        db.commit()
+
+
 def send_one(
     db: Session,
     subscription: PushSubscription,
@@ -60,7 +72,10 @@ def send_one(
         webpush(
             subscription_info={
                 "endpoint": subscription.endpoint,
-                "keys": {"p256dh": subscription.p256dh, "auth": subscription.auth},
+                "keys": {
+                    "p256dh": subscription.p256dh,
+                    "auth": decrypt_token(subscription.auth, settings.canvas_token_key),
+                },
             },
             data=json.dumps(payload, ensure_ascii=False),
             vapid_private_key=settings.vapid_private_key,
@@ -131,13 +146,9 @@ def send_to_user(
 
     for dev in ios_devs:
         try:
-            # ネイティブアプリの通知先（APNs）がある端末は、Bark ではなくそちらへ送る
-            if apns_push.uses_apns(dev):
-                ok, disabled = apns_push.send_apns_one(
-                    dev, title=title, body=body, url=url, tag=tag, ttl=ttl, urgent=urgent
-                )
-            else:
-                ok, disabled = send_bark_one(db, dev, title=title, body=body, url=url, tag=tag)
+            ok, disabled = apns_push.send_apns_one(
+                dev, title=title, body=body, url=url, tag=tag, ttl=ttl, urgent=urgent
+            )
         except Exception as e:  # noqa: BLE001 - 1台のせいでほかの人の通知を止めない
             logger.warning("iOS への送信に失敗（想定外）: id=%s %s", dev.id, type(e).__name__)
             continue

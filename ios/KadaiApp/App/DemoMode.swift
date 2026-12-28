@@ -123,8 +123,7 @@ final class DemoServer: URLProtocol {
         case "/api/ios/devices/me":
             return [
                 "registered": true, "device_name": "iPhone", "notif_mode": sent["notif_mode"] ?? "hybrid",
-                "bark_enabled": false, "has_bark_keys": false, "mute_web_push": false,
-                "bark_server_url": "https://\(host)/bark",
+                "mute_web_push": false,
             ] as [String: Any]
         case "/api/me/canvas/refresh": return ["refreshed": false]
         case "/api/ios/syllabus-bundle": return ["etag": "demo", "count": 0, "items": [Any]()] as [String: Any]

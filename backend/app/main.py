@@ -17,6 +17,8 @@ from fastapi import Depends, FastAPI, Response
 from sqlalchemy.orm import Session
 
 from .api import ios as ios_api, portal as portal_api, classic_quiz, admin, patch_notes as patch_notes_api, seat as seat_api, assignments, auth, canvas_link, materials, me, push, quiz, scheduled_submit, submit, syllabus as syllabus_api, textbooks, timetable as timetable_api, calendar as calendar_api, events as events_api
+from .api.auth import cleanup_device_codes
+from .push import encrypt_pending_subscriptions
 from .config import get_settings
 from .api.deps import require_canvas_link
 from .db import SessionLocal, get_db
@@ -204,6 +206,8 @@ async def lifespan(app_: FastAPI) -> AsyncIterator[None]:
     # スケジューラは起動ごとに作る（同じプロセスで2回起動してもジョブが衝突しない）
     scheduler = AsyncIOScheduler(timezone="UTC")
     app_.state.scheduler = scheduler
+    encrypt_pending_subscriptions(session_factory, settings.canvas_token_key)
+    scheduler.add_job(cleanup_device_codes, "interval", args=[session_factory], minutes=10)
     if settings.quiz_sharing_enabled:
         await asyncio.to_thread(ensure_notice_start, session_factory)
         scheduler.add_job(_quiz_results_job, "interval", args=[session_factory], seconds=60,

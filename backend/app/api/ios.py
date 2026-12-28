@@ -1,7 +1,7 @@
 """iOS ネイティブアプリ専用 API（docs/ios_design.md 第3〜4章）。
 
 - POST /api/ios/register, POST /api/ios/device-login : Bearer トークンを JSON で返す認証入口
-- GET/PUT /api/ios/devices/me, POST /api/ios/devices/test-push : Bark E2EE ペアリング・通知モード設定
+- GET/PUT /api/ios/devices/me, POST /api/ios/devices/test-push : APNs 通知設定
 - GET /api/ios/sync : Local-First DB 用の一括同期（SQLite のみ参照・Canvas 通信ゼロ）
 - GET /api/ios/widget-summary : WidgetKit 用の超軽量要約（SQLite のみ参照・Canvas 通信ゼロ）
 - GET /api/ios/syllabus-bundle : 端末内 FTS5 構築用のシラバス一括バンドル（ETag / 304 対応）
@@ -26,8 +26,6 @@ from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from .. import apns_push
-from ..bark_push import is_valid_bark_cipher_key, send_bark_one
-from ..canvas.token_crypto import TokenCryptoUnavailable, encrypt_token
 from ..config import get_settings
 from ..db import get_db
 from ..jobs.notify import JST, canvas_unsubmitted, compute_pending_state_hash
@@ -64,6 +62,7 @@ from .timetable import annotate_with_portal, apply_room_choices, my_courses, qua
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/ios", tags=["ios"])
 
+# サーバー中心のモード名は旧アプリと DB の制約に合わせて維持する。
 NotifMode = Literal["bark_all", "hybrid", "local_only"]
 _VALID_MODES: set[str] = {"bark_all", "hybrid", "local_only"}
 _IPA_FILENAME_RE = re.compile(r"^[A-Za-z0-9._-]+\.ipa$")
@@ -78,12 +77,9 @@ class IosDeviceOut(BaseModel):
     registered: bool
     device_name: str
     notif_mode: NotifMode
-    bark_enabled: bool
-    has_bark_keys: bool
     # サーバーから APNs で通知を送れる状態（鍵が設定済みで、この端末の通知先がある）
     apns_active: bool = False
     mute_web_push: bool
-    bark_server_url: str
     local_horizon_at: datetime | None
     local_state_hash: str | None
     app_version: str | None
@@ -186,13 +182,6 @@ def _create_bearer_session(db: Session, user: User, request: Request) -> str:
     return token
 
 
-def _bark_public_url() -> str:
-    domain = (get_settings().domain or "localhost").strip()
-    scheme = "http" if domain in {"localhost", "127.0.0.1", ""} else "https"
-    host = domain or "localhost"
-    return f"{scheme}://{host}/bark"
-
-
 def compute_syllabus_etag(db: Session) -> str:
     count, max_fetched = db.execute(
         select(func.count(SyllabusCourse.id), func.max(SyllabusCourse.fetched_at))
@@ -226,7 +215,7 @@ def ios_device_login(
     user = consume_device_code(db, payload.code)
     token = _create_bearer_session(db, user, request)
     logger.info("iOS端末追加ログイン: user_id=%s", user.id)
-    return IosAuthOut(session_token=token, me=build_me(db, user))
+    return IosAuthOut(session_token=token, me=build_me(db, user, ios=True))
 
 
 def _device_to_out(dev: IosDevice | None) -> IosDeviceOut:
@@ -235,25 +224,18 @@ def _device_to_out(dev: IosDevice | None) -> IosDeviceOut:
             registered=False,
             device_name="iPhone",
             notif_mode="bark_all",
-            bark_enabled=False,
-            has_bark_keys=False,
             mute_web_push=True,
-            bark_server_url=_bark_public_url(),
             local_horizon_at=None,
             local_state_hash=None,
             app_version=None,
             last_push_at=None,
         )
-    has_keys = bool(dev.bark_device_key_enc and dev.bark_cipher_key_enc)
     return IosDeviceOut(
         registered=True,
         device_name=dev.device_name,
         notif_mode=dev.notif_mode,  # type: ignore[arg-type]
-        bark_enabled=dev.bark_enabled and has_keys,
-        has_bark_keys=has_keys,
         apns_active=apns_push.uses_apns(dev),
         mute_web_push=dev.mute_web_push,
-        bark_server_url=_bark_public_url(),
         local_horizon_at=dev.local_horizon_at,
         local_state_hash=dev.local_state_hash,
         app_version=dev.app_version,
@@ -282,10 +264,7 @@ async def upsert_my_ios_device(
     db: Session = Depends(get_db),
     auth: tuple[User, UserSession] = Depends(get_current_user_and_session),
 ) -> IosDeviceOut:
-    """iOS 端末の通知設定・Bark E2EE 鍵を更新する。
-
-    Pydantic の 422 エラーが秘密鍵文字列をそのまま返してしまうのを防ぐため、自前で入力を検証する。
-    """
+    """端末の通知設定を更新する。旧アプリの廃止済み項目は読み飛ばす。"""
     response.headers["Cache-Control"] = "no-store"
     user, session_row = auth
 
@@ -301,7 +280,7 @@ async def upsert_my_ios_device(
     ).scalar_one_or_none()
     now = datetime.now(timezone.utc)
 
-    # バリデーション失敗時に DB セッションを汚さないよう、すべての検証と暗号化を先に済ませてからモデルへ反映する
+    # バリデーション失敗時に DB セッションを汚さないよう、すべての検証を先に済ませてからモデルへ反映する
     updates: dict[str, Any] = {}
 
     if "device_name" in body and body["device_name"] is not None:
@@ -360,47 +339,6 @@ async def upsert_my_ios_device(
         else:
             raise HTTPException(status_code=400, detail="通知の宛先の形式が正しくありません")
 
-    settings = get_settings()
-    next_dk = dev.bark_device_key_enc if dev is not None else None
-    next_ck = dev.bark_cipher_key_enc if dev is not None else None
-    next_enabled = dev.bark_enabled if dev is not None else False
-
-    if "bark_device_key" in body:
-        raw_dk = body["bark_device_key"]
-        if raw_dk is None or raw_dk == "":
-            next_dk = None
-            next_enabled = False
-        elif isinstance(raw_dk, str) and 8 <= len(raw_dk.strip()) <= 128 and "/" not in raw_dk.strip():
-            try:
-                next_dk = encrypt_token(raw_dk.strip(), settings.canvas_token_key)
-            except TokenCryptoUnavailable:
-                raise HTTPException(status_code=503, detail="サーバーの暗号化鍵が未設定です") from None
-        else:
-            raise HTTPException(status_code=400, detail="Bark デバイスキーの形式が正しくありません")
-        updates["bark_device_key_enc"] = next_dk
-
-    if "bark_cipher_key" in body:
-        raw_ck = body["bark_cipher_key"]
-        if raw_ck is None or raw_ck == "":
-            next_ck = None
-            next_enabled = False
-        elif isinstance(raw_ck, str) and is_valid_bark_cipher_key(raw_ck):
-            try:
-                next_ck = encrypt_token(raw_ck, settings.canvas_token_key)
-            except TokenCryptoUnavailable:
-                raise HTTPException(status_code=503, detail="サーバーの暗号化鍵が未設定です") from None
-        else:
-            raise HTTPException(status_code=400, detail="Bark 暗号鍵は32文字の英数字・記号で指定してください")
-        updates["bark_cipher_key_enc"] = next_ck
-
-    if "bark_enabled" in body and body["bark_enabled"] is not None:
-        if not isinstance(body["bark_enabled"], bool):
-            raise HTTPException(status_code=400, detail="bark_enabled は真偽値で指定してください")
-        if body["bark_enabled"] and not (next_dk and next_ck):
-            raise HTTPException(status_code=400, detail="Bark のデバイスキーと暗号鍵を先に設定してください")
-        next_enabled = body["bark_enabled"]
-    updates["bark_enabled"] = next_enabled
-
     if dev is None:
         dev = IosDevice(user_id=user.id, session_id=session_row.id, created_at=now)
         db.add(dev)
@@ -412,11 +350,11 @@ async def upsert_my_ios_device(
 
 
 @router.post("/devices/test-push")
-def test_my_ios_bark_push(
+def test_my_ios_push(
     db: Session = Depends(get_db),
     auth: tuple[User, UserSession] = Depends(get_current_user_and_session),
 ) -> dict[str, int]:
-    """現在の iOS 端末へ E2EE テスト通知を1通送る。"""
+    """現在の端末へテスト通知を送る。"""
     user, session_row = auth
     dev = db.execute(
         select(IosDevice).where(IosDevice.user_id == user.id, IosDevice.session_id == session_row.id)
@@ -432,19 +370,7 @@ def test_my_ios_bark_push(
         )
         db.commit()
         return {"sent": 1 if ok else 0}
-    if dev is None or not (dev.bark_enabled and dev.bark_device_key_enc and dev.bark_cipher_key_enc):
-        raise HTTPException(status_code=400, detail="サーバーからの通知がまだ有効になっていません")
-
-    ok, _disabled = send_bark_one(
-        db,
-        dev,
-        title="テスト通知（E2EE）",
-        body="暗号化プッシュとディープリンクが正常に動作しています。",
-        url="/settings",
-        tag=TAG_TEST,
-    )
-    db.commit()
-    return {"sent": 1 if ok else 0}
+    raise HTTPException(status_code=400, detail="サーバーからの通知がまだ有効になっていません")
 
 
 def build_ios_sync(
@@ -540,7 +466,7 @@ def build_ios_sync(
 
     return IosSyncOut(
         server_now=now_utc,
-        me=build_me(db, user),
+        me=build_me(db, user, ios=True),
         canvas_linked=link is not None,
         canvas_status=link.status if link is not None else None,
         pending_state_hash=compute_pending_state_hash(db, user.id),

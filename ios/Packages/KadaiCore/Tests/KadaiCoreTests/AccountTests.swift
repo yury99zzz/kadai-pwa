@@ -2,7 +2,7 @@ import XCTest
 @testable import KadaiCore
 
 final class AccountTests: XCTestCase {
-    // backend/tests/test_bark_push.py の test_web_url_to_kadai_url が出す形をそのまま読めること
+    // backend/tests/test_apns_push.py の test_web_url_to_kadai_url が出す形をそのまま読めること
     func testDeepLinksFromBackendTable() {
         let cases: [(String, DeepLink?)] = [
             ("kadai://home", .home),
@@ -64,9 +64,9 @@ final class AccountTests: XCTestCase {
     }
 
     func testDeviceUpdateOnlyEncodesGivenFields() throws {
-        let body = DeviceUpdate(notifMode: .hybrid, barkDeviceKey: "AbCdEfGh1234")
+        let body = DeviceUpdate(notifMode: .hybrid, apnsToken: "abcd")
         let obj = try JSONSerialization.jsonObject(with: try JSONEncoder().encode(body)) as! [String: Any]
-        XCTAssertEqual(Set(obj.keys), ["notif_mode", "bark_device_key"])
+        XCTAssertEqual(Set(obj.keys), ["notif_mode", "apns_token"])
         XCTAssertEqual(obj["notif_mode"] as? String, "hybrid")
     }
 

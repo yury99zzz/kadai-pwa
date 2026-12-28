@@ -6,7 +6,7 @@ Canvas LMS の課題を取得し、各メンバーに「自分が未提出の課
 ## 構成（詳細は spec の「システム構成・技術スタック」および `docs/ios_design.md`）
 - frontend: React + TypeScript + Vite + vite-plugin-pwa
 - ios: Swift 6 + SwiftUI + GRDB.swift + XcodeGen（購入署名サイドロード対応・GitHub Actions ビルド）
-- backend: Python 3.12 + FastAPI + APScheduler + pywebpush + bark-server（E2EE APNs ブリッジ）
+- backend: Python 3.12 + FastAPI + APScheduler + pywebpush
 - DB: SQLite（WAL モード, busy_timeout 5秒）+ SQLAlchemy + Alembic
 - 実行: Docker Compose（Caddy + backend）、ホスティングは Oracle Cloud Always Free、ドメインは DuckDNS
 
@@ -61,5 +61,5 @@ Canvas LMS の課題を取得し、各メンバーに「自分が未提出の課
 - `PORTAL_USER_ID`, `PORTAL_PASSWORD`（運用者本人の大学ポータルの ID・パスワード。1つでも空なら取り込みは無効。運用者が自分で書く）, `PORTAL_SYNC_TIMES`（初期値 07:00,17:00 JST）
 - `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`
 - `APNS_KEY_P8_BASE64`, `APNS_KEY_ID`, `APNS_TEAM_ID`（ネイティブアプリへの通知。1つでも空なら APNs は使わない）, `APNS_TOPIC`（初期値 com.yury99zzz.kadai）
-- `BARK_INTERNAL_URL`（初期値 `http://bark:8080`。空なら Bark 通知送信を無効化）, `IOS_REPO_TOKEN`（初期値 空。GBox リポジトリ配信の保護鍵）
+- `IOS_REPO_TOKEN`（初期値 空。GBox リポジトリ配信の保護鍵）
 - `SESSION_SECRET`, `DOMAIN`

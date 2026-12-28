@@ -75,7 +75,9 @@ def _vapid_settings(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     )
     b64 = lambda raw: base64.urlsafe_b64encode(raw).decode().rstrip("=")  # noqa: E731
 
+    from cryptography.fernet import Fernet
     settings = Settings(
+        canvas_token_key=Fernet.generate_key().decode(),
         vapid_private_key=b64(private_raw),
         vapid_public_key=b64(public_raw),
         vapid_subject="mailto:test@example.com",
@@ -97,13 +99,15 @@ def _client_keys() -> tuple[str, str]:
 
 
 def _add_user_with_subs(db: Session, endpoints: list[str]) -> User:
+    from app.canvas.token_crypto import encrypt_token
+    from app.push import get_settings
     user = User(display_name="そういち")
     db.add(user)
     db.flush()
     for endpoint in endpoints:
         p256dh, auth = _client_keys()
         db.add(
-            PushSubscription(user_id=user.id, endpoint=endpoint, p256dh=p256dh, auth=auth)
+            PushSubscription(user_id=user.id, endpoint=endpoint, p256dh=p256dh, auth=encrypt_token(auth, get_settings().canvas_token_key))
         )
     db.flush()
     return user

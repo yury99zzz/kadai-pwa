@@ -1,6 +1,6 @@
 import Foundation
 
-/// kadai:// URL の行き先。backend/app/bark_push.py の web_url_to_kadai_url が作る形を読む。
+/// kadai:// URL の行き先。backend/app/apns_push.py の web_url_to_kadai_url が作る形を読む。
 public enum DeepLink: Sendable, Equatable {
     case home
     case assignment(id: String)

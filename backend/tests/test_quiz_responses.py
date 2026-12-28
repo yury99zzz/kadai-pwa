@@ -235,12 +235,12 @@ def test_本人が共有を切ると集計にも詳細にも出ない(db, setup,
     put(session_factory, setup[0].id, [r("1", ["A"])])
     put(session_factory, setup[1].id, [r("1", ["A"])])
     assert build_summary(db, "quiz:10")["respondents"] == 2
-    setup[1].quiz_share_answers = False
+    setup[1].quiz_data_consent = False
     db.commit()
     assert build_summary(db, "quiz:10")["respondents"] == 1
     assert [m["name"] for m in build_detail(db, "quiz:10", setup[1].id)["members"]] == ["u0"]
     # 回答そのものは消さないので、戻せばまた出る
-    setup[1].quiz_share_answers = True
+    setup[1].quiz_data_consent = True
     db.commit()
     assert build_summary(db, "quiz:10")["respondents"] == 2
 

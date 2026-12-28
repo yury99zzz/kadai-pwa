@@ -40,23 +40,29 @@ DEVICE_CODE_TTL = timedelta(minutes=10)
 ADMIN_DEVICE_CODE_TTL = timedelta(hours=24)
 
 
-def issue_device_code(db: Session, user_id: int, ttl: timedelta) -> DeviceCode:
+def cleanup_device_codes(session_factory) -> None:
+    with session_factory() as db:
+        db.execute(delete(DeviceCode).where(DeviceCode.expires_at <= datetime.now(timezone.utc)))
+        db.commit()
+
+
+def issue_device_code(db: Session, user_id: int, ttl: timedelta) -> DeviceCodeOut:
     """その人のワンタイムコードを作り直す（前のコードは消す）。commit は呼び出し側で行う。"""
     for old in db.execute(select(DeviceCode).where(DeviceCode.user_id == user_id)).scalars():
         db.delete(old)
     code = new_code()
-    while db.get(DeviceCode, code) is not None:
+    while db.get(DeviceCode, hash_token(code)) is not None:
         code = new_code()
-    row = DeviceCode(code=code, user_id=user_id, expires_at=datetime.now(timezone.utc) + ttl)
+    row = DeviceCode(code=hash_token(code), user_id=user_id, expires_at=datetime.now(timezone.utc) + ttl)
     db.add(row)
-    return row
+    return DeviceCodeOut(code=code, expires_at=row.expires_at)
 
 
 def consume_device_code(db: Session, code: str) -> User:
     """両端末から同時に使っても、削除に成功した一方だけにセッションを発行する。"""
     user_id = db.scalar(
         delete(DeviceCode).where(
-            DeviceCode.code == normalize_code(code),
+            DeviceCode.code == hash_token(normalize_code(code)),
             DeviceCode.expires_at > datetime.now(timezone.utc),
         ).returning(DeviceCode.user_id).execution_options(synchronize_session=False)
     )
@@ -137,9 +143,9 @@ def create_device_code(
     db: Session = Depends(get_db), user: User = Depends(get_current_user)
 ) -> DeviceCodeOut:
     """別の端末を追加するためのワンタイムコードを発行する（有効10分）。"""
-    row = issue_device_code(db, user.id, DEVICE_CODE_TTL)
+    issued = issue_device_code(db, user.id, DEVICE_CODE_TTL)
     db.commit()
-    return DeviceCodeOut(code=row.code, expires_at=row.expires_at)
+    return issued
 
 
 @router.post("/device-login", response_model=MeOut)

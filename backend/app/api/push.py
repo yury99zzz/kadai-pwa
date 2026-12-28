@@ -11,6 +11,8 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from ..canvas.token_crypto import encrypt_token, is_available
+from ..security import hash_token
 from ..config import get_settings
 from ..db import get_db
 from ..models import PushSubscription, User, UserSession
@@ -38,17 +40,23 @@ def add_subscription(
 ) -> None:
     """通知の送り先を登録する。同じブラウザの購読鍵が一致するときだけ持ち主を付け替える。"""
     user, session_row = auth
+    key = get_settings().canvas_token_key
+    if not is_available(key):
+        raise HTTPException(503, "通知の暗号化鍵が未設定です")
+    encrypted = encrypt_token(payload.auth, key)
+    digest = hash_token(payload.auth)
     existing = db.execute(
         select(PushSubscription).where(PushSubscription.endpoint == payload.endpoint)
     ).scalar_one_or_none()
     if existing is not None:
         if existing.user_id != user.id and (
-            existing.p256dh != payload.p256dh or existing.auth != payload.auth
+            existing.p256dh != payload.p256dh or existing.auth_digest != digest
         ):
             raise HTTPException(409, "通知の購読を解除してから、もう一度登録してください")
         existing.user_id = user.id
         existing.p256dh = payload.p256dh
-        existing.auth = payload.auth
+        existing.auth = encrypted
+        existing.auth_digest = digest
         existing.user_agent = payload.user_agent
         existing.session_id = session_row.id
     else:
@@ -57,7 +65,8 @@ def add_subscription(
                 user_id=user.id,
                 endpoint=payload.endpoint,
                 p256dh=payload.p256dh,
-                auth=payload.auth,
+                auth=encrypted,
+                auth_digest=digest,
                 user_agent=payload.user_agent,
                 session_id=session_row.id,
             )

@@ -237,7 +237,7 @@ sudo ./scripts/switch_design.sh new   # 新しいデザインにする
 - 新しいデザインを直してデプロイしたら `sudo docker tag kadai-pwa-frontend:latest kadai-pwa-frontend:new-design` で印を付け直す
 - 戻している間に `docker compose up -d --build` をすると、新しいデザインに戻る
 - 開いたままの端末は、次にアプリを開いた時に切り替わる（1〜2回開き直すことがある）
-- 移行の前の設定（`.env`・Caddyfile・compose・定期実行・証明書・Bark の登録・前の画面）は、暗号化して
+- 移行の前の設定（`.env`・Caddyfile・compose・定期実行・証明書・前の画面）は、暗号化して
   非公開のバックアップ置き場の Releases `before-new-design` に置いた。戻し方は「9. バックアップ」の「復元」と同じ合言葉で
   `openssl enc -d … -in settings-日時.tar.gz.enc | tar -xzf - -C 新しいフォルダ`
 

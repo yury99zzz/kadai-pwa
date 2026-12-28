@@ -108,7 +108,7 @@ struct NotifySettingsView: View {
             Section {
                 Picker("通知のしかた", selection: $mode) {
                     Text("サーバーと端末の通知（おすすめ）").tag(NotifMode.hybrid)
-                    Text("サーバーを中心に").tag(NotifMode.barkAll)
+                    Text("サーバーを中心に").tag(NotifMode.serverAll)
                     Text("端末の通知だけ").tag(NotifMode.localOnly)
                 }
                 .pickerStyle(.inline)
@@ -140,10 +140,10 @@ struct NotifySettingsView: View {
         }
     }
 
-    /// サーバーから何も届かない端末か（APNs も Bark も使えない）。確かめられていない時は false
+    /// サーバーから何も届かない端末か。確かめられていない時は false
     private var noServerChannel: Bool {
-        guard let device else { return false }
-        return !serverPush && !device.barkEnabled
+        guard device != nil else { return false }
+        return !serverPush
     }
 
     private var otherFooter: String {
@@ -160,7 +160,7 @@ struct NotifySettingsView: View {
         switch mode {
         case .hybrid:
             return "締切の前はこの iPhone の予約で、ほかのお知らせはサーバーから知らせます。電波がない所でも締切は知らせます。"
-        case .barkAll:
+        case .serverAll:
             return "サーバーから知らせます。この iPhone の予約は、電波がない時の控えです。"
         case .localOnly:
             return "締切の前はこの iPhone の予約だけで知らせます。新しい課題や採点などは、サーバーから届きます。"

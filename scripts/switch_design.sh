@@ -26,6 +26,6 @@ docker image inspect "$IMAGE" > /dev/null || {
 
 # 作り直しのない `docker compose up -d` でも、選んだほうのままにする
 docker tag "$IMAGE" kadai-pwa-frontend:latest
-# 画面の置き場だけに写す。backend・caddy・bark には触らない
+# 画面の置き場だけに写す。backend・caddy には触らない
 docker run --rm -v kadai-pwa_web:/out "$IMAGE"
 echo "切り替えた: $1"

@@ -31,14 +31,18 @@ def _log_unauthorized(reason: str, request: Request) -> None:
     logger.info("未ログイン（%s）: %s %s", reason, request.url.path, ua)
 
 
-def _extract_session_token(request: Request) -> str | None:
-    """Authorization: Bearer トークン（iOS アプリ）を優先し、なければ Cookie（PWA）を読む。"""
+def bearer_token(request: Request) -> str | None:
+    """Authorization ヘッダーから iOS の端末トークンを取り出す。"""
     auth = request.headers.get("Authorization")
     if auth:
         scheme, _, value = auth.strip().partition(" ")
         if scheme.lower() == "bearer" and value.strip():
             return value.strip()
-    return request.cookies.get(SESSION_COOKIE)
+    return None
+
+
+def _extract_session_token(request: Request) -> str | None:
+    return bearer_token(request) or request.cookies.get(SESSION_COOKIE)
 
 
 def get_current_user_and_session(

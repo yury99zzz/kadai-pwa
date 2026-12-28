@@ -395,7 +395,9 @@ def test_通知を切っている段階は送らない(world) -> None:
 
 
 @pytest.mark.parametrize(("seen_after_report", "sent"), [(False, 0), (True, 1)])
-def test_端末の通知だけの端末には締切を重ねて送らない(world, seen_after_report: bool, sent: int) -> None:
+def test_端末の通知だけの端末には締切を重ねて送らない(world, seen_after_report: bool, sent: int, monkeypatch) -> None:
+    from app.models import UserSession
+    monkeypatch.setattr("app.apns_push.is_configured", lambda: True)
     db, user = world["db"], world["user"]
     now = jst(2026, 9, 28, 12)
     reported = now - timedelta(hours=1)
@@ -406,13 +408,15 @@ def test_端末の通知だけの端末には締切を重ねて送らない(worl
         first_seen_at=now if seen_after_report else jst(2026, 8, 1),
     )
     user.notify_new = False
+    session = UserSession(user_id=user.id, token_hash="test")
+    db.add(session)
+    db.flush()
     db.add(
         IosDevice(
             user_id=user.id,
             notif_mode="local_only",
-            bark_enabled=True,
-            bark_device_key_enc="enc_dk",
-            bark_cipher_key_enc="enc_ck",
+            session_id=session.id,
+            apns_token="a" * 64,
             mute_web_push=True,
             local_horizon_at=now + timedelta(days=3),
             local_state_hash="reported",

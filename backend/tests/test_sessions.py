@@ -95,3 +95,10 @@ def test_1年使っていない端末は無効になる(two: dict) -> None:
 )
 def test_端末の名前(ua: str | None, expected: str) -> None:
     assert device_name(ua) == expected
+
+
+@pytest.fixture(autouse=True)
+def push_key(monkeypatch):
+    from cryptography.fernet import Fernet
+    from app.config import get_settings
+    monkeypatch.setattr(get_settings(), "canvas_token_key", Fernet.generate_key().decode())

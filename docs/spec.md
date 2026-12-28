@@ -460,7 +460,7 @@ Canvasのコースの「ファイル」を一覧にし、取り出してスマ�
 
 ## データモデル
 
-テーブルは35個（MVPの11個、メンバーのCanvas連携で足した4個、採点などの通知の`feedback_events`、解答表示版の`unblocked_materials`、授業資料バックアップの`material_backups`、予約提出の`scheduled_submissions`、時間割の2個、シラバスの`syllabus_courses`、小テスト結果の監視・共有通知の3個、パッチノート通知の`patch_notices`、大学の授業日程の`academic_days`、大学ポータルの`portal_class_notices`・`portal_messages`、カレンダーの予定の`calendar_events`・`calendar_event_members`、試験の目安を消した回の`exam_hint_dismissals`、iOSネイティブアプリ端末・Bark通知設定の`ios_devices`、小テスト自動提出の履歴の`quiz_auto_attempts`、運用者がメンバーの情報を見た記録の`admin_view_logs`。ほかにシラバス全文検索用のFTS5仮想テーブル`syllabus_fts`）。テーブルの作成と変更はすべてAlembicのマイグレーションで行い、手動でのテーブル作成はしない。
+テーブルは35個（MVPの11個、メンバーのCanvas連携で足した4個、採点などの通知の`feedback_events`、解答表示版の`unblocked_materials`、授業資料バックアップの`material_backups`、予約提出の`scheduled_submissions`、時間割の2個、シラバスの`syllabus_courses`、小テスト結果の監視・共有通知の3個、パッチノート通知の`patch_notices`、大学の授業日程の`academic_days`、大学ポータルの`portal_class_notices`・`portal_messages`、カレンダーの予定の`calendar_events`・`calendar_event_members`、試験の目安を消した回の`exam_hint_dismissals`、iOSネイティブアプリ端末・通知設定の`ios_devices`、小テスト自動提出の履歴の`quiz_auto_attempts`、運用者がメンバーの情報を見た記録の`admin_view_logs`。ほかにシラバス全文検索用のFTS5仮想テーブル`syllabus_fts`）。テーブルの作成と変更はすべてAlembicのマイグレーションで行い、手動でのテーブル作成はしない。
 
 メンバーのトークンは、当初`users.canvas_token_enc`に持つ予定だったが、取得の状態（次の取得時刻、失敗回数など）も一緒に持つ必要があるため`canvas_links`に分けた（2026-09-29に変更）。
 
@@ -472,8 +472,8 @@ Canvasのコースの「ファイル」を一覧にし、取り出してスマ�
 | `sessions` | id, user\_id, token\_hash（一意）, user\_agent, created\_at, last\_seen\_at | 端末ごとのセッション。平文のトークンは保存しない |
 | `invites` | code, expires_at, max_uses, used_count, revoked | 旧招待記録。テーブルを保持し発行・管理は廃止 |
 | `canvas_blocks` | canvas_user_id | 運用者が削除した連携先の再登録を拒否 |
-| `device_codes` | code, user\_id, expires\_at | 別端末を追加するためのワンタイムコード（本人が発行したものは有効10分、運用者が発行したものは24時間） |
-| `push_subscriptions` | id, user\_id, endpoint（一意）, p256dh, auth, user\_agent, created\_at, last\_success\_at | 通知の送り先。1人が複数持てる |
+| `device_codes` | code, user\_id, expires\_at | 発行時だけ平文を返し、SHA-256 で照合する。使用時に削除し、期限切れは即時無効、10分ごとに削除する。0036 で旧コードを失効させる。別端末を追加するためのワンタイムコード（本人が発行したものは有効10分、運用者が発行したものは24時間） |
+| `push_subscriptions` | id, user\_id, endpoint（一意）, p256dh, auth（CANVAS_TOKEN_KEY で暗号化し送信直前に復号。0036 で既存分も暗号化し、鍵未設定なら設定後の起動時に処理）, auth_digest（購読照合用）, user\_agent, created\_at, last\_success\_at | 通知の送り先。1人が複数持てる |
 | `courses` | id（CanvasのコースID）, name, course\_code, display\_name, is\_hidden, is\_default, first\_synced\_at, is\_active, admin\_enrolled, term\_year, term\_half（前 / 後 / 通年 / NULL）, quarter（1〜4 / NULL） | 取得できるコース。admin\_enrolledは運用者のCanvasに出ているか（連携していない人の自動チェックに使う）。年度・学期・Qはコース名と学期名から解析する |
 | `user_courses` | user\_id, course\_id | 各自が選んだコース |
 | `assignments` | id（種類＋CanvasのID）, course\_id, type, title, due\_at, unlock\_at, html\_url, form\_urls（JSON）, canvas\_updated\_at, first\_seen\_at, deleted\_at | 課題 |
@@ -500,7 +500,7 @@ Canvasのコースの「ファイル」を一覧にし、取り出してスマ�
 | `calendar_event_members` | event_id, user_id, created_at, notified_at | メンバーの予定に選ばれた人（作った人は入れない）。notified_at はプッシュで知らせた時刻 |
 | `exam_hint_dismissals` | course_id, lesson_no（主キーは2つの組）, created_by, created_at | シラバスの試験の目安を「試験はない」として消した回。そのコースを選んでいる全員に効き、誰でも元に戻せる。消した人の名前は画面に出さない |
 | `portal_messages` | id, msg_id（ポータルの番号）, title, sender, received_at, body, urls_json, attachments_json, posted_from, posted_to, recipients_students, visibility（auto / show / hide）, detail_ok | 大学からのお知らせ（種別「お知らせ」だけ）。添付ファイルは `MATERIALS_DIR/portal/` に保存 |
-| `ios_devices` | id, user_id, session_id（一意）, device_name, notif_mode（bark_all / hybrid / local_only）, bark_enabled, bark_device_key_enc, bark_cipher_key_enc, mute_web_push, local_horizon_at, local_state_hash, app_version, apns_token, created_at, last_seen_at, last_push_at | iOSネイティブアプリの端末設定とBark E2EE通知鍵（Fernet暗号化保存）。`apns_token` はネイティブアプリへの直接の通知（APNs、`docs/ios_design.md` 3.5b）の宛先 |
+| `ios_devices` | id, user_id, session_id（一意）, device_name, notif_mode, mute_web_push, local_horizon_at, local_state_hash, app_version, apns_token, created_at, last_seen_at, last_push_at | iOS の端末設定と APNs の宛先 |
 | `sync_state` | key, value | 最終取得時刻、失敗回数、現在の取得間隔 |
 
 `notifications`は（user\_id, assignment\_id, kind, due\_at\_snapshot）を一意キーにする。締切が変わると`due_at_snapshot`が変わるので、送信済み記録を消さなくても新しい締切に対して自然に再通知される。
@@ -560,7 +560,7 @@ DBはSQLiteで始める（1台のVMで完結し、バックアップはファイ
 
 ## システム構成・技術スタック
 
-1台のOracle Cloud VM上で、Docker Composeにまとめたコンテナを動かす。動き続けるのは3つ（Caddy・アプリのPython（`backend`）・iPhoneアプリ向け通知の`bark`）で、`frontend`は画面をビルドしてCaddy用の場所に写したら終わる。自分のPCは開発時にしか使わない。
+1台のOracle Cloud VM上で、Docker Composeにまとめたコンテナを動かす。動き続けるのは2つ（Caddy・アプリのPython（`backend`））で、`frontend`は画面をビルドしてCaddy用の場所に写したら終わる。自分のPCは開発時にしか使わない。
 
 &#91;embedded content: システム構成 · VM内4つ、外部4つ\]
 
@@ -672,7 +672,7 @@ Oracle Cloudの設定：
 - VM上でGitリポジトリをpullし、`sudo ./scripts/backup.sh --full`で全部バックアップしてから、`docker compose up -d --build`で更新する（scpでファイルを送らない）
 - DBのマイグレーションはコンテナ起動時に`alembic upgrade head`を自動で実行する
 - 自動テスト：GitHubへのpush・PRのたびに`.github/workflows/test.yml`がサーバーのテスト・画面の型とテスト・ビルドを別の環境（Linux）で行う（2026-12-22追加）。iPhoneアプリは`ios-build.yml`
-- `bark`のイメージは版を固定する（`latest`にしない）。上げる時は手で書き替えて確かめる
+- HTTPS サイトだけで HSTS を1年間有効にする。preload は付けない。
 - 資料の変換（LibreOffice）には、`.env`の値（トークン・パスワード）を渡さない
 
 バックアップ：
@@ -849,7 +849,7 @@ MVPが安定してから、効果の大きい順に足す。
 - **正解の扱い（2026-12-03 変更・利用者が了承）：** 先生が「正解を表示しない」にしているテストでも、`submission_data` / `scored_data` には設問ごとの正誤（`correct`）が入っている。これを保存し、ある回答をした人が1人でも正解になっていれば、その回答を正解として表示する（先生の非表示設定を、本人のAPIで読める情報から回避することになる。小テストの重要度が低い友人間運用という前提で、利用者が了承）。全員が不正解の回答は不正解、正誤が分からなければ未確認。複数の空欄を持つ設問は、全問正解のときだけ各空欄を正解とし、不正解の設問はどの空欄が違うか分からないので未確認とする（空欄が1つなら不正解と言える）。`correct` を使うのは表示と、小テストの一括入力（下記）だけ。全問正解の通知と、自動提出には使わない（2026-12-24変更・利用者が了承）。空欄が複数の設問で、全体では正解にならなかった回答には、保存データに印（`whole: false`）を残す（2026-12-24）。
 - **統計の保持：** 保存した回答は期限が過ぎても消さず、集計・詳細に使い続ける。トークンが切れて連携が `invalid` になった人の分も残す。連携を解除した人（連携の行が無い人。運用者を除く）の分は、共有をやめたものとして集計・詳細から外す。
 - **見られる人：** そのコースを選択していて、Canvasの連携で受講を確認できたメンバー（受講コースの記録、その課題の取得元の記録、本人の結果の記録のどれかがある人）と運用者。確認できない人には、連携の案内を出す（2026-12-22変更。前はコースを選ぶだけで見られた）。
-- **回答提供は任意。** 既存・新規とも Web または iPhone で「提供する」「提供しない」を本人が選ぶ。旧設定は同意とみなさない。選択内容・選択日時（quiz_consent_at、UTC）・説明文の版（quiz_consent_version、初版1）をアカウントに保存し、同じ版なら拒否も含め他端末で再確認しない。説明文の版が変わると再選択まで共有を停止する。未選択（`users.quiz_data_consent` が NULL）や拒否の間は、過去分を含め掲載・再利用せず、共有のための取得も行わない。許可した場合、回答と採点結果を利用者IDに紐づけて保存し、詳細・集計・一括入力・自動提出に使う。提供しても自分の自動提出はオンにならない。
+- **回答提供は任意。** 0034 の移行時に quiz_share_answers が真の人だけ quiz_share_inherited を立て、未選択の間は共有を継続する。Web では確認を省き設定はオンで表示する。iPhone では先に選択を求める。Web の設定変更も含め、どちらの選択でも印を消す。収集済みのデータは削除しない。新規登録者は選ぶまで共有しない。Web または iPhone で「提供する」「提供しない」を本人が選ぶ。旧設定は同意とみなさない。選択内容・選択日時（quiz_consent_at、UTC）・説明文の版（quiz_consent_version、初版1）をアカウントに保存し、同じ版なら拒否も含め他端末で再確認しない。説明文の版が変わると再選択まで共有を停止する。引き継ぎ対象外の未選択（`users.quiz_data_consent` が NULL）や拒否の間は、過去分を含め掲載・再利用せず、共有のための取得も行わない。許可した場合、回答と採点結果を利用者IDに紐づけて保存し、詳細・集計・一括入力・自動提出に使う。提供しても自分の自動提出はオンにならない。
 - 自分が未提出でも見られる。他のコースの課題の回答は返さない。
 - **データ：** マイグレーションで `quiz_result_snapshots` に回答・得点・満点の列を足す。
 - **API：** `GET /api/assignments/:id/quiz-responses`（集計）、`GET /api/assignments/:id/quiz-responses/detail`（氏名つき）。DBのみ参照し、Canvasは呼ばない。
@@ -995,25 +995,25 @@ MVPが安定してから、効果の大きい順に足す。
 **実装の正本（必ず読むこと）：** 各モジュールの型・テーブル定義・暗号仕様・Swift 実装コード骨格・エッジケースはすべて **`docs/ios_design.md`** に綿密に記載している。どのモデル・セッションで実装する場合も、各ステップの着手前に必ず `docs/ios_design.md` の該当章を読むこと。
 
 **旧案（2026-12-16 の Expo + WebView 案）からの変更理由：**
-- 購入署名では署名ベンダーの `.p8`（APNs 秘密鍵）を取得できないため、旧案の「自前 Bundle ID へ直接 APNs 送信」「Live Activity の `push-to-start`」は動作しない。
+- 購入署名の時点では APNs を直接使えなかった。現在は自分の Apple Developer 登録と Ad Hoc 署名で直接送信し、Live Activity は端末で開始する。
 - WebView（DOM components）ラッパーでは PDF 閲覧・小テスト・画面遷移のネイティブ品質に達しないため、**100% Pure Swift 6 + SwiftUI（iOS 26.0+、WebView ラッパー禁止。2026-12-27 に 17.0 から引き上げ）** でゼロから作る。
 
 **コア設計の要点（詳細は `docs/ios_design.md` 第1〜7章）：**
 1. **Windows 完結のビルド・署名基盤：** `.xcodeproj` は持たず **XcodeGen（`ios/project.yml`）+ SwiftPM（`ios/Packages/KadaiCore`）** で管理する。UI 非依存の `KadaiCore` は `swift test` で単体テストし、IPA ビルドは **GitHub Actions（`macos-15`）** で未署名 IPA（GBox オンデバイス署名・GBox ソース更新用）と購入署名済み IPA（GitHub Secrets 設定時）を自動出力する。
 2. **購入署名（Wildcard / Explicit 両対応）のデータ共有：** Main App・WidgetKit・Share Extension 間の共有は、実行時に署名証明書の 10 桁 Team ID を動的解決する **Shared Keychain（`<TeamID>.kadai.shared`）** を主軸とし、App Group が有効なプロファイルでは自動併用する（`SharedStorage.swift`）。
-3. **3層ハイブリッド通知（$0 で「1分以内」と「ネイティブ操作」を両立）：**
-   - **突発通知（1分以内）：** Oracle Cloud の `docker-compose.yml` に公式 OSS の **`bark-server`**（APNs 証明書内蔵・RAM 約 15MB）を同居させる（Caddy では `/bark/ping` と `/bark/register*` のみ外部公開し、`/push` は `backend` からの内部通信のみ許可）。FastAPI が **AES-256-CBC（PKCS#7）で E2EE 暗号化** した通知＋ディープリンク（`kadai://...`）を送り、無料アプリ Bark 経由で 1 秒で着信・タップで直接ネイティブアプリの該当画面を開く。
+3. **iPhone の通知**
+   - サーバーから APNs で直接送る。端末トークンはアプリのメモリだけに保持する。
    - **確定スケジュール＆圏外保護：** `UNUserNotificationCenter` の 64 枠スマートアロケータ（深夜保留ルール完全一致）と、通知長押しからの「提出済みにする」「30分後に再通知」「ミュート」アクションボタンを実装する。
-   - **重複抑止：** `ios_devices` テーブル（マイグレーション `0025`）の `mute_web_push` と `notif_mode`（`bark_all` / `hybrid` / `local_only`）により、同一端末での Web Push 二重着信と PC 提出後の誤通知を防ぐ。
+   - **重複抑止：** `ios_devices` テーブル（マイグレーション `0025`）の `mute_web_push` と `notif_mode`（サーバー中心 / `hybrid` / `local_only`）により、同一端末での Web Push 二重着信と PC 提出後の誤通知を防ぐ。
 4. **Local-First（`GRDB.swift` + SQLite FTS5）：** 起動 0.0 秒でローカル DB から即時描画し、裏で `GET /api/ios/sync` により一括差分同期する（`pending_mutations` キューを先に消化してから同期）。シラバス約 2,400 科目は端末内 FTS5（`trigram`）で圏外でも 2ms 検索する。**Canvas への定期取得は引き続きサーバーだけが行い、端末が増えても Canvas 通信は増やさない**（小テスト受験中の本人 IP 直接通信のみ例外）。
 5. **ネイティブならではの機能進化：** `VisionKit` 書類スキャナ＋無加工写真モードによる構造力学 PDF 作成と `KadaiShareExtension` からの直接提出、`PDFKit` による 180MB 教科書の高速閲覧＋紙面ページ番号（`/PageLabels`）連動の英単語（`AVSpeechSynthesizer` 発音付き）・解答ハーフモーダル、全設問 SwiftUI ネイティブの小テスト受験（version 2 厳密照合・みんなの回答・一括入力）、Interactive Widgets、通信ゼロの `Text(timerInterval:)` Live Activity、Face ID 保護付き管理コンソール、SSE + `CoreHaptics` 対応「せーので席決め」。
 
 | # | やること（各ステップの詳細は `docs/ios_design.md` 第8章） | 完了条件 |
 | --- | --- | --- |
 | I-0 | **署名検査と実機プロトタイプ検証：** `scripts/inspect_provision.py`、`XcodeGen` 最小構成（Main + Widget + Live Activity + `SharedStorage` + `kadai://`）、GitHub Actions ビルド、GBox 購入署名での実機確認 | **完了（2026-12-17）**：GBox で `Kadai-Unsigned.ipa` を購入署名（Team ID `78L42QXUPF`）して実機に入れ、① App Group 無効環境での動的 Team ID Shared Keychain（`78L42QXUPF.kadai.shared`）による Widget 共有・表示、② ローカル開始 Live Activity（`Text(timerInterval:)`）の通信ゼロ秒単位カウントダウン、③ `kadai://` ディープリンク起動、④ ローカル通知長押し「提出済みにする」アクションのすべてが動くことを実機で確認 |
-| I-1 | **バックエンド拡張と `bark-server` 同居：** Bearer 認証、マイグレーション `0025_ios_devices`、`bark_push.py`（AES-256-CBC E2EE）、通知振り分けと重複防止、`/api/ios/*`（`sync`・`widget-summary`・`syllabus-bundle`・`gbox-repo.json`） | 単体テスト（マイグレーション上げ下げ・E2EE 復号・時刻注入通知調停・Canvas 非通信確認）が通り、実機 Bark から `kadai://` でアプリが開く |
+| I-1 | Bearer 認証、端末登録と APNs 通知 | 端末登録と通知の送信を確認する。 |
 | I-2 | **`KadaiCore` パッケージ完成：** Codable 型、API クライアント、`GRDB` ローカル DB（FTS5 含む）、`SyncEngine`、64枠ローカル通知計算、`SubmissionNaming`、`check_clean_build.sh` 連携 | `KadaiCoreTests`（深夜保留・64枠・オフライン操作・構造力学21件命名・FTS5）と既存テストが全件通る **実装済み（2026-12-17）**：GitHub Actions の macOS ランナーで `swift test` 42 件が全て通過。FTS5 trigram は 3 文字未満の語ではヒットしないため、3 文字未満は LIKE で検索する（設計書を訂正）。サーバーの実レスポンスを Fixture にして Codable の読み込みを検証している |
-| I-3 | **認証・課題一覧・詳細・Bark 設定・通知アクション：** 登録/ワンタイムコードログイン（圏外保護）、Bark ワンタップ連携、3タブ課題一覧（スワイプ操作）、詳細（フォーム・Canvas 自動ログイン・提出履歴）、通知長押し提出済み操作 | 実機でオフライン 0.0 秒起動、一覧・詳細操作、通知アクションからの提出済み反映、Bark ディープリンク遷移を確認 **コード完成（2026-12-17）**：GitHub Actions で `swift test` 63 件と `xcodebuild` が通過。**実機で確認済み（2026-12-17、本番デプロイ後）**：ワンタイムコードでログイン・同期・一覧表示、機内モードでの表示、Bark の暗号化（AES-256-CBC）テスト通知の受信とタップでアプリへ遷移（I-1 の完了条件も満たす）。CI の `Kadai-Signed-IPA`（購入署名済み）がそのまま GBox で入る。実機の同期は、`term_label` が null の授業で読み込みに失敗する不具合を直して通った。**未確認**：通知の長押しからの提出済み、スワイプ操作、`kadai://settings?paired=1` の成功表示。hybrid の二重通知防止のため、同期のたびに端末の通知範囲（`local_state_hash`・`local_horizon_at`）をサーバーへ報告する。サーバーの `/api/ios/devices/pair` は無く、ペアリングは `PUT /api/ios/devices/me` |
+| I-3 | 認証・課題一覧・詳細・通知アクション | ワンタイムコードでログインし、同期・オフライン表示・通知からの遷移を確認する。 |
 | I-4 | **ネイティブ提出 PDF スタジオ ＆ Share Extension：** `VisionKit` 書類スキャン、`PhotosPicker` 無加工 EXIF 正規化、厳密命名、`PDFView` プレビュー、直接優先提出、予約提出、写真/ファイル共有からの直接提出拡張 | **コード完成（2026-12-17）**：`KadaiCore`（multipart・全角日本語 `filename*`・学生番号保存・PDF 生成器・提出/予約 API ＆単体テスト）、`SubmissionStudioCard`（書類スキャン・無加工写真選択・並べ替え・プレビュー・直接提出・予約提出/取消・共有シート）、`KadaiShareExtension` を実装。**実機での確認は未**（スキャン/写真からの PDF 生成・直接提出・予約提出・Share Extension 提出。Explicit プロファイル制約の `Kadai-Signed-IPA` ではなく拡張入りの `Kadai-Unsigned-IPA` を GBox で署名して確認） |
 | I-5 | **授業資料・教科書 `PDFKit`・シラバス FTS5：** 資料/解答表示版/バックアップ閲覧とオフライン保存、180MB 教科書 `PDFKit`＋紙面ページ連動の英単語（音声発音）・解答シート、シラバス高速検索 | **コード完成（2026-12-17）**：`KadaiCore`（授業資料/教科書/シラバス詳細モデル・`MaterialCacheStore`・`TextbookAnswerHelper`・`SyllabusHelper`・`LocalDatabase` v2 時間割フィルタ付き FTS5/LIKE 検索・API ＆単体テスト）と `KadaiApp`（授業タブ・コース選択・オフライン保存管理・シラバス検索/詳細・`URLSessionDownloadTask` ＋ `PDFKit` 目次/検索/ページ移動・`/PageLabels` 連動ハーフモーダル＋`AVSpeechSynthesizer` 発音・QuickLook/共有）を実装。**実機での確認は未**（180MB 教科書の安定表示、ページ連動シート、圏外でのシラバス検索・保存資料閲覧） |
 | I-6 | **カレンダー・時間割・ポータルお知らせ：** 週時間割・月表示・Q時間割表、授業日程、休講/教室変更/補講オーバーレイ、シラバス「試験?」確定/修正/消去、予定作成、大学お知らせ＆添付 QuickLook | PWA 版のカレンダー・時間割・お知らせと表示・操作が一致して動く |

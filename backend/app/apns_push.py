@@ -18,10 +18,9 @@ import httpx
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, false, select
 from sqlalchemy.orm import Session
 
-from .bark_push import tag_to_bark_meta, web_url_to_kadai_url
 from .config import get_settings
 from .models import IosDevice
 
@@ -36,6 +35,57 @@ _REMINDER_CATEGORY = "ASSIGNMENT_REMINDER"
 
 _jwt_cache: tuple[tuple[str, str, str], float, str] | None = None
 _client: httpx.Client | None = None
+_TAG_META: dict[str, tuple[str, str]] = {
+    "kadai": ("kadai-reminder", "timeSensitive"),
+    "kadai-scheduled": ("kadai-scheduled", "timeSensitive"),
+    "kadai-timetable": ("kadai-timetable", "timeSensitive"),
+    "kadai-admin": ("kadai-admin", "timeSensitive"),
+    "kadai-feedback": ("kadai-feedback", "active"),
+    "kadai-link": ("kadai-link", "active"),
+    "kadai-calendar": ("kadai-calendar", "active"),
+    "kadai-patch": ("kadai-patch", "active"),
+    "kadai-test": ("kadai-test", "active"),
+}
+
+
+def web_url_to_kadai_url(url: str) -> str:
+    """PWA 用の相対パス URL を iOS アプリの kadai:// カスタム URL スキームへ変換する。"""
+    raw = (url or "/").strip()
+    if raw.startswith("kadai://"):
+        return raw
+
+    parts = urlsplit(raw)
+    path = parts.path or "/"
+    query = f"?{parts.query}" if parts.query else ""
+
+    if path == "/" or path == "":
+        return f"kadai://home{query}"
+
+    if path.startswith("/a/"):
+        rest = path[3:].strip("/")
+        if rest.endswith("/take"):
+            aid = rest[:-5]
+            return f"kadai://quiz/{aid}{query}"
+        return f"kadai://assignment/{rest}{query}"
+
+    if path == "/patch-notes":
+        if parts.fragment:
+            sep = "&" if query else "?"
+            return f"kadai://patch-notes{query}{sep}id={parts.fragment}"
+        return f"kadai://patch-notes{query}"
+
+    known_roots = ("calendar", "timetable", "materials", "courses", "syllabus", "notices", "settings", "admin", "menu")
+    stripped = path.lstrip("/")
+    for root in known_roots:
+        if stripped == root or stripped.startswith(f"{root}/"):
+            return f"kadai://{stripped}{query}"
+
+    return f"kadai://home{query}"
+
+
+def tag_to_meta(tag: str) -> tuple[str, str]:
+    """通知 tag から (group, level) を返す。"""
+    return _TAG_META.get(tag, ("kadai-reminder", "active"))
 
 
 def is_configured() -> bool:
@@ -45,15 +95,10 @@ def is_configured() -> bool:
 
 def push_target_filter():
     """iOS の端末のうち、サーバーから通知を送れるものの条件。"""
-    bark = and_(
-        IosDevice.bark_enabled.is_(True),
-        IosDevice.bark_device_key_enc.is_not(None),
-        IosDevice.bark_cipher_key_enc.is_not(None),
-    )
     if not is_configured():
-        return bark
+        return false()
     # ログアウトした端末（session_id が消えた行）には APNs を送らない
-    return or_(bark, and_(IosDevice.apns_token.is_not(None), IosDevice.session_id.is_not(None)))
+    return and_(IosDevice.apns_token.is_not(None), IosDevice.session_id.is_not(None))
 
 
 def ios_targets(db: Session, user_id: int) -> list[IosDevice]:
@@ -97,7 +142,7 @@ def _assignment_id(url: str) -> str | None:
 
 
 def build_payload(*, title: str, body: str, url: str, tag: str, urgent: bool = False) -> dict[str, object]:
-    group, level = tag_to_bark_meta(tag)
+    group, level = tag_to_meta(tag)
     # 締切のリマインドと新着の種類は、急ぐもの（締切まで1時間以内など）だけを集中モード中も出す
     if tag == "kadai" and not urgent:
         level = "active"

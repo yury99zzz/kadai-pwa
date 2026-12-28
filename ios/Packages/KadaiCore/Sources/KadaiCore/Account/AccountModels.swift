@@ -9,10 +9,7 @@ public struct IosDeviceInfo: Codable, Sendable, Equatable {
     public var registered: Bool
     public var deviceName: String
     public var notifMode: NotifMode
-    public var barkEnabled: Bool
-    public var hasBarkKeys: Bool
     public var muteWebPush: Bool
-    public var barkServerUrl: String
     /// サーバーから APNs で通知を送れる状態か（古いサーバーは返さない）
     public var apnsActive: Bool?
     public var appVersion: String?
@@ -25,9 +22,6 @@ public struct DeviceUpdate: Encodable, Sendable, Equatable {
     public var deviceName: String?
     public var notifMode: NotifMode?
     public var muteWebPush: Bool?
-    public var barkDeviceKey: String?
-    public var barkCipherKey: String?
-    public var barkEnabled: Bool?
     public var appVersion: String?
     /// 端末が予約したローカル通知が、サーバーの未提出状態（pending_state_hash）のどの時点までを覆っているか。
     /// hybrid の時、サーバーはこの 2 つが現在の状態と合っていれば、締切前の通知（24h/3h/1h）の送信を止めて二重通知を避ける。
@@ -39,7 +33,7 @@ public struct DeviceUpdate: Encodable, Sendable, Equatable {
 
     public init(
         deviceName: String? = nil, notifMode: NotifMode? = nil, muteWebPush: Bool? = nil,
-        barkDeviceKey: String? = nil, barkCipherKey: String? = nil, barkEnabled: Bool? = nil, appVersion: String? = nil,
+        appVersion: String? = nil,
         localStateHash: String? = nil, localHorizonAt: String? = nil, apnsToken: String? = nil
     ) {
         self.apnsToken = apnsToken
@@ -48,9 +42,6 @@ public struct DeviceUpdate: Encodable, Sendable, Equatable {
         self.deviceName = deviceName
         self.notifMode = notifMode
         self.muteWebPush = muteWebPush
-        self.barkDeviceKey = barkDeviceKey
-        self.barkCipherKey = barkCipherKey
-        self.barkEnabled = barkEnabled
         self.appVersion = appVersion
     }
 
@@ -58,9 +49,6 @@ public struct DeviceUpdate: Encodable, Sendable, Equatable {
         case deviceName = "device_name"
         case notifMode = "notif_mode"
         case muteWebPush = "mute_web_push"
-        case barkDeviceKey = "bark_device_key"
-        case barkCipherKey = "bark_cipher_key"
-        case barkEnabled = "bark_enabled"
         case appVersion = "app_version"
         case localStateHash = "local_state_hash"
         case localHorizonAt = "local_horizon_at"

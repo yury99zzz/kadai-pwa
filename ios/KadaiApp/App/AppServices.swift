@@ -22,6 +22,7 @@ final class AppServices: @unchecked Sendable {
     private var cachedEngineURL: URL?
 
     private init() {
+        UserDefaults.standard.removeObject(forKey: "apns_token")
         #if DEBUG
         if DemoMode.isOn {
             // 画面の確認用：ダミーのサーバーと、端末に残らない DB で動かす（本番には触れない）
@@ -107,11 +108,8 @@ enum DeviceSettings {
         set { UserDefaults.standard.set(newValue?.timeIntervalSince1970 ?? 0, forKey: "local_horizon_at") }
     }
 
-    /// APNs の端末トークン（16進）。
-    static var apnsToken: String? {
-        get { UserDefaults.standard.string(forKey: "apns_token") }
-        set { UserDefaults.standard.set(newValue, forKey: "apns_token") }
-    }
+    /// APNs が起動ごとに渡す端末トークンはメモリだけに置く。
+    @MainActor static var apnsToken: String?
 
     /// サーバーから APNs で通知が届く状態か（サーバーの返事で決まる）。
     static var serverPush: Bool {

@@ -83,7 +83,7 @@ class User(Base):
     quiz_auto_submit: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
     # 小テストの自分の回答と得点を「みんなの回答」に出すか（本人が止められる）
     quiz_share_answers: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="0")
-    # None は未選択。本人の同意がある時だけ掲載・再利用する。
+    quiz_share_inherited: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="0")
     quiz_data_consent: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     quiz_consent_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
     quiz_consent_version: Mapped[int | None] = mapped_column(Integer)
@@ -95,13 +95,19 @@ class User(Base):
 
     @hybrid_property
     def quiz_sharing_allowed(self) -> bool:
-        return self.quiz_choice_current and self.quiz_data_consent is True
+        return (self.quiz_choice_current and self.quiz_data_consent is True) or (
+            self.quiz_data_consent is None and self.quiz_consent_at is None
+            and self.quiz_consent_version is None and self.quiz_share_inherited
+        )
 
     @quiz_sharing_allowed.inplace.expression
     @classmethod
     def _quiz_sharing_allowed(cls):
         return (cls.quiz_data_consent.is_(True) & cls.quiz_consent_at.is_not(None)
-                & (cls.quiz_consent_version == QUIZ_CONSENT_VERSION))
+                & (cls.quiz_consent_version == QUIZ_CONSENT_VERSION)) | (
+            cls.quiz_data_consent.is_(None) & cls.quiz_consent_at.is_(None)
+            & cls.quiz_consent_version.is_(None) & cls.quiz_share_inherited.is_(True)
+        )
 
     notify_24h: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     notify_3h: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
@@ -218,7 +224,7 @@ class DeviceCode(Base):
 
     __tablename__ = "device_codes"
 
-    code: Mapped[str] = mapped_column(String(16), primary_key=True)
+    code: Mapped[str] = mapped_column(String(64), primary_key=True)
     user_id: Mapped[int] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
     )
@@ -238,6 +244,8 @@ class PushSubscription(Base):
     endpoint: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
     p256dh: Mapped[str] = mapped_column(Text, nullable=False)
     auth: Mapped[str] = mapped_column(Text, nullable=False)
+    # 購読の持ち主を変える際、復号せず一致を確認する。NULL は鍵未設定で移行待ち。
+    auth_digest: Mapped[str | None] = mapped_column(String(64))
     user_agent: Mapped[str | None] = mapped_column(Text)
     # どのログイン（端末）の送り先か。遠くからログアウトさせた時に、通知も止めるため。古い行は NULL
     session_id: Mapped[int | None] = mapped_column(Integer)
@@ -945,11 +953,7 @@ class AdminViewLog(Base):
 
 
 class IosDevice(Base):
-    """iOS ネイティブアプリの端末と通知設定（docs/ios_design.md 第3章）。
-
-    Bark の device_key と E2EE 共通鍵（32文字 ASCII）は CANVAS_TOKEN_KEY の Fernet で
-    暗号化して保存し、平文は DB・API 応答・ログに一切出さない。
-    """
+    """iOS ネイティブアプリの端末と通知設定（docs/ios_design.md 第3章）。"""
 
     __tablename__ = "ios_devices"
 
@@ -962,9 +966,6 @@ class IosDevice(Base):
     )
     device_name: Mapped[str] = mapped_column(String(64), nullable=False, default="iPhone")
     notif_mode: Mapped[str] = mapped_column(String(16), nullable=False, default="bark_all")
-    bark_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
-    bark_device_key_enc: Mapped[str | None] = mapped_column(Text)
-    bark_cipher_key_enc: Mapped[str | None] = mapped_column(Text)
     apns_token: Mapped[str | None] = mapped_column(String(200))
     mute_web_push: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     local_horizon_at: Mapped[datetime | None] = mapped_column(UtcDateTime)

@@ -101,18 +101,18 @@ final class LocalNotificationAllocatorTests: XCTestCase {
         XCTAssertTrue(LocalNotificationAllocator.plan(now: now, assignments: [a], settings: settings, mode: .hybrid, serverPush: true).isEmpty)
     }
 
-    func testBarkAllSafetyNetIsAtLeastTwoHoursAhead() {
+    func testServerAllSafetyNetIsAtLeastTwoHoursAhead() {
         let now = jst(2026, 12, 17, 9)
         let due = jst(2026, 12, 17, 20)  // 24h 前・3h 前(17:00)・1h 前(19:00)
-        let plan = LocalNotificationAllocator.plan(now: now, assignments: [assignment("a", due: due)], settings: settings, mode: .barkAll)
+        let plan = LocalNotificationAllocator.plan(now: now, assignments: [assignment("a", due: due)], settings: settings, mode: .serverAll)
         // 24h 前（過去）はサーバーが送った後なので作らない。3h・1h 前はそのまま
         XCTAssertEqual(plan.map(\.fireAt), [jst(2026, 12, 17, 17), jst(2026, 12, 17, 19)])
         // これから来る段階が 2 時間以内なら繰り下げ、「あと24時間」とは書かない
-        let soon = LocalNotificationAllocator.plan(now: now, assignments: [assignment("s", due: jst(2026, 12, 18, 10))], settings: settings, mode: .barkAll)
+        let soon = LocalNotificationAllocator.plan(now: now, assignments: [assignment("s", due: jst(2026, 12, 18, 10))], settings: settings, mode: .serverAll)
         XCTAssertEqual(soon.first?.fireAt, jst(2026, 12, 17, 11))
         XCTAssertEqual(soon.first?.title, "【締切が近い】課題s")
         // 締切まで 2 時間を切っている課題には安全網を作らない
-        let near = LocalNotificationAllocator.plan(now: now, assignments: [assignment("n", due: jst(2026, 12, 17, 10, 30))], settings: settings, mode: .barkAll)
+        let near = LocalNotificationAllocator.plan(now: now, assignments: [assignment("n", due: jst(2026, 12, 17, 10, 30))], settings: settings, mode: .serverAll)
         XCTAssertTrue(near.isEmpty)
     }
 

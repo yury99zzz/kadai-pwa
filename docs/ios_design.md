@@ -9,9 +9,9 @@
 
 実装に入る前に、すべてのステップで以下のルールを厳守すること。
 
-1. **年額 \$99 の Apple Developer Program に依存しない**
-   - 署名は利用者手持ちの **購入署名（GBox から抽出した `.p12` + `.mobileprovision`）** を主軸とし、未署名 `.ipa`（GBox / Feather でのオンデバイス署名や、将来の無料 Apple ID + SideStore 利用）にも同時対応する。
-   - 購入署名では署名ベンダーの `.p8`（APNs Auth Key）を取得できないため、**アプリの Bundle ID 宛てに直接 APNs を送信するコードや、`push-to-start` トークン前提の Live Activity コードは絶対に書かない**。
+1. **署名と通知**
+   - 自分の Apple Developer 登録と Ad Hoc 署名で APNs を利用する。通知の権限がない署名では端末のローカル通知を使う。
+   - Live Activity は端末で開始する。
 2. **100% Pure Swift 6 + SwiftUI（WebView ラッパー禁止）**
    - ターゲットは **iOS 26.0 以上**（2026-12-27 利用者の判断で 17.0 から引き上げ。iOS 25 以前との互換は考えない。iOS 26.0 より後の API を使う箇所だけ `#available` で分岐）。Swift の言語モードは 5.0 のまま。
    - 画面を `WKWebView` で包んで済ませる実装は一切禁止する。外部ブラウザ表示が許されるのは「Canvas で開く」「Google フォームを開く」等の外部サイト遷移（`SFSafariViewController` または `UIApplication.shared.open`）のみ。
@@ -85,7 +85,7 @@ ios/
 │  ├─ App/                             # KadaiApp.swift, DeepLinkRouter.swift, AppDelegate.swift
 │  ├─ Design/                          # Theme.swift, WhenColumn.swift, Components.swift
 │  ├─ Features/
-│  │  ├─ Auth/                         # RegisterView, DeviceLoginView, BarkSetupSheet
+│  │  ├─ Auth/                         # RegisterView, DeviceLoginView
 │  │  ├─ Home/                         # HomeView, AssignmentRow, AssignmentDetailView
 │  │  ├─ Submission/                   # SubmissionStudioView, DocumentScannerRepresentable
 │  │  ├─ Quiz/                         # QuizTakeView, QuestionViews/*, SharedAnswersPanel
@@ -113,7 +113,6 @@ ios/
   - `KadaiShareExtension`: `${APP_BUNDLE_ID}.share`
 - `KadaiApp` の `Info.plist` に必ず入れるキー：
   - `CFBundleURLTypes`: URL Scheme `kadai`（ディープリンク `kadai://...` 受信用）
-  - `LSApplicationQueriesSchemes`: `["bark"]`（Bark アプリのインストール判定とワンタップペアリング用）
   - `NSSupportsLiveActivities`: `true`（Live Activity ローカル開始に必須。Entitlement ではなく Info.plist キーなので購入署名・無料署名すべてで動作する）
   - `NSCameraUsageDescription`: `"手書きの課題答案をスキャンして提出用PDFを作成するためにカメラを使用します。写真は端末内でのみ処理されます。"`
   - `NSFaceIDUsageDescription`: `"管理画面およびアプリのロック解除に Face ID を使用します。"`
@@ -311,7 +310,6 @@ public final class SharedStorage: Sendable {
 - `"server_base_url"`：`https://<DOMAIN>`（初期設定またはビルド設定から投入）。
 - `"student_number_v2"`：学生番号の下5桁（例 `"31203"`。サーバー非送信）。
 - `"widget_snapshot_zlib"`：`WidgetSummaryResponse` の JSON を Zlib 圧縮した `Data`（Widget がオフライン時でも即座に表示するためのキャッシュ）。
-- `"bark_local_config"`：Bark ペアリング済みのデバイスキーとローカル確認用メタデータ。
 
 ### 2.3 証明書張り替え・失効（Revoke）対策：「端末限定データの3秒復元バックアップ」
 
@@ -321,71 +319,11 @@ public final class SharedStorage: Sendable {
 
 ---
 
-## 第3章 バックエンド拡張・`bark-server` 同居・3層ハイブリッド通知仕様
+## 第3章 iPhone の認証と通知
 
-### 3.1 Docker Compose と Caddyfile のゼロトラスト構成
+端末ごとの通知設定と APNs の宛先を ios_devices に保存する。アプリでは端末トークンをメモリだけに持ち、起動時に再登録する。
 
-`bark-server` は公式イメージ `finab/bark-server` に Bark アプリ（`me.fin.bark`）向けの正規 APNs 証明書が内蔵されているため、Apple Developer アカウント無しでそのまま Production APNs へ送信できる。
-
-**`docker-compose.yml` への追加仕様**：
-```yaml
-  bark:
-    image: finab/bark-server:v2.4.1  # 版を固定（2026-12-22）
-    restart: unless-stopped
-    volumes:
-      - bark_data:/data
-    # ホスト側ポートは一切公開しない（Docker 内部ネットワークからのみ到達可能）
-    expose:
-      - "8080"
-    logging:
-      driver: json-file
-      options:
-        max-size: "5m"
-        max-file: "2"
-```
-（末尾の `volumes:` に `bark_data:` を追加する。）
-
-**`Caddyfile` への追加仕様（踏み台防止の厳格ルーティング）**：
-iPhone の Bark アプリがカスタムサーバー登録時に叩くのは `/ping` と `/register`（GET/POST）のみである。`/push` や `/<device_key>/*` を外部インターネットに公開すると第三者に悪用される恐れがあるため、**外部からは `/bark/ping` と `/bark/register*` だけを許可し、プッシュ送信は `backend` コンテナから `http://bark:8080/push` へ内部通信でのみ行う**：
-
-```caddyfile
-	# Bark デバイス登録・疎通確認のみ外部公開（プッシュ送信 /push は外部から遮断し backend 内部通信のみ許可）
-	handle_path /bark/* {
-		@allowed path /ping /register /register/*
-		handle @allowed {
-			reverse_proxy bark:8080
-		}
-		handle {
-			respond "Forbidden" 403
-		}
-	}
-```
-
-### 3.2 Alembic マイグレーション `0025_ios_devices.py` と `IosDevice` モデル
-
-現在の最新マイグレーションは `0024_exam_hints.py`（`revision = "0024"`）であるため、次は **`backend/alembic/versions/0025_ios_devices.py`**（`revision = "0025"`, `down_revision = "0024"`）を作成する。
-
-**`ios_devices` テーブル定義（`backend/app/models.py` に `IosDevice` を追加）**：
-
-| 列名 | 型 | 制約 / 既定値 | 説明 |
-| --- | --- | --- | --- |
-| `id` | `Integer` | PK | デバイス行 ID |
-| `user_id` | `Integer` | FK(`users.id`, `ondelete="CASCADE"`), index, not null | 所有ユーザー |
-| `session_id` | `Integer \| None` | FK(`sessions.id`, `ondelete="SET NULL"`), unique | 紐づくセッション（ログアウトで連動把握） |
-| `device_name` | `String(64)` | not null, default `"iPhone"` | 設定・管理画面表示用 |
-| `notif_mode` | `String(16)` | not null, default `"bark_all"` | `"bark_all"` / `"hybrid"` / `"local_only"` |
-| `bark_enabled` | `Boolean` | not null, default `False` | Bark APNs 送信が有効か |
-| `bark_device_key_enc` | `Text \| None` | nullable | `bark-server` が発行した device_key（`token_crypto.encrypt_token` で暗号化） |
-| `bark_cipher_key_enc` | `Text \| None` | nullable | 32文字 ASCII の AES-256 鍵（`token_crypto.encrypt_token` で暗号化。ログ・API 応答に絶対出さない） |
-| `mute_web_push` | `Boolean` | not null, default `True` | このデバイスが有効な間、同一ユーザーの Web Push 送信を抑止して二重着信を防ぐ |
-| `local_horizon_at` | `UtcDateTime \| None` | nullable | `notif_mode="hybrid"` 時に端末がローカル通知を予約済みである上限 UTC 時刻 |
-| `local_state_hash` | `String(64) \| None` | nullable | ローカル予約時点の未提出課題集合の SHA-256 先頭16文字（別端末で提出状況が変わったらサーバー通知を再開する判定用） |
-| `app_version` | `String(32) \| None` | nullable | iOS アプリのバージョン文字列 |
-| `created_at` | `UtcDateTime` | not null, default `utcnow` | 作成日時 |
-| `last_seen_at` | `UtcDateTime \| None` | nullable | 最終同期日時 |
-| `last_push_at` | `UtcDateTime \| None` | nullable | 最終 Bark 送信成功日時 |
-
-`CheckConstraint("notif_mode IN ('bark_all', 'hybrid', 'local_only')", name="ios_notif_mode")` を付与する。
+旧設定で回答共有を続けている人も、iPhone では同意画面を先に表示する。提供の可否を選ぶと全端末に反映する。
 
 ### 3.3 Bearer 認証拡張（`backend/app/api/deps.py` と iOS 用認証エンドポイント）
 
@@ -399,123 +337,16 @@ iPhone の Bark アプリがカスタムサーバー登録時に叩くのは `/p
      - `POST /api/ios/device-login`：入力 `DeviceLoginIn` → 出力 `IosAuthOut(session_token: str, me: MeOut)`
    - どちらも既存の `register_limiter`（同一 IP から1分10回まで）を必ず通す。`session_token` はログに絶対出力しない。
 
-### 3.4 Bark E2EE 暗号化送信モジュール（`backend/app/bark_push.py`）の完全仕様
-
-追加の pip パッケージは入れず、既存の `cryptography==50.0.1` と `httpx==0.28.1` で実装する。
-
-**Bark の E2EE 復号仕様（Bark 公式 iOS Notification Service Extension の厳密な仕様）**：
-- アルゴリズム：**AES-256-CBC**、パディング：**PKCS#7（ブロック長 128bit = 16byte）**。
-- 鍵（Key）：**32文字の印字可能英数字 ASCII（UTF-8 でちょうど 32 バイト）**。
-- IV（初期化ベクトル）：プッシュごとに毎回ランダム生成する **16文字の印字可能英数字 ASCII（UTF-8 でちょうど 16 バイト）**。（※Bark の `/push` API は JSON 文字列 `"iv"` を UTF-8 バイト列としてそのまま AES の IV に使うため、生のバイナリではなく英数字 16 文字を使うことで文字コード変換事故が 100% 起きない。）
-- 暗号化対象：通知パラメータ辞書を `json.dumps(inner_payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")` したバイト列。
-- 送信 JSON（`POST http://bark:8080/push`、環境変数 `BARK_INTERNAL_URL` 初期値 `"http://bark:8080"`）：
-  ```json
-  {
-    "device_key": "<復号した bark_device_key>",
-    "ciphertext": "<AES-256-CBC 暗号文の標準 Base64 文字列>",
-    "iv": "<16文字のランダム英数字>",
-    "level": "timeSensitive"
-  }
-  ```
-  （※`level` のみ APNs ヘッダの `interruption-level` 設定に必要なため外側にも付与し、内側 JSON にも同じ値を入れる。タイトル・本文・URL は外側には一切含めないため、APNs 上では完全な暗号文になる。）
-
-**Python 暗号化コード（`backend/app/bark_push.py` にそのまま実装する関数）**：
-```python
-import base64
-import json
-import secrets
-import string
-from cryptography.hazmat.primitives import padding
-from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
-
-_ALNUM = string.ascii_letters + string.digits
-
-def generate_bark_cipher_key() -> str:
-    """32バイト（32文字ASCII）の AES-256 共通鍵を生成する。"""
-    return "".join(secrets.choice(_ALNUM) for _ in range(32))
-
-def encrypt_bark_payload(inner: dict[str, object], key_32: str, iv_16: str | None = None) -> tuple[str, str]:
-    """Bark E2EE (AES-256-CBC + PKCS7) で暗号化し、(ciphertext_b64, iv_str) を返す。"""
-    key_bytes = key_32.encode("ascii")
-    if len(key_bytes) != 32:
-        raise ValueError("Bark cipher key must be 32 ASCII chars")
-    iv_str = iv_16 or "".join(secrets.choice(_ALNUM) for _ in range(16))
-    iv_bytes = iv_str.encode("ascii")
-    if len(iv_bytes) != 16:
-        raise ValueError("Bark IV must be 16 ASCII chars")
-
-    plaintext = json.dumps(inner, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-    padder = padding.PKCS7(128).padder()
-    padded = padder.update(plaintext) + padder.finalize()
-    cipher = Cipher(algorithms.AES(key_bytes), modes.CBC(iv_bytes))
-    encryptor = cipher.encryptor()
-    ct = encryptor.update(padded) + encryptor.finalize()
-    return base64.b64encode(ct).decode("ascii"), iv_str
-```
-
-**Web URL → iOS カスタム URL スキーム変換規則（`web_url_to_kadai_url(url: str) -> str`）**：
-既存の通知ジョブが渡す `url` 引数をそのまま受け取り、iOS 向けに以下の規則で変換する：
-- `"/"` → `"kadai://home"`
-- `"/a/{assignment_id}"` → `"kadai://assignment/{assignment_id}"`（URL エンコード維持）
-- `"/a/{assignment_id}/take?shared=1"` → `"kadai://quiz/{assignment_id}?shared=1"`
-- `"/a/{assignment_id}/take"` → `"kadai://quiz/{assignment_id}"`
-- `"/calendar"` または `"/calendar?..."` → `"kadai://calendar"`（クエリ `?d=YYYY-MM-DD` 等があればそのまま引き継ぐ）
-- `"/timetable"` → `"kadai://timetable"`
-- `"/materials"` → `"kadai://materials"`
-- `"/notices"` → `"kadai://notices"`
-- `"/patch-notes"` または `"/patch-notes#{patch_id}"` → `"kadai://patch-notes?id={patch_id}"`
-- `"/settings"` → `"kadai://settings"`
-- `"/admin"` → `"kadai://admin"`
-
-**通知 `tag` → Bark `group` & `level` マッピング**：
-- `TAG_REMINDER` (`"kadai"`): `group="kadai-reminder"`, `level="timeSensitive"`
-- `TAG_SCHEDULED` (`"kadai-scheduled"`): `group="kadai-scheduled"`, `level="timeSensitive"`
-- `TAG_TIMETABLE` (`"kadai-timetable"`): `group="kadai-timetable"`, `level="timeSensitive"`
-- `TAG_ADMIN` (`"kadai-admin"`): `group="kadai-admin"`, `level="timeSensitive"`
-- `TAG_FEEDBACK` (`"kadai-feedback"`): `group="kadai-feedback"`, `level="active"`
-- `TAG_LINK` (`"kadai-link"`): `group="kadai-link"`, `level="active"`
-- `TAG_CALENDAR` (`"kadai-calendar"`): `group="kadai-calendar"`, `level="active"`
-- `TAG_TEST` (`"kadai-test"`): `group="kadai-test"`, `level="active"`
-
-### 3.5 既存通知コード（`push.py`, `notify.py`, `me.py`, `admin.py`）の必須変更箇所
-
-見落とすと「Web Push を登録していない iOS ユーザーに通知が飛ばない」不具合になるため、以下の4箇所を漏れなく更新する：
-
-1. **`backend/app/push.py` の `send_to_user`**：
-   - `user_id` に紐づく有効な `IosDevice`（`bark_enabled == True` かつ `bark_device_key_enc != None` かつ `bark_cipher_key_enc != None`）を取得する。
-   - もし有効な `IosDevice` のうち1台でも `mute_web_push == True` であれば、`PushSubscription`（Web Push）への送信ループをスキップする（同一 iPhone での二重通知防止）。
-   - 各有効 `IosDevice` に対し `bark_push.send_bark_one(db, device, title=title, body=body, url=web_url_to_kadai_url(url), tag=tag)` を呼ぶ。`bark-server` が 400（無効な device_key / APNs `BadDeviceToken` / `Unregistered`）を返した場合は `device.bark_enabled = False` にして無効化する。一時的なタイムアウト・5xx は無効化せず `False` を返す（次の毎分判定で再送される）。
-   - `sent` カウントには Web Push 成功数 ＋ Bark 成功数の合計を返す。
-2. **`backend/app/jobs/notify.py` の `notify_once`（575行付近）と `has_push_targets`（740行付近）**：
-   - `with_targets` を `PushSubscription.user_id` **または** 有効な `IosDevice.user_id` の和集合（`union`）に変更する。
-   - `has_push_targets(db)` も `PushSubscription` または有効な `IosDevice` が 1 件以上あれば `True` を返す。
-   - **`notif_mode` の調停ルール**：
-     - 既定値 `"bark_all"`（推奨）：サーバーがすべての通知（締切 24h/3h/1h・新着・採点・休講・全問正解など）を Bark E2EE で即時配信する。iOS アプリ側のローカル通知は「サーバーと 2 時間以上同期できていない圏外時のバックアップ通知（同期するたびに未来側へスライド）」および「ユーザーが個別にセットしたカスタムリマインド」に徹するため、**PC で提出した後に iPhone のローカル通知が誤爆することが絶対に起きない**。
-     - `"hybrid"`：締切段階（`24h`, `3h`, `1h`）のうち、端末の `local_horizon_at` 以内かつ `local_state_hash` が現在の未提出課題集合と一致している間だけサーバー送信を抑制し、端末のインタラクティブ・ローカル通知に任せる。状態が変わった（PC で提出した、新着課題が増えた、締切が変わった）瞬間に `local_state_hash` が不一致になるため、自動的にサーバーからの通知が再開される安全設計とする。
-     - `"local_only"`：端末が予約できていれば（`local_horizon_at` が今より先で `local_state_hash` がある）、締切段階はサーバーから送らない。端末の最後の報告（`last_seen_at`）より後に見つかった課題は端末が知らないので送る。新着・採点などはサーバーから届く（2026-12-27）。
-3. **`backend/app/api/me.py` と `backend/app/api/admin.py`**：
-   - `push_count` の集計に有効な `IosDevice` の件数を加算する（管理画面の「通知オフ」警告が iOS 専用ユーザーに誤表示されないようにし、`last_push_at` も `last_success_at` と比較して最新方を表示する）。
-
 ### 3.5b APNs（ネイティブアプリへの直接の通知、2026-12-27 追加）
 
-自分の Apple Developer 登録と Ad Hoc 署名にしたので、アプリの Bundle ID へ直接 APNs を送る（0章の「書かない」は購入署名が前提の古い決まり）。運用者は Bark を使わない。
+通知はアプリの Bundle ID 宛てに APNs で直接送る。
 
 - 端末：通知を許可していれば `registerForRemoteNotifications` し、端末トークンを `PUT /api/ios/devices/me` の `apns_token` で送る（許可していなければ空文字で消す）。署名の entitlements に `aps-environment`（プロファイルに入っている時だけ）
-- サーバー：`backend/app/apns_push.py`。`.env` の `APNS_KEY_P8_BASE64`・`APNS_KEY_ID`・`APNS_TEAM_ID` が揃っている時だけ送る。APNs の通知先がある端末は Bark より優先。410・`BadDeviceToken` で通知先を消す。ログアウトした端末には送らない。同じトークンは最後に登録した行だけが持つ
+- サーバー：`backend/app/apns_push.py`。`.env` の `APNS_KEY_P8_BASE64`・`APNS_KEY_ID`・`APNS_TEAM_ID` が揃っている時だけ送る。410・`BadDeviceToken` で通知先を消す。ログアウトした端末には送らない。同じトークンは最後に登録した行だけが持つ
 - 本文に `url`（kadai://）、課題1件なら `assignment_id` と長押し操作のカテゴリ
 - `apns_active` の端末は、「Canvasでは未提出」と「公開されました」の端末通知を予約しない（サーバーから届くため）
-- `TAG_REMINDER` の `interruption-level` は、急ぐもの（締切まで1時間以内・「Canvasでは未提出」）だけ `time-sensitive`、ほかは `active`（Bark の表は変えない）
+- `TAG_REMINDER` の `interruption-level` は、急ぐもの（締切まで1時間以内・「Canvasでは未提出」）だけ `time-sensitive`、ほかは `active`
 - 通知の設定画面は開くたびに `GET /api/ios/devices/me` でサーバーから届く状態を確かめて表示し、テスト通知は `sent` が 0 なら失敗と出す
-
-### 3.6 Bark ワンタップ・ペアリング UX（手入力ゼロの連携フロー）
-
-iOS アプリの設定画面（および初回オンボーディング）でユーザーがやる操作を極限まで簡単にする：
-1. アプリが `UIApplication.shared.canOpenURL(URL(string: "bark://")!)` で Bark のインストール有無を確認。無ければアプリ内で App Store の Bark ページを開くボタンを表示。
-2. 「① Bark に通知サーバーを登録」ボタンを押すと、`UIApplication.shared.open(URL(string: "bark://")!)`（またはサーバー URL `https://<DOMAIN>/bark` をクリップボードにコピーして Bark を起動）し、Bark 上で自動発行された URL（`https://<DOMAIN>/bark/<device_key>/`）をコピーして課題アプリに戻る。
-3. 課題アプリに戻った瞬間（または「貼り付けてペアリング」タップ時）、課題アプリが：
-   - 端末内で 32文字の `cipher_key` を自動生成し、
-   - `POST /api/ios/devices/pair` に `{ device_name, bark_device_key, bark_cipher_key, notif_mode, mute_web_push }` を HTTPS で送信（サーバーは `CANVAS_TOKEN_KEY` の Fernet で暗号化保存）、
-   - 同時に Bark の URL スキーム（または Bark の暗号化設定画面用の自動コピー案内：Algorithm=`AES256`, Mode=`CBC`, Padding=`pkcs7`, Key=`<32文字>`）を設定し、直後に `POST /api/ios/devices/test-push` を叩いて **暗号化テスト通知が1秒で届き、タップで `kadai://settings?paired=1` に戻ってくる** ところまでを一気通貫で確認させる。
 
 ### 3.7 オンデバイス 64枠ローカル通知アロケータ（`LocalNotificationAllocator.swift`）
 
@@ -526,7 +357,7 @@ iOS アプリの設定画面（および初回オンボーディング）でユ�
 - **入力**：未提出・非ミュートの `LocalAssignment` 配列、カレンダー予定 `LocalCalendarEvent` 配列、ユーザー設定（`notify24h`, `notify3h`, `notify1h`, `quietStart`, `quietEnd`）、デバイスの `notifMode`、最終同期時刻 `lastSyncedAt`。
 - **計算ルール**：
   1. `notifMode == .hybrid` または `.localOnly` の場合：各未提出課題の `dueAt` から `-24h`, `-3h`, `-1h` の発火時刻、および未来の `unlockAt` を列挙する。
-  2. `notifMode == .barkAll` の場合：オンライン時はサーバーが即時通知するため二重に鳴らさないよう、**これから来る段階だけ**を「圏外で同期が途絶えた場合の控え」として予約し、2時間以内の段階は `now + 2時間` へ繰り下げる（締切を超えるなら作らない）。過ぎた段階はサーバーが送った後なので作り直さない。繰り下げた通知の題名は「締切が近い」にする（2026-12-27）。
+  2. `notifMode == .serverAll` の場合：オンライン時はサーバーが即時通知するため二重に鳴らさないよう、**これから来る段階だけ**を「圏外で同期が途絶えた場合の控え」として予約し、2時間以内の段階は `now + 2時間` へ繰り下げる（締切を超えるなら作らない）。過ぎた段階はサーバーが送った後なので作り直さない。繰り下げた通知の題名は「締切が近い」にする（2026-12-27）。
   - 本文には「科目名・M/D HH:mm まで」と絶対の締切を書く。`interruptionLevel` は締切まで1時間以内と「Canvasでは未提出」だけ `.timeSensitive`。`unlockAt` の通知は「新しい課題」の設定がオンで `apns_active` でない時だけ予約する。
   - 組み直しは 1 つずつ順に行う。提出済み・ミュートになった課題の手動スヌーズ（`snooze-`）は消す。スヌーズは締切を越えないように手前へ寄せる。
   - 同期は、認証切れ・ログアウトをはさんだ結果を書き戻さない。サーバーの失敗（5xx）の操作はその課題だけ後回しにし、断られた操作（4xx）は画面に知らせる。
@@ -870,7 +701,7 @@ iOS の「写真」アプリや外部スキャナアプリ、「ファイル」�
 - `me.is_admin == true` のユーザーにのみメニュータブに「管理コンソール」行を表示する。
 - 画面を開く際、`LocalAuthentication.LAContext().evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "運用者管理画面を開く")`（Face ID / Touch ID、失敗時パスコード）を要求し、バックグラウンドに移ったら再ロックする（設定でオンオフ可）。
 - 現行 Web 管理画面の全機能をネイティブ実装する：
-  1. **稼働状況**：最終取得時刻、直近エラー、登録者数、通知有効数（Web Push + Bark 合算）、運用者・メンバーのトークン自動延長状態、パッチノート試験通知送信ボタン（`POST /api/patch-notes/test-push` ※全員送信の `PATCH_NOTIFY_ID` は誤爆防止のため従来通り `.env` 明示ルールを守る）。
+  1. **稼働状況**：最終取得時刻、直近エラー、登録者数、通知有効数（Web Push + APNs 合算）、運用者・メンバーのトークン自動延長状態、パッチノート試験通知送信ボタン（`POST /api/patch-notes/test-push` ※全員送信の `PATCH_NOTIFY_ID` は誤爆防止のため従来通り `.env` 明示ルールを守る）。
   2. **大学ポータル管理**：最終取り込み時刻、手動「今すぐ取得」（`POST /api/admin/portal/sync`）、お知らせごとの公開設定（`auto` / `show` / `hide`）セグメント切替。
   3. **コース・日程管理**：コースの表示名変更・非表示、1Q〜4Q 期間編集（`PUT /api/admin/quarters`）、大学授業日程（`academic_days`）の追加・削除。
   4. **メンバー管理**：選択コースの確認・代理変更、機種変更救済用 24 時間ワンタイムコード発行（`POST /api/admin/users/{id}/device-code` → 1タップで LINE 共有コピー）、オンデマンド Canvas プロフィール照会（DB 非保存）、メンバー削除。
@@ -912,16 +743,15 @@ iOS の「写真」アプリや外部スキャナアプリ、「ファイル」�
   - `.github/workflows/ios-build.yml`（未署名 IPA ＋ Secrets 設定時の購入署名 IPA 出力）
 - **完了条件**：GitHub Actions で `.ipa` が生成され、運用者の iPhone に購入署名でインストールでき、ホーム画面 Widget 表示・Live Activity の秒単位カウントダウン（機内モードでも減り続けること）・Safari やメモからの `kadai://test` 起動を実機で確認し、結果を `docs/spec.md` に記録する。
 
-### Step I-1：バックエンド拡張（Bearer 認証・`0025_ios_devices`・`bark-server`・ハイブリッド通知）
+### Step I-1：バックエンド拡張（Bearer 認証・`0025_ios_devices`・ハイブリッド通知）
 - **変更・作成ファイル**：
-  - `docker-compose.yml`, `Caddyfile`, `.env.example`, `CLAUDE.md`（環境変数 `BARK_INTERNAL_URL`, `IOS_REPO_TOKEN` 追記）
+  - `docker-compose.yml`, `Caddyfile`, `.env.example`, `CLAUDE.md`（環境変数 `IOS_REPO_TOKEN` 追記）
   - `backend/alembic/versions/0025_ios_devices.py`, `backend/app/models.py`（`IosDevice`）
   - `backend/app/api/deps.py`（Bearer + Cookie 両対応）
-  - `backend/app/bark_push.py`（AES-256-CBC E2EE 暗号化、`web_url_to_kadai_url`、Bark HTTP 送信）
   - `backend/app/push.py`, `backend/app/jobs/notify.py`, `backend/app/api/me.py`, `backend/app/api/admin.py`（`IosDevice` 対応、`mute_web_push` 重複防止、`notif_mode` 調停）
   - `backend/app/api/ios.py`（`/api/ios/register`, `/api/ios/device-login`, `/api/ios/devices/pair`, `/api/ios/devices/test-push`, `/api/ios/sync`, `/api/ios/widget-summary`, `/api/ios/syllabus-bundle`, `/api/ios/gbox-repo.json`）
-  - `backend/tests/test_ios_api.py`, `backend/tests/test_bark_push.py`
-- **完了条件**：マイグレーション `0025` の上げ下げテスト、E2EE 暗号化→復号の一致テスト、時刻注入による通知振り分け・Web Push 重複抑止テスト、`/api/ios/sync` と `/api/ios/widget-summary` が Canvas 通信を一切発生させないことのテストが全て通り、実機の Bark アプリから暗号化テスト通知タップで `kadai://` が開くこと。
+  - `backend/tests/test_ios_api.py`, `backend/tests/test_apns_push.py`
+- **完了条件**：端末登録と APNs の送信を確認する。
 
 ### Step I-2：`KadaiCore` パッケージ完成（`GRDB` Local-First DB・差分同期・通知計算・PDF 命名）
 - **作成ファイル**：
@@ -930,9 +760,9 @@ iOS の「写真」アプリや外部スキャナアプリ、「ファイル」�
   - `scripts/check_clean_build.sh` に `swift` が存在する環境での `swift test --package-path ios/Packages/KadaiCore` 実行（Windows ローカル / CI 連動）を追加。
 - **完了条件**：`KadaiCoreTests` が全件通過し、既存のフロントエンド・バックエンド全テストも壊れていないこと。
 
-### Step I-3：認証・課題一覧（ホーム）・課題詳細・Bark ワンタップ設定・インタラクティブ通知
-- **実装範囲**：初回登録 / ワンタイムコードログイン（圏外誤ログアウト防止保証）、Bark ペアリングガイド画面、課題一覧（3タブ・折りたたみ・スワイプ提出済み/ミュート・引っ張って Canvas 更新）、課題詳細（フォーム URL ボタン・`canvas-open` 自動ログイン起動・自分の提出＆採点コメント表示・Live Activity ピン留めボタン）、ローカル通知長押しアクション（`MARK_DONE` / `SNOOZE_30M` / `MUTE`）。
-- **完了条件**：実機でログイン・一覧操作・オフライン起動 0.0 秒表示・通知バナー長押しからの提出済み更新・Bark プッシュからの該当課題ディープリンク遷移がすべて動作すること。
+### Step I-3：認証・課題一覧（ホーム）・課題詳細・インタラクティブ通知
+- **実装範囲**：初回登録 / ワンタイムコードログイン（圏外誤ログアウト防止保証）、課題一覧（3タブ・折りたたみ・スワイプ提出済み/ミュート・引っ張って Canvas 更新）、課題詳細（フォーム URL ボタン・`canvas-open` 自動ログイン起動・自分の提出＆採点コメント表示・Live Activity ピン留めボタン）、ローカル通知長押しアクション（`MARK_DONE` / `SNOOZE_30M` / `MUTE`）。
+- **完了条件**：実機でログイン・一覧操作・オフライン起動 0.0 秒表示・通知バナー長押しからの提出済み更新・APNs 通知からの該当課題ディープリンク遷移がすべて動作すること。
 
 ### Step I-4：ネイティブ提出 PDF スタジオ ＆ `KadaiShareExtension`
 - **実装範囲**：`VisionKit` 書類スキャナ、`PhotosPicker` 無加工 EXIF 正規化＆16.7MP 上限リサイズ、ページ並べ替え、学生番号下5桁ローカル管理、`PDFView` 実物プレビュー、直接優先提出、ロック中課題の予約提出＆キャンセル、写真/ファイルアプリの共有シートから直接提出できる `KadaiShareExtension`。
@@ -940,7 +770,7 @@ iOS の「写真」アプリや外部スキャナアプリ、「ファイル」�
 
 > **途中の版での見せ方（2026-12-22）**：まだ作っていない機能を、できているように見せない。試作データのホーム画面ウィジェットは束から外す（I-8 で本物を入れる）。カレンダーのタブとお知らせは、I-6 までは Web 版を開くボタンにする。「実機プロトタイプ検証」は DEBUG ビルドだけに出す。共有からの提出では、これからの締切が近い課題を最初に選び、過ぎた課題には「締切後」と出して確認文でも知らせる。
 >
-> **監査の直し（2026-12-27）**：「実機プロトタイプ検証」の画面は削除した（Bark の鍵まわりのコードも削除）。認証切れ（401）は通信層で 1 か所にまとめてログアウトする。一度使った端末のログイン画面は「コードでログイン」を先に出し、登録し直さないよう知らせる。受験・入力・スキャンの画面が開いている間は、通知や `kadai://` の行き先を開くのを待たせる。Canvas 連携の直後は、初回の取得が終わるまで一覧に「取得中」と出す（`initialSynced` を見る）。端末の DB を開けず一時保存で動く時は一覧で知らせる。
+> **監査の直し（2026-12-27）**：「実機プロトタイプ検証」の画面は削除した。認証切れ（401）は通信層で 1 か所にまとめてログアウトする。一度使った端末のログイン画面は「コードでログイン」を先に出し、登録し直さないよう知らせる。受験・入力・スキャンの画面が開いている間は、通知や `kadai://` の行き先を開くのを待たせる。Canvas 連携の直後は、初回の取得が終わるまで一覧に「取得中」と出す（`initialSynced` を見る）。端末の DB を開けず一時保存で動く時は一覧で知らせる。
 
 ### Step I-5：授業資料・解答表示版・バックアップ・教科書 `PDFKit` ビューア ＆ シラバス FTS5
 - **実装範囲**：授業タブ、コース選択画面、シラバス 2,400 科目オフライン検索画面、資料一覧（通常 / 解答表示版 / バックアップ自動切替＋オフラインキャッシュ保存）、`NativePdfViewer`（目次・検索・ページジャンプ・QuickLook 連携）、基礎英語教科書の `/PageLabels` 連動ハーフモーダル＋`AVSpeechSynthesizer` 英単語発音再生。

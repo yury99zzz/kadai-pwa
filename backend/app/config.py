@@ -92,9 +92,7 @@ class Settings(BaseSettings):
     vapid_private_key: str = ""
     vapid_subject: str = ""
 
-    # iOS ネイティブアプリ連携（Bark E2EE APNs ブリッジ・GBox リポジトリ配信）
-    # 空にすると Bark 送信を行わない止め弁になる
-    bark_internal_url: str = "http://bark:8080"
+    # iOS アプリの配信設定
     # ネイティブアプリへの通知（APNs）。.p8 鍵を base64 にした値・Key ID・Team ID。1つでも空なら送らない
     apns_key_p8_base64: str = ""
     apns_key_id: str = ""

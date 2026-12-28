@@ -57,7 +57,7 @@ def test_全テーブルができる(migrated_db: str) -> None:
     # 大学ポータルの教務掲示・お知らせで2個追加（0022）。
     # カレンダーの予定と、選ばれたメンバーで2個追加（0023）。
     # シラバスの試験の目安を消した回で1個追加（0024）。
-    # iOS ネイティブアプリの端末・Bark E2EE 通知設定で1個追加（0025）。
+    # iOS の端末設定（0025）。
     # 小テスト自動提出の実行履歴（0026）。
     # 運用者がメンバーの情報を見た記録で1個追加（0027）。
     # 分かれる教室の本人の選択で1個追加（0028）。
@@ -242,7 +242,7 @@ def test_0025_ios_devices_can_be_added_and_rolled_back(tmp_path: Path) -> None:
     engine = create_engine(url)
     assert "ios_devices" in inspect(engine).get_table_names()
     cols = {c["name"] for c in inspect(engine).get_columns("ios_devices")}
-    assert {"user_id", "session_id", "notif_mode", "bark_device_key_enc", "bark_cipher_key_enc", "mute_web_push"} <= cols
+    assert {"user_id", "session_id", "notif_mode", "mute_web_push"} <= cols
     engine.dispose()
 
     _alembic(path, "downgrade", "0024")
@@ -272,7 +272,7 @@ def test_0031_reindexes_existing_syllabus(tmp_path: Path) -> None:
     engine.dispose()
 
 
-def test_quiz_consent_requires_new_choice_for_every_account(tmp_path: Path) -> None:
+def test_移行時だけ旧設定を引き継ぐ(tmp_path: Path) -> None:
     path = tmp_path / "quiz_consent.db"
     _alembic(path, "upgrade", "0032")
     engine = create_engine(f"sqlite:///{path.as_posix()}")
@@ -287,4 +287,41 @@ def test_quiz_consent_requires_new_choice_for_every_account(tmp_path: Path) -> N
     with engine.begin() as conn:
         conn.execute(insert, {"id": 3, "share": 1})
         assert conn.execute(text("SELECT quiz_data_consent, quiz_consent_at, quiz_consent_version FROM users")).all() == [(None, None, None)] * 3
+        assert conn.execute(text("SELECT quiz_share_inherited FROM users ORDER BY id")).scalars().all() == [1, 0, 0]
+    engine.dispose()
+
+
+@pytest.mark.parametrize("with_key", [True, False])
+def test_既存の通知先を保って暗号化する(tmp_path, monkeypatch, with_key):
+    from cryptography.fernet import Fernet
+    from sqlalchemy.orm import sessionmaker
+    from app.canvas.token_crypto import decrypt_token
+    from app.push import encrypt_pending_subscriptions
+    from app.security import hash_token
+
+    path = tmp_path / "push.db"
+    key = Fernet.generate_key().decode()
+    monkeypatch.setenv("CANVAS_TOKEN_KEY", key if with_key else "")
+    _alembic(path, "upgrade", "0035")
+    engine = create_engine(f"sqlite:///{path.as_posix()}")
+    with engine.begin() as conn:
+        conn.execute(text(
+            "INSERT INTO users (id, display_name, is_admin, notify_24h, notify_3h, notify_1h,"
+            " notify_new, notify_feedback, quiet_start, quiet_end, created_at)"
+            " VALUES (1, 'a', 0, 1, 1, 1, 1, 1, 0, 7, CURRENT_TIMESTAMP)"
+        ))
+        conn.execute(text("INSERT INTO device_codes (code,user_id,expires_at,created_at) VALUES ('OLD',1,'2099-01-01',CURRENT_TIMESTAMP)"))
+        conn.execute(text(
+            "INSERT INTO push_subscriptions (user_id,endpoint,p256dh,auth,created_at)"
+            " VALUES (1,'https://example.org','public','secret',CURRENT_TIMESTAMP)"
+        ))
+    _alembic(path, "upgrade", "head")
+    if not with_key:
+        encrypt_pending_subscriptions(sessionmaker(engine), "")
+        encrypt_pending_subscriptions(sessionmaker(engine), key)
+    with engine.connect() as conn:
+        assert conn.scalar(text("SELECT count(*) FROM device_codes")) == 0
+        row = conn.execute(text("SELECT auth,auth_digest FROM push_subscriptions")).one()
+        assert row.auth_digest == hash_token("secret")
+        assert decrypt_token(row.auth, key) == "secret"
     engine.dispose()

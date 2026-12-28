@@ -308,7 +308,7 @@ def test_前の端末のセッションは切れない(client: TestClient, seed:
     assert client.get("/api/me").status_code == 200
 
 
-def test_運用者はメンバーのログイン用コードを発行できる(client: TestClient, seed: dict) -> None:
+def test_運用者はメンバーのログイン用コードを発行できる(client: TestClient, seed: dict, db: Session) -> None:
     """ログインが外れたメンバーが、登録し直さずに同じアカウントへ戻れる。"""
     register(client)  # 運用者
     admin_cookie = dict(client.cookies)
@@ -322,6 +322,9 @@ def test_運用者はメンバーのログイン用コードを発行できる(c
     client.cookies.update(admin_cookie)
     res = client.post(f"/api/admin/users/{member['id']}/device-code")
     assert res.status_code == 200
+    from app.models import DeviceCode
+    from hashlib import sha256
+    assert db.query(DeviceCode).one().code == sha256(res.json()["code"].encode()).hexdigest()
     expires = datetime.fromisoformat(res.json()["expires_at"].replace("Z", "+00:00"))
     assert expires - datetime.now(timezone.utc) > timedelta(hours=23)
     assert client.post("/api/admin/users/9999/device-code").status_code == 404
@@ -451,7 +454,7 @@ def test_運用者はメンバーを削除できる(client: TestClient, seed: di
 # --- 通知の送り先 ---
 
 
-def test_通知先の登録と削除(client: TestClient, seed: dict) -> None:
+def test_通知先の登録と削除(client: TestClient, seed: dict, db: Session) -> None:
     register(client)
     sub = {
         "endpoint": "https://fcm.googleapis.com/fcm/send/abc",
@@ -461,6 +464,12 @@ def test_通知先の登録と削除(client: TestClient, seed: dict) -> None:
     }
     assert client.post("/api/push/subscriptions", json=sub).status_code == 204
     assert client.get("/api/me").json()["push_count"] == 1
+
+    from app.models import PushSubscription
+    from app.canvas.token_crypto import decrypt_token
+    stored = db.query(PushSubscription).one().auth
+    assert stored != sub["auth"]
+    assert decrypt_token(stored, get_settings().canvas_token_key) == sub["auth"]
 
     # 同じ endpoint を送り直しても増えない
     assert client.post("/api/push/subscriptions", json=sub).status_code == 204
@@ -525,3 +534,52 @@ def test_宛先だけで別の人の通知先を変更できない(client, db, s
     register(client, name="学生")
     assert client.post(path, json={**sub, "auth": "different"}).status_code == 409
     assert db.scalar(select(PushSubscription.user_id)) == first["id"]
+
+
+@pytest.fixture(autouse=True)
+def push_key(monkeypatch):
+    from cryptography.fernet import Fernet
+    from app.config import get_settings
+    monkeypatch.setattr(get_settings(), "canvas_token_key", Fernet.generate_key().decode())
+
+
+@pytest.mark.parametrize("choice", [True, False])
+@pytest.mark.parametrize("ios", [True, False])
+def test_旧設定はウェブだけ確認を省き選択後は全端末で共有(client, db, monkeypatch, choice, ios):
+    monkeypatch.setattr(get_settings(), "quiz_sharing_enabled", True)
+    me = register(client)
+    assert me["quiz_consent_required"] and not me["quiz_data_consent"]
+    user = db.get(User, me["id"])
+    user.quiz_share_answers = user.quiz_share_inherited = True
+    db.commit()
+    me = client.get("/api/me").json()
+    assert not me["quiz_consent_required"] and me["quiz_data_consent"]
+    assert db.query(User).filter(User.quiz_sharing_allowed).one() == user
+    code = client.post("/api/device-codes").json()["code"]
+    auth = client.post("/api/ios/device-login", json={"code": code}).json()
+    assert auth["me"]["quiz_consent_required"]
+    headers = {"Authorization": "Bearer " + auth["session_token"]}
+    assert client.get("/api/me", headers=headers).json()["quiz_consent_required"]
+    saved = client.patch("/api/me", headers=headers if ios else {}, json={
+        "quiz_data_consent": choice, "quiz_consent_version": 1,
+    }).json()
+    assert not saved["quiz_consent_required"] and not user.quiz_share_inherited
+    assert user.quiz_data_consent is choice and user.quiz_consent_at is not None
+    for h in [{}, headers]:
+        me = client.get("/api/me", headers=h).json()
+        assert not me["quiz_consent_required"] and me["quiz_data_consent"] is choice
+
+
+def test_端末追加コードのハッシュと期限切れ削除(client, db, session_factory):
+    from app.models import DeviceCode
+    from app.api.auth import cleanup_device_codes
+    from hashlib import sha256
+    register(client)
+    code = client.post("/api/device-codes").json()["code"]
+    row = db.query(DeviceCode).one()
+    assert row.code == sha256(code.encode()).hexdigest()
+    row.expires_at = NOW - timedelta(minutes=1)
+    db.commit()
+    assert client.post("/api/device-login", json={"code": code}).status_code == 400
+    cleanup_device_codes(session_factory)
+    assert db.query(DeviceCode).count() == 0

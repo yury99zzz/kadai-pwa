@@ -1,7 +1,7 @@
 import Foundation
 
 public enum NotifMode: String, Codable, Sendable, Equatable {
-    case barkAll = "bark_all"
+    case serverAll = "bark_all"
     case hybrid
     case localOnly = "local_only"
 }
@@ -56,8 +56,8 @@ public struct PlannedNotification: Sendable, Equatable {
 public enum LocalNotificationAllocator {
     /// iOS の上限 64 件のうち、手動スヌーズ用に 4 枠を残す。
     public static let limit = 60
-    /// bark_all の時のセーフティネットは、サーバーが即時に鳴らす分と二重にならないよう、少なくともこれだけ先にする。
-    public static let barkSafetyDelay: TimeInterval = 2 * 3600
+    /// サーバー中心の時のセーフティネットは、サーバーが即時に鳴らす分と二重にならないよう、少なくともこれだけ先にする。
+    public static let serverSafetyDelay: TimeInterval = 2 * 3600
 
     private static let snoozePrefix = "snooze-"
 
@@ -150,11 +150,11 @@ public enum LocalNotificationAllocator {
                 for (enabled, before, kind, label) in stages where enabled {
                     var fire = d.addingTimeInterval(-before)
                     var shifted = false
-                    if mode == .barkAll {
+                    if mode == .serverAll {
                         // サーバーが即時に鳴らすので、ローカルは圏外で同期が途絶えた時だけ鳴る安全網にする。
                         // 時刻を過ぎた段階はサーバーが送った後なので、作り直さない
                         if fire <= now { continue }
-                        let earliest = now.addingTimeInterval(barkSafetyDelay)
+                        let earliest = now.addingTimeInterval(serverSafetyDelay)
                         if fire < earliest {
                             fire = earliest
                             shifted = true
@@ -222,7 +222,7 @@ public enum LocalNotificationAllocator {
             ))
         }
 
-        // bark_all で同じ時刻に折り畳まれた同一課題の重複を除く
+        // サーバー中心で同じ時刻に折り畳まれた同一課題の重複を除く
         var seen = Set<String>()
         raw = raw.filter { seen.insert("\($0.assignmentId ?? "")|\($0.fireAt.timeIntervalSince1970)").inserted }
 

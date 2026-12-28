@@ -12,7 +12,6 @@ from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
-from app.bark_push import generate_bark_cipher_key
 from app.config import get_settings
 from app.db import get_db
 from app.main import app
@@ -163,7 +162,7 @@ def test_ios_quiz_settings_round_trip(client: TestClient, db: Session, monkeypat
     assert saved["quiz_share_answers"] is False
 
 
-def test_ios_device_pairing_never_echoes_secret_keys(client: TestClient, db: Session) -> None:
+def test_ios_旧アプリの廃止項目は無視する(client: TestClient, db: Session) -> None:
     db.add(Invite(code="PAIR23", max_uses=2))
     db.commit()
     token = client.post("/api/ios/register", json={"token": "x" * 25, "display_name": "太郎"}).json()[
@@ -171,44 +170,25 @@ def test_ios_device_pairing_never_echoes_secret_keys(client: TestClient, db: Ses
     ]
     headers = {"Authorization": f"Bearer {token}"}
 
-    # 不正な鍵（32文字でない秘密文字列）を送ってもレスポンス本文にエコーバックされないこと
-    bad_secret = "SHORT_SECRET_KEY_DO_NOT_LEAK"
-    bad_res = client.put(
-        "/api/ios/devices/me",
-        headers=headers,
-        json={"bark_cipher_key": bad_secret},
-    )
-    assert bad_res.status_code == 400
-    assert bad_secret not in bad_res.text
-
-    # 正常な Bark ペアリング
-    valid_ck = generate_bark_cipher_key()
-    valid_dk = "bark_dev_key_987654321"
     ok_res = client.put(
         "/api/ios/devices/me",
         headers=headers,
         json={
             "device_name": "iPhone 17 Pro",
             "notif_mode": "bark_all",
-            "bark_device_key": valid_dk,
-            "bark_cipher_key": valid_ck,
-            "bark_enabled": True,
+            "bark_device_key": "ignored-secret",
             "mute_web_push": True,
             "app_version": "0.1.0",
         },
     )
     assert ok_res.status_code == 200
-    body_text = ok_res.text
-    assert valid_ck not in body_text
-    assert valid_dk not in body_text
+    assert "ignored-secret" not in ok_res.text
     dev_out = ok_res.json()
-    assert dev_out["bark_enabled"] is True
-    assert dev_out["has_bark_keys"] is True
     assert dev_out["device_name"] == "iPhone 17 Pro"
 
-    # /api/me の push_count に有効な iOS デバイスが含まれること
+    # 廃止済みの設定だけでは通知先に数えない
     me = client.get("/api/me", headers=headers).json()
-    assert me["push_count"] == 1
+    assert me["push_count"] == 0
 
 
 def test_ios_sync_widget_summary_and_syllabus_bundle_use_db_only(

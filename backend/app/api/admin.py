@@ -461,11 +461,11 @@ def create_member_device_code(
     user = db.get(User, user_id)
     if user is None:
         raise HTTPException(status_code=404, detail="メンバーが見つかりません")
-    row = issue_device_code(db, user.id, ADMIN_DEVICE_CODE_TTL)
+    issued = issue_device_code(db, user.id, ADMIN_DEVICE_CODE_TTL)
     _record_view(db, admin, user.id, "login_code")
     db.commit()
     logger.info("運用者がログイン用コードを発行した: admin_id=%s 対象user_id=%s", admin.id, user.id)
-    return DeviceCodeOut(code=row.code, expires_at=row.expires_at)
+    return issued
 
 
 @router.delete("/users/{user_id}", status_code=status.HTTP_204_NO_CONTENT, response_model=None)
