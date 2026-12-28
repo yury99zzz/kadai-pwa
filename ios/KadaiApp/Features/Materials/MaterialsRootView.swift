@@ -111,7 +111,7 @@ struct MaterialsRootView: View {
                     let bounds = proxy.frame(in: .global)
                     let width = bounds.width * 260 / 300
                     let height = bounds.height * 440 / 580
-                    BookCover()
+                    BookCover(title: opening.ref.name)
                         .frame(width: enlarged ? width : start.width, height: enlarged ? height : start.height)
                         .rotation3DEffect(.degrees(turned ? -105 : 0), axis: (x: 0, y: 1, z: 0),
                                           anchor: .leading, perspective: 0.5)
@@ -135,8 +135,8 @@ struct MaterialsRootView: View {
         }
     }
 
-    private func cover(_ key: String) -> some View {
-        BookCover()
+    private func cover(_ key: String, title: String) -> some View {
+        BookCover(title: title)
             .frame(width: 42, height: 56)
             .accessibilityHidden(true)
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
@@ -240,7 +240,14 @@ struct MaterialsRootView: View {
                                 textbookRow(book: lesson.book, label: lesson.label)
                                     .disclosureRow(index)
                             }
-                        } label: { Text(title) }
+                        } label: {
+                            HStack {
+                                BookCover(title: title)
+                                    .frame(width: 42, height: 56)
+                                    .accessibilityHidden(true)
+                                Text(title)
+                            }
+                        }
                     }
                 }
             } header: {
@@ -392,7 +399,7 @@ struct MaterialsRootView: View {
             open(entry.ref, key: "saved-" + entry.ref.cacheKey)
         } label: {
             HStack(spacing: 12) {
-                if entry.ref.kind == .textbook { cover("saved-" + entry.ref.cacheKey) }
+                if entry.ref.kind == .textbook { cover("saved-" + entry.ref.cacheKey, title: entry.ref.name) }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(entry.ref.name)
                         .font(.body)
@@ -422,7 +429,7 @@ struct MaterialsRootView: View {
             open(ref, key: ref.cacheKey)
         } label: {
             HStack {
-                cover(ref.cacheKey)
+                cover(ref.cacheKey, title: book.name)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(label)
                         .font(.subheadline)
@@ -913,11 +920,28 @@ private struct BookOpening {
 }
 
 private struct BookCover: View {
+    let title: String
+
+    private static let isbns: [String: String] = {
+        guard let url = Bundle.main.url(forResource: "textbookCovers", withExtension: "json"),
+              let data = try? Data(contentsOf: url) else { return [:] }
+        return (try? JSONDecoder().decode([String: String].self, from: data)) ?? [:]
+    }()
+
     var body: some View {
-        RoundedRectangle(cornerRadius: 5)
-            .fill(LinearGradient(colors: [
-                Color(red: 143.0 / 255, green: 152.0 / 255, blue: 1),
-                Color(red: 232.0 / 255, green: 121.0 / 255, blue: 249.0 / 255)
-            ], startPoint: .topLeading, endPoint: .bottomTrailing))
+        let book = TextbookAnswerHelper.isBiologyLesson(title) ? TextbookAnswerHelper.biologyTitle : title
+        if let isbn = Self.isbns[book], let image = UIImage(named: "\(isbn).jpg") {
+            Image(uiImage: image)
+                .resizable()
+                .scaledToFit()
+                .clipShape(RoundedRectangle(cornerRadius: 3))
+                .shadow(color: .black.opacity(0.2), radius: 2, y: 1)
+        } else {
+            RoundedRectangle(cornerRadius: 5)
+                .fill(LinearGradient(colors: [
+                    Color(red: 143.0 / 255, green: 152.0 / 255, blue: 1),
+                    Color(red: 232.0 / 255, green: 121.0 / 255, blue: 249.0 / 255)
+                ], startPoint: .topLeading, endPoint: .bottomTrailing))
+        }
     }
 }

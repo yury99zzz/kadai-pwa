@@ -12,8 +12,16 @@ import { keepCourses, useLatest } from './../useAhead'
 import { slotOrder } from '../ClassroomLines'
 import Icon from '../Icon'
 import { Empty, LoadError, Loading, PageHeader } from '../ui'
+import textbookCovers from '../covers/textbookCovers.json'
 
 const biologyTitle = 'やさしい基礎生物学'
+const coverImages = import.meta.glob<string>('../covers/*.jpg', { eager: true, import: 'default' })
+
+function TextbookCover({ title }: { title: string }) {
+  const isbn = textbookCovers[title as keyof typeof textbookCovers]
+  const src = coverImages[`../covers/${isbn}.jpg`]
+  return src ? <img className="textbook-cover" src={src} alt="" /> : null
+}
 const biologyLessonName = /^やさしい基礎生物学 第\d+回（\d+月\d+日）$/
 
 // 授業資料。Canvas のコースの「ファイル」を一覧にし、取り出してスマホの共有メニューに渡す。
@@ -151,7 +159,7 @@ function BiologyLessons({ lessons }: { lessons: Textbook[] }) {
         }
       }}
     >
-      <summary>{biologyTitle}</summary>
+      <summary><TextbookCover title={biologyTitle} /><span>{biologyTitle}</span></summary>
       {ordered.map((book) => (
         <TextbookRow key={book.name} book={book} label={book.name.slice(biologyTitle.length + 1)} />
       ))}
@@ -161,7 +169,8 @@ function BiologyLessons({ lessons }: { lessons: Textbook[] }) {
 
 function TextbookRow({ book, label = book.name }: { book: Textbook; label?: string }) {
   return (
-    <div className="row file-row">
+    <div className="row file-row textbook-row">
+      <TextbookCover title={book.name} />
       <span className="file-name">
         {label}
         <small className="file-meta"> {sizeText(book.size)}</small>

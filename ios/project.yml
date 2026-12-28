@@ -24,6 +24,9 @@ targets:
     platform: iOS
     sources:
       - path: KadaiApp
+      # Web と同じ書名・ISBN 対応表と表紙をオフラインでも使う
+      - path: ../frontend/src/covers
+        buildPhase: resources
       # ウィジェットの見た目と「提出済み」の操作は、アプリと同じものを使う
       - path: KadaiWidgets/Shared
     info:

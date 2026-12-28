@@ -63,7 +63,7 @@ export default defineConfig({
       },
       injectManifest: {
         // API は絶対にキャッシュしない
-        globPatterns: ['**/*.{js,css,html,png,svg,woff2}'],
+        globPatterns: ['**/*.{js,css,html,png,svg,woff2}', 'assets/978*.jpg'],
         // PDF を描くライブラリは大きいので、最初の読み込みで先にキャッシュしない（開いた時に読む）
         // 席決めページ（/seat/）はアプリとは別。古い版が残らないよう常にネットから読む
         globIgnores: ['**/pdfjs-*.js', '**/pdf.worker*.js', 'seat/**', '*-512x512.png'],
