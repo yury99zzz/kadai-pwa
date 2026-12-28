@@ -34,6 +34,8 @@ final class DemoServer: URLProtocol {
         "id": 1, "display_name": "テスト 太郎", "is_admin": true,
         "notify_24h": true, "notify_3h": true, "notify_1h": false, "notify_new": true, "notify_feedback": true,
         "notify_patch": true, "notify_calendar": true, "quiet_start": 0, "quiet_end": 7,
+        "quiz_auto_submit": false, "quiz_auto_available": true,
+        "quiz_share_answers": true, "quiz_share_available": true,
         "course_count": 4, "push_count": 0,
     ]
 

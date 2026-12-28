@@ -90,6 +90,25 @@ def test_ios_register_bearer_auth_and_device_login(client: TestClient, db: Sessi
     assert client.get("/api/me", headers={"Authorization": f"Bearer {token2}"}).status_code == 200
 
 
+def test_ios_quiz_settings_round_trip(client: TestClient, db: Session) -> None:
+    db.add(Invite(code="IOS234", max_uses=1))
+    db.commit()
+    auth = client.post("/api/ios/register", json={"invite_code": "ios234", "display_name": "次郎"}).json()
+    assert auth["me"]["quiz_auto_submit"] is False
+    client.cookies.clear()
+    headers = {"Authorization": f"Bearer {auth['session_token']}"}
+    for change in ({"quiz_auto_submit": True}, {"quiz_share_answers": False}):
+        assert client.patch("/api/me", headers=headers, json=change).status_code == 200
+    me = client.get("/api/ios/sync", headers=headers).json()["me"]
+    assert me["quiz_auto_submit"] is True
+    assert me["quiz_share_answers"] is False
+    assert me["quiz_auto_available"] == auth["me"]["quiz_auto_available"]
+    assert me["quiz_share_available"] == auth["me"]["quiz_share_available"]
+    saved = client.patch("/api/me", headers=headers, json={"quiz_auto_submit": False}).json()
+    assert saved["quiz_auto_submit"] is False
+    assert saved["quiz_share_answers"] is False
+
+
 def test_ios_device_pairing_never_echoes_secret_keys(client: TestClient, db: Session) -> None:
     db.add(Invite(code="PAIR23", max_uses=2))
     db.commit()

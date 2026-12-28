@@ -114,7 +114,7 @@ extension MySubmission {
 struct CanvasOpenResponse: Codable { var url: String }
 struct CanvasRefreshResponse: Codable { var refreshed: Bool }
 
-/// `PATCH /api/me` で送る通知の設定（backend の MePatch）。nil の項目は送らない。
+/// `PATCH /api/me` で送る設定（backend の MePatch）。nil の項目は送らない。
 public struct MePatch: Encodable, Sendable, Equatable {
     public var displayName: String?
     public var notify24h: Bool?
@@ -127,6 +127,7 @@ public struct MePatch: Encodable, Sendable, Equatable {
     public var quietStart: Int?
     public var quietEnd: Int?
     public var quizShareAnswers: Bool?
+    public var quizAutoSubmit: Bool?
 
     enum CodingKeys: String, CodingKey {
         case displayName = "display_name"
@@ -140,12 +141,14 @@ public struct MePatch: Encodable, Sendable, Equatable {
         case quietStart = "quiet_start"
         case quietEnd = "quiet_end"
         case quizShareAnswers = "quiz_share_answers"
+        case quizAutoSubmit = "quiz_auto_submit"
     }
 
     public init(
         notify24h: Bool? = nil, notify3h: Bool? = nil, notify1h: Bool? = nil, notifyNew: Bool? = nil,
         notifyFeedback: Bool? = nil, notifyPatch: Bool? = nil, notifyCalendar: Bool? = nil,
-        quietStart: Int? = nil, quietEnd: Int? = nil, displayName: String? = nil, quizShareAnswers: Bool? = nil
+        quietStart: Int? = nil, quietEnd: Int? = nil, displayName: String? = nil,
+        quizShareAnswers: Bool? = nil, quizAutoSubmit: Bool? = nil
     ) {
         self.displayName = displayName
         self.notify24h = notify24h
@@ -158,5 +161,6 @@ public struct MePatch: Encodable, Sendable, Equatable {
         self.quietStart = quietStart
         self.quietEnd = quietEnd
         self.quizShareAnswers = quizShareAnswers
+        self.quizAutoSubmit = quizAutoSubmit
     }
 }

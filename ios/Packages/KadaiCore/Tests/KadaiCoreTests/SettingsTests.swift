@@ -2,6 +2,28 @@ import XCTest
 @testable import KadaiCore
 
 final class SettingsTests: XCTestCase {
+    func testQuizSettings() throws {
+        let json = """
+        {"id":1,"display_name":"次郎","is_admin":false,"notify_24h":true,"notify_3h":true,
+         "notify_1h":true,"notify_new":true,"notify_feedback":true,"notify_patch":true,
+         "notify_calendar":true,"quiet_start":0,"quiet_end":7,"course_count":1,"push_count":0,
+         "quiz_auto_submit":true,"quiz_auto_available":false,"quiz_share_answers":false,"quiz_share_available":true}
+        """
+        var me = try KadaiJSON.decoder.decode(MeInfo.self, from: Data(json.utf8))
+        XCTAssertEqual(me.quizShareAnswers, false)
+        XCTAssertEqual(me.quizShareAvailable, true)
+        XCTAssertTrue(me.canChangeQuizAutoSubmit)
+        me.quizAutoSubmit = false
+        XCTAssertFalse(me.canChangeQuizAutoSubmit)
+        me.quizAutoAvailable = true
+        XCTAssertTrue(me.canChangeQuizAutoSubmit)
+
+        let auto = try JSONEncoder().encode(MePatch(quizAutoSubmit: false))
+        let share = try JSONEncoder().encode(MePatch(quizShareAnswers: true))
+        XCTAssertEqual(String(decoding: auto, as: UTF8.self), #"{"quiz_auto_submit":false}"#)
+        XCTAssertEqual(String(decoding: share, as: UTF8.self), #"{"quiz_share_answers":true}"#)
+    }
+
     private func link(expiresIn days: Double?, autoExtend: Bool = true, state: String? = nil) -> CanvasLinkInfo {
         CanvasLinkInfo(
             available: true, linked: true, status: "ok", initialSynced: true, lastSyncAt: nil,

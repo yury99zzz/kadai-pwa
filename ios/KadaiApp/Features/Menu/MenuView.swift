@@ -38,12 +38,10 @@ struct MenuView: View {
                         MenuRow(icon: "link", title: "Canvas連携", desc: canvasDesc, isAlert: model.canvasStatus == "invalid")
                     }
                     .kadaiRow()
-                    if model.me?.quizShareAvailable == true {
-                        NavigationLink(value: MenuDestination.quiz) {
-                            MenuRow(icon: "list.clipboard", title: "小テスト", desc: "みんなの回答")
-                        }
-                        .kadaiRow()
+                    NavigationLink(value: MenuDestination.quiz) {
+                        MenuRow(icon: "list.clipboard", title: "小テスト", desc: quizDesc)
                     }
+                    .kadaiRow()
                     NavigationLink(value: MenuDestination.account) {
                         MenuRow(icon: "person", title: "アカウント", desc: accountDesc)
                     }
@@ -175,6 +173,13 @@ struct MenuView: View {
         return model.canvasLinked ? "連携中" : "未連携（つなぐと、提出済みが自動で付きます）"
     }
 
+    private var quizDesc: String {
+        guard let me = model.me, let enabled = me.quizAutoSubmit else { return "自動提出の設定を確認できません" }
+        let auto = enabled ? "自動提出：オン" : "自動提出：オフ"
+        guard me.quizShareAvailable == true, let shared = me.quizShareAnswers else { return auto }
+        return auto + (shared ? "・自分の回答：見せる" : "・自分の回答：見せない")
+    }
+
     private var accountDesc: String {
         model.me.map { "\($0.displayName)・この端末の登録" } ?? "この端末の登録"
     }
@@ -216,44 +221,5 @@ struct MenuRow: View {
         }
         .padding(.vertical, 4)
         .accessibilityElement(children: .combine)
-    }
-}
-
-
-private struct QuizSettingsView: View {
-    @EnvironmentObject private var model: AppModel
-    @State private var draft: Bool?
-    @State private var failed = false
-
-    var body: some View {
-        List {
-            if let me = model.me, me.quizShareAvailable == true {
-                Section {
-                    Toggle("自分の回答と得点を、表示名つきで見せる", isOn: Binding(
-                        get: { draft ?? me.quizShareAnswers ?? false },
-                        set: { value in
-                            draft = value
-                            failed = false
-                            Task {
-                                let ok = await model.updateMe(MePatch(quizShareAnswers: value))
-                                failed = !ok
-                                draft = nil
-                            }
-                        }
-                    ))
-                    .disabled(draft != nil)
-                    if failed {
-                        Text("設定を変更できませんでした。通信状態を確認してください。").foregroundStyle(Theme.dangerRed)
-                    }
-                } header: {
-                    SectionTitle("みんなの回答")
-                } footer: {
-                    Text("見られるのは、Canvasと連携している、同じコースの人です。オフにすると、集計にも一覧にも出ません。")
-                }
-                .kadaiRow()
-            }
-        }
-        .kadaiList()
-        .navigationTitle("小テスト")
     }
 }

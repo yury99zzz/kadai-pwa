@@ -20,8 +20,15 @@ public struct MeInfo: Codable, Sendable, Equatable {
     public var pushCount: Int
     public var quizShareAvailable: Bool?
     public var quizShareAnswers: Bool?
+    public var quizAutoSubmit: Bool?
+    public var quizAutoAvailable: Bool?
     /// true の間は、Canvas と連携する画面だけを出す（古いサーバーは返さない）
     public var canvasRequired: Bool?
+
+    /// 利用停止中でも、オンになっている設定は解除できる。
+    public var canChangeQuizAutoSubmit: Bool {
+        quizAutoSubmit == true || (quizAutoSubmit == false && quizAutoAvailable == true)
+    }
 }
 
 public struct CourseTimetableSlot: Codable, Sendable, Equatable {
