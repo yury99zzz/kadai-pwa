@@ -178,7 +178,7 @@ export default function App() {
     return (
       <main className="app">
         <header className="top">
-          <h1>Stroke</h1>
+          <h1>Strokely</h1>
         </header>
         <div className="card" id="load-failed">
           <p>読み込めませんでした。</p>

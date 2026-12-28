@@ -702,11 +702,11 @@ def gbox_repo_manifest(request: Request, response: Response, key: str = Query(de
             pass
 
     return {
-        "name": "Stroke Private Repo",
+        "name": "Strokely Private Repo",
         "identifier": "com.yury99zzz.kadai.repo",
         "apps": [
             {
-                "name": "Stroke",
+                "name": "Strokely",
                 "bundleIdentifier": "com.yury99zzz.kadai",
                 "version": version,
                 "versionDate": f"{latest['date']}T12:00:00+09:00",

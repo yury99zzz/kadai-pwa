@@ -49,7 +49,7 @@ struct LoginView: View {
             .background(Theme.bg)
             // 一覧の行に入れると角が切れるので、下の端に置く
             .safeAreaBar(edge: .bottom) { submitButton }
-            .navigationTitle("Stroke")
+            .navigationTitle("Strokely")
             .fullScreenCover(isPresented: $tryingDemo, onDismiss: {
                 UserDefaults.standard.removePersistentDomain(forName: "Stroke.demo")
             }) { DemoRoot() }

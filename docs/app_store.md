@@ -1,8 +1,8 @@
-# Stroke の App Store 申請
+# Strokely の App Store 申請
 
 ## GitHub Actions からビルドを送る準備
 
-1. Team `7VUMJAXR55` で `com.yury99zzz.kadai` と末尾に `.widgets`、`.share` を付けた計3個の App ID を確認する。本体は Push Notifications と Time Sensitive Notifications を有効にし、3個とも共有キーチェーンの接頭辞が Team ID と一致することを確認する。App Store Connect の「マイApp」で本体の ID を選び、iOS アプリ「Stroke」を登録する。
+1. Team `7VUMJAXR55` で `com.yury99zzz.kadai` と末尾に `.widgets`、`.share` を付けた計3個の App ID を確認する。本体は Push Notifications と Time Sensitive Notifications を有効にし、3個とも共有キーチェーンの接頭辞が Team ID と一致することを確認する。App Store Connect の「マイApp」で本体の ID を選び、iOS アプリ「Strokely」を登録する。
 2. Account Holder が [API 利用を申請](https://developer.apple.com/help/app-store-connect/get-started/app-store-connect-api/)し、Account Holder または Admin が「ユーザとアクセス」→「統合」→「チームキー」で専用キーを作る。この手順では自動プロビジョニングと[クラウド署名](https://developer.apple.com/videos/play/wwdc2021/10204/)のため Admin を選ぶ。配布用証明書やプロファイルの手動作成は不要。
 3. キーは全アプリに及ぶので、タグ作成権限と手動実行するブランチを管理する。GitHub の Settings → Secrets and variables → Actions に Key ID を `ASC_KEY_ID`、Issuer ID を `ASC_ISSUER_ID`、一度だけ取得できる .p8 の Base64 を `ASC_KEY_P8_BASE64` として登録する。Mac では `base64 -i AuthKey_XXXXXXXXXX.p8 | pbcopy` でコピーできる。
 4. 対象コミットで `git tag appstore-v1.0.0`、続いて `git push origin appstore-v1.0.0` を実行する。手動実行なら Actions で対象ブランチを選び `1.0.0` を入力する。ビルド番号は実行番号と同じ。送信済みの番号を再利用しないよう、新規実行する。[アップロード](https://developer.apple.com/help/app-store-connect/manage-builds/upload-builds/)後は処理結果を App Store Connect で確認する。審査提出は別途行う。
@@ -43,7 +43,7 @@
 
 説明:
 
-Stroke は、Canvas を使う授業の課題と予定をまとめて確認するアプリです。
+Strokely は、Canvas を使う授業の課題と予定をまとめて確認するアプリです。
 
 【課題】
 ・締切の近い順に一覧で表示し、締切前に通知します
@@ -70,7 +70,7 @@ Stroke は、Canvas を使う授業の課題と予定をまとめて確認する
 Textbooks: the app downloads PDF copies of commercially published textbooks from our server. Only members authorized by the operator can view textbooks. The operator checks purchases manually before granting access to new members. Existing members were granted access during migration. The iOS app can save PDFs in advance over Wi-Fi. Demo mode shows only fictional samples.
 
 
-Stroke is a Japanese-language assignment and course organizer. On the sign-in screen, tap “アカウントなしで試す（デモ）” (Try without an account). No credentials, Canvas account or network connection are needed. This option is available to everyone. Tap “デモを終了” to leave. All sample records are fictional. Please do not enter real credentials or select personal documents.
+Strokely is a Japanese-language assignment and course organizer. On the sign-in screen, tap “アカウントなしで試す（デモ）” (Try without an account). No credentials, Canvas account or network connection are needed. This option is available to everyone. Tap “デモを終了” to leave. All sample records are fictional. Please do not enter real credentials or select personal documents.
 
 1. The first screen asks whether to contribute quiz answers. Choose “提供する” (contribute) or “提供しない” (decline). Both choices let you continue. In live use, consenting lets the server fetch and store previous and future submitted answers and grading results tied to the account. Some existing web users retain a previous sharing setting until they choose again. Turning sharing off stops further collection and use for sharing, but does not erase stored records.
 2. In “課題” (Assignments), open “第6回 小テスト” for a Classic quiz. Tap “みんなの回答” to see aggregate responses and “名前と得点” for individual answers and scores. In live use, verified course participants can see contributors’ display names, answers, grading and submission times. The web client also offers bulk entry from verified answers or majority suggestions without contributor names. The native quiz-taking screen supports manual entry.

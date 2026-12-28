@@ -32,7 +32,7 @@ type PushPayload = { title?: string; body?: string; url?: string; tag?: string; 
 
 // 端末がつながらず遅れて届いた時に、「あと24時間で締切」のまま出さない
 function reminderTitle(payload: PushPayload): string {
-  const title = payload.title ?? 'Stroke'
+  const title = payload.title ?? 'Strokely'
   // サーバーが遅れて送る時は「あと30分」「あと2時間30分」の形にもなる
   const m = /^あと(?:(\d+)時間)?(?:(\d+)分)?で締切$/.exec(title)
   const due = payload.due_at ? Date.parse(payload.due_at) : NaN

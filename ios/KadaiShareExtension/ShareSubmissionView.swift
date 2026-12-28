@@ -115,7 +115,7 @@ struct ShareSubmissionView: View {
     var body: some View {
         NavigationStack {
             form
-            .navigationTitle("Strokeに提出")
+            .navigationTitle("Strokelyに提出")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -179,7 +179,7 @@ struct ShareSubmissionView: View {
                 }
             }
         } else if !loggedIn {
-            messageSection("先に「Stroke」アプリでログインしてください。")
+            messageSection("先に「Strokely」アプリでログインしてください。")
         } else if sourceCount == 0 {
             messageSection("画像または PDF を読み込めませんでした。")
         } else if !canSubmitDirectly {

@@ -40,7 +40,7 @@ targets:
         CFBundleInfoDictionaryVersion: "6.0"
         CFBundleName: $(PRODUCT_NAME)
         CFBundlePackageType: APPL
-        CFBundleDisplayName: Stroke
+        CFBundleDisplayName: Strokely
         # アプリの最初の色（ダーク）の下地に合わせる。端末がライトでも起動で白く光らせない
         UILaunchScreen:
           UIColorName: LaunchBackground
@@ -99,7 +99,7 @@ targets:
         CFBundleInfoDictionaryVersion: "6.0"
         CFBundleName: $(PRODUCT_NAME)
         CFBundlePackageType: XPC!
-        CFBundleDisplayName: Stroke
+        CFBundleDisplayName: Strokely
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     settings:
@@ -133,7 +133,7 @@ targets:
         CFBundleInfoDictionaryVersion: "6.0"
         CFBundleName: $(PRODUCT_NAME)
         CFBundlePackageType: XPC!
-        CFBundleDisplayName: Strokeに提出
+        CFBundleDisplayName: Strokelyに提出
         NSExtension:
           NSExtensionPointIdentifier: com.apple.share-services
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController

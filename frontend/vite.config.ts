@@ -41,8 +41,8 @@ export default defineConfig({
       // 大きいアイコンはホーム画面に追加する時しか使わない。先にキャッシュしない（下の globIgnores も同じ）
       includeManifestIcons: false,
       manifest: {
-        name: 'Stroke',
-        short_name: 'Stroke',
+        name: 'Strokely',
+        short_name: 'Strokely',
         description: '未提出の課題だけを締切前に知らせます',
         lang: 'ja',
         start_url: '/',

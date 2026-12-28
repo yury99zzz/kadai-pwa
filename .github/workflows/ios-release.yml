@@ -1,4 +1,4 @@
-name: Stroke を App Store Connect にアップロード
+name: Strokely を App Store Connect にアップロード
 on:
   push:
     tags: ['appstore-v*']

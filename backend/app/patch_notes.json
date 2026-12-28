@@ -1,5 +1,15 @@
 [
   {
+    "id": "2026-12-28-strokely",
+    "date": "2026-12-28",
+    "title": "アプリ名が Strokely に変わりました",
+    "summary": "これまでのデータはそのまま使えます。",
+    "notify": false,
+    "items": [
+      "共有メニューでは「Strokelyに提出」を選んでください"
+    ]
+  },
+  {
     "id": "2026-12-28-textbook-access",
     "date": "2026-12-28",
     "title": "教科書の閲覧を許可制にしました",

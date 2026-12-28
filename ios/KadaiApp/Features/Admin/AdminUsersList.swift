@@ -191,7 +191,7 @@ private struct AdminUserDetail: View {
     }
 
     private func shareText(_ code: DeviceCodeInfo) -> String {
-        "Strokeのログイン用コード：\(code.code)\n\(JSTFormat.full(code.expiresAt)) まで・1回だけ使えます。登録画面の「コードでログイン」（Web 版は「端末を追加する」）に入れてください。"
+        "Strokelyのログイン用コード：\(code.code)\n\(JSTFormat.full(code.expiresAt)) まで・1回だけ使えます。登録画面の「コードでログイン」（Web 版は「端末を追加する」）に入れてください。"
     }
 
     private func run(_ work: (URLSessionKadaiAPI) async throws -> Void) async {

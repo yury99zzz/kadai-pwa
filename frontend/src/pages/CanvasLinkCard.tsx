@@ -208,7 +208,7 @@ export default function CanvasLinkCard({ onChange }: { onChange?: () => void }) 
           </div>
           <ol className="steps">
             <li>開いたページの「新しいアクセストークン」を押す</li>
-            <li>目的に「Stroke」と入れ、有効期限をできるだけ先（最長30日。切れる前にこのアプリが自動で延ばします）にして「トークンを生成」を押す</li>
+            <li>目的に「Strokely」と入れ、有効期限をできるだけ先（最長30日。切れる前にこのアプリが自動で延ばします）にして「トークンを生成」を押す</li>
             <li>表示されたトークンをコピーして、このアプリに戻って下に貼り付ける</li>
           </ol>
           <details style={{ margin: '4px 0 12px' }}>

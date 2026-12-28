@@ -1,4 +1,4 @@
-# Stroke iOS ネイティブアプリ 詳細実装設計書
+# Strokely iOS ネイティブアプリ 詳細実装設計書
 
 最終更新: 2026-12-17  
 位置づけ: `docs/spec.md`「iOSアプリ」節の詳細実装正本。**どの AI モデル・開発セッションが担当しても、設計判断に迷わず一貫した品質で実装・テストを完遂できること**を目的とする。
@@ -144,11 +144,11 @@ FastAPI に `GET /api/ios/gbox-repo.json?key=<repo_token>`（`.env` の `IOS_REP
 
 ```json
 {
-  "name": "Stroke Private Repo",
+  "name": "Strokely Private Repo",
   "identifier": "com.yury99zzz.kadai.repo",
   "apps": [
     {
-      "name": "Stroke",
+      "name": "Strokely",
       "bundleIdentifier": "com.yury99zzz.kadai",
       "version": "1.0.0",
       "versionDate": "2026-12-17T12:00:00+09:00",
@@ -569,7 +569,7 @@ WidgetKit のメモリ上限（30MB）と高速描画を守るため、**2KB 未
 
 ### 5.4 Share Extension（`KadaiShareExtension`）の完結設計
 
-iOS の「写真」アプリや外部スキャナアプリ、「ファイル」アプリで画像・PDF を選択し、共有メニューから **「Strokeに提出」** を選んだ時の処理：
+iOS の「写真」アプリや外部スキャナアプリ、「ファイル」アプリで画像・PDF を選択し、共有メニューから **「Strokelyに提出」** を選んだ時の処理：
 1. `SharedStorage.shared` から Bearer トークンと `student_number_v2` を読み取る（未ログインなら案内を表示）。
 2. `GET /api/ios/widget-summary`（または `/api/assignments?status=pending`）で提出可能な構造力学等の未提出課題リストを即座に取得してピッカー表示。
 3. 課題を選ぶと自動で `31356－第２回.pdf` 等の名前を付与してプレビュー表示し、Share Extension シート内から直接 `POST /api/assignments/{id}/submit`（ロック中なら `schedule-submit`）へアップロードして完了ハプティクスを鳴らす。メインアプリを起動し直す手間すら不要。

@@ -1,4 +1,4 @@
-# Stroke
+# Strokely
 
 Canvas LMS の課題を取得し、各メンバーに「自分が未提出の課題だけ」を締切前に Web Push で通知する PWA。
 旧 LINE bot（DigitalOcean 版）の作り直し。**仕様の正本は `docs/spec.md`（iOS ネイティブアプリの詳細実装設計の正本は `docs/ios_design.md`）**。実装前に必ず該当セクションを読むこと。

@@ -306,7 +306,7 @@ async def lifespan(app_: FastAPI) -> AsyncIterator[None]:
         scheduler.shutdown(wait=False)
 
 
-app = FastAPI(title="Stroke", lifespan=lifespan)
+app = FastAPI(title="Strokely", lifespan=lifespan)
 
 # 授業・課題のデータを返すものは、Canvas と連携した人（と運用者）だけ
 linked_only = [Depends(require_canvas_link)]
