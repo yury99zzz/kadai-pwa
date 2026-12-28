@@ -55,6 +55,7 @@ export default function RegisterPage({ onRegistered }: { onRegistered: (me: Me) 
             ページを開いてください。
           </p>
         </div>
+        <p><a href="/privacy.html">プライバシーポリシー</a></p>
       </>
     )
   }
@@ -81,6 +82,7 @@ export default function RegisterPage({ onRegistered }: { onRegistered: (me: Me) 
           </ol>
           <p className="muted">追加したら、Canvas API トークンと表示名を入力して登録します。</p>
         </div>
+        <p><a href="/privacy.html">プライバシーポリシー</a></p>
       </>
     )
   }
@@ -149,12 +151,13 @@ export default function RegisterPage({ onRegistered }: { onRegistered: (me: Me) 
           {busy ? '処理中…' : mode === 'register' ? '登録する' : 'ログインする'}
         </button>
       </form>
+      <p><a href="/privacy.html">プライバシーポリシー</a></p>
 
       <div className="card privacy">
         <p className="muted">
-          Canvas API トークンは暗号化して保存します。ほかに保存するのは、<strong>表示名</strong>、<strong>受講しているコース</strong>、
+          Canvas API トークンは暗号化して保存します。ほかにも、<strong>表示名</strong>、<strong>受講しているコース</strong>、
           <strong>提出済み・ミュートの記録</strong>、<strong>カレンダーの予定</strong>、
-          <strong>通知の送り先</strong>です。大学の ID やパスワードは預かりません。
+          <strong>通知の送り先</strong>などを保存します。大学のパスワードは入力不要です。
         </p>
         <details>
           <summary>ほかの人に見えるもの</summary>

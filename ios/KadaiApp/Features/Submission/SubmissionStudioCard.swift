@@ -27,7 +27,7 @@ struct SubmissionStudioCard: View {
     @Environment(\.dynamicTypeSize) private var typeSize
 
     @State private var open = false
-    @State private var studentNumber = StudentNumberStore.shared.load()
+    @State private var studentNumber = ""
     @State private var photos: [PickedPhoto] = []
     @State private var loadingPhotos = false
     @State private var pickerItems: [PhotosPickerItem] = []
@@ -116,6 +116,7 @@ struct SubmissionStudioCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .modifier(SubmissionFeedback(success: successTick, failure: errorMessage, notice: noticeMessage))
         .task(id: assignment.id) {
+            studentNumber = model.services.isDemo ? "00000" : StudentNumberStore.shared.load()
             restoreUnconfirmed()
             await loadSchedule()
         }
@@ -196,7 +197,7 @@ struct SubmissionStudioCard: View {
                             studentNumber = digitsOnly
                         }
                         if SubmissionNaming.isStudentNumber(digitsOnly) {
-                            StudentNumberStore.shared.save(digitsOnly)
+                            if !model.services.isDemo { StudentNumberStore.shared.save(digitsOnly) }
                         }
                         resetGeneratedPDFs()
                     }
@@ -206,31 +207,38 @@ struct SubmissionStudioCard: View {
             }
 
             HStack(spacing: 10) {
-                if DocumentScannerView.isSupported {
-                    Button {
-                        showScanner = true
-                    } label: {
-                        Label("書類スキャン", systemImage: "doc.viewfinder.fill")
+                if model.services.isDemo {
+                    Button("スキャン例") { addSamplePhoto() }
+                        .buttonStyle(.kadaiSecondary)
+                    Button("見本の写真を追加") { addSamplePhoto() }
+                        .buttonStyle(.kadaiSecondary)
+                } else {
+                    if DocumentScannerView.isSupported {
+                        Button {
+                            showScanner = true
+                        } label: {
+                            Label("書類スキャン", systemImage: "doc.viewfinder.fill")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.kadaiSecondary)
+                        .disabled(loadingPhotos || (photos.count >= limit && limit > 1))
+                    }
+
+                    let remainingSlots = limit == 1 ? 1 : max(1, limit - photos.count)
+                    PhotosPicker(
+                        selection: $pickerItems,
+                        maxSelectionCount: remainingSlots,
+                        // 選んだ順がそのまま No. になる
+                        selectionBehavior: .ordered,
+                        matching: .images,
+                        photoLibrary: .shared()
+                    ) {
+                        Label(limit == 1 ? "写真を選ぶ" : "写真を追加", systemImage: "photo.on.rectangle")
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.kadaiSecondary)
                     .disabled(loadingPhotos || (photos.count >= limit && limit > 1))
                 }
-
-                let remainingSlots = limit == 1 ? 1 : max(1, limit - photos.count)
-                PhotosPicker(
-                    selection: $pickerItems,
-                    maxSelectionCount: remainingSlots,
-                    // 選んだ順がそのまま No. になる
-                    selectionBehavior: .ordered,
-                    matching: .images,
-                    photoLibrary: .shared()
-                ) {
-                    Label(limit == 1 ? "写真を選ぶ" : "写真を追加", systemImage: "photo.on.rectangle")
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.kadaiSecondary)
-                .disabled(loadingPhotos || (photos.count >= limit && limit > 1))
             }
 
             if loadingPhotos {
@@ -586,6 +594,11 @@ struct SubmissionStudioCard: View {
         appendPhotos(added)
     }
 
+    private func addSamplePhoto() {
+        guard photos.count < limit || limit == 1, let photo = PickedPhoto.make(DemoServer.sampleImage) else { return }
+        appendPhotos([photo])
+    }
+
     private func importPickedPhotos(_ items: [PhotosPickerItem]) async {
         loadingPhotos = true
         errorMessage = nil
@@ -614,7 +627,7 @@ struct SubmissionStudioCard: View {
         noticeMessage = nil
         defer { building = false }
 
-        StudentNumberStore.shared.save(studentNumber)
+        if !model.services.isDemo { StudentNumberStore.shared.save(studentNumber) }
         let names = fileNames
         let sources = photos.map { UploadSource.photo($0.data) }
 

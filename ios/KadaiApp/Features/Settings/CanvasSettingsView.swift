@@ -183,7 +183,12 @@ struct CanvasSettingsView: View {
 
     private var tokenSection: some View {
         Section {
+            if model.services.isDemo {
+                Text("見本のトークンで連携を試せます。実際のトークンは不要です。")
+                Button("見本を入力") { token = "demo-token-for-local-preview" }
+            }
             SecureField("ここに貼り付け", text: $token)
+                .disabled(model.services.isDemo)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
             Button(busy ? "確認中…" : "連携する") { Task { await connect() } }

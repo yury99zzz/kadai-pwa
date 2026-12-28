@@ -1,10 +1,10 @@
-#if DEBUG
 import Foundation
 import KadaiCore
 
 /// DemoMode の設定の画面（Canvas連携・端末）。
 extension DemoServer {
-    nonisolated(unsafe) private static var canvasLinked = true
+    static func resetSettings() { canvasLinked = true; autoExtend = true }
+    nonisolated(unsafe) static var canvasLinked = true
     nonisolated(unsafe) private static var autoExtend = true
 
     static func settingsRespond(method: String, path: String, sent: [String: Any]) -> Any? {
@@ -34,4 +34,3 @@ extension DemoServer {
         }
     }
 }
-#endif

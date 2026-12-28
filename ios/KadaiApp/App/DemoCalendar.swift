@@ -1,9 +1,9 @@
-#if DEBUG
 import Foundation
 import KadaiCore
 
 /// DemoMode のカレンダーの返事。予定の追加・変更・削除は、起動している間だけ覚える。
 extension DemoServer {
+    static func resetCalendar() { extraEvents = nil; nextEventId = 100; dismissedHint = false }
     nonisolated(unsafe) private static var extraEvents: [[String: Any]]?
     nonisolated(unsafe) private static var nextEventId = 100
     nonisolated(unsafe) private static var dismissedHint = false
@@ -185,4 +185,3 @@ extension DemoServer {
         ]
     }
 }
-#endif

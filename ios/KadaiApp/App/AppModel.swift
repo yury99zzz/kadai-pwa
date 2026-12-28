@@ -29,7 +29,7 @@ enum LoginHint: String {
 final class AppModel: ObservableObject {
     static let shared = AppModel()
 
-    let services = AppServices.shared
+    let services: AppServices
     private static let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "kadai", category: "app")
 
     @Published var assignments: [LocalAssignment] = []
@@ -50,8 +50,10 @@ final class AppModel: ObservableObject {
     /// 受験や入力の画面が開いている間の印。開いている間は、行き先の画面の切り替えを待たせる
     @Published var navigationHolds: Set<UUID> = []
     /// Canvas の連携の直後で、サーバーの初回の取得がまだ終わっていない（一覧で「ありません」と言い切らない）
-    @Published var awaitingFirstSync = UserDefaults.standard.bool(forKey: "canvas.awaitingFirstSync") {
-        didSet { UserDefaults.standard.set(awaitingFirstSync, forKey: "canvas.awaitingFirstSync") }
+    @Published var awaitingFirstSync = false {
+        didSet {
+            if !services.isDemo { UserDefaults.standard.set(awaitingFirstSync, forKey: "canvas.awaitingFirstSync") }
+        }
     }
     /// 初回の取得が終わった知らせ（連携の画面は切り替わって消えるので、一覧で出す）
     @Published var linkedNotice = false
@@ -71,15 +73,17 @@ final class AppModel: ObservableObject {
     /// まだ開いていない「大学からのお知らせ」の番号（端末だけで数える）
     @Published var unreadNoticeIds: Set<Int> = []
 
-    private static let seenNoticesKey = "notices.seenIds"
+    private var seenNoticesKey: String { services.isDemo ? "demo.seenIds" : "notices.seenIds" }
 
     /// 同時に頼まれた同期の合流
     private let syncRunner = CoalescingRunner()
     /// 最後に取り込めた時刻（前面に戻るたびの取り直しを間引く）
     private var lastSyncSucceededAt: Date?
 
-    private init() {
-        loggedIn = AppServices.shared.session.isLoggedIn
+    init(services: AppServices = .shared) {
+        self.services = services
+        loggedIn = services.session.isLoggedIn
+        awaitingFirstSync = !services.isDemo && UserDefaults.standard.bool(forKey: "canvas.awaitingFirstSync")
         reload()
         // 前に消し切れなかった検索の項目を残さない
         if !loggedIn { Task { await SpotlightIndex.clear() } }
@@ -106,14 +110,14 @@ final class AppModel: ObservableObject {
     }
 
     private var seenNoticeIds: Set<Int>? {
-        (UserDefaults.standard.array(forKey: Self.seenNoticesKey) as? [Int]).map { Set($0) }
+        (UserDefaults.standard.array(forKey: seenNoticesKey) as? [Int]).map { Set($0) }
     }
 
     private func refreshUnreadNotices(_ ids: [Int]) {
         let seen = seenNoticeIds
         // 初めて受け取った分は「新着」にしない
         if seen == nil && !ids.isEmpty {
-            UserDefaults.standard.set(NoticeUnread.merged(seen: nil, adding: ids), forKey: Self.seenNoticesKey)
+            UserDefaults.standard.set(NoticeUnread.merged(seen: nil, adding: ids), forKey: seenNoticesKey)
         }
         unreadNoticeIds = NoticeUnread.unread(ids: ids, seen: seen)
     }
@@ -123,7 +127,7 @@ final class AppModel: ObservableObject {
         guard !ids.isEmpty else { return [] }
         let seen = seenNoticeIds
         let fresh = NoticeUnread.unread(ids: ids, seen: seen)
-        UserDefaults.standard.set(NoticeUnread.merged(seen: seen, adding: ids), forKey: Self.seenNoticesKey)
+        UserDefaults.standard.set(NoticeUnread.merged(seen: seen, adding: ids), forKey: seenNoticesKey)
         unreadNoticeIds.subtract(ids)
         return fresh
     }
@@ -184,6 +188,7 @@ final class AppModel: ObservableObject {
 
     /// `deleted` は登録を削除した時（同じアカウントには戻れないので、次は登録の画面を出す）
     func logout(deleted: Bool = false) {
+        if services.isDemo { loggedIn = false; return }
         LoginHint.current = deleted ? nil : .loggedOut
         navigationHolds = []
         awaitingFirstSync = false
@@ -215,7 +220,7 @@ final class AppModel: ObservableObject {
         services.materialCache.removeEverything()
         ReadingPositionStore().removeAll()
         StudentNumberStore.shared.save("")
-        UserDefaults.standard.removeObject(forKey: Self.seenNoticesKey)
+        UserDefaults.standard.removeObject(forKey: seenNoticesKey)
         let fm = FileManager.default
         let temporary = fm.temporaryDirectory
         for name in (try? fm.contentsOfDirectory(atPath: temporary.path)) ?? []
@@ -226,9 +231,7 @@ final class AppModel: ObservableObject {
 
     /// ウィジェットの要約を取り直して保存する（確認用のダミーでは、本物の置き場に書かない）
     private func refreshWidgets() async {
-        #if DEBUG
-        if DemoMode.isOn { return }
-        #endif
+        if services.isDemo { return }
         WidgetStore.setHidden(WidgetStore.hiddenIDs(from: (try? services.db.pendingMutations()) ?? []))
         let token = services.session.token
         guard loggedIn, let summary = try? await services.api()?.fetchWidgetSummary(),
@@ -311,12 +314,7 @@ final class AppModel: ObservableObject {
 
     /// 閉じた直後の操作は制限が明けるまで一件だけ残す。手動更新は同期だけでもすぐ行う。
     func refreshAfterAction(manual: Bool = false, retry: Bool = false) async {
-        #if DEBUG
-        if DemoMode.isOn {
-            if manual { await sync() }
-            return
-        }
-        #endif
+        if services.isDemo { await sync(); return }
         guard loggedIn, canvasLinked, let api = services.api() else {
             if manual { await sync() }
             return
@@ -406,12 +404,13 @@ final class AppModel: ObservableObject {
             banner = "同期に失敗しました（端末に保存できませんでした）"
         }
         reload()
-        await DeadlineActivity.update(assignments: assignments, startUrgent: DeadlineActivity.auto)
+        if !self.services.isDemo { await DeadlineActivity.update(assignments: assignments, startUrgent: DeadlineActivity.auto) }
     }
 
     /// 端末のローカル通知がどの時点の状態を覆っているかをサーバーへ伝える（hybrid の二重通知防止）。
     /// 溜めた操作が残っている間は、サーバーの状態と食い違うので報告しない。通知モードもここで揃える。
     private func reportLocalState() async {
+        guard !services.isDemo else { return }
         guard loggedIn, let api = services.api() else { return }
         var hash: String?
         if (try? services.db.pendingMutations().isEmpty) == true {
@@ -448,6 +447,10 @@ final class AppModel: ObservableObject {
             guard loggedIn else { return false }
             try? services.db.updateMe(fresh)
             me = fresh
+            if services.isDemo {
+                if patch.quizAutoSubmit == true { await sync() }
+                return true
+            }
             // 端末に予約してある締切の通知も、新しい設定で組み直す
             await NotificationScheduler.reschedule(db: services.db)
             await reportLocalState()
@@ -472,7 +475,7 @@ final class AppModel: ObservableObject {
                 withAnimation(Motion.quick) { self.reload() }
                 if action == .done { self.feedbackTick += 1 } else { self.impactTick += 1 }
                 // 提出済み・ミュートのカウントダウンは、送信や同期を待たずに消す（通知の操作からも同じ）
-                await DeadlineActivity.update(assignments: self.assignments, startUrgent: false)
+                if !self.services.isDemo { await DeadlineActivity.update(assignments: self.assignments, startUrgent: false) }
             }
         } catch let e as KadaiAPIError where e == .unauthorized {
             handleUnauthorized()
@@ -491,10 +494,10 @@ final class AppModel: ObservableObject {
             await sync()
         case .pendingRemains(let n)?:
             banner = UserMessage.offlinePending(n)
-            await DeadlineActivity.update(assignments: assignments, startUrgent: false)
+            if !self.services.isDemo { await DeadlineActivity.update(assignments: assignments, startUrgent: false) }
             await refreshWidgets()
         case nil:
-            await DeadlineActivity.update(assignments: assignments, startUrgent: false)
+            if !self.services.isDemo { await DeadlineActivity.update(assignments: assignments, startUrgent: false) }
             await refreshWidgets()
         }
         if outcome == .rejected {
@@ -505,11 +508,13 @@ final class AppModel: ObservableObject {
 
     /// 通知の受け取り方を変えた。端末の予約を組み直して、サーバーにも伝える
     func notificationModeChanged() async {
+        guard !services.isDemo else { return }
         await NotificationScheduler.reschedule(db: services.db)
         await reportLocalState()
     }
 
     func refreshNotificationStatus() async {
+        if services.isDemo { notificationsAllowed = true; return }
         let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
         notificationsAllowed = status == .authorized || status == .ephemeral || status == .provisional
         notificationsUnasked = status == .notDetermined
@@ -521,6 +526,7 @@ final class AppModel: ObservableObject {
 
     /// 通知を許可する。すでに断っている時は、iPhone の設定を開く（アプリからはもう聞けないため）
     func allowNotifications() async {
+        guard !services.isDemo else { return }
         let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
         if status == .denied {
             if let url = URL(string: UIApplication.openNotificationSettingsURLString) {

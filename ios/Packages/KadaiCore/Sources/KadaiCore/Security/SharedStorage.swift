@@ -17,6 +17,7 @@ public final class SharedStorage: @unchecked Sendable {
         public static let studentNumberV2 = "student_number_v2"
     }
 
+    private let useKeychain: Bool
     private let service: String
     public let resolvedTeamPrefix: String?
     public let resolvedAccessGroup: String?
@@ -26,6 +27,7 @@ public final class SharedStorage: @unchecked Sendable {
 
     public init(service: String = "jp.ac.nu.cit.kadai.shared", useKeychain: Bool = true) {
         self.service = service
+        self.useKeychain = useKeychain
         if useKeychain {
             let prefix = Self.detectTeamPrefix()
             self.resolvedTeamPrefix = prefix
@@ -117,32 +119,34 @@ public final class SharedStorage: @unchecked Sendable {
 
     public func setData(_ data: Data, forKey key: String) throws {
         #if canImport(Security)
-        var baseQuery: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: key
-        ]
-        if let group = resolvedAccessGroup {
-            baseQuery[kSecAttrAccessGroup as String] = group
-        }
-        SecItemDelete(baseQuery as CFDictionary)
-
-        var addQuery = baseQuery
-        addQuery[kSecValueData as String] = data
-        addQuery[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
-        var status = SecItemAdd(addQuery as CFDictionary, nil)
-
-        // -34018 (errSecMissingEntitlement) またはテスト実行環境で Keychain が拒否された場合のフォールバック
-        if status == -34018 && resolvedAccessGroup != nil {
-            baseQuery.removeValue(forKey: kSecAttrAccessGroup as String)
+        if useKeychain {
+            var baseQuery: [String: Any] = [
+                kSecClass as String: kSecClassGenericPassword,
+                kSecAttrService as String: service,
+                kSecAttrAccount as String: key
+            ]
+            if let group = resolvedAccessGroup {
+                baseQuery[kSecAttrAccessGroup as String] = group
+            }
             SecItemDelete(baseQuery as CFDictionary)
-            var fallback = baseQuery
-            fallback[kSecValueData as String] = data
-            fallback[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
-            status = SecItemAdd(fallback as CFDictionary, nil)
-        }
-        if status == errSecSuccess {
-            return
+
+            var addQuery = baseQuery
+            addQuery[kSecValueData as String] = data
+            addQuery[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
+            var status = SecItemAdd(addQuery as CFDictionary, nil)
+
+            // -34018 (errSecMissingEntitlement) またはテスト実行環境で Keychain が拒否された場合のフォールバック
+            if status == -34018 && resolvedAccessGroup != nil {
+                baseQuery.removeValue(forKey: kSecAttrAccessGroup as String)
+                SecItemDelete(baseQuery as CFDictionary)
+                var fallback = baseQuery
+                fallback[kSecValueData as String] = data
+                fallback[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
+                status = SecItemAdd(fallback as CFDictionary, nil)
+            }
+            if status == errSecSuccess {
+                return
+            }
         }
         #endif
         lock.lock()
@@ -152,26 +156,28 @@ public final class SharedStorage: @unchecked Sendable {
 
     public func getData(forKey key: String) -> Data? {
         #if canImport(Security)
-        var query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: key,
-            kSecReturnData as String: true,
-            kSecMatchLimit as String: kSecMatchLimitOne
-        ]
-        if let group = resolvedAccessGroup {
-            query[kSecAttrAccessGroup as String] = group
-        }
-        var item: CFTypeRef?
-        let status = SecItemCopyMatching(query as CFDictionary, &item)
-        if status == errSecSuccess, let data = item as? Data {
-            return data
-        }
-        if status == -34018 && resolvedAccessGroup != nil {
-            query.removeValue(forKey: kSecAttrAccessGroup as String)
-            if SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
-               let data = item as? Data {
+        if useKeychain {
+            var query: [String: Any] = [
+                kSecClass as String: kSecClassGenericPassword,
+                kSecAttrService as String: service,
+                kSecAttrAccount as String: key,
+                kSecReturnData as String: true,
+                kSecMatchLimit as String: kSecMatchLimitOne
+            ]
+            if let group = resolvedAccessGroup {
+                query[kSecAttrAccessGroup as String] = group
+            }
+            var item: CFTypeRef?
+            let status = SecItemCopyMatching(query as CFDictionary, &item)
+            if status == errSecSuccess, let data = item as? Data {
                 return data
+            }
+            if status == -34018 && resolvedAccessGroup != nil {
+                query.removeValue(forKey: kSecAttrAccessGroup as String)
+                if SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
+                   let data = item as? Data {
+                    return data
+                }
             }
         }
         #endif
@@ -182,17 +188,19 @@ public final class SharedStorage: @unchecked Sendable {
 
     public func removeValue(forKey key: String) {
         #if canImport(Security)
-        var query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: key
-        ]
-        if let group = resolvedAccessGroup {
-            query[kSecAttrAccessGroup as String] = group
+        if useKeychain {
+            var query: [String: Any] = [
+                kSecClass as String: kSecClassGenericPassword,
+                kSecAttrService as String: service,
+                kSecAttrAccount as String: key
+            ]
+            if let group = resolvedAccessGroup {
+                query[kSecAttrAccessGroup as String] = group
+            }
+            SecItemDelete(query as CFDictionary)
+            query.removeValue(forKey: kSecAttrAccessGroup as String)
+            SecItemDelete(query as CFDictionary)
         }
-        SecItemDelete(query as CFDictionary)
-        query.removeValue(forKey: kSecAttrAccessGroup as String)
-        SecItemDelete(query as CFDictionary)
         #endif
         lock.lock()
         memoryFallback.removeValue(forKey: key)

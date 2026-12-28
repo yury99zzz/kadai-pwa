@@ -264,20 +264,32 @@ struct FileSubmissionSheet: View {
         }
 
         HStack(spacing: 8) {
-            Button { importsFiles = true } label: {
-                Label("ファイル", systemImage: "folder").frame(maxWidth: .infinity)
-            }
-            PhotosPicker(
-                selection: $pickerItems,
-                maxSelectionCount: max(1, room),
-                selectionBehavior: .ordered,
-                matching: .images
-            ) {
-                Label("写真", systemImage: "photo").frame(maxWidth: .infinity)
-            }
-            if DocumentScannerView.isSupported {
-                Button { scans = true } label: {
-                    Label("スキャン", systemImage: "doc.viewfinder").frame(maxWidth: .infinity)
+            if model.services.isDemo {
+                Button("見本のファイル") {
+                    add([Item(originalName: "測量.pdf", source: .pdf(DemoServer.lessonPDF))])
+                }
+                Button("見本の写真") {
+                    add([Item(originalName: "橋.png", source: .photo(DemoServer.sampleImage))])
+                }
+                Button("スキャン例") {
+                    add([Item(originalName: "スキャン.pdf", source: .pdf(DemoServer.textbookPDF))])
+                }
+            } else {
+                Button { importsFiles = true } label: {
+                    Label("ファイル", systemImage: "folder").frame(maxWidth: .infinity)
+                }
+                PhotosPicker(
+                    selection: $pickerItems,
+                    maxSelectionCount: max(1, room),
+                    selectionBehavior: .ordered,
+                    matching: .images
+                ) {
+                    Label("写真", systemImage: "photo").frame(maxWidth: .infinity)
+                }
+                if DocumentScannerView.isSupported {
+                    Button { scans = true } label: {
+                        Label("スキャン", systemImage: "doc.viewfinder").frame(maxWidth: .infinity)
+                    }
                 }
             }
         }

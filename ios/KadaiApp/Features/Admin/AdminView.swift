@@ -15,12 +15,8 @@ struct AdminView: View {
     @State private var lockError: String?
     @State private var tab: Tab = .status
 
-    private var skipsLock: Bool {
-        #if DEBUG
-        if DemoMode.isOn { return true }
-        #endif
-        return !usesLock
-    }
+    @EnvironmentObject private var model: AppModel
+    private var skipsLock: Bool { model.services.isDemo || !usesLock }
 
     var body: some View {
         Group {

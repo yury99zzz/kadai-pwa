@@ -30,6 +30,7 @@ struct AccountSettingsView: View {
 
     var body: some View {
         List {
+            Section { Link("プライバシーポリシー", destination: AppServices.defaultServerURL.appendingPathComponent("privacy.html")) }
             if let notice {
                 Section { Text(notice).font(.footnote) }.kadaiRow()
             }

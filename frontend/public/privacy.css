@@ -1,0 +1,5 @@
+:root { color-scheme: light dark; font: 100%/1.85 system-ui, sans-serif; }
+main { max-width: 42rem; margin: auto; padding: 2rem 1rem 5rem; overflow-wrap: anywhere; }
+header { font-size: .9rem; }
+h1 { font-size: clamp(1.4rem, 5vw, 2rem); }
+h2 { font-size: 1.2rem; margin-top: 2rem; border-top: 1px solid #8886; padding-top: 1rem; }

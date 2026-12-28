@@ -16,22 +16,29 @@ final class AppServices: @unchecked Sendable {
     let db: LocalDatabase
     /// ファイルの DB を開けず、この起動の間だけメモリ上で動いている（画面で知らせる）
     let usesTemporaryDatabase: Bool
-    let materialCache = MaterialCacheStore()
+    let materialCache: MaterialCacheStore
+    let isDemo: Bool
+    private let transport: URLSession
     private let lock = NSLock()
     private var cachedEngine: SyncEngine?
     private var cachedEngineURL: URL?
 
-    private init() {
-        UserDefaults.standard.removeObject(forKey: "apns_token")
-        #if DEBUG
-        if DemoMode.isOn {
+    init(demo: Bool = DemoMode.isOn) {
+        isDemo = demo
+        if demo {
+            let config = URLSessionConfiguration.ephemeral
+            config.protocolClasses = [DemoServer.self]
+            transport = URLSession(configuration: config)
+            materialCache = MaterialCacheStore(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
             // 画面の確認用：ダミーのサーバーと、端末に残らない DB で動かす（本番には触れない）
             session = DemoMode.start()
             db = try! LocalDatabase.inMemory()
             usesTemporaryDatabase = false
             return
         }
-        #endif
+        transport = .shared
+        materialCache = MaterialCacheStore()
+        UserDefaults.standard.removeObject(forKey: "apns_token")
         session = SessionStore()
         let fm = FileManager.default
         let dir = (try? fm.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true))
@@ -53,7 +60,7 @@ final class AppServices: @unchecked Sendable {
         guard let url = session.serverURL else { return nil }
         let session = self.session
         return URLSessionKadaiAPI(
-            baseURL: url, tokenProvider: { session.token },
+            baseURL: url, session: transport, tokenProvider: { session.token },
             onUnauthorized: { token in
                 Task { @MainActor in AppModel.shared.sessionRejected(token: token) }
             }
@@ -68,7 +75,8 @@ final class AppServices: @unchecked Sendable {
         guard let api = api() else { return nil }
         let db = self.db
         let session = self.session
-        let hooks = SyncHooks { list in
+        let hooks = SyncHooks { [isDemo] list in
+            guard !isDemo else { return }
             await NotificationScheduler.reschedule(db: db)
             WidgetStore.setHidden(WidgetStore.hiddenIDs(from: (try? db.pendingMutations()) ?? []))
             // 変わった時だけ描き直す（同期の後は、要約を取り直した時にも描き直すため）

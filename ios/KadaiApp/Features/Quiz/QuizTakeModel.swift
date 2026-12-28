@@ -100,7 +100,8 @@ final class QuizTakeModel: ObservableObject {
             let api = try api()
             let info = try await api.fetchQuizInfo(assignmentId: assignmentId)
             self.info = info
-            if info.kind == "classic" {
+            // デモは両形式とも端末内の設問を使い、New Quizzes への接続を作らない。
+            if info.kind == "classic" || app.services.isDemo {
                 accept(try await api.classicSession(assignmentId: assignmentId))
             } else {
                 guard info.inApp == true else {
@@ -158,7 +159,7 @@ final class QuizTakeModel: ObservableObject {
         notice = nil
         let before = phase
         phase = .starting("受験を開始しています…")
-        if isClassic {
+        if isClassic || app.services.isDemo {
             do {
                 outcome = nil
                 accept(try await api().classicStart(assignmentId: assignmentId))
@@ -246,7 +247,7 @@ final class QuizTakeModel: ObservableObject {
             busy = false
             checking = false
         }
-        if isClassic { await submitClassic() } else { await submitNew() }
+        if isClassic || app.services.isDemo { await submitClassic() } else { await submitNew() }
     }
 
     private func submitClassic() async {
@@ -256,6 +257,7 @@ final class QuizTakeModel: ObservableObject {
             let result = try await api().classicSubmit(assignmentId: assignmentId, session: classic, values: values)
             clearDraft()
             self.classic = result
+            if app.services.isDemo && !isClassic { outcome = Outcome(score: 8, pointsPossible: 10, percentage: 0.8) }
             phase = .result
             // 残り回数が変わるので、取り直すまでは「もう一度受験する」を出さない
             info?.attempts = nil

@@ -22,10 +22,19 @@ struct LoginView: View {
     @State private var message: String?
     @FocusState private var focus: Field?
 
+    @State private var tryingDemo = false
+
     var body: some View {
         NavigationStack {
             Form {
                 introSection
+                Section {
+                    Button("アカウントなしで試す（デモ）") { tryingDemo = true }
+                        .disabled(busy)
+                    Link("プライバシーポリシー", destination: AppServices.defaultServerURL.appendingPathComponent("privacy.html"))
+                } footer: {
+                    Text("架空のデータを使います。Canvas への提出や外部通信はありません。")
+                }
                 if let hint = LoginHint.current { hintSection(hint) }
                 switch mode {
                 case .register: registerSections
@@ -41,6 +50,9 @@ struct LoginView: View {
             // 一覧の行に入れると角が切れるので、下の端に置く
             .safeAreaBar(edge: .bottom) { submitButton }
             .navigationTitle("Stroke")
+            .fullScreenCover(isPresented: $tryingDemo, onDismiss: {
+                UserDefaults.standard.removePersistentDomain(forName: "Stroke.demo")
+            }) { DemoRoot() }
             .onChange(of: mode) { _, _ in message = nil }
         }
     }
@@ -116,7 +128,7 @@ struct LoginView: View {
         Section {
             DisclosureGroup("保存するもの・ほかの人に見えるもの") {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("Canvas API トークンは暗号化して保存します。ほかに保存するのは、表示名、受講しているコース、提出済み・ミュートの記録、カレンダーの予定、通知の送り先です。大学の ID やパスワードは預かりません。")
+                    Text("Canvas API トークンは暗号化して保存します。表示名、履修情報、提出記録、予定、通知先なども保存します。大学のパスワードは入力不要です。")
                     Text("・表示名は、カレンダーの予定に人を加える時に、ほかのメンバーにも見えます。")
                     Text("・課題の提出状況は、ほかのメンバーには見えません。運用者は、管理のために確認できます。")
                     Text("・Canvas と連携して使います。小テストの回答と得点の掲載や、正答の再利用は任意です。初期設定はオフです。")
@@ -209,5 +221,45 @@ struct LoginView: View {
             message = text
             AccessibilityNotification.Announcement(text).post()
         }
+    }
+}
+
+private struct DemoRoot: View {
+    @Environment(\.dismiss) private var dismiss
+    @StateObject private var demo = AppModel(services: AppServices(demo: true))
+    @State private var externalLink = false
+    private let preferences = UserDefaults(suiteName: "Stroke.demo")!
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text("デモ・端末内のみ").font(.caption)
+                Spacer()
+                Button("デモを終了") { dismiss() }
+            }.padding(.horizontal).padding(.vertical, 6)
+            if demo.loggedIn && demo.me == nil {
+                Spacer()
+                if let message = demo.banner {
+                    Text(message)
+                    Button("もう一度読み込む") { Task { await demo.sync() } }
+                } else {
+                    ProgressView("見本を準備中…")
+                }
+                Spacer()
+            } else if demo.loggedIn {
+                RootView()
+                    .environmentObject(demo)
+                    .defaultAppStorage(preferences)
+                    .environment(\.openURL, OpenURLAction { _ in
+                        externalLink = true
+                        return .handled
+                    })
+                    .alert("デモでは外部サイトを開きません", isPresented: $externalLink) {
+                        Button("閉じる") {}
+                    }
+            }
+        }
+        .task { if demo.me == nil { await demo.sync() } }
+        .onChange(of: demo.loggedIn) { _, active in if !active { dismiss() } }
     }
 }

@@ -1,19 +1,46 @@
-#if DEBUG
 import Foundation
 import KadaiCore
 
-/// 受験はクラシックの見本だけ。New の表示も端末内で完結する。
+/// 二種類の受験で共通の架空の設問と端末内の提出処理を使う。
 extension DemoServer {
+    static func resetQuiz() { quizStates = [:] }
     nonisolated(unsafe) private static var quizStates: [String: String] = [:]
 
+    static func simulateAutoSubmit() {
+        let id = "assignment:14"
+        guard quizStates[id] == nil else { return }
+        quizStates[id] = "done"
+        statuses[id] = "done"
+    }
+
     static func quizRespond(method: String, path: String) -> Any? {
+        let question = "標高の基準となる面はどれですか。"
+        if path.hasSuffix("/quiz-responses") {
+            let answers: [[String: Any]] = [
+                ["text": "ジオイド", "count": 1, "percent": 50, "correct": true],
+                ["text": "地表面", "count": 1, "percent": 50, "correct": false],
+            ]
+            return ["respondents": 2, "questions": [
+                ["body": question, "label": "", "long_count": 0, "answers": answers] as [String: Any]
+            ]] as [String: Any]
+        }
+        if path.hasSuffix("/quiz-responses/detail") {
+            let members: [[String: Any]] = [true, false].map { right in
+                let answer: [String: Any] = ["body": question, "label": "", "values": [right ? "ジオイド" : "地表面"], "correct": right]
+                return ["name": right ? "見本 花子" : "例 次郎", "score": right ? 10 : 8,
+                        "points_possible": 10, "submitted_at": iso(days: -1, 10, 0), "answers": [answer]]
+            }
+            return ["members": members]
+        }
         let id = String(path.split(separator: "/").dropLast().last ?? "")
         let quizState = quizStates[id] ?? "none"
-        let final = id == "assignment:13"
+        let sample = id == "assignment:14"
+        let final = id == "assignment:13" || (sample && quizState == "done")
         let locked = id == "assignment:10" || id == "assignment:11"
-        if path.hasSuffix("/my-submission"), locked || final || id == "assignment:12" {
+        if path.hasSuffix("/my-submission"), locked || final || sample || id == "assignment:12" || id == "assignment:2" {
             var sub: [String: Any] = ["available": true, "graded": final, "files": [Any](), "comments": [Any]()]
-            if final {
+            if final || quizState == "done" {
+                sub["graded"] = true
                 sub["submitted_at"] = iso(days: -1, 12, 0)
                 sub["attempt"] = 1
                 sub["score"] = 8
@@ -28,7 +55,7 @@ extension DemoServer {
                         "attempts": ["unlimited": false, "max": 1, "completed": 1, "remaining": 0] as [String: Any]] as [String: Any]
             }
             return [
-                "kind": "classic", "available": true, "in_app": true, "question_count": 5, "points_possible": 10,
+                "kind": sample ? "new" : "classic", "available": true, "in_app": true, "question_count": 5, "points_possible": 10,
                 "attempts": ["unlimited": false, "max": 2, "completed": quizState == "done" ? 1 : 0,
                              "remaining": quizState == "done" ? 1 : 2] as [String: Any],
                 "time_limit_seconds": NSNull(), "one_at_a_time": false,
@@ -41,6 +68,7 @@ extension DemoServer {
         }
         if path.hasSuffix("/classic-submit") {
             quizStates[id] = "done"
+            statuses[id] = "done"
             return session(done: true)
         }
         return nil
@@ -86,4 +114,3 @@ extension DemoServer {
         ]
     }
 }
-#endif

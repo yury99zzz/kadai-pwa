@@ -1,3 +1,4 @@
+import Foundation
 #if DEBUG
 import KadaiCore
 import SwiftUI
@@ -45,6 +46,8 @@ struct DemoWidgetsView: View {
     }
 }
 
+#endif
+
 extension DemoServer {
     static func widgetRespond(path: String) -> Any? {
         guard path.hasSuffix("/api/ios/widget-summary") else { return nil }
@@ -81,4 +84,3 @@ extension DemoServer {
         ] as [String: Any]
     }
 }
-#endif

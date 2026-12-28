@@ -16,9 +16,7 @@ final class TextbookPrefetcher {
 
     /// `books` は画面が取ったばかりの一覧（あれば取り直さない）
     func start(services: AppServices, books: [TextbookInfo]? = nil) {
-        #if DEBUG
-        if DemoMode.isOn { return }
-        #endif
+        guard !services.isDemo else { return }
         guard task == nil, Self.isEnabled, services.api() != nil else { return }
         run += 1
         let mine = run

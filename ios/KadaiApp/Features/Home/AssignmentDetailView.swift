@@ -88,7 +88,11 @@ struct AssignmentDetailView: View {
             }
         }
         .sheet(item: $web, onDismiss: { Task { await model.refreshAfterAction() } }) { target in
-            SafariView(url: target.url).ignoresSafeArea()
+            if model.services.isDemo {
+                ContentUnavailableView("デモでは Canvas を開きません", systemImage: "network.slash")
+            } else {
+                SafariView(url: target.url).ignoresSafeArea()
+            }
         }
         .sheet(isPresented: materialsPresented) {
             if let course = materialsCourse {
@@ -107,7 +111,7 @@ struct AssignmentDetailView: View {
             Task { await loadSubmission(force: true) }
         }
         .task(id: "upload|\(assignmentId)|\(canSubmitDirectly)") { await loadAcceptsUpload() }
-        .onAppear { countingDown = DeadlineActivity.isShowing(assignmentId) }
+        .onAppear { countingDown = !model.services.isDemo && DeadlineActivity.isShowing(assignmentId) }
         .modifier(CountdownProblemAlert(problem: $countdownProblem))
         .sensoryFeedback(.success, trigger: model.feedbackTick)
         .sensoryFeedback(.impact(weight: .light), trigger: model.impactTick)
@@ -150,6 +154,13 @@ struct AssignmentDetailView: View {
                 forceRefresh = true
                 refreshCount += 1
             }) { takingQuiz = true }
+            if model.me?.quizShareAvailable == true, model.canvasLinked {
+                NavigationLink {
+                    QuizResponsesView(id: assignmentId)
+                } label: {
+                    Label("みんなの回答", systemImage: "person.2")
+                }
+            }
         }
         actions(a)
         materialsButton(a)
@@ -179,6 +190,7 @@ struct AssignmentDetailView: View {
         if DeadlineActivity.isSupported, a.status == .pending,
            countingDown || DeadlineCountdown.canStart(due: a.dueAt, now: Date()) {
             Button {
+                if model.services.isDemo { countingDown.toggle(); return }
                 if countingDown {
                     countingDown = false
                     Task { await DeadlineActivity.end(a.id) }
@@ -438,10 +450,7 @@ struct AssignmentDetailView: View {
 
     private func loadDetail() async {
         guard let a = assignment else { return }
-        var demo = false
-        #if DEBUG
-        demo = DemoMode.isOn
-        #endif
+        let demo = model.services.isDemo
         guard !Task.isCancelled else { return }
         guard a.quizKind == "new" || a.quizKind == "classic" else {
             unpublished = false
@@ -524,9 +533,7 @@ struct AssignmentDetailView: View {
             submission = result
             submissionState = .idle
             if fixed, let a = assignment, let info = quizInfo {
-                #if DEBUG
-                if DemoMode.isOn { return }
-                #endif
+                if model.services.isDemo { return }
                 saveQuizResult(a, info: info, fetchedAt: Date(), demo: false)
             }
         } catch let e as KadaiAPIError where e == .unauthorized {
@@ -609,5 +616,72 @@ private struct DetailTitleMotion: ViewModifier {
                     .offset(x: (start?.x ?? end.x) - end.x, y: (start?.y ?? end.y) - end.y)
             }
             .animation(reduceMotion ? nil : HomeMotion.spring(0.56), value: start)
+    }
+}
+
+private struct QuizResponsesView: View {
+    let id: String
+    @EnvironmentObject private var model: AppModel
+    @State private var detail = false
+    @State private var summary: QuizResponseSummary?
+    @State private var people: QuizResponseDetail?
+    @State private var failure: String?
+    @State private var retry = 0
+
+    var body: some View {
+        List {
+            Picker("表示", selection: $detail) {
+                Text("集計").tag(false)
+                Text("名前と得点").tag(true)
+            }.pickerStyle(.segmented)
+            if let failure {
+                Text(failure)
+                Button("もう一度読み込む") { retry += 1 }
+            } else if detail, let people {
+                if people.members.isEmpty { Text("共有された回答はありません。") }
+                ForEach(people.members.indices, id: \.self) { i in
+                    let member = people.members[i]
+                    Section(member.name) {
+                        if let score = member.score { Text("\(score.formatted()) 点") }
+                        if let date = member.submittedAt { Text(JSTFormat.full(date)) }
+                        ForEach(member.answers.indices, id: \.self) { j in
+                            let answer = member.answers[j]
+                            VStack(alignment: .leading) {
+                                Text(answer.body + " " + answer.label).font(.headline)
+                                Text(answer.values.joined(separator: "、") + verdict(answer.correct))
+                            }
+                        }
+                    }
+                }
+            } else if !detail, let summary {
+                Text("回答者 \(summary.respondents) 人")
+                ForEach(summary.questions.indices, id: \.self) { i in
+                    let question = summary.questions[i]
+                    Section(question.body + " " + question.label) {
+                        ForEach(question.answers.indices, id: \.self) { j in
+                            let answer = question.answers[j]
+                            Text("\(answer.text)　\(answer.count) 人（\(answer.percent)%）" + verdict(answer.correct))
+                        }
+                        if question.longCount > 0 { Text("長い記述　\(question.longCount) 件") }
+                    }
+                }
+            } else { ProgressView() }
+        }
+        .navigationTitle("みんなの回答")
+        .task(id: "\(detail)-\(retry)") {
+            failure = nil
+            do {
+                guard let api = model.services.api() else { throw KadaiAPIError.unauthorized }
+                if detail { people = try await api.quizResponseDetail(id) }
+                else { summary = try await api.quizResponseSummary(id) }
+            } catch {
+                if !Task.isCancelled { failure = model.message(for: error) }
+            }
+        }
+    }
+
+    private func verdict(_ correct: Bool?) -> String {
+        guard let correct else { return "" }
+        return correct ? "（正解）" : "（不正解）"
     }
 }

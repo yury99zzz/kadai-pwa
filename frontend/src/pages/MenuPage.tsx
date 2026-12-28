@@ -54,6 +54,7 @@ export default function MenuPage({ me }: { me: Me }) {
   return (
     <>
       <PageHeader title="メニュー" lead={pending ? noticeLead(pending, me) : undefined} />
+      <p><a href="/privacy.html">プライバシーポリシー</a></p>
 
       <div className="card menu">
         <Link to="/notices" className="menu-row">

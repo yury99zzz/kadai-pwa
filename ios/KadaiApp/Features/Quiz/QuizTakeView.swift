@@ -101,7 +101,11 @@ struct QuizTakeView: View {
             .task { await start() }
             .onDisappear { quiz.close() }
             .sheet(item: $web, onDismiss: { Task { await app.refreshAfterAction() } }) { target in
-                SafariView(url: target.url).ignoresSafeArea()
+                if app.services.isDemo {
+                    ContentUnavailableView("デモでは Canvas を開きません", systemImage: "network.slash")
+                } else {
+                    SafariView(url: target.url).ignoresSafeArea()
+                }
             }
     }
 

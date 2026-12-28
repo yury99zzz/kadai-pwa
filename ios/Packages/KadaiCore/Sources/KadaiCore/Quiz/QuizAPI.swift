@@ -46,7 +46,50 @@ public struct ClassicQuizSession: Sendable, Equatable {
     }
 }
 
+/// 集計と記名の詳細は、利用者がそれぞれの画面を開いた時だけ取得する。
+public struct QuizResponseSummary: Decodable, Sendable {
+    public struct Question: Decodable, Sendable {
+        public struct Answer: Decodable, Sendable {
+            public let text: String
+            public let count: Int
+            public let percent: Int
+            public let correct: Bool?
+        }
+        public let body: String
+        public let label: String
+        public let longCount: Int
+        public let answers: [Answer]
+    }
+    public let respondents: Int
+    public let questions: [Question]
+}
+
+public struct QuizResponseDetail: Decodable, Sendable {
+    public struct Member: Decodable, Sendable {
+        public struct Answer: Decodable, Sendable {
+            public let body: String
+            public let label: String
+            public let values: [String]
+            public let correct: Bool?
+        }
+        public let name: String
+        public let score: Double?
+        public let pointsPossible: Double?
+        public let submittedAt: Date?
+        public let answers: [Answer]
+    }
+    public let members: [Member]
+}
+
 extension URLSessionKadaiAPI {
+    public func quizResponseSummary(_ id: String) async throws -> QuizResponseSummary {
+        try await get(QuizResponseSummary.self, "api/assignments/\(id)/quiz-responses")
+    }
+
+    public func quizResponseDetail(_ id: String) async throws -> QuizResponseDetail {
+        try await get(QuizResponseDetail.self, "api/assignments/\(id)/quiz-responses/detail")
+    }
+
     private func classic(_ id: String, _ action: String, method: String, body: [String: Any]? = nil) async throws -> ClassicQuizSession {
         let json = try body.map { try JSONSerialization.data(withJSONObject: $0) }
         let data = try await call("api/assignments/\(id)/\(action)", method: method, json: json, timeout: 90)

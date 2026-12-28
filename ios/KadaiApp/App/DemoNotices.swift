@@ -1,9 +1,9 @@
-#if DEBUG
 import Foundation
 import KadaiCore
 
 /// DemoMode のお知らせとパッチノート。
 extension DemoServer {
+    static func resetNotices() { visibility = [:] }
     nonisolated(unsafe) private static var visibility: [Int: String] = [:]
 
     static func noticeRespond(method: String, path: String, sent: [String: Any]) -> Any? {
@@ -54,4 +54,3 @@ extension DemoServer {
         ]
     }
 }
-#endif

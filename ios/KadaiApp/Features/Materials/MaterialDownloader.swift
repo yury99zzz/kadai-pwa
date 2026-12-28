@@ -269,6 +269,19 @@ final class MaterialDownloader: ObservableObject {
         forceRefresh: Bool = false,
         holdsLargeDownloads: Bool = false
     ) {
+        if api?.baseURL.host == DemoServer.host {
+            let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: file) }
+            do {
+                let data = ref.kind == .textbook ? DemoServer.textbookPDF : DemoServer.lessonPDF
+                try data.write(to: file)
+                state = .ready(try cache.storeFile(from: file, for: ref))
+                refresh = .none
+            } catch {
+                state = .failed("見本の PDF を開けませんでした。")
+            }
+            return
+        }
         Self.restoreDownloads()
         // 保存や取り直しの途中で画面が出直しても、やり直さない
         if isBusy, !forceRefresh, activeRef?.cacheKey == ref.cacheKey { return }

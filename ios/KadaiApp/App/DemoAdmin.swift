@@ -1,4 +1,3 @@
-#if DEBUG
 import Foundation
 
 /// DemoMode の管理画面の見本。名前や番号はすべて架空。
@@ -7,6 +6,29 @@ extension DemoServer {
         let iso = ISO8601DateFormatter()
         func later(_ hours: Double) -> String { iso.string(from: Date().addingTimeInterval(hours * 3600)) }
         let null = NSNull()
+        let parts = path.split(separator: "/")
+        let userID = parts.count > 3 ? Int(parts[3]) ?? 2 : 2
+        func profile(_ id: Int) -> [String: Any] {
+            ["user_id": id, "display_name": id == 1 ? "テスト 太郎" : "見本 花子",
+             "student_id": "DEMO-0\(id)", "login_id": "demo\(id)", "email": "demo\(id)@example.invalid"]
+        }
+        if path == "/api/admin/canvas-profiles" { return [profile(1), profile(2)] }
+        if path.hasSuffix("/canvas-profile") { return profile(userID) }
+        if path == "/api/admin/view-logs" {
+            return [["id": 1, "target_name": "見本 花子", "kind": "profile", "created_at": later(-1)] as [String: Any]]
+        }
+        if path.hasSuffix("/device-code") { return ["code": "DEMO-2468", "expires_at": later(24)] }
+        if path == "/api/admin/timetable/sync" { return ["status": "unchanged", "message": "見本です"] }
+        if path == "/api/admin/portal/sync" { return ["ok": true] }
+        if path.hasPrefix("/api/admin/users/"), path.hasSuffix("/courses") {
+            return user(userID, "見本 花子", false, 1, "ok")
+        }
+        if path.hasPrefix("/api/admin/courses/") { return course(userID, "測量学", nil, true) }
+        if path == "/api/admin/academic-days", method == "POST" {
+            return ["id": 3, "start_date": "2027-01-20", "end_date": "2027-01-20",
+                    "kind": "no_class", "title": "休講の見本", "as_weekday": null] as [String: Any]
+        }
+        if method == "DELETE", path.hasPrefix("/api/admin/") { return ["ok": true] }
         if path.hasSuffix("/api/admin/status") {
             return [
                 "last_sync_at": later(0), "last_sync_age_sec": 12, "last_error": null, "last_error_at": null, "fail_count": 0,
@@ -73,4 +95,3 @@ extension DemoServer {
                 "canvas_auto_extend": true, "canvas_last_extended_at": NSNull(), "canvas_extend_state": NSNull()]
     }
 }
-#endif

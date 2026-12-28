@@ -2,6 +2,27 @@ import XCTest
 @testable import KadaiCore
 
 final class SettingsTests: XCTestCase {
+    func testQuizResponses() throws {
+        let summary = """
+        {"respondents":2,"questions":[{"body":"基準面","label":"","long_count":1,
+        "answers":[{"text":"ジオイド","count":1,"percent":50,"correct":true}]}]}
+        """
+        let group = try KadaiJSON.decoder.decode(QuizResponseSummary.self, from: Data(summary.utf8))
+        XCTAssertEqual(group.questions.first?.longCount, 1)
+        XCTAssertEqual(group.questions.first?.answers.first?.percent, 50)
+        let detail = """
+        {"members":[{"name":"見本","score":null,"points_possible":2,"submitted_at":"2026-12-28T01:00:00Z",
+        "answers":[{"body":"基準面","label":"","values":["ジオイド"],"correct":null}]}]}
+        """
+        let result = try KadaiJSON.decoder.decode(QuizResponseDetail.self, from: Data(detail.utf8))
+        let member = try XCTUnwrap(result.members.first)
+        XCTAssertNotNil(member.submittedAt)
+        XCTAssertNil(member.score)
+        XCTAssertEqual(member.pointsPossible, 2)
+        XCTAssertEqual(member.answers.first?.values, ["ジオイド"])
+        XCTAssertNil(member.answers.first?.correct)
+    }
+
     func testQuizSettings() throws {
         let json = """
         {"id":1,"display_name":"次郎","is_admin":false,"notify_24h":true,"notify_3h":true,

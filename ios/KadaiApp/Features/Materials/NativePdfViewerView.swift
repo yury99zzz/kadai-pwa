@@ -384,7 +384,9 @@ struct NativePdfViewerView: View {
         }
         .task(id: ref.id) {
             isPinned = model.services.materialCache.entry(for: ref)?.isPinned ?? false
-            if canStream {
+            if model.services.isDemo {
+                startDownload()
+            } else if canStream {
                 // 従量制の回線では大きいものは全部は取らず、読む所だけを取る
                 let cache = model.services.materialCache
                 if cache.cachedFileURL(for: ref) != nil {

@@ -134,6 +134,7 @@ struct NotifySettingsView: View {
             await loadDevice()
         }
         .onChange(of: mode) { _, new in
+            guard !model.services.isDemo else { return }
             DeviceSettings.notifMode = new
             // 端末のローカル通知を新しいモードで組み直し、サーバーの端末設定にも伝える
             Task { await model.notificationModeChanged() }
@@ -188,6 +189,7 @@ struct NotifySettingsView: View {
         guard let api = model.services.api(), let info = try? await api.fetchDevice() else { return }
         device = info
         serverPush = info.apnsActive ?? false
+        if model.services.isDemo { mode = info.notifMode; return }
         if serverPush != DeviceSettings.serverPush {
             DeviceSettings.serverPush = serverPush
             // 端末の予約も、届き方に合わせて組み直す
@@ -196,6 +198,7 @@ struct NotifySettingsView: View {
     }
 
     private func sendServerTest() async {
+        if model.services.isDemo { serverTestMessage = "デモでは実際の通知を送りません"; return }
         guard let api = model.services.api() else { return }
         do {
             let sent = try await api.sendTestPush()
@@ -217,7 +220,7 @@ struct NotifySettingsView: View {
                 Text("この iPhone で通知を出せます。").font(.subheadline).foregroundStyle(Theme.muted)
             }
             serverStatus
-            Button(testSent ? "テスト通知を送りました" : "テスト通知を送る") { sendTest() }
+            Button(testSent ? (model.services.isDemo ? "デモでは通知を送りません" : "テスト通知を送りました") : "テスト通知を送る") { sendTest() }
                 .disabled(testSent)
             if let url = URL(string: UIApplication.openNotificationSettingsURLString) {
                 Link("この端末の通知の出し方を変える", destination: url)
@@ -241,6 +244,7 @@ struct NotifySettingsView: View {
 
     /// この端末だけで出す試しの通知（サーバーは使わない）
     private func sendTest() {
+        if model.services.isDemo { testSent = true; return }
         let content = UNMutableNotificationContent()
         content.title = "テスト通知"
         content.body = "この端末に通知が届きます。"

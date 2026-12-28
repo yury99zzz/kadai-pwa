@@ -85,9 +85,7 @@ final class RemotePDF: @unchecked Sendable {
             self.request = request
             self.size = size
             let config = URLSessionConfiguration.ephemeral
-            #if DEBUG
-            if DemoMode.isOn { config.protocolClasses = [DemoServer.self] }
-            #endif
+            if request.url?.host == DemoServer.host { config.protocolClasses = [DemoServer.self] }
             session = URLSession(configuration: config)
         }
 
