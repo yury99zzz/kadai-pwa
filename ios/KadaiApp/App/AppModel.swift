@@ -36,6 +36,10 @@ final class AppModel: ObservableObject {
     @Published var courses: [CourseInfo] = []
     /// 日付（「2026-12-22」）ごとの授業と予定。課題の一覧の「今日」に混ぜて出す
     @Published var agendaDays: [String: AgendaDay] = [:]
+    var canViewTextbooks: Bool {
+        services.isDemo || me?.isAdmin == true || me?.textbookAllowed == true
+    }
+
     @Published var me: MeInfo?
     @Published var loggedIn: Bool
     @Published var canvasLinked = false

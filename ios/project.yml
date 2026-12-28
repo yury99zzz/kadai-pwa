@@ -24,6 +24,9 @@ targets:
     platform: iOS
     sources:
       - path: KadaiApp
+        excludes: [PrivacyInfo.xcprivacy]
+      - path: KadaiApp/PrivacyInfo.xcprivacy
+        buildPhase: resources
       # ウィジェットの見た目と「提出済み」の操作は、アプリと同じものを使う
       - path: KadaiWidgets/Shared
     info:
@@ -74,6 +77,9 @@ targets:
     platform: iOS
     sources:
       - path: KadaiWidgets
+        excludes: [PrivacyInfo.xcprivacy]
+      - path: KadaiWidgets/PrivacyInfo.xcprivacy
+        buildPhase: resources
     info:
       path: Config/Generated/KadaiWidgets-Info.plist
       properties:
@@ -96,6 +102,9 @@ targets:
     platform: iOS
     sources:
       - path: KadaiShareExtension
+        excludes: [PrivacyInfo.xcprivacy]
+      - path: KadaiShareExtension/PrivacyInfo.xcprivacy
+        buildPhase: resources
       - path: KadaiApp/Features/Submission/PDFPreviewSheet.swift
     info:
       path: Config/Generated/KadaiShareExtension-Info.plist

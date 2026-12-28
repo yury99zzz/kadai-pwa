@@ -8,6 +8,7 @@ export type Me = {
   id: number
   display_name: string
   is_admin: boolean
+  textbook_allowed?: boolean
   notify_24h: boolean
   notify_3h: boolean
   notify_1h: boolean
@@ -567,6 +568,7 @@ export type AdminUser = {
   id: number
   display_name: string
   is_admin: boolean
+  textbook_allowed?: boolean
   created_at: string
   last_seen_at: string | null
   push_count: number
@@ -889,6 +891,8 @@ export const api = {
       method: 'PATCH',
       body: JSON.stringify(patch),
     }),
+  setTextbookAccess: (id: number, allowed: boolean) =>
+    request<boolean>(`/api/admin/users/${id}/textbooks`, { method: 'PUT', body: JSON.stringify({ allowed }) }),
   adminUsers: () => request<AdminUser[]>('/api/admin/users'),
   adminCanvasProfile: (userId: number) =>
     request<AdminCanvasProfile>(`/api/admin/users/${userId}/canvas-profile`),

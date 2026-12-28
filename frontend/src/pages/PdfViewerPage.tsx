@@ -15,11 +15,12 @@ import { LoadError, Loading, usePageTitle } from '../ui'
 // ?k= で取り出し元を選ぶ（なければ解答表示版）。
 // ホーム画面のアプリは、PDF を直接開くと戻るボタンがなく戻れなくなる（iPhone）ので、
 // 上に「← 戻る」の帯を付けて、PDF.js でページごとに描く。
-export default function PdfViewerPage() {
+export default function PdfViewerPage({ allowed }: { allowed: boolean }) {
   const { id } = useParams()
   const [params] = useSearchParams()
   const name = params.get('n') ?? '資料.pdf'
   const kind = params.get('k')
+  if (kind === 'textbook' && !allowed) return <p>教科書は、運営者が許可した人だけが見られます</p>
   return <PdfViewer key={JSON.stringify([id, name, kind])} id={id} name={name} kind={kind} />
 }
 

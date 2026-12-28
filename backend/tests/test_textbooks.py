@@ -43,7 +43,60 @@ def client(
         member = existing_login(c, "メンバー")
         assert member.status_code == 200
         assert member.json()["is_admin"] is False
+        assert member.json()["textbook_allowed"] is False
+        db.get(User, member.json()["id"]).textbook_allowed = True
+        db.commit()
         yield c
+
+
+def test_閲覧許可の切り替え(client: TestClient, db: Session) -> None:
+    uid = client.get("/api/me").json()["id"]
+    url = f"/api/admin/users/{uid}/textbooks"
+    member = dict(client.cookies)
+    assert client.put(url, json={"allowed": True}).status_code == 403
+    client.cookies.clear()
+    from app.api.auth import issue_device_code, DEVICE_CODE_TTL
+    admin = db.query(User).filter_by(is_admin=True).one()
+    code = issue_device_code(db, admin.id, DEVICE_CODE_TTL)
+    db.commit()
+    assert client.post("/api/device-login", json={"code": code.code}).json()["textbook_allowed"]
+    assert client.put(f"/api/admin/users/{admin.id}/textbooks", json={"allowed": False}).json() is True
+    assert client.put(url, json={"allowed": False}).json() is False
+    admin_session = dict(client.cookies)
+    assert client.get("/api/textbooks").json()
+    client.cookies.clear()
+    client.cookies.update(member)
+    assert client.get("/api/me").json()["textbook_allowed"] is False
+    assert client.get("/api/textbooks").json() == []
+    for path in ("file?name=Unlock+2", "answers?name=abc", "cover?id=abc"):
+        assert client.get("/api/textbooks/" + path).status_code == 403
+    client.cookies.clear()
+    client.cookies.update(admin_session)
+    assert client.put(url, json={"allowed": True}).json() is True
+    client.cookies.clear()
+    client.cookies.update(member)
+    assert client.get("/api/textbooks/file?name=Unlock+2").content == DATA
+
+
+def test_移行時の利用者だけ許可() -> None:
+    import importlib.util
+    import sqlalchemy as sa
+    from alembic.migration import MigrationContext
+    from alembic.operations import Operations
+
+    path = Path(__file__).parents[1] / "alembic/versions/0039_textbook_access.py"
+    spec = importlib.util.spec_from_file_location("migration", path)
+    assert spec and spec.loader
+    migration = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(migration)
+    with sa.create_engine("sqlite://").begin() as conn:
+        conn.exec_driver_sql("CREATE TABLE users (id INTEGER PRIMARY KEY)")
+        conn.exec_driver_sql("INSERT INTO users VALUES (1), (2)")
+        migration.op = Operations(MigrationContext.configure(conn))
+        migration.upgrade()
+        conn.exec_driver_sql("INSERT INTO users (id) VALUES (3)")
+        assert conn.exec_driver_sql("SELECT textbook_allowed FROM users ORDER BY id").scalars().all() == [1, 1, 0]
+        migration.downgrade()
 
 
 def test_未ログインでは見られない(client: TestClient) -> None:

@@ -1,4 +1,4 @@
-"""ログイン済みのメンバー向けの教科書 PDF（spec「教科書」）。
+"""閲覧を許可されたメンバー向けの教科書 PDF（spec「教科書」）。
 
 - 置き場所は `<MATERIALS_DIR>/textbooks/*.pdf`。サーバーに直接コピーする（数百MBなのでアプリ経由では上げない）
 - URL に来た名前は、そのフォルダの一覧と照らすだけで、パスには使わない
@@ -71,8 +71,16 @@ def _listing() -> dict[str, tuple[str, int]]:
     return out
 
 
+def require_textbook_access(user: User = Depends(get_current_user)) -> User:
+    if not user.can_view_textbooks:
+        raise HTTPException(status_code=403, detail="教科書は、運営者が許可した人だけが見られます")
+    return user
+
+
 @router.get("/textbooks", response_model=list[TextbookOut], response_model_exclude_none=True)
 def list_textbooks(user: User = Depends(get_current_user)) -> list[TextbookOut]:
+    if not user.can_view_textbooks:
+        return []
     textbooks_limiter.check(f"user:{user.id}")
     books = _listing()
     covers = _covers(list(books))
@@ -81,18 +89,18 @@ def list_textbooks(user: User = Depends(get_current_user)) -> list[TextbookOut]:
 
 
 @router.get("/textbooks/cover")
-def get_cover(id: str, user: User = Depends(get_current_user)) -> FileResponse:
+def get_cover(id: str, user: User = Depends(require_textbook_access)) -> FileResponse:
     textbooks_limiter.check(f"user:{user.id}")
     for key, path in _covers(list(_listing())).values():
         if key == id:
             return FileResponse(path, media_type="image/jpeg",
-                                headers={"Cache-Control": "private, max-age=31536000, immutable"})
+                                headers={"Cache-Control": "private, no-store"})
     raise HTTPException(status_code=404, detail="表紙が見つかりません")
 
 
 @router.get("/textbooks/answers")
 def get_textbook_answers(
-    name: str, response: Response, user: User = Depends(get_current_user)
+    name: str, response: Response, user: User = Depends(require_textbook_access)
 ) -> dict[str, dict[str, list[str]]]:
     """掲載中の基礎英語Ⅰの解答例を紙面ページ番号で返す。"""
     textbooks_limiter.check(f"user:{user.id}")
@@ -107,7 +115,7 @@ def get_textbook_answers(
 
 
 @router.get("/textbooks/file")
-def get_textbook(name: str, user: User = Depends(get_current_user)) -> FileResponse:
+def get_textbook(name: str, user: User = Depends(require_textbook_access)) -> FileResponse:
     """教科書の PDF。Range 要求に応える。名前は一覧にあるものだけ。"""
     textbooks_limiter.check(f"user:{user.id}")
     found = _listing().get(name)
@@ -119,6 +127,6 @@ def get_textbook(name: str, user: User = Depends(get_current_user)) -> FileRespo
         headers={
             "Content-Disposition": _disposition(found[0], "inline"),
             "X-Content-Type-Options": "nosniff",
-            "Cache-Control": "private, no-cache",
+            "Cache-Control": "private, no-store",
         },
     )

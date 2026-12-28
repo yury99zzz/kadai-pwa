@@ -59,7 +59,7 @@ function ahead<T>(key: string, get: () => Promise<T>, keep: (x: T) => void = (x)
 }
 
 /** アプリを開いた時に、ほかのタブの最初の画面の分を先に取っておく（初めて移る時も、動きの途中で中身が入れ替わらない） */
-export function Prefetch() {
+export function Prefetch({ allowed }: { allowed: boolean }) {
   useLatest()
   useEffect(() => {
     const start = mondayOf(todayJst())
@@ -70,10 +70,10 @@ export function Prefetch() {
       .catch(() => undefined)
     ahead('notices', api.classNotices)
     ahead<Course[]>('courses', api.courses, keepCourses)
-    ahead('textbooks', api.textbooks)
+    if (allowed) ahead('textbooks', api.textbooks)
     ahead('canvas-link', api.canvasLink)
     const t = window.setTimeout(warmUp, 300)
     return () => window.clearTimeout(t)
-  }, [])
+  }, [allowed])
   return null
 }

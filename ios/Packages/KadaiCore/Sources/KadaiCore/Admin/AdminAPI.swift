@@ -97,6 +97,7 @@ public struct AdminUser: Codable, Sendable, Equatable, Identifiable {
     public var id: Int
     public var displayName: String
     public var isAdmin: Bool
+    public var textbookAllowed: Bool?
     public var createdAt: Date
     public var lastSeenAt: Date?
     public var pushCount: Int
@@ -201,6 +202,10 @@ extension URLSessionKadaiAPI {
     }
 
     public func adminUsers() async throws -> [AdminUser] { try await get([AdminUser].self, "api/admin/users") }
+    public func adminSetTextbookAccess(userId: Int, allowed: Bool) async throws -> Bool {
+        try await adminRequest(Bool.self, "api/admin/users/\(userId)/textbooks", method: "PUT", body: ["allowed": allowed])
+    }
+
     public func adminPutUserCourses(userId: Int, courseIds: [Int]) async throws -> AdminUser {
         try await adminRequest(AdminUser.self, "api/admin/users/\(userId)/courses", method: "PUT", body: ["course_ids": courseIds])
     }

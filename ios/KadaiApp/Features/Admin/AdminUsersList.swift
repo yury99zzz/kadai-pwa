@@ -146,6 +146,26 @@ private struct AdminUserDetail: View {
 
             if !user.isAdmin {
                 Section {
+                    Toggle("教科書の閲覧を許可", isOn: Binding(
+                        get: { user.textbookAllowed == true },
+                        set: { allowed in
+                            if model.services.isDemo {
+                                user.textbookAllowed = allowed
+                                return
+                            }
+                            Task {
+                                await run { api in
+                                    let result = try await api.adminSetTextbookAccess(userId: user.id, allowed: allowed)
+                                    user.textbookAllowed = result
+                                    changed()
+                                }
+                            }
+                        }
+                    ))
+                }
+                .kadaiRow()
+
+                Section {
                     Button("登録を削除", role: .destructive) { asksDelete = true }
                 }
                 .kadaiRow()

@@ -31,6 +31,7 @@ class MeOut(BaseModel):
     id: int
     display_name: str
     is_admin: bool
+    textbook_allowed: bool
     notify_24h: bool
     notify_3h: bool
     notify_1h: bool
@@ -326,6 +327,7 @@ class AdminUserOut(BaseModel):
     id: int
     display_name: str
     is_admin: bool
+    textbook_allowed: bool
     created_at: datetime
     last_seen_at: datetime | None
     push_count: int

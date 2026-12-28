@@ -78,6 +78,12 @@ class User(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     display_name: Mapped[str] = mapped_column(String(64), nullable=False)
+    textbook_allowed: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="0")
+
+    @property
+    def can_view_textbooks(self) -> bool:
+        return self.is_admin or self.textbook_allowed
+
     is_admin: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
 
     quiz_auto_submit: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")

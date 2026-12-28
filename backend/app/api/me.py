@@ -59,6 +59,7 @@ def build_me(db: Session, user: User, *, ios: bool = False) -> MeOut:
         id=user.id,
         display_name=user.display_name,
         is_admin=user.is_admin,
+        textbook_allowed=user.can_view_textbooks,
         notify_24h=user.notify_24h,
         notify_3h=user.notify_3h,
         notify_1h=user.notify_1h,

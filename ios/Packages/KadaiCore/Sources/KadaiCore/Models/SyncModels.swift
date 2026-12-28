@@ -7,6 +7,7 @@ public struct MeInfo: Codable, Sendable, Equatable {
     public var id: Int
     public var displayName: String
     public var isAdmin: Bool
+    public var textbookAllowed: Bool?
     public var notify24h: Bool
     public var notify3h: Bool
     public var notify1h: Bool

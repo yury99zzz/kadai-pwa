@@ -241,7 +241,7 @@ export default function App() {
   return (
     <>
       <Bridge location={location} type={navType} />
-      <Prefetch />
+      <Prefetch allowed={me.is_admin || me.textbook_allowed === true} />
       <main className="app">
         <ErrorBoundary resetKey={pathname}>
         <Suspense fallback={<Loading />}>
@@ -254,11 +254,11 @@ export default function App() {
           <Route path="/timetable" element={<Navigate to="/calendar?view=week&q=now" replace />} />
           <Route path="/syllabus" element={<SyllabusPage />} />
           <Route path="/syllabus/:year/:code" element={<SyllabusDetailPage />} />
-          <Route path="/materials" element={<MaterialsPage />} />
+          <Route path="/materials" element={<MaterialsPage allowed={me.is_admin || me.textbook_allowed === true} />} />
           {QuizDemoPage && (
             <Route path="/dev/quiz" element={<QuizDemoPage />} />
           )}
-          <Route path="/materials/view/:id" element={<PdfViewerPage />} />
+          <Route path="/materials/view/:id" element={<PdfViewerPage allowed={me.is_admin || me.textbook_allowed === true} />} />
           <Route path="/patch-notes" element={<PatchNotesPage />} />
           <Route path="/menu" element={<MenuPage me={me} />} />
           <Route path="/calendar" element={<CalendarPage />} />

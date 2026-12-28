@@ -13,7 +13,7 @@ struct StorageSettingsView: View {
     var body: some View {
         List {
             Section {
-                Toggle("Wi-Fiで教科書を自動保存", isOn: $autoSave)
+                Toggle("Wi-Fiで教科書を自動保存", isOn: $autoSave).disabled(!model.canViewTextbooks)
             } footer: {
                 Text("Wi-Fiにつながっている時に、教科書を裏で保存します（数百MBになることがあります）。")
             }
@@ -49,7 +49,7 @@ struct StorageSettingsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { refresh() }
         .onChange(of: autoSave) { _, on in
-            if on { TextbookPrefetcher.shared.start(services: model.services) } else { TextbookPrefetcher.shared.stop() }
+            if on { TextbookPrefetcher.shared.start(model: model) } else { TextbookPrefetcher.shared.stop() }
         }
         .confirmationDialog("保存済みファイルをすべて消去しますか？", isPresented: $confirmClearPinned, titleVisibility: .visible) {
             Button("すべて消去", role: .destructive) {

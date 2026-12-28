@@ -25,7 +25,7 @@ const biologyLessonName = /^やさしい基礎生物学 第\d+回（\d+月\d+日
 // 共有メニューからファイルに保存したり、ほかのアプリに渡せる。
 // 学校のプリンターへの、スマホからの直接の印刷は使えない（2026-10-30に確認：学校の印刷サーバーが
 // PDF をそのまま受け付けず、公式アプリ Print Utility でも異常終了する。spec「授業資料」）。
-export default function MaterialsPage() {
+export default function MaterialsPage({ allowed }: { allowed: boolean }) {
   const [courses, setCourses] = useState<Course[] | null>(() => recall('courses'))
   const files = useLatest()
   const latest: Record<number, LatestMaterial> = Object.fromEntries((files ?? []).map((x) => [x.course_id, x]))
@@ -55,7 +55,7 @@ export default function MaterialsPage() {
     <>
       {/* 下のタブ「授業」の最初の画面。教科書、今の授業の資料の順に出し、たまに使うシラバスは下に */}
       <PageHeader title="授業" lead={files && now.length ? materialsLead(now.flatMap((c) => latest[c.id] ?? [])) : undefined} />
-      <Textbooks />
+      {allowed ? <Textbooks /> : <section><h2 className="section">教科書</h2><p className="muted">教科書は、運営者が許可した人だけが見られます</p></section>}
       {error ? (
         <LoadError message={error} onRetry={load} />
       ) : courses === null ? (

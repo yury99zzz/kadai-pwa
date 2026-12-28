@@ -74,7 +74,11 @@ struct MaterialsRootView: View {
                 case .syllabusDetail(let year, let code):
                     SyllabusDetailView(year: year, code: code)
                 case .viewer(let ref):
-                    NativePdfViewerView(ref: ref)
+                    if ref.kind == .textbook && !model.canViewTextbooks {
+                        Text("教科書は、運営者が許可した人だけが見られます")
+                    } else {
+                        NativePdfViewerView(ref: ref)
+                    }
                 }
             }
             .refreshable {
@@ -97,7 +101,7 @@ struct MaterialsRootView: View {
             .onChange(of: model.pendingTarget) { _, target in
                 consume(target)
             }
-            .task {
+            .task(id: model.canViewTextbooks) {
                 await loadTextbooks()
                 await loadLatest()
                 #if DEBUG
@@ -143,6 +147,7 @@ struct MaterialsRootView: View {
     }
 
     private func loadCovers() async {
+        guard model.canViewTextbooks else { return }
         let cache = model.services.materialCache
         let ids = Set(textbooks.compactMap(\.coverId))
         coverImages = coverImages.filter { ids.contains($0.key) }
@@ -255,7 +260,11 @@ struct MaterialsRootView: View {
 
     @ViewBuilder
     private var textbookSection: some View {
-        if !textbooks.isEmpty {
+        if !model.canViewTextbooks {
+            Section("教科書") {
+                Text("教科書は、運営者が許可した人だけが見られます")
+            }
+        } else if !textbooks.isEmpty {
             Section {
                 ForEach(TextbookAnswerHelper.groupTextbooks(textbooks)) { entry in
                     switch entry {
@@ -290,13 +299,14 @@ struct MaterialsRootView: View {
 
     @ViewBuilder
     private var savedSection: some View {
-        if !cachedEntries.isEmpty {
+        let visible = cachedEntries.filter { model.canViewTextbooks || $0.ref.kind != .textbook }
+        if !visible.isEmpty {
             Section {
                 MotionDisclosure(isExpanded: $savedExpanded) {
-                    ForEach(Array(cachedEntries.enumerated()), id: \.element.id) { index, entry in
+                    ForEach(Array(visible.enumerated()), id: \.element.id) { index, entry in
                         savedRow(entry).disclosureRow(index)
                     }
-                } label: { Text("端末に保存済み（\(cachedEntries.count)件）") }
+                } label: { Text("端末に保存済み（\(visible.count)件）") }
             } footer: {
                 Text("電波がなくても開けます。")
             }
@@ -507,7 +517,7 @@ struct MaterialsRootView: View {
     /// 前に取った一覧を先に出す（圏外で開き直しても、教科書と資料の一覧が消えないように）
     private func restoreLists() {
         let cache = model.services.materialCache
-        if textbooks.isEmpty, let saved = cache.loadList([TextbookInfo].self, named: "textbooks") {
+        if model.canViewTextbooks, textbooks.isEmpty, let saved = cache.loadList([TextbookInfo].self, named: "textbooks") {
             textbooks = saved.value
         }
         if latest.isEmpty, let saved = cache.loadList([LatestMaterial].self, named: "latest") {
@@ -531,10 +541,16 @@ struct MaterialsRootView: View {
     }
 
     private func loadTextbooks(force: Bool = false) async {
+        guard model.canViewTextbooks else {
+            textbooks = []
+            textbooksFetchedAt = nil
+            return
+        }
         if !force, isFresh(textbooksFetchedAt) { return }
         guard let api = model.services.api() else { return }
         do {
             let fresh = try await api.fetchTextbooks()
+            guard model.canViewTextbooks, !Task.isCancelled else { return }
             textbooks = fresh
             textbooksFetchedAt = Date()
             textbooksStaleAt = nil
@@ -547,7 +563,7 @@ struct MaterialsRootView: View {
             textbooksStaleAt = model.services.materialCache.loadList([TextbookInfo].self, named: "textbooks")?.savedAt
             if let e = error as? KadaiAPIError, e == .network { isOffline = true }
         }
-        TextbookPrefetcher.shared.start(services: model.services, books: textbooks)
+        TextbookPrefetcher.shared.start(model: model, books: textbooks)
     }
 
     private func loadLatest(force: Bool = false) async {

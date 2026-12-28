@@ -10,7 +10,7 @@ import logging
 from datetime import datetime, timezone
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Body, Depends, HTTPException, Request, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -312,6 +312,7 @@ def list_users(db: Session = Depends(get_db)) -> list[AdminUserOut]:
             id=u.id,
             display_name=u.display_name,
             is_admin=u.is_admin,
+            textbook_allowed=u.can_view_textbooks,
             created_at=u.created_at,
             last_seen_at=u.last_seen_at,
             push_count=push_counts.get(u.id, 0),
@@ -420,6 +421,19 @@ def list_view_logs(db: Session = Depends(get_db)) -> list[AdminViewLogOut]:
         AdminViewLogOut(id=r.id, target_name=name or "登録を消した人", kind=r.kind, created_at=r.created_at)
         for r, name in rows
     ]
+
+
+@router.put("/users/{user_id}/textbooks")
+def set_textbook_access(
+    user_id: int, allowed: bool = Body(embed=True, strict=True), db: Session = Depends(get_db)
+) -> bool:
+    user = db.get(User, user_id)
+    if user is None:
+        raise HTTPException(status_code=404, detail="利用者が見つかりません")
+    if not user.is_admin:
+        user.textbook_allowed = allowed
+        db.commit()
+    return user.can_view_textbooks
 
 
 @router.put("/users/{user_id}/courses", response_model=AdminUserOut)

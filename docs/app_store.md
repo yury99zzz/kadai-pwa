@@ -27,7 +27,7 @@
 
 ## 審査メモの英語案
 
-Textbooks: after sign-in, the app and the web app download textbook PDFs from our server and cache them on the device. Any user who registers with a Canvas account can access them. The demo mode shows only a fictional sample, not these textbooks.
+Only members authorized by the operator can view textbooks. The operator checks purchases manually before granting access to new members. Existing members were granted access during migration. The iOS app can save PDFs in advance over Wi-Fi. Demo mode shows only fictional samples.
 
 
 Stroke is a Japanese-language assignment and course organizer. On the sign-in screen, tap “アカウントなしで試す（デモ）” (Try without an account). No credentials, Canvas account or network connection are needed. This option is available to everyone. Tap “デモを終了” to leave. All sample records are fictional. Please do not enter real credentials or select personal documents.

@@ -15,7 +15,9 @@ final class TextbookPrefetcher {
     private(set) var activeId: String?
 
     /// `books` は画面が取ったばかりの一覧（あれば取り直さない）
-    func start(services: AppServices, books: [TextbookInfo]? = nil) {
+    func start(model: AppModel, books: [TextbookInfo]? = nil) {
+        guard model.canViewTextbooks else { stop(); return }
+        let services = model.services
         guard !services.isDemo else { return }
         guard task == nil, Self.isEnabled, services.api() != nil else { return }
         run += 1

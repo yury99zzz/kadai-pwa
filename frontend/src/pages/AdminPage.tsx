@@ -436,6 +436,23 @@ export default function AdminPage() {
                 {u.display_name}
                 {u.is_admin && <span className="muted">（運用者）</span>}
               </p>
+              {!u.is_admin && (
+                <label>
+                  <input type="checkbox" checked={!!u.textbook_allowed} onChange={async (event) => {
+                    const input = event.currentTarget
+                    input.disabled = true
+                    try {
+                      const allowed = await api.setTextbookAccess(u.id, input.checked)
+                      setUsers(prev => prev?.map(row => row.id === u.id ? { ...row, textbook_allowed: allowed } : row) ?? null)
+                    } catch (err) {
+                      setError(err instanceof Error ? err.message : '教科書の許可を変更できませんでした')
+                    } finally {
+                      input.disabled = false
+                    }
+                  }} />
+                  教科書の閲覧を許可
+                </label>
+              )}
               <div className="meta">
                 <span>登録 {formatFull(u.created_at)}</span>
                 {u.push_count === 0 ? (
