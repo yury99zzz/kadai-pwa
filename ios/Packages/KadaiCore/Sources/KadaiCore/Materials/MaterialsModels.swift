@@ -106,6 +106,12 @@ public struct MaterialFile: Codable, Sendable, Equatable, Identifiable {
         name.lowercased().hasSuffix(".pdf") || (contentType ?? "").lowercased().contains("pdf")
     }
 
+    public var isLessonCandidate: Bool {
+        let ext = (name as NSString).pathExtension.lowercased()
+        return isPDF || ["pptx", "ppt", "pptm", "ppsx"].contains(ext)
+            || ext.range(of: "^[a-z][a-z0-9]{1,4}$", options: .regularExpression) == nil
+    }
+
     public var isAccessible: Bool {
         !locked || backupId != nil
     }

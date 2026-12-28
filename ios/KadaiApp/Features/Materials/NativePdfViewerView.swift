@@ -299,6 +299,7 @@ struct NativePdfViewerView: View {
     @State private var confirmsRefetch = false
     @State private var answers: [String: [String: [String]]] = [:]
     @State private var showCompanion = true
+    @State private var showMaterials = false
     @State private var drawerHeight: CompanionDrawerHeight = .collapsed
 
     @State private var showSearchBar = false
@@ -338,7 +339,12 @@ struct NativePdfViewerView: View {
             ZStack(alignment: .bottom) {
                 contentBody
 
-                if case .ready = downloader.state, hasAnswers, showCompanion, !showSearchBar {
+                if showMaterials, !showSearchBar {
+                    LessonOverlay(book: ref, height: geo.size.height, isOpen: $showMaterials)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                }
+
+                if case .ready = downloader.state, hasAnswers, showCompanion, !showMaterials, !showSearchBar {
                     companionDrawer(maxHeight: geo.size.height)
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
@@ -746,13 +752,27 @@ struct NativePdfViewerView: View {
 
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
+        if ref.kind == .textbook {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    if showSearchBar { closeSearch() }
+                    showMaterials.toggle()
+                } label: {
+                    Label("授業資料", systemImage: showMaterials ? "rectangle.on.rectangle.fill" : "rectangle.on.rectangle")
+                }
+            }
+        }
         if case .ready(let fileURL) = downloader.state {
             if ref.isPDF {
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     if hasAnswers {
                         Button {
                             withAnimation(Motion.quick) {
-                                if showCompanion {
+                                if showMaterials {
+                                    showMaterials = false
+                                    showCompanion = true
+                                    drawerHeight = .medium
+                                } else if showCompanion {
                                     showCompanion = false
                                 } else {
                                     showCompanion = true

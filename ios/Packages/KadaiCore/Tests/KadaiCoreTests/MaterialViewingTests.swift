@@ -3,6 +3,16 @@ import XCTest
 @testable import KadaiCore
 
 final class MaterialViewingTests: XCTestCase {
+    func testLessonCandidates() {
+        XCTAssertTrue(MaterialFile(id: 1, name: "Handout.PDF").isLessonCandidate)
+        XCTAssertTrue(MaterialFile(id: 2, name: "Unit 1.PPTX").isLessonCandidate)
+        XCTAssertTrue(MaterialFile(id: 3, name: "講義資料").isLessonCandidate)
+        XCTAssertFalse(MaterialFile(id: 4, name: "report.docx").isLessonCandidate)
+        let pdf = MaterialFile(id: 5, name: "Unit 2", contentType: "application/pdf", backupId: 10)
+        XCTAssertTrue(pdf.isPDF)
+        XCTAssertEqual(pdf.toDocumentRef().remoteId, 10)
+    }
+
     private let fm = FileManager.default
     private var root: URL!
     private var cacheDir: URL!

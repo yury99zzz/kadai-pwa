@@ -2,7 +2,7 @@
 // - どの資料を出しているかは、本（PDF）ごと。別の教科書を開いた時に、関係のないスライドを出さない
 // - 何枚目かは、資料ごと。別の資料に切り替えて戻っても、続きから見られる
 
-export type SlideDeck = { courseId: number; fileId: number; name: string }
+export type SlideDeck = { courseId: number; fileId: number; name: string; pdf?: boolean; backupId?: number }
 
 export type SlideState = {
   open: boolean
@@ -39,7 +39,12 @@ function parseBook(v: unknown): BookSlides {
   const d = o.deck as Partial<SlideDeck> | null | undefined
   const deck =
     d && isPositiveInt(d.courseId) && isPositiveInt(d.fileId) && typeof d.name === 'string'
-      ? { courseId: d.courseId, fileId: d.fileId, name: d.name }
+      ? {
+          courseId: d.courseId,
+          fileId: d.fileId,
+          name: d.name,
+          ...(d.pdf === true ? { pdf: true, ...(isPositiveInt(d.backupId) ? { backupId: d.backupId } : {}) } : {}),
+        }
       : null
   return { open: o.open === true && deck !== null, deck }
 }
@@ -117,10 +122,14 @@ export function setSlidePage(state: SlideState, fileId: number, page: number): S
   return { ...state, pages: { ...state.pages, [String(fileId)]: page } }
 }
 
-// 一覧から、パワーポイントだけを選ぶ。
+// 一覧から、PDF とパワーポイントを選ぶ。
 // 先生が付けた項目名には拡張子がないことがあるので、それも候補に入れる（違えばサーバーが断る）
+export function isSlidePdf(file: { name: string; content_type?: string | null }): boolean {
+  return /\.pdf$/i.test(file.name) || file.content_type?.split(';')[0].trim().toLowerCase() === 'application/pdf'
+}
+
 export function isSlideFileName(name: string): boolean {
-  return /\.(pptx|ppt|pptm|ppsx)$/i.test(name) || !/\.[a-z][a-z0-9]{1,4}$/i.test(name)
+  return /\.(pdf|pptx|ppt|pptm|ppsx)$/i.test(name) || !/\.[a-z][a-z0-9]{1,4}$/i.test(name)
 }
 
 // 最初に選んでおくコース。英語の教科書なら英語の授業、なければ先頭（今のQ）

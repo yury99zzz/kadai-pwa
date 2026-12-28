@@ -1,6 +1,23 @@
 import Foundation
 
 extension URLSessionKadaiAPI {
+    /// PDF はそのまま取得し、PowerPoint は変換が終わるまで待つ。
+    public func lessonPDF(_ file: MaterialFile) async throws -> Data {
+        var request = file.isPDF
+            ? materialDownloadRequest(for: file.toDocumentRef())
+            : makeRequest(path: "api/materials/\(file.id)/slides")
+        request.timeoutInterval = 120
+        let deadline = Date().addingTimeInterval(480)
+        while true {
+            try Task.checkCancellation()
+            let (data, response) = try await perform(request)
+            try check(response)
+            if response.statusCode != 202 { return data }
+            guard Date() < deadline else { throw KadaiAPIError.network }
+            try await Task.sleep(for: .seconds(1))
+        }
+    }
+
     public func fetchCourseMaterials(courseId: Int) async throws -> CourseMaterialsResponse {
         var req = makeRequest(path: "api/courses/\(courseId)/materials")
         req.timeoutInterval = 30

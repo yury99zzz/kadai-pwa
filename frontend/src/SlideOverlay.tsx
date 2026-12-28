@@ -9,6 +9,7 @@ import {
   clampPage,
   guessCourse,
   isSlideFileName,
+  isSlidePdf,
   loadSlideState,
   parsePageInput,
   pickDeck,
@@ -20,9 +21,9 @@ import {
 } from './slideState'
 import { LoadError, Loading } from './ui'
 
-// 教科書を見ながら、授業のスライド（パワーポイント）を重ねて見る枠。
-// - 下の帯の「授業スライド」で出す・隠す。隠しても中身は消さず、前の枚数を覚えている（再読み込み後も）
-// - 最初に、コースと資料（パワーポイント）を選ぶ。資料の名前を押すと、いつでも選び直せる
+// 教科書を見ながら、授業資料（PDF・PowerPoint）を重ねて見る枠。
+// - 下の帯の「授業資料」で出す・隠す。隠しても中身は消さず、前の枚数を覚えている（再読み込み後も）
+// - 最初に、コースと資料（PDF・PowerPoint）を選ぶ。資料の名前を押すと、いつでも選び直せる
 // - どの資料を出していたかは、教科書ごとに覚える
 export function useSlideState(book: string): [SlideState, (update: (s: SlideState) => SlideState) => void] {
   const [state, setState] = useState<SlideState>(() => loadSlideState(book))
@@ -52,7 +53,7 @@ export function SlideToggleButton({ state, update }: Props) {
       aria-pressed={state.open}
       onClick={() => update((s) => ({ ...s, open: !s.open }))}
     >
-      授業スライド
+      授業資料
     </button>
   )
 }
@@ -89,7 +90,7 @@ export default function SlideOverlay({ bookName, state, update }: Props & { book
   return (
     <>
       <div className="slide-space" aria-hidden="true" />
-      <section ref={panel} className="slide-overlay" hidden={!state.open} aria-label="授業のスライド">
+      <section ref={panel} className="slide-overlay" hidden={!state.open} aria-label="授業資料">
         {(choosing || !deck) && (
           <DeckPicker
             bookName={bookName}
@@ -163,13 +164,13 @@ function DeckPicker({ bookName, current, pages, onPick, onCancel }: {
       .then((m) => {
         if (cancelled) return
         if (!m.available) setReason(m.reason ?? '資料を読めませんでした')
-        // モジュール（講義ごと、新しい順）の並びのまま、パワーポイントだけ
+        // モジュール（講義ごと、新しい順）の並びのまま、PDF・PowerPointだけ
         const seen = new Set<number>()
         setGroups(
           m.groups
             .map((g) => ({
               name: g.name,
-              files: g.files.filter((f) => isSlideFileName(f.name) && !seen.has(f.id) && seen.add(f.id)),
+              files: g.files.filter((f) => (isSlidePdf(f) || isSlideFileName(f.name)) && !seen.has(f.id) && seen.add(f.id)),
             }))
             .filter((g) => g.files.length > 0),
         )
@@ -183,7 +184,7 @@ function DeckPicker({ bookName, current, pages, onPick, onCancel }: {
   return (
     <div className="slide-body slide-picker">
       <div className="slide-bar">
-        <strong className="one-line">開くスライドを選ぶ</strong>
+        <strong className="one-line">開く資料を選ぶ</strong>
         {onCancel && <button type="button" className="small" onClick={onCancel}>やめる</button>}
       </div>
       {courses !== null && courses.length === 0 && <p className="muted">受講しているコースがまだありません。</p>}
@@ -198,24 +199,26 @@ function DeckPicker({ bookName, current, pages, onPick, onCancel }: {
       {reason && <p className="muted">{reason}</p>}
       {!error && !reason && (courses === null || (courseId !== null && groups === null)) && <Loading />}
       {groups !== null && groups.length === 0 && !reason && (
-        <p className="muted">このコースに、パワーポイントはまだありません。</p>
+        <p className="muted">このコースに、PDF・PowerPointはまだありません。</p>
       )}
       {groups?.map((g, i) => (
         <section key={i} className="slide-group">
           <h3>{g.name}</h3>
           {g.files.map((f) => {
             const page = pages[String(f.id)]
+            const pdf = isSlidePdf(f)
+            const locked = f.locked && !(pdf && f.backup_id)
             return (
               <button
                 key={f.id}
                 type="button"
                 className="slide-pick"
                 aria-current={current?.fileId === f.id}
-                disabled={f.locked}
-                onClick={() => onPick({ courseId: courseId!, fileId: f.id, name: f.name })}
+                disabled={locked}
+                onClick={() => onPick({ courseId: courseId!, fileId: f.id, name: f.name, pdf, backupId: pdf ? f.backup_id ?? undefined : undefined })}
               >
                 <span>{f.name}</span>
-                {f.locked ? <small>先生がロック中</small> : page ? <small>前回 {page}枚目</small> : null}
+                {locked ? <small>先生がロック中</small> : page ? <small>前回 {page}枚目</small> : null}
               </button>
             )
           })}
@@ -246,7 +249,11 @@ function SlideViewer({ deck, savedPage, onPage, onChange }: {
     setConverting(false)
     void (async () => {
       try {
-        const file = await api.downloadSlides(deck.fileId, deck.name, controller.signal, () => setConverting(true))
+        const file = deck.pdf
+          ? deck.backupId
+            ? await api.downloadBackup(deck.backupId, deck.name, controller.signal)
+            : await api.downloadMaterial(deck.fileId, deck.name, controller.signal)
+          : await api.downloadSlides(deck.fileId, deck.name, controller.signal, () => setConverting(true))
         doc = await openPdf({ data: new Uint8Array(await file.arrayBuffer()) }).promise
         if (controller.signal.aborted) {
           void doc.destroy()
@@ -255,14 +262,14 @@ function SlideViewer({ deck, savedPage, onPage, onChange }: {
         setPdf(doc)
         setPage((p) => clampPage(p, doc!.numPages))
       } catch (e) {
-        if (!controller.signal.aborted) setError(messageOf(e, 'スライドを開けませんでした'))
+        if (!controller.signal.aborted) setError(messageOf(e, '資料を開けませんでした'))
       }
     })()
     return () => {
       controller.abort()
       if (doc) void doc.destroy()
     }
-  }, [deck.fileId, deck.name, attempt])
+  }, [deck.fileId, deck.name, deck.pdf, deck.backupId, attempt])
 
   const total = pdf?.numPages ?? 0
   function go(n: number) {

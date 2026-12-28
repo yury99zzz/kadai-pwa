@@ -5,6 +5,7 @@ import {
   emptySlideState,
   guessCourse,
   isSlideFileName,
+  isSlidePdf,
   parsePageInput,
   pickDeck,
   readSlideState,
@@ -16,6 +17,12 @@ import {
 const deck = { courseId: 1, fileId: 7, name: 'a.pptx' }
 
 describe('slideState', () => {
+  it('拡張子のないPDFも再度開く時にバックアップの取得先を覚えている', () => {
+    const state = pickDeck(emptySlideState, { ...deck, name: '講義', pdf: true, backupId: 42 })
+    const raw = writeSlideState(null, 'textbook:A', state)
+    expect(readSlideState(raw, null, 'textbook:A')).toEqual(state)
+  })
+
   it('壊れた保存値は空に戻す', () => {
     expect(readSlideState(null, null, 'textbook:A')).toEqual(emptySlideState)
     expect(readSlideState('{oops', '[1]', 'textbook:A')).toEqual(emptySlideState)
@@ -64,12 +71,14 @@ describe('slideState', () => {
     expect(setSlidePage(s, 7, 3)).toBe(s)
   })
 
-  it('パワーポイントと、拡張子のない項目名を候補にする', () => {
+  it('PDF・パワーポイントと、拡張子のない項目名を候補にする', () => {
     expect(isSlideFileName('05 L8 Stars and Planet P3 & P4 2026Q4 Uploaded.pptx')).toBe(true)
     expect(isSlideFileName('x.PPT')).toBe(true)
     expect(isSlideFileName('第3回 スライド')).toBe(true)
     expect(isSlideFileName('Ver. 2026.12')).toBe(true)
-    expect(isSlideFileName('x.pdf')).toBe(false)
+    expect(isSlideFileName('x.PDF')).toBe(true)
+    expect(isSlidePdf({ name: '資料', content_type: 'application/pdf; charset=binary' })).toBe(true)
+    expect(isSlidePdf({ name: '授業.pptx' })).toBe(false)
     expect(isSlideFileName('x.docx')).toBe(false)
   })
 
