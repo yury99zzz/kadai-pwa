@@ -1,16 +1,24 @@
-"""教科書の書誌情報と紙面別の補助データ。PDF・表紙にはアクセスしない。"""
+"""共通の教材一覧・紙面別データと、Webログイン専用のPDF閲覧・保存。"""
 
-from fastapi import APIRouter, Depends, Response
+import re
+import struct
+from collections.abc import Iterator
+from pathlib import Path
+
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel
 
+from ..config import get_settings
 from ..models import User
 from ..security import RateLimiter
 from ..textbook_answers import SCIENCE_ENGLISH_ANSWERS, SCIENCE_ENGLISH_TITLE
 from ..textbook_vocab import SCIENCE_ENGLISH_VOCAB, VOCAB_LABEL
-from .deps import get_current_user
+from .deps import bearer_token, get_current_user
+from .materials import _disposition
 
 router = APIRouter(prefix="/api", tags=["textbooks"])
-textbooks_limiter = RateLimiter(max_calls=120)
+textbooks_limiter = RateLimiter(max_calls=1200)
 
 
 class TextbookOut(BaseModel):
@@ -22,7 +30,7 @@ class TextbookOut(BaseModel):
     lesson: int | None = None
     companion: str | None = None
     page_mapping: str = "anchors-labels-physical"
-    size: int = 0  # 旧クライアント互換。実サイズは端末で取得
+    size: int = 0  # Webで配信中のファイルのサイズ。iOSの取り込み状態とは独立。
 
 
 SCIENCE = 400
@@ -39,10 +47,108 @@ CATALOG = [
 ]
 
 
+def _published() -> dict[int, tuple[Path, int]]:
+    """既存の配信ディレクトリから教材枠に一致する通常ファイルだけを選ぶ。"""
+    root = Path(get_settings().materials_dir) / "textbooks"
+    names = {book.name: book.template_id for book in CATALOG}
+    names.update({
+        "Unlock 2 Listening & Speaking": 100,
+        "Unlock 2 Reading & Writing": 200,
+        "理工系学生のための基礎英語Ⅰ": SCIENCE,
+    })
+    files: dict[int, tuple[Path, int]] = {}
+    try:
+        if root.is_symlink() or not root.is_dir():
+            return files
+        paths = sorted(root.iterdir())
+    except OSError:
+        return files
+    for path in paths:
+        if path.suffix.lower() != ".pdf":
+            continue
+        key = names.get(path.stem)
+        match = re.fullmatch(r"やさしい基礎生物学 第([0-9]{1,2})回(?:（\d+月\d+日）)?", path.stem)
+        if match and int(match[1]) in LESSONS:
+            key = 300 + int(match[1])
+        if key is None:
+            continue
+        try:
+            if path.is_symlink() or not path.is_file():
+                continue
+            size = path.stat().st_size
+            if size > 0:
+                files[key] = (path, size)
+        except OSError:
+            continue
+    return files
+
+
 @router.get("/textbooks")
-def list_textbooks(user: User = Depends(get_current_user)) -> list[TextbookOut]:
+def list_textbooks(request: Request, user: User = Depends(get_current_user)) -> list[TextbookOut]:
     textbooks_limiter.check(f"user:{user.id}")
-    return CATALOG
+    files = _published()
+    books = []
+    for book in CATALOG:
+        if book.template_id in files:
+            path, size = files[book.template_id]
+            book = book.model_copy(update={
+                "name": path.stem if book.lesson else book.name,
+                "size": 0 if bearer_token(request) else size,
+            })
+        books.append(book)
+    return books
+
+
+@router.get("/textbooks/file")
+def web_pdf(
+    request: Request, id: int | None = None, name: str | None = None,
+    download: bool = False, user: User = Depends(get_current_user),
+) -> FileResponse:
+    """Webの閲覧はRange対応。保存はブラウザのダウンロード機能へ直接渡す。"""
+    if bearer_token(request):
+        raise HTTPException(status_code=403, detail="Web版から利用してください")
+    textbooks_limiter.check(f"user:{user.id}")
+    files = _published()
+    # 旧Web版のリンクも一覧との完全一致で解決し、入力からパスを組み立てない。
+    found = files.get(id) if id is not None else next(
+        (entry for entry in files.values() if entry[0].stem == name), None
+    )
+    if not found:
+        raise HTTPException(status_code=404, detail="教科書が見つかりません")
+    path, _ = found
+    return FileResponse(path, media_type="application/pdf", headers={
+        "Content-Disposition": _disposition(path.name, "attachment" if download else "inline"),
+        "Cache-Control": "private, no-store",
+        "X-Content-Type-Options": "nosniff",
+    })
+
+
+@router.get("/textbooks/export")
+def export_for_ios(
+    id: int, request: Request, user: User = Depends(get_current_user)
+) -> StreamingResponse:
+    """Webから手動で保存する専用ファイル。既存PDFの内容やファイル名は変更しない。"""
+    if bearer_token(request):
+        raise HTTPException(status_code=403, detail="Web版から利用してください")
+    textbooks_limiter.check(f"user:{user.id}")
+    item = _published().get(id)
+    if not item:
+        raise HTTPException(status_code=404, detail="教科書が見つかりません")
+    path, size = item
+    header = struct.pack(">8sIQ", b"STROKE01", id, size)
+
+    def stream() -> Iterator[bytes]:
+        with path.open("rb") as source:
+            yield header
+            while chunk := source.read(1024 * 1024):
+                yield chunk
+
+    return StreamingResponse(stream(), media_type="application/octet-stream", headers={
+        "Content-Disposition": _disposition(path.stem + ".strokebook"),
+        "Content-Length": str(len(header) + size),
+        "Cache-Control": "private, no-store",
+        "X-Content-Type-Options": "nosniff",
+    })
 
 
 @router.get("/textbooks/answers")

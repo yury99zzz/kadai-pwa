@@ -602,7 +602,7 @@ iOS の「写真」アプリや外部スキャナアプリ、「ファイル」�
   - `PDFView`（`autoScales = true`, `displayMode = .singlePageContinuous`, `displayDirection = .vertical`, `usePageViewController(false)`）を使用。
   - 上部バー：戻るボタン、ファイル名、現在ページ / 総ページ数バッジ（タップでページ番号ジャンプ入力）、PDF 内テキスト検索ボタン（`PDFDocument.findString` ハイライト）、目次アウトラインボタン（`PDFDocument.outlineRoot` がある場合）、共有・ファイル保存ボタン。
   - 読んでいる間はタブバーを隠す。検索は今のページ以降の一致から見せ、0 件は「見つかりません」、500 件で打ち切った時は「500件以上」と出す。「QuickLook で表示」は表示だけで、書き込みは付けない。
-  - 市販教科書の配信は行わない。利用する権利のあるPDFをファイル選択画面から取り込む。BookLibraryがApplication Supportのアカウント別領域にコピーし、検証後に参照を切り替える。表紙は先頭ページから生成。長押しで差し替え・削除。PDF、表紙、補正は送信しない。
+  - iOS版は教科書を自動取得しない。Web版で利用者が「iOS用」から保存した .strokebook は「ここからインポート・管理」から手動で選択できる。教材IDを読み、対応する枠に元PDFを取り込む。利用する権利のあるPDFをファイル選択画面から取り込む。BookLibraryがApplication Supportのアカウント別領域にコピーし、検証後に参照を切り替える。表紙は先頭ページから生成。長押しで差し替え・削除。PDF、表紙、補正は送信しない。
   - 生物学は分冊優先。1冊の範囲設定時は表示中のPDFDocumentだけを指定範囲に絞り、元ファイルは変更しない。
 - **『理工系学生のための基礎英語Ⅰ』紙面ページ連動シート（`TextbookCompanionSheet.swift`）**：
   - 基礎英語の取り込み時と閲覧時に教材IDを指定して `GET /api/textbooks/answers?id=400` を非同期取得する。

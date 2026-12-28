@@ -182,6 +182,15 @@ final class MaterialsAndSyllabusTests: XCTestCase {
         XCTAssertEqual(offline.classrooms.first?.rooms, "39202")
     }
 
+    func testExportHeader() throws {
+        let header = Data("STROKE01".utf8) + Data([0, 0, 1, 47, 0, 0, 0, 0, 11, 64, 0, 0])
+        let decoded = try XCTUnwrap(StrokeBookHeader(header))
+        XCTAssertEqual(decoded.templateId, 303)
+        XCTAssertEqual(decoded.size, 180 * 1024 * 1024)
+        XCTAssertNil(StrokeBookHeader(header.dropLast()))
+        XCTAssertNil(StrokeBookHeader(Data(repeating: 0, count: 20)))
+    }
+
     func testImportedPaperPages() {
         let map = PaperPages(anchors: [14: 10, 18: 16])
         XCTAssertEqual(map.label(1, original: nil), "1")

@@ -1,27 +1,34 @@
-"""PDFを配信せず、教材一覧と紙面別の補助データだけを返す。"""
+"""共通教材一覧とWeb専用の配信。"""
 
 from __future__ import annotations
 
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
+from urllib.parse import unquote
+
+import pymupdf
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from app.api import textbooks as textbooks_api
+from app.config import Settings
 from app.db import get_db
 from app.main import app
 from conftest import existing_login
 from app.models import Invite, User
-from app.security import register_limiter
+from app.security import SESSION_COOKIE, register_limiter
 from app.textbook_answers import SCIENCE_ENGLISH_TITLE
 
 
 @pytest.fixture
 def client(
-    db: Session, session_factory: Any, monkeypatch: pytest.MonkeyPatch
+    db: Session, session_factory: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> Iterator[TestClient]:
+    settings = Settings(materials_dir=str(tmp_path))
+    monkeypatch.setattr(textbooks_api, "get_settings", lambda: settings)
     register_limiter.reset()
     textbooks_api.textbooks_limiter.reset()
     db.add(Invite(code="ABC123", max_uses=10))
@@ -38,6 +45,8 @@ def client(
 
 def test_未ログインでは見られない(client: TestClient) -> None:
     client.cookies.clear()
+    assert client.get("/api/textbooks/file?id=400").status_code == 401
+    assert client.get("/api/textbooks/export?id=400").status_code == 401
     assert client.get("/api/textbooks").status_code == 401
     assert client.get("/api/textbooks/answers?id=400").status_code == 401
 
@@ -68,3 +77,42 @@ def test_companion_without_files(client: TestClient) -> None:
     }
     assert answers["61"]["Practice A"] == ["neutral", "negatively", "positively", "imbalance"]
     assert "imbalance［インバランス］（名）：不均衡、アンバランス" in answers["60"]["本文の単語（出てくる順）"]
+
+
+def test_web_download_and_native_catalog(client: TestClient, tmp_path: Path) -> None:
+    folder = tmp_path / "textbooks"
+    folder.mkdir()
+    with pymupdf.open() as pdf:
+        pdf.new_page().insert_text((40, 50), "Original lesson")
+        data = pdf.tobytes()
+    title = "やさしい基礎生物学 第03回（11月30日）"
+    (folder / (title + ".pdf")).write_bytes(data)
+    (folder / (SCIENCE_ENGLISH_TITLE + ".PDF")).write_bytes(data)
+    (folder / "unlisted.pdf").write_bytes(data)
+    books = client.get("/api/textbooks").json()
+    assert books[2]["name"] == title and books[2]["size"] == len(data)
+    assert len(books) == 13 and books[-1]["size"] == len(data)
+    url = "/api/textbooks/file"
+    part = client.get(url, params={"id": 400}, headers={"Range": "bytes=10-19"})
+    assert part.status_code == 206 and part.content == data[10:20]
+    assert part.headers["content-disposition"].startswith("inline")
+    res = client.get(url, params={"id": 303, "download": 1})
+    assert res.content == data and res.headers["content-type"] == "application/pdf"
+    assert res.headers["content-disposition"].startswith("attachment")
+    assert title + ".pdf" in unquote(res.headers["content-disposition"])
+    package = client.get("/api/textbooks/export?id=303")
+    assert package.status_code == 200
+    assert title + ".strokebook" in unquote(package.headers["content-disposition"])
+    assert package.content[:8] == b"STROKE01"
+    assert int.from_bytes(package.content[8:12], "big") == 303
+    assert int.from_bytes(package.content[12:20], "big") == len(data)
+    assert package.content[20:] == data
+    assert client.get("/api/textbooks/export?id=999").status_code == 404
+    assert client.get(url, params={"name": title}).content == data
+    for name in ("unlisted", "../unlisted", "missing"):
+        assert client.get(url, params={"name": name}).status_code == 404
+    native = {"Authorization": "Bearer " + client.cookies[SESSION_COOKIE]}
+    assert client.get(url, params={"id": 400}, headers=native).status_code == 403
+    assert client.get("/api/textbooks/export?id=303", headers=native).status_code == 403
+    assert client.get("/api/textbooks", headers=native).json()[2]["size"] == 0
+    assert client.get("/api/textbooks/answers?id=400", headers=native).json()["60"]

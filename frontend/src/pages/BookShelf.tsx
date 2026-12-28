@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import Icon from '../Icon'
+import { Link, useNavigate } from 'react-router-dom'
 import { api, type Textbook } from '../api'
 import { commitBook, updateBook, listBooks, removeBook, resolveBook, validSpan, whole, type BookMeta, type Span } from '../books'
 
@@ -54,7 +55,7 @@ export default function BookShelf({ owner }: { owner: string }) {
           const legacy = /^やさしい基礎生物学 第(\d+)回（\d+月\d+日）$/.exec(x.name)
           return legacy && Number(legacy[1]) === b.lesson
         })
-        if (b.lesson && match) b.name = match.name
+        if (b.lesson && match && !b.name.includes('（')) b.name = match.name
       }
       setBooks(list)
       localStorage.setItem(catalogKey, JSON.stringify(list))
@@ -105,6 +106,23 @@ export default function BookShelf({ owner }: { owner: string }) {
     const id = b.template_id
     const meta = resolveBook(items, id)?.meta
     const label = b.lesson ? b.name.slice(biology.length + 1) : b.name
+    if (b.size > 0) {
+      const destination = (kind: 'textbook' | 'web-textbook') =>
+        '/materials/view/' + id + '?k=' + kind + '&n=' + encodeURIComponent(b.name)
+      return <div className="row file-row textbook-row" key={id}>
+        <Link className="file-name book-title" to={destination('web-textbook')}>
+          {label}<small className="file-meta">{(b.size / 1048576).toFixed(1)}MB</small>
+        </Link>
+        {meta && <Link className="btn small" to={destination('textbook')}>端末版</Link>}
+        <Link className="btn small" aria-label={label + 'を開く'} to={destination('web-textbook')}>開く</Link>
+        <a className="btn small" href={'/api/textbooks/export?id=' + id} download={b.name + '.strokebook'}
+          aria-label={label + 'をiOS用に書き出す'}>iOS用</a>
+        <a className="btn small" href={api.webTextbookUrl(id, true)} download={b.name + '.pdf'}
+          aria-label={label + 'をダウンロード'} title="PDFをダウンロード">
+          <Icon name="download" />
+        </a>
+      </div>
+    }
     return <button key={id} className="row file-row textbook-row book-action" disabled={!!busy}
       onContextMenu={e => { e.preventDefault(); manage(id) }}
       onClick={() => meta ? navigate('/materials/view/' + id + '?k=textbook&n=' + encodeURIComponent(b.name))
@@ -126,21 +144,24 @@ export default function BookShelf({ owner }: { owner: string }) {
           expand(e.currentTarget.open)
           try { sessionStorage.setItem('kadai.materials.open.textbook.biology', e.currentTarget.open ? '1' : '0') } catch {}
         }}>
-          <summary>{cover(full ?? items.find(x => x.id > 300 && x.id < 400))}<span>{biology}</span></summary>
+          <summary>{!lessons.some(b => b.size > 0) && cover(full ?? items.find(x => x.id > 300 && x.id < 400))}<span>{biology}</span></summary>
           {lessons.map(row)}
         </details>)}
     </div>
+    {books.some(b => b.size > 0) && <p className="muted">
+      「iOS用」で専用ファイルを保存し、アプリの「授業」→「ここからインポート・管理」→「iOS用ファイルを取り込む」で選択します。下向き矢印は通常のPDF保存です。
+    </p>}
     <button className="small" onClick={() => manage(0)} disabled={!!busy}>ここからインポート・管理</button>
     <input hidden ref={picker} type="file" accept="application/pdf,.pdf" onChange={e => {
       const file = e.currentTarget.files?.[0]
       e.currentTarget.value = ''
       if (file) void add(file)
     }} />
-    {!items.length && <p className="muted">利用する権利のあるPDFを選んでください。端末内に保存され、運営サーバーには送られません。</p>}
+    {!items.length && !books.some(b => b.size > 0) && <p className="muted">利用する権利のあるPDFを選んでください。端末内に保存され、運営サーバーには送られません。</p>}
     {status}
     <dialog className="book-dialog" ref={dialog}>
       <h3>教科書のインポート</h3>
-      <p>利用する権利のあるPDFを選んでください。市販PDFの配信はありません。PDFはこの端末だけに保存され、運営サーバーには送信されません。補助データの取得時に教材IDを送ります。ブラウザのデータ消去やログアウトで消えるため原本は保管してください。</p>
+      <p>利用する権利のあるPDFを選んでください。取り込んだPDFはこの端末だけに保存され、運営サーバーには送信されません。補助データの取得時に教材IDを送ります。ブラウザのデータ消去やログアウトで消えるため原本は保管してください。</p>
       <select value={selection} disabled={!!busy} onChange={e => select(Number(e.target.value))}>
         <option value={0} disabled>取り込み先を選択</option>
         {options.map(b => <option key={b.template_id} value={b.template_id}>{b.name}</option>)}

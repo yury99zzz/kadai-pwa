@@ -35,6 +35,9 @@ export default function AccountSettingsPage({ me, onChange }: { me: Me; onChange
       if (me.library_key) {
         await removeBook(me.library_key)
         localStorage.removeItem(SLIDE_STATE_KEY + '.' + me.library_key)
+        for (const key of Object.keys(localStorage)) {
+          if (key.startsWith('book.' + me.library_key + '.') && key.endsWith('.anchors')) localStorage.removeItem(key)
+        }
         const positions = parsePdfPositions(localStorage.getItem(PDF_POSITION_KEY))
         for (const k of Object.keys(positions)) if (k.startsWith('book.' + me.library_key + '.')) delete positions[k]
         localStorage.setItem(PDF_POSITION_KEY, JSON.stringify(positions))

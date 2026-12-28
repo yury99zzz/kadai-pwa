@@ -33,7 +33,10 @@ function PdfViewer({ id, name, kind, owner }: { owner?: string; id: string | und
   const heading = usePageTitle(name)
   const [current, setCurrent] = useState(1)
   // 前回見ていたページ（開き直したらそこから）。最初の位置に戻り終えるまでは保存しない
-  const positionKey = useMemo(() => kind === 'textbook' ? 'book.' + owner + '.' + id : pdfPositionKey(kind, id, name), [kind, id, name, owner])
+  const serverBook = kind === 'web-textbook'
+  const positionKey = kind === 'textbook' || serverBook
+    ? 'book.' + owner + '.' + id + (serverBook ? '.web' : '')
+    : pdfPositionKey(kind, id, name)
   const ratioKey = `ratio.${positionKey}`
   // 下の帯の高さ（ボタンが増えて2段になっても、解答とスライドがその上に出るように）
   const bar = useRef<HTMLDivElement>(null)
@@ -59,20 +62,32 @@ function PdfViewer({ id, name, kind, owner }: { owner?: string; id: string | und
   const jump = useRef<(n: number) => void>(() => {})
   const total = book?.count ?? pdf?.numPages ?? 0
   const offset = book?.offset ?? 0
-  const labels = useMemo(() => book ? Array.from({ length: total }, (_, i) =>
-    paper(i + offset + 1, rawLabels, book.meta.anchors)) : [], [book, total, offset, rawLabels])
+  const [webAnchors, setWebAnchors] = useState<Record<number, number>>(() => {
+    if (!serverBook) return {}
+    try { return JSON.parse(localStorage.getItem(positionKey + '.anchors') ?? '{}') }
+    catch { return {} }
+  })
+  const labels = useMemo(() => book || serverBook ? Array.from({ length: total }, (_, i) =>
+    paper(i + offset + 1, rawLabels, book?.meta.anchors ?? webAnchors)) : [], [book, total, offset, rawLabels, serverBook, webAnchors])
   const answerData = Object.keys(answers).length ? { labels, answers } : null
 
   async function correct() {
-    if (!owner || !book) return
+    if (!owner || (!book && !serverBook)) return
     const n = current + offset
     const value = prompt('PDF ' + n + 'ページの紙面番号（空欄でこの補正を削除）\n登録済み ' +
-      Object.entries(book.meta.anchors).map(([a,b]) => a + '→' + b).join('、'), labels[current - 1])
+      Object.entries(book?.meta.anchors ?? webAnchors).map(([a,b]) => a + '→' + b).join('、'), labels[current - 1])
     if (value === null) return
-    const anchors = { ...book.meta.anchors }
+    const anchors = { ...(book?.meta.anchors ?? webAnchors) }
     if (!value.trim()) delete anchors[n]
     else if (/^[1-9]\d{0,6}$/.test(value)) anchors[n] = Number(value)
     else return alert('正の整数を入力してください')
+    if (!book) {
+      try {
+        localStorage.setItem(positionKey + '.anchors', JSON.stringify(anchors))
+        setWebAnchors(anchors)
+      } catch { alert('補正を保存できませんでした') }
+      return
+    }
     const meta = { ...book.meta, anchors }
     try { await updateBook(owner, meta, { anchors }); setBook({ ...book, meta }) }
     catch { alert('補正を保存できませんでした') }
@@ -89,6 +104,16 @@ function PdfViewer({ id, name, kind, owner }: { owner?: string; id: string | und
     const landed = new Promise<void>((r) => window.setTimeout(r, document.documentElement.dataset.nav === 'open' ? 420 : 0))
     void (async () => {
       try {
+        if (serverBook) {
+          doc = await openPdf({
+            url: api.webTextbookUrl(Number(id)), withCredentials: true,
+            rangeChunkSize: 2 * 1024 * 1024, disableAutoFetch: true, disableStream: true,
+          }).promise
+          if (cancelled) { void doc.destroy(); return }
+          setRawLabels(await doc.getPageLabels().catch(() => null))
+          if (!cancelled) setPdf(doc)
+          return
+        }
         if (kind === 'textbook') {
           const found = owner && resolveBook(await listBooks(owner), Number(id))
           if (!found || !owner) throw Error('授業の一覧からPDFを取り込んでください')
@@ -131,15 +156,15 @@ function PdfViewer({ id, name, kind, owner }: { owner?: string; id: string | und
   }, [id, name, kind, attempt])
 
   useEffect(() => {
-    if (!pdf || !owner || !book || book.meta.id !== 400) return
+    if (!pdf || !owner || (serverBook ? Number(id) : book?.meta.id) !== 400) return
     const controller = new AbortController()
-    void api.textbookAnswers(book.meta.id, controller.signal).then(fresh => {
+    void api.textbookAnswers(400, controller.signal).then(fresh => {
       if (controller.signal.aborted || !Object.keys(fresh).length) return
       setAnswers(fresh)
-      return updateBook(owner, book.meta, { answers: fresh })
+      if (book) return updateBook(owner, book.meta, { answers: fresh })
     }).catch(() => undefined)
     return () => controller.abort()
-  }, [pdf, owner, book?.meta.version])
+  }, [pdf, owner, book?.meta.version, serverBook, id])
 
   useEffect(() => {
     if (restored.current) return
@@ -182,7 +207,8 @@ function PdfViewer({ id, name, kind, owner }: { owner?: string; id: string | und
           {name}
         </h1>
         {file && <SaveButton file={file} />}
-        {book && <button className="small" aria-label="補正" title="紙面ページを補正" onClick={correct}>
+        {serverBook && <a className="btn primary" download={name + '.pdf'} href={api.webTextbookUrl(Number(id), true)}>保存</a>}
+        {(book || serverBook) && <button className="small" aria-label="補正" title="紙面ページを補正" onClick={correct}>
           {labels[current - 1] && labels[current - 1] !== String(current) ? 'p.' + labels[current - 1] : '補正'}
         </button>}
       </header>

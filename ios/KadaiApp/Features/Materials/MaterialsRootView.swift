@@ -15,7 +15,9 @@ struct MaterialsRootView: View {
     @State private var coverImages: [String: UIImage] = [:]
     @State private var imported: [Int: ImportedBook] = [:]
     @State private var picking = false
-    @State private var targetBook = 0
+    @State private var targetBook: Int?
+    @State private var pendingBook: ImportedBook?
+    private static let strokeBookType = UTType(exportedAs: "com.yury99zzz.kadai.textbook", conformingTo: .data)
     @State private var rangeBook: ImportedBook?
     @State private var deleting: ImportedBook?
     @State private var importProgress: Double?
@@ -139,12 +141,29 @@ struct MaterialsRootView: View {
         .task(id: opening?.id) { await turnCover() }
         .onChange(of: textbooks, initial: true) { _, _ in reloadBooks() }
         .onChange(of: model.me?.libraryKey) { _, _ in reloadBooks() }
-        .fileImporter(isPresented: $picking, allowedContentTypes: [.pdf]) { result in
+        .fileImporter(isPresented: $picking, allowedContentTypes: targetBook == nil ? [Self.strokeBookType] : [.pdf]) { result in
             switch result {
             case .success(let url): importBook(url, id: targetBook)
             case .failure(let error):
                 if (error as NSError).code != NSUserCancelledError { bookError = "ファイルを開けませんでした。" }
             }
+        }
+        .alert("取り込み済みの教科書を差し替えますか？", isPresented: Binding(
+            get: { pendingBook != nil }, set: { if !$0 { pendingBook = nil } }
+        ), presenting: pendingBook) { book in
+            Button("差し替える", role: .destructive) {
+                guard let library else { return }
+                do { try finishImport(book, library: library) }
+                catch {
+                    try? FileManager.default.removeItem(at: library.file(book))
+                    bookError = "保存できませんでした。空き容量を確認してください。"
+                }
+            }
+            Button("キャンセル", role: .cancel) {
+                if let library { try? FileManager.default.removeItem(at: library.file(book)) }
+            }
+        } message: { book in
+            Text(textbooks.first(where: { $0.templateId == book.id })?.name ?? "教科書")
         }
         .sheet(item: $rangeBook) { book in
             LessonRanges(lessons: lessons, book: book) { ranges in
@@ -208,21 +227,22 @@ struct MaterialsRootView: View {
         reloadCachedEntries()
     }
 
-    private func pick(_ id: Int) {
+    private func pick(_ id: Int?) {
         guard importTask == nil else { return }
         guard library != nil else { bookError = "オンラインでアカウントを更新してください。"; return }
         targetBook = id
         picking = true
     }
 
-    private func importBook(_ source: URL, id: Int) {
+    private func importBook(_ source: URL, id: Int?) {
         guard let library, let owner = model.me?.libraryKey else { return }
         importProgress = 0
         let report: @Sendable (Double) -> Void = { value in
             Task { @MainActor in if importTask != nil { importProgress = value } }
         }
+        let allowed = Set(textbooks.compactMap(\.templateId))
         let worker = Task.detached(priority: .userInitiated) {
-            try library.prepare(source, id: id, progress: report)
+            try library.prepare(source, target: id, allowed: allowed, progress: report)
         }
         importTask = Task { @MainActor in
             defer { importTask = nil; importProgress = nil }
@@ -232,24 +252,34 @@ struct MaterialsRootView: View {
                 } onCancel: { worker.cancel() }
                 do {
                     guard !Task.isCancelled, model.loggedIn, model.me?.libraryKey == owner else { throw CancellationError() }
-                    try library.save(book, replacing: true)
+                    if library.read(book.id) != nil {
+                        pendingBook = book
+                        return
+                    }
+                    try finishImport(book, library: library)
                 } catch {
                     try? FileManager.default.removeItem(at: library.file(book))
                     throw error
                 }
-                reloadBooks()
-                if id == BookLibrary.whole { rangeBook = book }
-                if id == 400, let api = model.services.api() {
-                    Task { @MainActor in
-                        guard let answers = try? await api.fetchTextbookAnswers(id: id),
-                              var latest = library.read(id), latest.version == book.version else { return }
-                        latest.answers = answers
-                        try? library.save(latest)
-                    }
-                }
             } catch is CancellationError {
             } catch {
                 bookError = "取り込めませんでした。空き容量、iCloudの接続、PDFの破損やパスワード保護を確認してください。"
+            }
+        }
+    }
+
+    private func finishImport(_ book: ImportedBook, library: BookLibrary) throws {
+        try library.save(book, replacing: true)
+        reloadBooks()
+        let id = book.id
+        if id == BookLibrary.whole { rangeBook = book }
+        if lessons.contains(where: { $0.templateId == id }) { biologyExpanded = true }
+        if id == 400, let api = model.services.api() {
+            Task { @MainActor in
+                guard let answers = try? await api.fetchTextbookAnswers(id: id),
+                      var latest = library.read(id), latest.version == book.version else { return }
+                latest.answers = answers
+                try? library.save(latest)
             }
         }
     }
@@ -391,6 +421,7 @@ struct MaterialsRootView: View {
                         Button("取り込みを中止") { importTask?.cancel() }
                     } else {
                         Menu("ここからインポート・管理") {
+                            Button("iOS用ファイルを取り込む") { pick(nil) }
                             Menu("やさしい基礎生物学（1冊まとめて）") { bookActions(BookLibrary.whole) }
                             ForEach(textbooks) { book in
                                 if let id = book.templateId {
@@ -399,7 +430,7 @@ struct MaterialsRootView: View {
                             }
                         }
                         if imported.isEmpty {
-                            Text("利用する権利のあるPDFを選んでください。市販PDFの配信はありません。PDFは端末内だけに保存し、補助データの取得時に教材IDを送ります。長押しで削除できます。")
+                            Text("利用する権利のあるPDFを選んでください。iPhoneアプリはPDFを自動取得しません。PDFは端末内だけに保存し、補助データの取得時に教材IDを送ります。長押しで削除できます。")
                         }
                     }
                 }
@@ -671,7 +702,7 @@ struct MaterialsRootView: View {
         do {
             var fresh = try await api.fetchTextbooks()
             let old = model.services.materialCache.loadList([TextbookInfo].self, named: "textbooks")?.value ?? []
-            for i in fresh.indices where fresh[i].lesson != nil {
+            for i in fresh.indices where fresh[i].lesson != nil && !fresh[i].name.contains("（") {
                 guard let number = fresh[i].lesson else { continue }
                 let pattern = "^やさしい基礎生物学 第0*\(number)回（[0-9]+月[0-9]+日）$"
                 if let previous = old.first(where: { $0.name.range(of: pattern, options: .regularExpression) != nil }) {

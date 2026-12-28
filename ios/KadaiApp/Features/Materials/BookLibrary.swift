@@ -61,7 +61,7 @@ struct BookLibrary: Sendable {
 
     func clear() { try? FileManager.default.removeItem(at: root) }
 
-    func prepare(_ source: URL, id: Int, progress: @escaping @Sendable (Double) -> Void) throws -> ImportedBook {
+    func prepare(_ source: URL, target: Int?, allowed: Set<Int>, progress: @escaping @Sendable (Double) -> Void) throws -> ImportedBook {
         let access = source.startAccessingSecurityScopedResource()
         defer { if access { source.stopAccessingSecurityScopedResource() } }
         var directory = root
@@ -75,15 +75,30 @@ struct BookLibrary: Sendable {
         var result: Result<ImportedBook, Error>?
         NSFileCoordinator(filePresenter: nil).coordinate(readingItemAt: source, options: [], error: &error) { url in
             result = Result {
-                let expected = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+                var expected = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
                 let input = try FileHandle(forReadingFrom: url)
                 defer { try? input.close() }
+                let id: Int
+                if let target {
+                    id = target
+                } else {
+                    guard let bytes = try input.read(upToCount: StrokeBookHeader.length),
+                          let header = StrokeBookHeader(bytes), allowed.contains(header.templateId),
+                          expected == 0 || expected - StrokeBookHeader.length == header.size else {
+                        throw CocoaError(.fileReadCorruptFile)
+                    }
+                    id = header.templateId
+                    expected = header.size
+                }
                 try Data().write(to: destination, options: .withoutOverwriting)
                 let output = try FileHandle(forWritingTo: destination)
                 defer { try? output.close() }
                 var count = 0
                 while let part = try input.read(upToCount: 1_048_576), !part.isEmpty {
                     try Task.checkCancellation()
+                    if count == 0, part.prefix(1024).range(of: Data("%PDF-".utf8)) == nil {
+                        throw CocoaError(.fileReadCorruptFile)
+                    }
                     try output.write(contentsOf: part)
                     count += part.count
                     progress(min(0.98, Double(count) / Double(max(expected, 1))))

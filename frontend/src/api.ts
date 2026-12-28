@@ -743,6 +743,8 @@ export const api = {
   downloadBackup,
   downloadSlides,
   textbooks: () => request<Textbook[]>('/api/textbooks'),
+  webTextbookUrl: (id: number, download = false) =>
+    '/api/textbooks/file?id=' + id + (download ? '&download=1' : ''),
   textbookAnswers: (id: number, signal: AbortSignal) =>
     request<TextbookAnswers>(`/api/textbooks/answers?id=${id}`, { signal }),
   latestMaterials: () => request<LatestMaterial[]>('/api/materials/latest'),

@@ -152,3 +152,19 @@ public struct PaperPages: Sendable {
         return String(page)
     }
 }
+
+/// STROKE01, big-endian UInt32 template ID, big-endian UInt64 payload size.
+public struct StrokeBookHeader: Sendable {
+    public static let length = 20
+    public let templateId: Int
+    public let size: Int
+
+    public init?(_ bytes: Data) {
+        guard bytes.count == Self.length, bytes.prefix(8) == Data("STROKE01".utf8) else { return nil }
+        let rawId = bytes.dropFirst(8).prefix(4).reduce(UInt32(0)) { ($0 << 8) | UInt32($1) }
+        let rawSize = bytes.suffix(8).reduce(UInt64(0)) { ($0 << 8) | UInt64($1) }
+        guard let id = Int(exactly: rawId), let count = Int(exactly: rawSize), id > 0, count > 0 else { return nil }
+        templateId = id
+        size = count
+    }
+}

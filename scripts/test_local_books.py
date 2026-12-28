@@ -31,6 +31,23 @@ class Handler(SimpleHTTPRequestHandler):
     def do_GET(self):
         if self.path.startswith("/api/"):
             requests.append(self.path)
+            if self.path == "/api/textbooks/export?id=400":
+                self.send_response(200)
+                self.send_header("Content-Type", "application/octet-stream")
+                self.send_header("Content-Disposition", 'attachment; filename="Sample.strokebook"')
+                self.end_headers()
+                self.wfile.write(b"STROKE01" + (400).to_bytes(4, "big") +
+                                 len(self.published).to_bytes(8, "big") + self.published)
+                return
+            if self.path.startswith("/api/textbooks/file?id=400"):
+                self.send_response(200)
+                self.send_header("Content-Type", "application/pdf")
+                self.send_header("Content-Length", str(len(self.published)))
+                if "download=1" in self.path:
+                    self.send_header("Content-Disposition", 'attachment; filename="Sample.pdf"')
+                self.end_headers()
+                self.wfile.write(self.published)
+                return
             if self.path in ("/api/materials/10", "/api/materials/20"):
                 self.send_response(200)
                 self.send_header("Content-Type", "application/pdf")
@@ -71,6 +88,7 @@ def sample(labels):
 def run():
     with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server, sync_playwright() as pw:
         Handler.lesson = sample(False)["buffer"]
+        Handler.published = sample(True)["buffer"]
         threading.Thread(target=server.serve_forever, daemon=True).start()
         browser = pw.chromium.launch()
         page = browser.new_page(viewport={"width": 390, "height": 844})
@@ -162,9 +180,29 @@ def run():
         page.get_by_text("削除", exact=True).click()
         expect(row).to_contain_text("PDFを追加")
         assert not any("textbooks/file" in r or "textbooks/cover" in r for r in requests)
+        BOOKS[0]["size"] = len(Handler.published)
+        page.reload()
+        download = page.get_by_role("link", name="Sampleをダウンロード")
+        expect(download).to_be_visible()
+        assert not any("textbooks/file" in r for r in requests)
+        with page.expect_download() as exported:
+            page.get_by_role("link", name="SampleをiOS用に書き出す").click()
+        package = exported.value.path().read_bytes()
+        assert exported.value.suggested_filename.endswith(".strokebook")
+        assert int.from_bytes(package[8:12], "big") == 400 and package[20:] == Handler.published
+        with page.expect_download() as saved:
+            download.click()
+        assert saved.value.path().read_bytes() == Handler.published
+        page.get_by_role("link", name="Sampleを開く").click()
+        expect(page.locator("[data-pdf-page]")).to_have_count(5)
+        page.get_by_role("button", name="解答", exact=True).click()
+        expect(page.locator(".pdf-answers")).to_contain_text("bridge")
+        with page.expect_download() as saved:
+            page.get_by_role("link", name="保存", exact=True).click()
+        assert saved.value.path().read_bytes() == Handler.published
         browser.close()
         server.shutdown()
-        print("Local textbook smoke test passed")
+        print("Web download and local textbook smoke tests passed")
 
 
 if __name__ == "__main__":
