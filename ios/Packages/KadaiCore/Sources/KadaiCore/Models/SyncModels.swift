@@ -20,6 +20,9 @@ public struct MeInfo: Codable, Sendable, Equatable {
     public var pushCount: Int
     public var quizShareAvailable: Bool?
     public var quizShareAnswers: Bool?
+    public var quizDataConsent: Bool?
+    public var quizConsentAvailable: Bool?
+    public var quizConsentRequired: Bool?
     public var quizAutoSubmit: Bool?
     public var quizAutoAvailable: Bool?
     /// true の間は、Canvas と連携する画面だけを出す（古いサーバーは返さない）

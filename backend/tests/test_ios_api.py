@@ -90,18 +90,54 @@ def test_ios_register_bearer_auth_and_device_login(client: TestClient, db: Sessi
     assert client.get("/api/me", headers={"Authorization": f"Bearer {token2}"}).status_code == 200
 
 
-def test_ios_quiz_settings_round_trip(client: TestClient, db: Session) -> None:
+@pytest.mark.parametrize("choice", [None, True, False])
+def test_web_quiz_choice_follows_account_to_ios(client: TestClient, db: Session, monkeypatch, choice):
+    monkeypatch.setenv("QUIZ_SHARING_ENABLED", "true")
+    get_settings.cache_clear()
+    db.add(Invite(code="WEB234", max_uses=1))
+    db.commit()
+    body = {"invite_code": "web234", "display_name": "次郎"}
+    if choice is not None:
+        body["quiz_data_consent"] = choice
+    me = client.post("/api/register", json=body).json()
+    assert me["quiz_data_consent"] is (choice is not False)
+    code = client.post("/api/device-codes").json()["code"]
+    client.cookies.clear()
+    moved = client.post("/api/ios/device-login", json={"code": code}).json()["me"]
+    assert moved["id"] == me["id"]
+    assert moved["quiz_consent_required"] is False
+    assert moved["quiz_data_consent"] == me["quiz_data_consent"]
+
+
+def test_ios_quiz_settings_round_trip(client: TestClient, db: Session, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("QUIZ_SHARING_ENABLED", "true")
+    monkeypatch.setenv("QUIZ_ANSWER_SHARING_ENABLED", "true")
+    get_settings.cache_clear()
     db.add(Invite(code="IOS234", max_uses=1))
     db.commit()
     auth = client.post("/api/ios/register", json={"invite_code": "ios234", "display_name": "次郎"}).json()
     assert auth["me"]["quiz_auto_submit"] is False
+    assert auth["me"]["quiz_consent_required"] is True
+    assert auth["me"]["quiz_share_answers"] is auth["me"]["quiz_data_consent"] is False
     client.cookies.clear()
     headers = {"Authorization": f"Bearer {auth['session_token']}"}
+    for yes in (False, True):
+        saved = client.patch("/api/me", headers=headers, json={
+            "quiz_data_consent": yes,
+        }).json()
+        assert saved["quiz_consent_required"] is False
+        assert saved["quiz_share_answers"] is saved["quiz_data_consent"] is yes
+        code = client.post("/api/device-codes", headers=headers).json()["code"]
+        moved = client.post("/api/ios/device-login", json={"code": code}).json()["me"]
+        assert moved["id"] == saved["id"]
+        assert moved["quiz_consent_required"] is False
+        assert moved["quiz_data_consent"] is yes
     for change in ({"quiz_auto_submit": True}, {"quiz_share_answers": False}):
         assert client.patch("/api/me", headers=headers, json=change).status_code == 200
     me = client.get("/api/ios/sync", headers=headers).json()["me"]
     assert me["quiz_auto_submit"] is True
     assert me["quiz_share_answers"] is False
+    assert me["quiz_data_consent"] is False
     assert me["quiz_auto_available"] == auth["me"]["quiz_auto_available"]
     assert me["quiz_share_available"] == auth["me"]["quiz_share_available"]
     saved = client.patch("/api/me", headers=headers, json={"quiz_auto_submit": False}).json()

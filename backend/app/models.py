@@ -78,7 +78,9 @@ class User(Base):
 
     quiz_auto_submit: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
     # 小テストの自分の回答と得点を「みんなの回答」に出すか（本人が止められる）
-    quiz_share_answers: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default=true())
+    quiz_share_answers: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="0")
+    # None は未選択。本人の同意がある時だけ掲載・再利用する。
+    quiz_data_consent: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     notify_24h: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     notify_3h: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     notify_1h: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)

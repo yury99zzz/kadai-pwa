@@ -20,6 +20,9 @@ export type Me = {
   // 自分の小テストの回答を「みんなの回答」に出すか。available は機能が使えるサーバーか
   quiz_share_answers?: boolean
   quiz_share_available?: boolean
+  quiz_data_consent?: boolean
+  quiz_consent_available?: boolean
+  quiz_consent_required?: boolean
   quiet_start: number
   quiet_end: number
   course_count: number
@@ -752,10 +755,10 @@ export const api = {
   latestMaterials: () => request<LatestMaterial[]>('/api/materials/latest'),
   materials: (courseId: number) => request<Materials>(`/api/courses/${courseId}/materials`),
 
-  register: (inviteCode: string, displayName: string) =>
+  register: (inviteCode: string, displayName: string, quizDataConsent: boolean) =>
     request<Me>('/api/register', {
       method: 'POST',
-      body: JSON.stringify({ invite_code: inviteCode, display_name: displayName }),
+      body: JSON.stringify({ invite_code: inviteCode, display_name: displayName, quiz_data_consent: quizDataConsent }),
     }),
 
   deviceLogin: (code: string) =>

@@ -131,6 +131,8 @@ def test_questions_pagination_rejects_cross_host():
 
 def test_classic_monitor_is_read_only(world,db,session_factory,monkeypatch):
     _,w,user=world
+    user.quiz_data_consent = True
+    db.commit()
     async def read(client,cid,aid):
         assert cid==1 and aid=='quiz:5'
         return classic.extract_result([Q],'<div class="question correct" id="question_7"><div class="answer correct_answer"><div class="answer_text">B</div></div></div>')

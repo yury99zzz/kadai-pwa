@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from ..course_selection import auto_select_for_user
 from ..db import get_db
 from ..models import Course, DeviceCode, Invite, User, UserCourse, UserSession
-from ..schemas import DeviceCodeOut, DeviceLoginIn, MeOut, RegisterIn
+from ..schemas import DeviceCodeOut, DeviceLoginIn, MeOut, WebRegisterIn
 from ..security import (
     client_ip,
     cookie_secure,
@@ -67,7 +67,7 @@ def _issue_session(db: Session, user: User, response: Response, request: Request
 
 @router.post("/register", response_model=MeOut, status_code=status.HTTP_201_CREATED)
 def register(
-    payload: RegisterIn,
+    payload: WebRegisterIn,
     request: Request,
     response: Response,
     db: Session = Depends(get_db),
@@ -88,7 +88,9 @@ def register(
     # 最初に登録した人を運用者にする
     is_first = db.execute(select(func.count()).select_from(User)).scalar_one() == 0
 
-    user = User(display_name=payload.display_name, is_admin=is_first)
+    # Web 新規登録の選択だけを反映する。端末追加では設定を書き換えない。
+    user = User(display_name=payload.display_name, is_admin=is_first,
+                quiz_share_answers=payload.quiz_data_consent, quiz_data_consent=payload.quiz_data_consent)
     db.add(user)
     db.flush()
 

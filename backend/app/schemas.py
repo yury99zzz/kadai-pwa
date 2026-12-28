@@ -23,6 +23,10 @@ class RegisterIn(BaseModel):
         return v
 
 
+class WebRegisterIn(RegisterIn):
+    quiz_data_consent: bool = True
+
+
 class DeviceLoginIn(BaseModel):
     code: str = Field(min_length=1, max_length=32)
 
@@ -53,8 +57,11 @@ class MeOut(BaseModel):
     quiz_auto_submit: bool
     quiz_auto_available: bool
     # 小テストの自分の回答を「みんなの回答」に出すか。available は機能がこのサーバーで有効か
-    quiz_share_answers: bool = True
+    quiz_share_answers: bool = False
     quiz_share_available: bool = False
+    quiz_data_consent: bool = False
+    quiz_consent_available: bool = False
+    quiz_consent_required: bool = False
     quiet_start: int
     quiet_end: int
     course_count: int
@@ -73,6 +80,7 @@ class MePatch(BaseModel):
     notify_patch: bool | None = None
     quiz_auto_submit: bool | None = None
     quiz_share_answers: bool | None = None
+    quiz_data_consent: bool | None = None
     notify_calendar: bool | None = None
     quiet_start: int | None = Field(default=None, ge=0, le=23)
     quiet_end: int | None = Field(default=None, ge=0, le=23)

@@ -19,7 +19,9 @@ struct RootView: View {
 
     var body: some View {
         Group {
-            if model.loggedIn && model.me?.canvasRequired == true {
+            if model.loggedIn, let me = model.me, me.quizConsentRequired == true {
+                QuizConsentView().id(me.id)
+            } else if model.loggedIn && model.me?.canvasRequired == true {
                 LinkGateView()
             } else if model.loggedIn && asksNotify {
                 NotifyGateView { skippedNotify = true }
@@ -46,7 +48,7 @@ struct RootView: View {
         .task {
             // 通知の許可を聞く画面に切り替わるかが分かってから決める
             await model.refreshNotificationStatus()
-            let allowed = model.loggedIn && model.me?.canvasRequired != true && !asksNotify
+            let allowed = model.loggedIn && model.me?.quizConsentRequired != true && model.me?.canvasRequired != true && !asksNotify
                 && tab == .assignments && model.deepLink == nil && model.pendingTarget == nil
                 && !reduceMotion && !voiceOver && phase != .background
             await entrance.start(

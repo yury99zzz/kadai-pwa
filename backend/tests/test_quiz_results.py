@@ -107,7 +107,7 @@ def test_identity_ignores_choice_order_but_not_changed_content():
 
 @pytest.fixture
 def setup(db):
-    users = [User(display_name=f"private-name-{i}", is_admin=(i == 0), quiet_start=0, quiet_end=0) for i in range(3)]
+    users = [User(quiz_share_answers=True, quiz_data_consent=True, display_name=f"private-name-{i}", is_admin=(i == 0), quiet_start=0, quiet_end=0) for i in range(3)]
     db.add_all(users)
     db.add(Course(id=1, name="Course"))
     db.flush()
@@ -127,6 +127,26 @@ def settings():
 def save(factory, uid, correct=True, now=NOW):
     answers, full = extract_answers([item()], [result(correct)])
     store_result(factory, uid, "assignment:10", {"status": "available", "answers": answers, "all_correct": full, "submitted_at": now.isoformat()}, now)
+
+
+def test_answer_consent_blocks_collection_and_reuse(db, setup, session_factory):
+    from app.jobs.quiz_results import plan
+    user = setup[0]
+    uid = user.id
+    for choice in (None, False):
+        user.quiz_data_consent = choice
+        user.quiz_share_answers = choice is None  # 旧DBの既定オンも同意ではない
+        db.commit()
+        assert all(task[0] != uid for task in plan(session_factory, settings(), NOW))
+        save(session_factory, uid)
+        assert db.get(QuizResultSnapshot, (uid, "assignment:10")) is None
+    user.quiz_data_consent = True
+    db.commit()
+    save(session_factory, uid)
+    assert shared_catalog(db, "assignment:10", NOW)["answers"]
+    user.quiz_data_consent = False
+    db.commit()
+    assert not shared_catalog(db, "assignment:10", NOW)["answers"]
 
 
 def test_catalog_conflicts_stale_and_revoked_results(db, setup, session_factory):
@@ -381,7 +401,7 @@ def test_conflicting_complete_answers_do_not_stop_monitoring(db, setup, session_
 
 @pytest.mark.parametrize("workers", [1, 3, 8])
 def test_monitor_runs_users_concurrently_with_a_three_user_limit(db, setup, session_factory, workers):
-    extra = User(display_name="parallel-extra")
+    extra = User(quiz_share_answers=True, quiz_data_consent=True, display_name="parallel-extra")
     db.add(extra);db.flush()
     db.add(UserCourse(user_id=extra.id, course_id=1))
     db.add(CanvasLink(user_id=extra.id, canvas_user_id=extra.id+100, token_enc=encrypt_token("extra",KEY), status="ok"))

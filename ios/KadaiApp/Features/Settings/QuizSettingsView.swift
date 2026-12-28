@@ -1,6 +1,64 @@
 import KadaiCore
 import SwiftUI
 
+private enum SharingInfo {
+    static let collection = "提供すると、サーバーが Canvas から過去の分を含む提出済みの回答と採点結果を取得し、アカウントに紐づけて保存します。提供しない場合は、共有のための取得・利用を行いません。"
+    static let publish = "同じコースで Canvas と連携した人に、回答と得点を表示名つきで見せます。回答ごとの人数や割合も分かります。"
+    static let reuse = "採点済みの正答を、ほかの受講者の正答表示・一括入力・自動提出に使います。正答がない場合は、多数派の回答も一括入力の候補に使います。提供者名は候補に表示しません。"
+}
+
+struct QuizConsentView: View {
+    @EnvironmentObject private var model: AppModel
+    @State private var saving = false
+    @State private var failed = false
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    Text("小テストの回答を提供しますか？").font(.headline)
+                    Text("同じコースの人が正答を確認し、回答をまとめて入力できるようになります。")
+                    Text(SharingInfo.publish)
+                    Text(SharingInfo.reuse)
+                }
+                .kadaiRow()
+                Section {
+                    Text(SharingInfo.collection)
+                    Text("提供しなくてもアプリを利用できます。あとからメニューの「小テスト」で変更できます。")
+                } header: { SectionTitle("データの取り扱い") }
+                .kadaiRow()
+                Section {
+                    Button("提供する") { choose(true) }
+                    Button("提供しない") { choose(false) }
+                    if saving { ProgressView("保存中…") }
+                    if failed {
+                        Text("保存できませんでした。通信状態を確認してください。")
+                            .font(.footnote).foregroundStyle(Theme.dangerRed)
+                    }
+                }
+                .kadaiRow()
+            }
+            .disabled(saving)
+            .kadaiList()
+            .tint(Theme.accent)
+            .navigationTitle("小テストの回答共有")
+            .navigationBarTitleDisplayMode(.inline)
+        }
+    }
+
+    private func choose(_ yes: Bool) {
+        guard !saving else { return }
+        saving = true
+        failed = false
+        let patch = MePatch(quizDataConsent: yes)
+        Task {
+            let saved = await model.updateMe(patch)
+            failed = !saved
+            saving = false
+        }
+    }
+}
+
 struct QuizSettingsView: View {
     @EnvironmentObject private var model: AppModel
     @State private var confirmingAuto = false
@@ -50,17 +108,21 @@ struct QuizSettingsView: View {
             }
             .kadaiRow()
 
-            if model.me?.quizShareAvailable == true, let shared = model.me?.quizShareAnswers {
+            if let me = model.me, let consent = me.quizDataConsent, me.quizConsentAvailable == true || consent {
                 Section {
-                    Toggle("自分の回答と得点を表示名つきで見せる", isOn: Binding(
-                        get: { pending?.quizShareAnswers ?? shared },
-                        set: { save(MePatch(quizShareAnswers: $0)) }
+                    Toggle("回答と得点の掲載・回答の再利用を許可する", isOn: Binding(
+                        get: { pending?.quizDataConsent ?? consent },
+                        set: { save(MePatch(quizDataConsent: $0)) }
                     ))
                     .disabled(pending != nil)
                 } header: {
-                    SectionTitle("みんなの回答")
+                    SectionTitle("回答の提供")
                 } footer: {
-                    Text("見られるのは、Canvas と連携している同じコースの人です。オフにすると、集計にも一覧にも表示されません。")
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(SharingInfo.publish)
+                        Text(SharingInfo.reuse)
+                        Text(SharingInfo.collection)
+                    }
                 }
                 .kadaiRow()
             }

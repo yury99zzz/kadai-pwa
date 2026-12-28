@@ -270,3 +270,21 @@ def test_0031_reindexes_existing_syllabus(tmp_path: Path) -> None:
     with Session(engine) as db:
         assert search(db, SearchParams(q="演習II", grade="1年"))[0] == 1
     engine.dispose()
+
+
+def test_quiz_consent_inherits_existing_accounts_only(tmp_path: Path) -> None:
+    path = tmp_path / "quiz_consent.db"
+    _alembic(path, "upgrade", "0032")
+    engine = create_engine(f"sqlite:///{path.as_posix()}")
+    insert = text(
+        "INSERT INTO users (id, display_name, is_admin, notify_24h, notify_3h, notify_1h,"
+        " notify_new, notify_feedback, quiet_start, quiet_end, created_at, quiz_share_answers)"
+        " VALUES (:id, 'a', 0, 1, 1, 1, 1, 1, 0, 7, '2026-09-28 00:00:00', :share)"
+    )
+    with engine.begin() as conn:
+        conn.execute(insert, [{"id": 1, "share": 1}, {"id": 2, "share": 0}])
+    _alembic(path, "upgrade", "0033")
+    with engine.begin() as conn:
+        conn.execute(insert, {"id": 3, "share": 1})
+        assert conn.execute(text("SELECT quiz_data_consent FROM users ORDER BY id")).scalars().all() == [1, 0, None]
+    engine.dispose()

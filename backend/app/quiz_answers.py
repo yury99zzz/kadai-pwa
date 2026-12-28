@@ -166,6 +166,7 @@ def shared_catalog(db: Session, assignment_id: str, now: datetime, *, checked_af
     rows = db.execute(select(QuizResultSnapshot).join(User, User.id == QuizResultSnapshot.user_id)
         .outerjoin(CanvasLink, CanvasLink.user_id == User.id).where(
             QuizResultSnapshot.assignment_id == assignment_id,
+            User.quiz_data_consent.is_(True),
             QuizResultSnapshot.status == "available",
             (QuizResultSnapshot.checked_at >= checked_after) if checked_after is not None else or_(
                 QuizResultSnapshot.all_correct.is_(True),

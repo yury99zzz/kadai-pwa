@@ -7,11 +7,18 @@ final class SettingsTests: XCTestCase {
         {"id":1,"display_name":"次郎","is_admin":false,"notify_24h":true,"notify_3h":true,
          "notify_1h":true,"notify_new":true,"notify_feedback":true,"notify_patch":true,
          "notify_calendar":true,"quiet_start":0,"quiet_end":7,"course_count":1,"push_count":0,
-         "quiz_auto_submit":true,"quiz_auto_available":false,"quiz_share_answers":false,"quiz_share_available":true}
+         "quiz_auto_submit":true,"quiz_auto_available":false,"quiz_share_answers":false,"quiz_share_available":true,
+         "quiz_data_consent":false,"quiz_consent_required":true,"quiz_consent_available":true}
         """
         var me = try KadaiJSON.decoder.decode(MeInfo.self, from: Data(json.utf8))
         XCTAssertEqual(me.quizShareAnswers, false)
         XCTAssertEqual(me.quizShareAvailable, true)
+        XCTAssertEqual(me.quizConsentRequired, true)
+        XCTAssertEqual(me.quizConsentAvailable, true)
+        XCTAssertEqual(me.quizDataConsent, false)
+        let decline = try JSONEncoder().encode(MePatch(quizShareAnswers: false, quizDataConsent: false))
+        XCTAssertEqual(try JSONDecoder().decode([String: Bool].self, from: decline),
+                       ["quiz_share_answers": false, "quiz_data_consent": false])
         XCTAssertTrue(me.canChangeQuizAutoSubmit)
         me.quizAutoSubmit = false
         XCTAssertFalse(me.canChangeQuizAutoSubmit)

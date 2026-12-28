@@ -3,6 +3,10 @@ import { QuizBetaNotice } from '../quiz/QuizFacts'
 import { CardTitle, PageHeader, SwitchRow } from '../ui'
 import { useSaver } from './settingsShared'
 
+const collection = '提供すると、サーバーがCanvasから過去の分を含む提出済みの回答と採点結果を取得し、アカウントに紐づけて保存します。提供しない場合は、共有のための取得・利用を行いません。'
+const publishNote = '同じコースでCanvasと連携した人に、回答と得点を表示名つきで見せます。回答ごとの人数や割合も分かります。'
+const reuseNote = '採点済みの正答を、ほかの受講者の正答表示・一括入力・自動提出に使います。正答がない場合は、多数派の回答も一括入力の候補に使います。提供者名は候補に表示しません。'
+
 // 設定「小テスト」。自動提出と「みんなの回答」。Canvas連携の画面の中では見つけにくかったので分けた
 export default function QuizSettingsPage({ me, onChange }: { me: Me; onChange: (me: Me) => void }) {
   const { busy, patch, toast } = useSaver(onChange)
@@ -39,19 +43,15 @@ export default function QuizSettingsPage({ me, onChange }: { me: Me; onChange: (
         </p>
       </div>
 
-      {me.quiz_share_available && (
+      {(me.quiz_consent_available || me.quiz_data_consent) && (
         <div className="card" id="quiz-share-card">
-          <CardTitle>みんなの回答</CardTitle>
-          <SwitchRow
-            id="quiz-share"
-            label="自分の回答と得点を、表示名つきで見せる"
-            checked={!!me.quiz_share_answers}
-            disabled={busy}
-            onChange={(on) => void patch({ quiz_share_answers: on })}
-          />
-          <p className="muted">
-            見られるのは、Canvasと連携している、同じコースの人です。オフにすると、集計にも一覧にも出ません。
-          </p>
+          <CardTitle>回答の提供</CardTitle>
+          <SwitchRow id="quiz-share" label="回答と得点の掲載・回答の再利用を許可する"
+            checked={!!me.quiz_data_consent} disabled={busy}
+            onChange={(on) => void patch({ quiz_data_consent: on })} />
+          <p className="muted">{publishNote}</p>
+          <p className="muted">{reuseNote}</p>
+          <p className="muted">{collection}</p>
         </div>
       )}
     </>

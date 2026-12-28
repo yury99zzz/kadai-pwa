@@ -47,7 +47,10 @@ def build_me(db: Session, user: User) -> MeOut:
     return MeOut(
         quiz_auto_submit=user.quiz_auto_submit,
         quiz_auto_available=settings.quiz_auto_available_for(user.is_admin),
-        quiz_share_answers=user.quiz_share_answers,
+        quiz_share_answers=user.quiz_data_consent is True,
+        quiz_data_consent=user.quiz_data_consent is True,
+        quiz_consent_available=settings.quiz_sharing_enabled,
+        quiz_consent_required=settings.quiz_sharing_enabled and user.quiz_data_consent is None,
         quiz_share_available=settings.quiz_sharing_enabled and settings.quiz_answer_sharing_enabled,
         id=user.id,
         display_name=user.display_name,
@@ -89,9 +92,17 @@ def patch_me(
     user: User = Depends(get_current_user),
 ) -> MeOut:
     """表示名と通知設定を変える。送られてきた項目だけ更新する。"""
-    for field, value in payload.model_dump(exclude_unset=True).items():
-        if value is not None:
-            setattr(user, field, value.strip() if field == "display_name" else value)
+    changes = payload.model_dump(exclude_unset=True, exclude_none=True)
+    # 旧版の掲載スイッチだけでは、再利用まで許可したことにしない。停止は旧版でも受け付ける。
+    legacy = changes.pop("quiz_share_answers", None)
+    if legacy is False:
+        changes["quiz_data_consent"] = False
+    elif legacy is True and "quiz_data_consent" not in changes:
+        raise HTTPException(status_code=409, detail="最新版で回答の提供範囲を確認してください")
+    if "quiz_data_consent" in changes:
+        changes["quiz_share_answers"] = changes["quiz_data_consent"]
+    for field, value in changes.items():
+        setattr(user, field, value.strip() if field == "display_name" else value)
     db.commit()
     return build_me(db, user)
 

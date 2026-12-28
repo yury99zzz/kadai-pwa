@@ -17,7 +17,7 @@ def test_auto(db, session_factory, monkeypatch, caplog, case):
     now = datetime.now(timezone.utc)
     key = (1, "assignment:8")
     settings = SimpleNamespace(quiz_in_app_admin_only=False)
-    db.add_all([User(id=1, display_name="me"), User(id=2, display_name="source", is_admin=True),
+    db.add_all([User(id=1, display_name="me"), User(id=2, display_name="source", is_admin=True, quiz_data_consent=True),
                 Course(id=7, name="course")])
     db.commit()
     user = db.get(User, 1)
@@ -106,46 +106,8 @@ def test_auto(db, session_factory, monkeypatch, caplog, case):
         assert attempt.status == {"ok": "submitted", "delayed": "submitted", "unknown": "unknown"}.get(case, "stopped")
     sent = case in ("ok", "delayed", "unknown")
     assert sum(path.endswith("/submit") for _, path in calls) == int(sent)
-    assert caplog.text.count("sources=[source(id=2) 1/1問") == int(sent)
+    assert "source(id=2)" not in caplog.text and "正答元" not in caplog.text
     assert ("status=submitted" in caplog.text) == (case in ("ok", "delayed"))
-
-
-def test_sources_are_matched_by_the_answers_used(db, session_factory, caplog):
-    caplog.set_level("INFO", logger=auto.__name__)
-    now = datetime(2026, 12, 25, 2, 0, tzinfo=timezone.utc)
-    aid = "assignment:8"
-    rows = [{"position": n, "item": {"id": str(n), "interaction_type": {"slug": "true-false"}}} for n in (1, 2)]
-
-    def ans(row, response):
-        return {"identity": auto.identity(row["item"], row), "response": response, "lines": []}
-
-    db.add(Course(id=7, name="course"))
-    db.add_all([User(id=n, display_name=name, is_admin=True) for n, name in
-                [(2, "あと"), (3, "さき\nの人"), (4, "ちがう答え"), (5, "読み直せず")]])
-    db.commit()
-    db.add(Assignment(id=aid, course_id=7, title="test", type="assignment", quiz_kind="new"))
-    db.commit()
-    both = [ans(rows[0], True), ans(rows[1], False)]
-    for uid, minutes, checked, payload in [
-            (2, 5, now, both), (3, 1, now, both[:1] + [ans(rows[1], None)]),
-            (4, 0, now, [ans(rows[0], False)]), (5, 0, now - timedelta(minutes=1), both)]:
-        db.add(QuizResultSnapshot(user_id=uid, assignment_id=aid, status="available", checked_at=checked,
-                                  submitted_at=now + timedelta(minutes=minutes), payload=json.dumps(payload)))
-    db.commit()
-    sources = auto.answer_sources(session_factory, aid, now)
-    entries = [{"position": 1, "userResponse": {"value": True}}, {"position": 2, "userResponse": {"value": False}}]
-    auto.log_sources((1, aid), sources, rows, entries)
-    assert "sources=[さき の人(id=3) 1/2問 12/25 11:01:00提出、あと(id=2) 2/2問 12/25 11:05:00提出]" in caplog.text
-
-
-def test_source_log_failure_does_not_stop_submission(caplog):
-    def broken():
-        raise RuntimeError("secret")
-
-    assert auto.answer_sources(broken, "assignment:8", datetime.now(timezone.utc)) == []
-    auto.log_sources((1, "assignment:8"), [], [{}], [{}])
-    assert "正答の元の確認に失敗" in caplog.text and "正答の元の記録に失敗" in caplog.text
-    assert "secret" not in caplog.text
 
 
 def test_signed_images():
@@ -176,7 +138,7 @@ SETTINGS = SimpleNamespace(quiz_in_app_admin_only=False, quiz_sharing_enabled=Tr
 
 
 def seed(db, now):
-    db.add_all([User(id=1, display_name="me", quiz_auto_submit=True), User(id=2, display_name="source", is_admin=True),
+    db.add_all([User(id=1, display_name="me", quiz_auto_submit=True), User(id=2, display_name="source", is_admin=True, quiz_data_consent=True),
                 Course(id=7, name="course")])
     db.commit()
     db.add(UserCourse(user_id=1, course_id=7))
