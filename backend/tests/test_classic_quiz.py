@@ -132,6 +132,8 @@ def test_questions_pagination_rejects_cross_host():
 def test_classic_monitor_is_read_only(world,db,session_factory,monkeypatch):
     _,w,user=world
     user.quiz_data_consent = True
+    user.quiz_consent_version = 1
+    user.quiz_consent_at = user.created_at
     db.commit()
     async def read(client,cid,aid):
         assert cid==1 and aid=='quiz:5'

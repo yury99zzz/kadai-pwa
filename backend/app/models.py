@@ -23,6 +23,7 @@ from sqlalchemy import (
     UniqueConstraint,
     true,
 )
+from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 from sqlalchemy.types import TypeDecorator
 
@@ -67,6 +68,9 @@ class UtcDateTime(TypeDecorator):
         return value if value.tzinfo is not None else value.replace(tzinfo=timezone.utc)
 
 
+QUIZ_CONSENT_VERSION = 1
+
+
 class User(Base):
     """登録メンバーと個人設定。"""
 
@@ -81,6 +85,24 @@ class User(Base):
     quiz_share_answers: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="0")
     # None は未選択。本人の同意がある時だけ掲載・再利用する。
     quiz_data_consent: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    quiz_consent_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    quiz_consent_version: Mapped[int | None] = mapped_column(Integer)
+
+    @property
+    def quiz_choice_current(self) -> bool:
+        return (self.quiz_data_consent is not None and self.quiz_consent_at is not None
+                and self.quiz_consent_version == QUIZ_CONSENT_VERSION)
+
+    @hybrid_property
+    def quiz_sharing_allowed(self) -> bool:
+        return self.quiz_choice_current and self.quiz_data_consent is True
+
+    @quiz_sharing_allowed.inplace.expression
+    @classmethod
+    def _quiz_sharing_allowed(cls):
+        return (cls.quiz_data_consent.is_(True) & cls.quiz_consent_at.is_not(None)
+                & (cls.quiz_consent_version == QUIZ_CONSENT_VERSION))
+
     notify_24h: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     notify_3h: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     notify_1h: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)

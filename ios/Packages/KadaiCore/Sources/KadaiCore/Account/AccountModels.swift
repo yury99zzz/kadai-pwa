@@ -128,6 +128,7 @@ public struct MePatch: Encodable, Sendable, Equatable {
     public var quietEnd: Int?
     public var quizShareAnswers: Bool?
     public var quizDataConsent: Bool?
+    private let quizConsentVersion: Int?
     public var quizAutoSubmit: Bool?
 
     enum CodingKeys: String, CodingKey {
@@ -143,6 +144,7 @@ public struct MePatch: Encodable, Sendable, Equatable {
         case quietEnd = "quiet_end"
         case quizShareAnswers = "quiz_share_answers"
         case quizDataConsent = "quiz_data_consent"
+        case quizConsentVersion = "quiz_consent_version"
         case quizAutoSubmit = "quiz_auto_submit"
     }
 
@@ -164,6 +166,7 @@ public struct MePatch: Encodable, Sendable, Equatable {
         self.quietEnd = quietEnd
         self.quizShareAnswers = quizShareAnswers
         self.quizDataConsent = quizDataConsent
+        self.quizConsentVersion = quizDataConsent == nil ? nil : 1
         self.quizAutoSubmit = quizAutoSubmit
     }
 }

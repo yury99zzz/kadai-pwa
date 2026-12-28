@@ -26,6 +26,7 @@ from app.models import (
     QuarterPeriod,
     SyllabusCourse,
     TimetableRow,
+    User,
 )
 from app.security import register_limiter
 
@@ -100,12 +101,23 @@ def test_web_quiz_choice_follows_account_to_ios(client: TestClient, db: Session,
     if choice is not None:
         body["quiz_data_consent"] = choice
     me = client.post("/api/register", json=body).json()
-    assert me["quiz_data_consent"] is (choice is not False)
+    assert me["quiz_consent_required"] is True
+    assert me["quiz_data_consent"] is False
+    for invalid in ({}, {"quiz_consent_version": 0}):
+        assert client.patch("/api/me", json={"quiz_data_consent": True, **invalid}).status_code == 409
+    assert client.patch("/api/me", json={"quiz_share_answers": True}).status_code == 409
+    if choice is not None:
+        me = client.patch("/api/me", json={"quiz_data_consent": choice, "quiz_consent_version": 1}).json()
+    db.expire_all()
+    user = db.get(User, me["id"])
+    assert user.quiz_data_consent is choice
+    assert user.quiz_consent_version == (None if choice is None else 1)
+    assert (user.quiz_consent_at is None) == (choice is None)
     code = client.post("/api/device-codes").json()["code"]
     client.cookies.clear()
     moved = client.post("/api/ios/device-login", json={"code": code}).json()["me"]
     assert moved["id"] == me["id"]
-    assert moved["quiz_consent_required"] is False
+    assert moved["quiz_consent_required"] is (choice is None)
     assert moved["quiz_data_consent"] == me["quiz_data_consent"]
 
 
@@ -123,7 +135,7 @@ def test_ios_quiz_settings_round_trip(client: TestClient, db: Session, monkeypat
     headers = {"Authorization": f"Bearer {auth['session_token']}"}
     for yes in (False, True):
         saved = client.patch("/api/me", headers=headers, json={
-            "quiz_data_consent": yes,
+            "quiz_data_consent": yes, "quiz_consent_version": 1,
         }).json()
         assert saved["quiz_consent_required"] is False
         assert saved["quiz_share_answers"] is saved["quiz_data_consent"] is yes

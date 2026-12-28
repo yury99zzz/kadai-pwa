@@ -107,7 +107,7 @@ def test_identity_ignores_choice_order_but_not_changed_content():
 
 @pytest.fixture
 def setup(db):
-    users = [User(quiz_share_answers=True, quiz_data_consent=True, display_name=f"private-name-{i}", is_admin=(i == 0), quiet_start=0, quiet_end=0) for i in range(3)]
+    users = [User(quiz_share_answers=True, quiz_data_consent=True, quiz_consent_version=1, quiz_consent_at=NOW, display_name=f"private-name-{i}", is_admin=(i == 0), quiet_start=0, quiet_end=0) for i in range(3)]
     db.add_all(users)
     db.add(Course(id=1, name="Course"))
     db.flush()
@@ -144,6 +144,11 @@ def test_answer_consent_blocks_collection_and_reuse(db, setup, session_factory):
     db.commit()
     save(session_factory, uid)
     assert shared_catalog(db, "assignment:10", NOW)["answers"]
+    user.quiz_consent_version = 0
+    db.commit()
+    assert not shared_catalog(db, "assignment:10", NOW)["answers"]
+    assert all(task[0] != uid for task in plan(session_factory, settings(), NOW))
+    user.quiz_consent_version = 1
     user.quiz_data_consent = False
     db.commit()
     assert not shared_catalog(db, "assignment:10", NOW)["answers"]
@@ -401,7 +406,7 @@ def test_conflicting_complete_answers_do_not_stop_monitoring(db, setup, session_
 
 @pytest.mark.parametrize("workers", [1, 3, 8])
 def test_monitor_runs_users_concurrently_with_a_three_user_limit(db, setup, session_factory, workers):
-    extra = User(quiz_share_answers=True, quiz_data_consent=True, display_name="parallel-extra")
+    extra = User(quiz_share_answers=True, quiz_data_consent=True, quiz_consent_version=1, quiz_consent_at=NOW, display_name="parallel-extra")
     db.add(extra);db.flush()
     db.add(UserCourse(user_id=extra.id, course_id=1))
     db.add(CanvasLink(user_id=extra.id, canvas_user_id=extra.id+100, token_enc=encrypt_token("extra",KEY), status="ok"))

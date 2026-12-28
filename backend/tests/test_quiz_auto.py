@@ -17,7 +17,7 @@ def test_auto(db, session_factory, monkeypatch, caplog, case):
     now = datetime.now(timezone.utc)
     key = (1, "assignment:8")
     settings = SimpleNamespace(quiz_in_app_admin_only=False)
-    db.add_all([User(id=1, display_name="me"), User(id=2, display_name="source", is_admin=True, quiz_data_consent=True),
+    db.add_all([User(id=1, display_name="me"), User(id=2, display_name="source", is_admin=True, quiz_data_consent=True, quiz_consent_version=1, quiz_consent_at=now),
                 Course(id=7, name="course")])
     db.commit()
     user = db.get(User, 1)
@@ -138,7 +138,7 @@ SETTINGS = SimpleNamespace(quiz_in_app_admin_only=False, quiz_sharing_enabled=Tr
 
 
 def seed(db, now):
-    db.add_all([User(id=1, display_name="me", quiz_auto_submit=True), User(id=2, display_name="source", is_admin=True, quiz_data_consent=True),
+    db.add_all([User(id=1, display_name="me", quiz_auto_submit=True), User(id=2, display_name="source", is_admin=True, quiz_data_consent=True, quiz_consent_version=1, quiz_consent_at=now),
                 Course(id=7, name="course")])
     db.commit()
     db.add(UserCourse(user_id=1, course_id=7))

@@ -14,7 +14,8 @@ from .. import scheduled
 from ..config import get_settings
 from ..db import get_db
 from ..jobs.member_sync import remove_link
-from ..models import Course, IosDevice, PushSubscription, RoomChoice, TimetableRow, User, UserCourse, UserSession
+from ..models import (QUIZ_CONSENT_VERSION, Course, IosDevice, PushSubscription, RoomChoice,
+                      TimetableRow, User, UserCourse, UserSession, utcnow)
 from ..room_choices import SEPARATOR, apply_choice, load_choices
 from ..schemas import CourseOut, CourseSlotOut, MeOut, MePatch, SessionOut
 from ..security import SESSION_COOKIE, clear_session_cookie, cookie_secure, set_session_cookie
@@ -47,10 +48,10 @@ def build_me(db: Session, user: User) -> MeOut:
     return MeOut(
         quiz_auto_submit=user.quiz_auto_submit,
         quiz_auto_available=settings.quiz_auto_available_for(user.is_admin),
-        quiz_share_answers=user.quiz_data_consent is True,
-        quiz_data_consent=user.quiz_data_consent is True,
+        quiz_share_answers=user.quiz_sharing_allowed,
+        quiz_data_consent=user.quiz_sharing_allowed,
         quiz_consent_available=settings.quiz_sharing_enabled,
-        quiz_consent_required=settings.quiz_sharing_enabled and user.quiz_data_consent is None,
+        quiz_consent_required=settings.quiz_sharing_enabled and not user.quiz_choice_current,
         quiz_share_available=settings.quiz_sharing_enabled and settings.quiz_answer_sharing_enabled,
         id=user.id,
         display_name=user.display_name,
@@ -93,13 +94,22 @@ def patch_me(
 ) -> MeOut:
     """表示名と通知設定を変える。送られてきた項目だけ更新する。"""
     changes = payload.model_dump(exclude_unset=True, exclude_none=True)
+    version = changes.pop("quiz_consent_version", None)
     # 旧版の掲載スイッチだけでは、再利用まで許可したことにしない。停止は旧版でも受け付ける。
     legacy = changes.pop("quiz_share_answers", None)
-    if legacy is False:
-        changes["quiz_data_consent"] = False
+    if legacy is False and "quiz_data_consent" not in changes:
+        # 旧画面での停止は尊重し、新しい説明文を確認した記録にはしない。
+        user.quiz_share_answers = False
+        user.quiz_data_consent = False
+        user.quiz_consent_version = None
+        user.quiz_consent_at = None
     elif legacy is True and "quiz_data_consent" not in changes:
         raise HTTPException(status_code=409, detail="最新版で回答の提供範囲を確認してください")
     if "quiz_data_consent" in changes:
+        if version != QUIZ_CONSENT_VERSION:
+            raise HTTPException(status_code=409, detail="最新版で回答の提供範囲を確認してください")
+        user.quiz_consent_at = utcnow()
+        user.quiz_consent_version = version
         changes["quiz_share_answers"] = changes["quiz_data_consent"]
     for field, value in changes.items():
         setattr(user, field, value.strip() if field == "display_name" else value)

@@ -23,6 +23,7 @@ export type Me = {
   quiz_data_consent?: boolean
   quiz_consent_available?: boolean
   quiz_consent_required?: boolean
+  quiz_consent_version?: number
   quiet_start: number
   quiet_end: number
   course_count: number
@@ -406,8 +407,8 @@ export type Materials = {
 }
 
 // 資料を1つ取り出して File にする（共有メニューに渡すため）
-async function downloadMaterial(id: number, name: string): Promise<File> {
-  return downloadFile(`/api/materials/${id}`, name)
+async function downloadMaterial(id: number, name: string, signal?: AbortSignal): Promise<File> {
+  return downloadFile(`/api/materials/${id}`, name, signal)
 }
 
 // 解答表示版（サーバーに保存してある PDF）を File にする
@@ -416,8 +417,8 @@ async function downloadUnblocked(id: number, name: string): Promise<File> {
 }
 
 // バックアップした資料（サーバーに保存してある）を File にする
-async function downloadBackup(id: number, name: string): Promise<File> {
-  return downloadFile(`/api/backups/${id}`, name)
+async function downloadBackup(id: number, name: string, signal?: AbortSignal): Promise<File> {
+  return downloadFile(`/api/backups/${id}`, name, signal)
 }
 
 // スライド（パワーポイント）を PDF にしたもの。サーバーで変換する（初回は数十秒かかることがある）
@@ -755,10 +756,10 @@ export const api = {
   latestMaterials: () => request<LatestMaterial[]>('/api/materials/latest'),
   materials: (courseId: number) => request<Materials>(`/api/courses/${courseId}/materials`),
 
-  register: (inviteCode: string, displayName: string, quizDataConsent: boolean) =>
+  register: (inviteCode: string, displayName: string) =>
     request<Me>('/api/register', {
       method: 'POST',
-      body: JSON.stringify({ invite_code: inviteCode, display_name: displayName, quiz_data_consent: quizDataConsent }),
+      body: JSON.stringify({ invite_code: inviteCode, display_name: displayName }),
     }),
 
   deviceLogin: (code: string) =>

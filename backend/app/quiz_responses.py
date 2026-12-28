@@ -258,7 +258,7 @@ def _members(db, assignment_id: str):
             QuizResultSnapshot.status.not_in(("unsubmitted", "excluded")),
             # 本人が「みんなの回答に出す」を切っている人は、集計にも詳細にも入れない
             User.quiz_share_answers.is_(True),
-            User.quiz_data_consent.is_(True),
+            User.quiz_sharing_allowed,
             # 連携が残っている人の統計は、トークンが切れて status が invalid になっても残す。連携を解除した人は外す
             CanvasLink.user_id.is_not(None) | (User.is_admin.is_(True)))
         .order_by(User.id)).all()

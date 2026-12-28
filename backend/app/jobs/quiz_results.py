@@ -90,7 +90,7 @@ def plan(factory, settings, now, assignment_id=None):
                 if catalog["all_correct_detected"] and not catalog["conflicts"]:
                     completed.add(aid)
         for user in db.execute(select(User).order_by(User.id)).scalars():
-            if not user.quiz_data_consent:
+            if not user.quiz_sharing_allowed:
                 continue
             state = db.get(QuizMonitorState, user.id)
             if state and state.retry_after and state.retry_after > now:
@@ -151,7 +151,7 @@ def store_result(factory, uid, aid, result, now):
     with factory() as db:
         a = db.get(Assignment, aid)
         user = db.get(User, uid)
-        if not user or a is None or not user.quiz_data_consent:
+        if not user or a is None or not user.quiz_sharing_allowed:
             return
         row = db.get(QuizResultSnapshot, (uid, aid))
         if row is None:

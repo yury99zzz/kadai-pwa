@@ -2,7 +2,7 @@ import KadaiCore
 import SwiftUI
 
 private enum SharingInfo {
-    static let collection = "提供すると、サーバーが Canvas から過去の分を含む提出済みの回答と採点結果を取得し、アカウントに紐づけて保存します。提供しない場合は、共有のための取得・利用を行いません。"
+    static let collection = "提供すると、サーバーが Canvas から過去の分を含む提出済みの回答と採点結果を取得し、アカウントに紐づけて保存します。提供しない場合は、過去の分も含めて共有のための取得・利用を停止します。保存済みのデータは削除されません。"
     static let publish = "同じコースで Canvas と連携した人に、回答と得点を表示名つきで見せます。回答ごとの人数や割合も分かります。"
     static let reuse = "採点済みの正答を、ほかの受講者の正答表示・一括入力・自動提出に使います。正答がない場合は、多数派の回答も一括入力の候補に使います。提供者名は候補に表示しません。"
 }
@@ -123,6 +123,19 @@ struct QuizSettingsView: View {
                         Text(SharingInfo.reuse)
                         Text(SharingInfo.collection)
                     }
+                }
+                .kadaiRow()
+            } else if let me = model.me, me.quizConsentAvailable == nil, me.quizShareAvailable == true {
+                Section {
+                    Toggle("自分の回答と得点を表示名つきで見せる", isOn: Binding(
+                        get: { pending?.quizShareAnswers ?? me.quizShareAnswers ?? false },
+                        set: { save(MePatch(quizShareAnswers: $0)) }
+                    ))
+                    .disabled(pending != nil)
+                } header: {
+                    SectionTitle("みんなの回答")
+                } footer: {
+                    Text("現在のサーバーでは掲載だけを変更できます。オフでも、採点済みの正答は一括入力や自動提出に使われます。")
                 }
                 .kadaiRow()
             }

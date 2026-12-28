@@ -272,7 +272,7 @@ def test_0031_reindexes_existing_syllabus(tmp_path: Path) -> None:
     engine.dispose()
 
 
-def test_quiz_consent_inherits_existing_accounts_only(tmp_path: Path) -> None:
+def test_quiz_consent_requires_new_choice_for_every_account(tmp_path: Path) -> None:
     path = tmp_path / "quiz_consent.db"
     _alembic(path, "upgrade", "0032")
     engine = create_engine(f"sqlite:///{path.as_posix()}")
@@ -283,8 +283,8 @@ def test_quiz_consent_inherits_existing_accounts_only(tmp_path: Path) -> None:
     )
     with engine.begin() as conn:
         conn.execute(insert, [{"id": 1, "share": 1}, {"id": 2, "share": 0}])
-    _alembic(path, "upgrade", "0033")
+    _alembic(path, "upgrade", "head")
     with engine.begin() as conn:
         conn.execute(insert, {"id": 3, "share": 1})
-        assert conn.execute(text("SELECT quiz_data_consent FROM users ORDER BY id")).scalars().all() == [1, 0, None]
+        assert conn.execute(text("SELECT quiz_data_consent, quiz_consent_at, quiz_consent_version FROM users")).all() == [(None, None, None)] * 3
     engine.dispose()

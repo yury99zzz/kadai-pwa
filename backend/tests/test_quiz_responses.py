@@ -69,7 +69,7 @@ def test_normalize_answer_unifies_width_case_and_spaces():
 
 @pytest.fixture
 def setup(db):
-    users = [User(quiz_share_answers=True, quiz_data_consent=True, display_name=f"u{i}", is_admin=(i == 0), quiet_start=0, quiet_end=0) for i in range(2)]
+    users = [User(quiz_share_answers=True, quiz_data_consent=True, quiz_consent_version=1, quiz_consent_at=NOW, display_name=f"u{i}", is_admin=(i == 0), quiet_start=0, quiet_end=0) for i in range(2)]
     db.add_all(users)
     db.add(Course(id=1, name="C"))
     db.flush()
@@ -353,7 +353,7 @@ def test_verified_answers_use_only_fully_correct_questions_and_hide_names(db, se
 
 
 def test_verified_answers_prefer_the_answer_confirmed_by_more_people_and_skip_partly_wrong_questions(db, setup, session_factory):
-    extra = User(quiz_share_answers=True, quiz_data_consent=True, display_name="u2", quiet_start=0, quiet_end=0)
+    extra = User(quiz_share_answers=True, quiz_data_consent=True, quiz_consent_version=1, quiz_consent_at=NOW, display_name="u2", quiet_start=0, quiet_end=0)
     db.add(extra)
     db.flush()
     db.add(UserCourse(user_id=extra.id, course_id=1))
@@ -413,7 +413,7 @@ def test_new_quizzes_matching_and_open_entry_responses():
 
 
 def test_一括入力の材料は正解を優先し_なければ多数派を印つきで返す(db, setup, session_factory):
-    extra = User(quiz_share_answers=True, quiz_data_consent=True, display_name="u2", quiet_start=0, quiet_end=0)
+    extra = User(quiz_share_answers=True, quiz_data_consent=True, quiz_consent_version=1, quiz_consent_at=NOW, display_name="u2", quiet_start=0, quiet_end=0)
     db.add(extra)
     db.flush()
     db.add(UserCourse(user_id=extra.id, course_id=1))
@@ -494,7 +494,7 @@ def revised(db, setup, session_factory, people, blanks=lambda qid: BLANKS):
     db.get(Assignment, "quiz:10").quiz_kind = "new"
     users = [setup[0].id, setup[1].id]
     for i in range(2, len(people)):
-        u = User(quiz_share_answers=True, quiz_data_consent=True, display_name=f"u{i}", quiet_start=0, quiet_end=0)
+        u = User(quiz_share_answers=True, quiz_data_consent=True, quiz_consent_version=1, quiz_consent_at=NOW, display_name=f"u{i}", quiet_start=0, quiet_end=0)
         db.add(u)
         db.flush()
         db.add(UserCourse(user_id=u.id, course_id=1))

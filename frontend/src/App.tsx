@@ -22,7 +22,7 @@ import RegisterPage from './pages/RegisterPage'
 import AccountSettingsPage from './pages/AccountSettingsPage'
 import CanvasSettingsPage from './pages/CanvasSettingsPage'
 import NotifySettingsPage from './pages/NotifySettingsPage'
-import QuizSettingsPage from './pages/QuizSettingsPage'
+import QuizSettingsPage, { QuizConsent } from './pages/QuizSettingsPage'
 import SyllabusPage, { SyllabusDetailPage } from './pages/SyllabusPage'
 
 // 管理と小テストの画面は、使う人・使う時が限られるので、開いた時に読み込む
@@ -202,6 +202,10 @@ export default function App() {
         />
       </main>
     )
+  }
+
+  if (verified && me.quiz_consent_required) {
+    return <main className="app"><QuizConsent key={me.id} onChange={setMe} /></main>
   }
 
   if (me.canvas_required) {

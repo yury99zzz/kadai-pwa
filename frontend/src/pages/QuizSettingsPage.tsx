@@ -3,11 +3,33 @@ import { QuizBetaNotice } from '../quiz/QuizFacts'
 import { CardTitle, PageHeader, SwitchRow } from '../ui'
 import { useSaver } from './settingsShared'
 
-const collection = '提供すると、サーバーがCanvasから過去の分を含む提出済みの回答と採点結果を取得し、アカウントに紐づけて保存します。提供しない場合は、共有のための取得・利用を行いません。'
+const consentPatch = (provide: boolean) => ({ quiz_data_consent: provide, quiz_consent_version: 1 })
+const collection = '提供すると、サーバーがCanvasから過去の分を含む提出済みの回答と採点結果を取得し、アカウントに紐づけて保存します。提供しない場合は、過去の分も含めて共有のための取得・利用を停止します。保存済みのデータは削除されません。'
 const publishNote = '同じコースでCanvasと連携した人に、回答と得点を表示名つきで見せます。回答ごとの人数や割合も分かります。'
 const reuseNote = '採点済みの正答を、ほかの受講者の正答表示・一括入力・自動提出に使います。正答がない場合は、多数派の回答も一括入力の候補に使います。提供者名は候補に表示しません。'
 
-// 設定「小テスト」。自動提出と「みんなの回答」。Canvas連携の画面の中では見つけにくかったので分けた
+export function QuizConsent({ onChange }: { onChange: (me: Me) => void }) {
+  const { busy, patch, toast } = useSaver(onChange)
+  return (
+    <>
+      <h1>小テストの回答を提供しますか？</h1>
+      <div className="card">
+        <CardTitle>回答の共有と再利用</CardTitle>
+        <p>{publishNote}</p>
+        <p>{reuseNote}</p>
+      </div>
+      <div className="card">
+        <CardTitle>データの取り扱い</CardTitle>
+        <p>{collection}</p>
+        <p>提供しなくてもアプリを利用できます。あとからメニューの「小テスト」で変更できます。</p>
+        <button className="wide" disabled={busy} onClick={() => void patch(consentPatch(true))}>提供する</button>
+        <button className="wide" disabled={busy} onClick={() => void patch(consentPatch(false))}>提供しない</button>
+      </div>
+      {toast}
+    </>
+  )
+}
+
 export default function QuizSettingsPage({ me, onChange }: { me: Me; onChange: (me: Me) => void }) {
   const { busy, patch, toast } = useSaver(onChange)
   return (
@@ -48,7 +70,7 @@ export default function QuizSettingsPage({ me, onChange }: { me: Me; onChange: (
           <CardTitle>回答の提供</CardTitle>
           <SwitchRow id="quiz-share" label="回答と得点の掲載・回答の再利用を許可する"
             checked={!!me.quiz_data_consent} disabled={busy}
-            onChange={(on) => void patch({ quiz_data_consent: on })} />
+            onChange={(on) => void patch(consentPatch(on))} />
           <p className="muted">{publishNote}</p>
           <p className="muted">{reuseNote}</p>
           <p className="muted">{collection}</p>

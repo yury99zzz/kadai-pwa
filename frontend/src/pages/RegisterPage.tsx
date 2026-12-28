@@ -1,7 +1,6 @@
 import { useState } from 'react'
 
 import { api, type Me } from './../api'
-import { SwitchRow } from '../ui'
 
 /** ホーム画面に追加していない iPhone の Safari かどうか。 */
 function needsHomeScreen(): boolean {
@@ -22,7 +21,6 @@ export default function RegisterPage({ onRegistered }: { onRegistered: (me: Me) 
   const [mode, setMode] = useState<'register' | 'device'>('register')
   const [inviteCode, setInviteCode] = useState('')
   const [displayName, setDisplayName] = useState('')
-  const [provideAnswers, setProvideAnswers] = useState(true)
   const [deviceCode, setDeviceCode] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -34,7 +32,7 @@ export default function RegisterPage({ onRegistered }: { onRegistered: (me: Me) 
     try {
       const me =
         mode === 'register'
-          ? await api.register(inviteCode, displayName, provideAnswers)
+          ? await api.register(inviteCode, displayName)
           : await api.deviceLogin(deviceCode)
       onRegistered(me)
     } catch (e) {
@@ -128,9 +126,6 @@ export default function RegisterPage({ onRegistered }: { onRegistered: (me: Me) 
                 required
               />
             </label>
-            <SwitchRow id="register-quiz" label="小テストの回答を提供する（任意）"
-              checked={provideAnswers} onChange={setProvideAnswers} disabled={busy}
-              note="過去の分を含む提出済みの回答と得点をアカウントに紐づけて保存し、同じコースの連携済みの人に表示名つきで共有します。集計や一括入力、正答を使う自動提出にも利用します。メニューの「小テスト」で変更できます。" />
           </>
         ) : (
           <label className="field">
@@ -167,7 +162,7 @@ export default function RegisterPage({ onRegistered }: { onRegistered: (me: Me) 
             <li>表示名は、カレンダーの予定に人を加える時に、ほかのメンバーにも見えます。</li>
             <li>課題の提出状況は、ほかのメンバーには見えません。運用者は、管理のために確認できます。</li>
             <li>
-              Canvas と連携して使います。小テストの回答提供はWebでの新規登録時はオンです。登録前にオフにできます。
+              小テストの回答提供は任意です。提供するかどうかは登録後に選べます。
             </li>
           </ul>
         </details>

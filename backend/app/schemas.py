@@ -23,10 +23,6 @@ class RegisterIn(BaseModel):
         return v
 
 
-class WebRegisterIn(RegisterIn):
-    quiz_data_consent: bool = True
-
-
 class DeviceLoginIn(BaseModel):
     code: str = Field(min_length=1, max_length=32)
 
@@ -81,6 +77,7 @@ class MePatch(BaseModel):
     quiz_auto_submit: bool | None = None
     quiz_share_answers: bool | None = None
     quiz_data_consent: bool | None = None
+    quiz_consent_version: int | None = Field(default=None, strict=True)
     notify_calendar: bool | None = None
     quiet_start: int | None = Field(default=None, ge=0, le=23)
     quiet_end: int | None = Field(default=None, ge=0, le=23)

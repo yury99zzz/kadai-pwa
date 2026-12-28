@@ -16,9 +16,13 @@ final class SettingsTests: XCTestCase {
         XCTAssertEqual(me.quizConsentRequired, true)
         XCTAssertEqual(me.quizConsentAvailable, true)
         XCTAssertEqual(me.quizDataConsent, false)
-        let decline = try JSONEncoder().encode(MePatch(quizShareAnswers: false, quizDataConsent: false))
-        XCTAssertEqual(try JSONDecoder().decode([String: Bool].self, from: decline),
-                       ["quiz_share_answers": false, "quiz_data_consent": false])
+        for choice in [false, true] {
+            let patch = try JSONEncoder().encode(MePatch(quizDataConsent: choice))
+            let fields = try XCTUnwrap(JSONSerialization.jsonObject(with: patch) as? [String: Any])
+            XCTAssertEqual(fields["quiz_data_consent"] as? Bool, choice)
+            XCTAssertEqual(fields["quiz_consent_version"] as? Int, 1)
+            XCTAssertEqual(fields.count, 2)
+        }
         XCTAssertTrue(me.canChangeQuizAutoSubmit)
         me.quizAutoSubmit = false
         XCTAssertFalse(me.canChangeQuizAutoSubmit)

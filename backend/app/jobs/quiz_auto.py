@@ -91,7 +91,7 @@ def candidates():
                Assignment.due_at > now, (Assignment.unlock_at.is_(None) | (Assignment.unlock_at <= now)),
                Assignment.id.in_(select(QuizResultSnapshot.assignment_id).join(
                    User, User.id == QuizResultSnapshot.user_id).where(
-                   User.quiz_data_consent.is_(True),
+                   User.quiz_sharing_allowed,
                    QuizResultSnapshot.all_correct, QuizResultSnapshot.status == "available")))
         .order_by(Assignment.due_at))
 
