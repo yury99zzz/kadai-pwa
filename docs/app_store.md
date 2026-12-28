@@ -32,9 +32,42 @@
 - scripts/backup.sh はサーバー内の保存、設定時の Oracle Object Storage と GitHub への送信に対応。暗号化の有無は設定と転送先で異なる。scripts/pull_backup.ps1 は手元への取得用。本番は ap-tokyo-1 で、毎日の backup.sh と非公開 GitHub への暗号化送信を使う。
 - 小テスト機能は既存の設定とアカウント権限に依存する。config.py、api/me.py、api/quiz.py、jobs/quiz_auto.py と申請時の稼働設定を照合する。以下の説明は利用可能な機能全体を記載している。
 
+## ストアの掲載文の下書き
+
+サブタイトル（30文字以内）: 課題の締切と時間割をひとつに
+
+キーワード（100文字以内）: 課題,締切,時間割,Canvas,大学,授業,提出,通知,カレンダー,ウィジェット,小テスト,資料
+
+サポートURL: https://kadai-nu.duckdns.org/privacy.html （お問い合わせ先を掲載）
+プライバシーポリシーURL: https://kadai-nu.duckdns.org/privacy.html
+
+説明:
+
+Stroke は、Canvas を使う授業の課題と予定をまとめて確認するアプリです。
+
+【課題】
+・締切の近い順に一覧で表示し、締切前に通知します
+・提出状況、点数、先生のコメントを確認できます
+・写真を PDF にまとめて提出したり、提出を予約したりできます
+
+【予定】
+・時間割とカレンダーを表示します
+・ホーム画面のウィジェットで次の締切を確認できます
+
+【授業】
+・授業資料を科目ごとに表示し、シラバスを検索できます
+・運営者が許可したメンバーは、教科書を開き、授業資料を重ねて見られます
+
+【小テスト（β版）】
+・回答を提供するかは、自分で選びます
+・共有された回答の閲覧と、条件を満たす小テストの自動提出を利用できます（自動提出は別途オンにした場合のみ）
+
+利用には Canvas のアクセストークンが必要です。アカウントがなくても、デモで画面を試せます。
+本アプリは個人が運営するもので、大学や Instructure 社の公式アプリではありません。
+
 ## 審査メモの英語案
 
-Only members authorized by the operator can view textbooks. The operator checks purchases manually before granting access to new members. Existing members were granted access during migration. The iOS app can save PDFs in advance over Wi-Fi. Demo mode shows only fictional samples.
+Textbooks: the app downloads PDF copies of commercially published textbooks from our server. Only members authorized by the operator can view textbooks. The operator checks purchases manually before granting access to new members. Existing members were granted access during migration. The iOS app can save PDFs in advance over Wi-Fi. Demo mode shows only fictional samples.
 
 
 Stroke is a Japanese-language assignment and course organizer. On the sign-in screen, tap “アカウントなしで試す（デモ）” (Try without an account). No credentials, Canvas account or network connection are needed. This option is available to everyone. Tap “デモを終了” to leave. All sample records are fictional. Please do not enter real credentials or select personal documents.
