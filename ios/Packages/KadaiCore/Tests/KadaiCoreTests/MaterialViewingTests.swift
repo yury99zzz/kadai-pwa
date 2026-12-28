@@ -33,6 +33,51 @@ final class MaterialViewingTests: XCTestCase {
         MaterialCacheStore(directory: cacheDir, pinnedDirectory: keepDir)
     }
 
+    func testLessonStorage() throws {
+        let store = makeStore()
+        let data = Data("資料".utf8)
+        let file = MaterialFile(id: 7, name: "講義.pptx", size: 12, updatedAt: Date())
+        try store.saveLesson(data, file: file, user: 1)
+        let restored = try JSONDecoder().decode(MaterialFile.self, from: JSONEncoder().encode(file))
+        XCTAssertEqual(makeStore().lessonData(restored, user: 1), data)
+        XCTAssertNil(store.lessonData(file, user: 2))
+        var changed = file
+        changed.size = 13
+        XCTAssertNil(store.lessonData(changed, user: 1))
+        changed = file
+        changed.updatedAt = Date.distantPast
+        XCTAssertNil(store.lessonData(changed, user: 1))
+        changed = file
+        changed.locked = true
+        changed.backupId = 3
+        XCTAssertFalse(changed.canOpenLesson)
+        XCTAssertNil(store.lessonData(changed, user: 1))
+        changed.name = "講義.pdf"
+        XCTAssertTrue(changed.canOpenLesson)
+        try store.saveLesson(data, file: changed, user: 1)
+        XCTAssertNil(store.lessonData(file, user: 1))
+        XCTAssertEqual(store.lessonData(changed, user: 1), data)
+        changed.backupId = 4
+        XCTAssertNil(store.lessonData(changed, user: 1))
+        changed.backupId = nil
+        XCTAssertFalse(changed.canOpenLesson)
+    }
+
+    func testLessonLimitAndLogout() throws {
+        let store = makeStore()
+        let first = MaterialFile(id: 1, name: "前.pdf")
+        let second = MaterialFile(id: 2, name: "次.pptx")
+        try store.saveLesson(Data([1, 2]), file: first, user: 1, limit: 3)
+        try store.saveLesson(Data([3, 4]), file: second, user: 1, limit: 3)
+        XCTAssertNil(store.lessonData(first, user: 1))
+        try store.saveLesson(Data([1, 2, 3, 4]), file: first, user: 1, limit: 3)
+        XCTAssertNil(store.lessonData(first, user: 1))
+        XCTAssertEqual(store.lessonData(second, user: 1), Data([3, 4]))
+        store.removeEverything()
+        try store.saveLesson(Data([3, 4]), file: second, user: 1, generation: 0)
+        XCTAssertNil(store.lessonData(second, user: 1))
+    }
+
     private func source(_ text: String = "%PDF-1.4\nhello") throws -> URL {
         let url = root.appendingPathComponent("src-\(UUID().uuidString)")
         try Data(text.utf8).write(to: url)

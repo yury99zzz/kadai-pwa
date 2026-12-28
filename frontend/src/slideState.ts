@@ -2,7 +2,7 @@
 // - どの資料を出しているかは、本（PDF）ごと。別の教科書を開いた時に、関係のないスライドを出さない
 // - 何枚目かは、資料ごと。別の資料に切り替えて戻っても、続きから見られる
 
-export type SlideDeck = { courseId: number; fileId: number; name: string; pdf?: boolean; backupId?: number }
+export type SlideDeck = { courseId: number; fileId: number; name: string; pdf?: boolean; backupId?: number; version?: string }
 
 export type SlideState = {
   open: boolean
@@ -43,6 +43,7 @@ function parseBook(v: unknown): BookSlides {
           courseId: d.courseId,
           fileId: d.fileId,
           name: d.name,
+          ...(typeof d.version === 'string' ? { version: d.version } : {}),
           ...(d.pdf === true ? { pdf: true, ...(isPositiveInt(d.backupId) ? { backupId: d.backupId } : {}) } : {}),
         }
       : null

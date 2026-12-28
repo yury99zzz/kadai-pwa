@@ -16,7 +16,8 @@ struct LessonOverlay: View {
     @State private var message: String?
     @State private var retry = 0
     @State private var expanded = false
-    @State private var restore = true
+    @State private var started = false
+    @State private var initialized = false
 
     private var courses: [CourseInfo] {
         model.courses.filter(\.selected).sorted { $0.isCurrent && !$1.isCurrent }
@@ -37,10 +38,50 @@ struct LessonOverlay: View {
     }
 
     var body: some View {
+        ZStack {
+            if started { panel }
+        }
+        .onAppear {
+            guard !initialized else { return }
+            initialized = true
+            isOpen = UserDefaults.standard.bool(forKey: key + ".open")
+            if isOpen { start() }
+        }
+        .onChange(of: isOpen) { _, open in
+            guard model.loggedIn else { return }
+            UserDefaults.standard.set(open, forKey: key + ".open")
+            if open { start() }
+        }
+    }
+
+    private func start() {
+        guard !started else {
+            retry += 1
+            return
+        }
+        started = true
+        let defaults = UserDefaults.standard
+        if let data = defaults.data(forKey: key + ".snapshot"),
+           let saved = try? JSONDecoder().decode(MaterialFile.self, from: data),
+           saved.canOpenLesson, saved.id == defaults.integer(forKey: key + ".file"),
+           courses.isEmpty || selectedID == defaults.integer(forKey: key + ".course") {
+            file = saved
+        }
+    }
+
+    private func select(_ item: MaterialFile?, course: Int) {
+        let defaults = UserDefaults.standard
+        defaults.set(course, forKey: key + ".course")
+        defaults.set(item?.id, forKey: key + ".file")
+        defaults.set(item.flatMap { try? JSONEncoder().encode($0) }, forKey: key + ".snapshot")
+        file = item
+    }
+
+    private var panel: some View {
         VStack(spacing: 0) {
             HStack {
                 if let file {
-                    Button { self.file = nil } label: {
+                    Button { select(nil, course: selectedID ?? UserDefaults.standard.integer(forKey: key + ".course")) } label: {
                         HStack {
                             Text(file.name).lineLimit(1)
                             Image(systemName: "chevron.down")
@@ -64,8 +105,8 @@ struct LessonOverlay: View {
             .padding(.horizontal, 12)
             Divider()
             if let file {
-                LessonPages(file: file, positionKey: "lesson.\(model.me?.id ?? 0).\(file.id)")
-                    .id(file.id)
+                LessonPages(file: file, positionKey: "\(key).page.\(file.id)")
+                    .id(file.lessonVersion)
             } else {
                 picker
             }
@@ -93,7 +134,7 @@ struct LessonOverlay: View {
                         List(courses, id: \.id) { course in
                             Button {
                                 if course.id != id {
-                                    restore = false
+                                    select(nil, course: course.id)
                                     courseID = course.id
                                     groups = []
                                 }
@@ -131,14 +172,12 @@ struct LessonOverlay: View {
                             Section(groups[index].name) {
                                 ForEach(groups[index].files) { item in
                                     Button {
-                                        UserDefaults.standard.set(id, forKey: key + ".course")
-                                        UserDefaults.standard.set(item.id, forKey: key + ".file")
-                                        file = item
+                                        select(item, course: id)
                                     } label: {
                                         Label(item.name, systemImage: item.isPDF ? "doc.richtext" : "rectangle.on.rectangle")
                                             .font(.subheadline)
                                     }
-                                    .disabled(item.locked && !(item.isPDF && item.backupId != nil))
+                                    .disabled(!item.canOpenLesson)
                                 }
                             }
                         }
@@ -152,31 +191,45 @@ struct LessonOverlay: View {
         }
     }
 
+    private func lessonGroups(_ response: CourseMaterialsResponse) -> [MaterialGroup] {
+        var seen = Set<Int>()
+        return response.groups.compactMap { group in
+            let files = group.files.filter { $0.isLessonCandidate && seen.insert($0.id).inserted }
+            return files.isEmpty ? nil : MaterialGroup(name: group.name, files: files)
+        }
+    }
+
     private func load() async {
-        file = nil
         groups = []
         loading = true
         message = nil
-        guard let id = selectedID else { return }
+        guard let id = selectedID, let user = model.me?.id else { return }
+        if id != UserDefaults.standard.integer(forKey: key + ".course") { file = nil }
+        let cache = model.services.materialCache
+        let name = CourseMaterialsScreen.listName(id)
         do {
             guard let api = model.services.api() else { throw KadaiAPIError.unauthorized }
             let response = try await api.fetchCourseMaterials(courseId: id)
-            guard !Task.isCancelled else { return }
-            var seen = Set<Int>()
-            groups = response.groups.compactMap { group in
-                let files = group.files.filter { $0.isLessonCandidate && seen.insert($0.id).inserted }
-                return files.isEmpty ? nil : MaterialGroup(name: group.name, files: files)
-            }
+            guard !Task.isCancelled, model.loggedIn, model.me?.id == user else { return }
+            groups = lessonGroups(response)
+            if response.available { cache.saveList(response, named: name) }
             if !response.available && groups.isEmpty {
                 message = response.reason ?? "資料を取得できませんでした。"
-            } else if restore && id == UserDefaults.standard.integer(forKey: key + ".course") {
+            } else if id == UserDefaults.standard.integer(forKey: key + ".course") {
                 let saved = UserDefaults.standard.integer(forKey: key + ".file")
-                file = groups.flatMap(\.files).first { $0.id == saved && (!$0.locked || ($0.isPDF && $0.backupId != nil)) }
+                let fresh = groups.flatMap(\.files).first { $0.id == saved && $0.canOpenLesson }
+                if let file, file.lessonVersion != fresh?.lessonVersion {
+                    model.services.materialCache.removeLesson(file, user: user)
+                }
+                select(fresh, course: id)
             }
-            restore = false
         } catch {
             guard !Task.isCancelled else { return }
-            message = "授業資料を取得できませんでした。"
+            if let saved = cache.loadList(CourseMaterialsResponse.self, named: name) {
+                groups = lessonGroups(saved.value)
+            } else {
+                message = "授業資料を取得できませんでした。"
+            }
         }
         loading = false
     }
@@ -190,6 +243,11 @@ private struct LessonPages: View {
     @State private var page = 1
     @State private var failed = false
     @State private var retry = 0
+
+    private func show(_ pdf: PDFDocument) {
+        page = min(pdf.pageCount, max(1, ReadingPositionStore().page(for: positionKey) ?? 1))
+        document = pdf
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -222,18 +280,40 @@ private struct LessonPages: View {
             }
         }
         .frame(maxHeight: .infinity)
-        .onChange(of: page) { _, value in ReadingPositionStore().save(value, for: positionKey) }
+        .onChange(of: page) { _, value in
+            if model.loggedIn { ReadingPositionStore().save(value, for: positionKey) }
+        }
         .task(id: retry) {
+            guard document == nil else { return }
             failed = false
             do {
+                guard let user = model.me?.id, file.canOpenLesson else { throw KadaiAPIError.unauthorized }
+                let cache = model.services.materialCache
+                if let data = cache.lessonData(file, user: user) {
+                    if let pdf = PDFDocument(data: data), !pdf.isLocked, pdf.pageCount > 0 {
+                        show(pdf)
+                        return
+                    }
+                    cache.removeLesson(file, user: user)
+                }
+                // 通常の資料画面で保存済みの同じ版の PDF もそのまま使う。
+                let ref = file.toDocumentRef()
+                if file.isPDF, let entry = cache.entry(for: ref),
+                   entry.ref.updatedAt == ref.updatedAt, entry.ref.size == ref.size,
+                   let url = cache.cachedFileURL(for: ref),
+                   let pdf = PDFDocument(url: url), !pdf.isLocked, pdf.pageCount > 0 {
+                    show(pdf)
+                    return
+                }
                 guard let api = model.services.api() else { throw KadaiAPIError.unauthorized }
                 let data = try await api.lessonPDF(file)
                 try Task.checkCancellation()
                 guard let pdf = PDFDocument(data: data), !pdf.isLocked, pdf.pageCount > 0 else {
                     throw KadaiAPIError.decoding
                 }
-                page = min(pdf.pageCount, max(1, ReadingPositionStore().page(for: positionKey) ?? 1))
-                document = pdf
+                guard model.loggedIn, model.me?.id == user else { return }
+                show(pdf)
+                cache.saveLessonInBackground(data, file: file, user: user)
             } catch {
                 if !Task.isCancelled { failed = true }
             }

@@ -217,6 +217,9 @@ final class AppModel: ObservableObject {
     private func clearPersonalFiles() {
         TextbookPrefetcher.shared.stop()
         MaterialDownloader.cancelAll()
+        for key in UserDefaults.standard.dictionaryRepresentation().keys where key.hasPrefix("lesson.") {
+            UserDefaults.standard.removeObject(forKey: key)
+        }
         services.materialCache.removeEverything()
         ReadingPositionStore().removeAll()
         StudentNumberStore.shared.save("")

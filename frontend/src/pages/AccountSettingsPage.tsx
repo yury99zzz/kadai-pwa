@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 
 import { api, type DeviceSession, type Me } from './../api'
 import { formatFull } from './../time'
+import { clearCache } from '../cache'
 import Icon from '../Icon'
 import { CardTitle, LoadError, PageHeader } from '../ui'
 import { useSaver } from './settingsShared'
@@ -35,8 +36,10 @@ export default function AccountSettingsPage({ me, onChange }: { me: Me; onChange
     const ok = await run(
       async () => {
         await api.deleteSession(s.id)
-        if (s.is_current) window.location.assign('/')
-        else await load()
+        if (s.is_current) {
+          await clearCache()
+          window.location.assign('/')
+        } else await load()
       },
       s.is_current ? null : 'ログアウトさせました。',
       'ログアウトできませんでした',
@@ -49,6 +52,7 @@ export default function AccountSettingsPage({ me, onChange }: { me: Me; onChange
     await run(
       async () => {
         await api.deleteMe()
+        await clearCache()
         window.location.assign('/')
       },
       null,
