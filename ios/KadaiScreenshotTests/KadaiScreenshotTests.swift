@@ -48,6 +48,7 @@ final class KadaiScreenshotTests: XCTestCase {
         let demo = app.buttons["アカウントなしで試す（デモ）"]
         ready(demo)
         demo.tap()
+        passFirstRunScreens(app)
 
         // 右端の提出済みボタンにも同じ課題名が入る。
         let row = app.buttons.matching(NSPredicate(

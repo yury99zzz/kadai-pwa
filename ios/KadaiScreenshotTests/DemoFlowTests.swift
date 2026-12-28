@@ -182,6 +182,7 @@ private extension DemoFlowTests {
         try stage("demo-\(number)-start", "ログイン画面からデモに入る") {
             app.launch()
             try tap(app.buttons["アカウントなしで試す（デモ）"])
+            passFirstRunScreens(app)
             try ready(app.buttons["デモを終了"])
             try ready(app.tabBars.buttons["課題"])
         }
