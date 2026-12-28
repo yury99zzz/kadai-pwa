@@ -21,8 +21,10 @@ jobs:
     env:
       TEAM_ID: 7VUMJAXR55
       BUILD: ${{ github.run_number }}
-      WORK: ${{ runner.temp }}/stroke-release
     steps:
+      # runner.temp はジョブの env では使えないため、ステップで渡す
+      - name: 作業フォルダを決める
+        run: echo "WORK=$RUNNER_TEMP/stroke-release" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
