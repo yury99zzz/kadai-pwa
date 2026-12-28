@@ -11,7 +11,7 @@ permissions:
 jobs:
   screenshots:
     runs-on: macos-26
-    timeout-minutes: 35
+    timeout-minutes: 55
     defaults:
       run:
         shell: bash
@@ -71,6 +71,7 @@ jobs:
       - name: デモで4画面を撮影
         run: |
           xcodebuild test \
+            -only-testing:KadaiScreenshotTests/KadaiScreenshotTests \
             -project ios/Kadai.xcodeproj -scheme KadaiScreenshots \
             -configuration Debug -destination "platform=iOS Simulator,id=$UDID" \
             -parallel-testing-enabled NO -resultBundlePath "$GITHUB_WORKSPACE/Screenshots.xcresult"
@@ -105,10 +106,47 @@ jobs:
           path: screenshots/*.png
           if-no-files-found: error
 
+      # 撮影用の4枚を保存してから、独立した結果バンドルで確認する。
+      - name: 審査用デモの動作確認
+        timeout-minutes: 18
+        run: |
+          xcodebuild test \
+            -only-testing:KadaiScreenshotTests/DemoFlowTests \
+            -project ios/Kadai.xcodeproj -scheme KadaiScreenshots \
+            -configuration Debug -destination "platform=iOS Simulator,id=$UDID" \
+            -parallel-testing-enabled NO -resultBundlePath "$GITHUB_WORKSPACE/Demo.xcresult"
+
+      - name: 失敗した段階を含めてデモ画像を取り出す
+        if: always()
+        run: |
+          xcrun xcresulttool export attachments --path Demo.xcresult --output-path demo-attachments
+          python3 <<'PY'
+          import json, re, shutil
+          from pathlib import Path
+
+          source = Path("demo-attachments")
+          output = Path("demo-check")
+          output.mkdir()
+          for test in json.loads((source / "manifest.json").read_text()):
+              for item in test["attachments"]:
+                  match = re.search(r"demo-\d{2}-[a-z0-9-]+", item["suggestedHumanReadableName"])
+                  if match:
+                      shutil.copyfile(source / item["exportedFileName"], output / f"{match.group()}.png")
+          PY
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: demo-check
+          path: demo-check/*.png
+          if-no-files-found: error
+
       - name: 失敗時にテスト結果を保存
         if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: screenshots-xcresult
-          path: Screenshots.xcresult
+          path: |
+            Screenshots.xcresult
+            Demo.xcresult
           include-hidden-files: true
