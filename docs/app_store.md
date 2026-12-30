@@ -1,5 +1,7 @@
 # Strokely の App Store 申請
 
+**状況：** バージョン 1.0.0 の審査に通った（2026-12-31 利用者の報告）。以下は申請した時の手順と内容。更新版を出す時は、新しい番号のタグで送る。
+
 ## GitHub Actions からビルドを送る準備
 
 1. Team `7VUMJAXR55` で `com.yury99zzz.kadai` と末尾に `.widgets`、`.share` を付けた計3個の App ID を確認する。本体は Push Notifications と Time Sensitive Notifications を有効にし、3個とも共有キーチェーンの接頭辞が Team ID と一致することを確認する。App Store Connect の「マイApp」で本体の ID を選び、iOS アプリ「Strokely」を登録する。

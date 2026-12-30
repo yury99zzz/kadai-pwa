@@ -4,11 +4,11 @@ Sep 28, 2026 · @そういち
 
 ## 概要・目的
 
-「自分が未提出の課題だけが、締切前に自分に届く」Canvasの課題を管理する「Strokely」を、PWA（ホーム画面に追加するウェブアプリ）＋プッシュ通知で作る。旧LINE bot（DigitalOcean版）の置き換えである。
+「自分が未提出の課題だけが、締切前に自分に届く」Canvasの課題を管理する「Strokely」を作る。iPhoneアプリ（App Storeで配布）とWeb版（ホーム画面に追加できるPWA）があり、サーバーは共通。旧LINE bot（DigitalOcean版）の置き換えとして始めた。
 
 旧botからの主な変更点：
 
-| 項目 | 旧LINE bot | 新PWA |
+| 項目 | 旧LINE bot | Strokely |
 | --- | --- | --- |
 | 通知先 | LINEグループ全員に同じ内容 | 一人ひとりに個別のプッシュ通知 |
 | 通知の上限 | 月200通（グループ人数分で消費） | なし（無料） |
@@ -31,7 +31,7 @@ Canvas公式アプリとの差別化：
 - **メンバー：** Canvas と連携して使う（アクセストークンを貼り付ける）。連携するまでは、連携の画面しか出さない（2026-12-27 利用者の依頼。どの学科の人が開いても使えるように）
 - **メンバーのトークン連携（必須）：** 受講コースはその人の Canvas から自動で決まる。提出済みも自動で付き、運用者が受講していないコースも取得される（「メンバーのCanvas連携」）
 - **iPhone：** Webのプッシュ通知はiOS 16.4以降、ホーム画面に追加したアプリでのみ受け取れる
-- **ネイティブアプリは作らない（初期方針 → 2026-12-17 更新）：** 一般配布にはApple Developer Program（年$99）が必要なためPWAから始めた。2026-12-17より、年$99を払わずに購入署名のサイドロードで動かす100% Pure SwiftUIネイティブiOSアプリを追加する（PWAは友人・PC・Web利用者用にそのまま残す。詳細は「iOSアプリ」節と `docs/ios_design.md`）
+- **iPhoneアプリは App Store で配る：** 当初は年$99のApple Developer Programを使わずPWAだけで始め、2026-12-17に購入署名のサイドロードでiOSアプリを足した。その後 Apple Developer Program を使う方針に変え、App Storeの審査に通った（2026-12-31 利用者の報告）。Web版はPC・Android・Web利用者向けに残す。詳細は「iOSアプリ」節と `docs/app_store.md`
 
 ## 利用開始フロー
 
@@ -981,7 +981,9 @@ Caddy は公開443では接続元、localhost の8080ではトンネルの CF-Co
 
 表示名は Strokely、共有拡張は Strokelyに提出。署名の既定は com.yury99zzz.kadai と拡張の .widgets・.share。Keychain サービス、App Group の決定方法、バックグラウンド更新と資料ダウンロードの識別子は維持する。
 
-目的：年額 $99 の Apple Developer Program を契約せず、手持ちの**購入署名**（GBox から取り出した `.p12` + `.mobileprovision`）によるサイドロードで、100% ネイティブ品質の iOS アプリ・ホーム/ロック画面ウィジェット・Dynamic Island（Live Activity）・書類スキャン提出・オフライン高速動作を実現する。**今の機能は 1 つも削らない**。PWA（Web 版）はそのまま残す。まずは運用者本人の iPhone 用として構築し、後から友人も各自の署名（GBox / Feather / SideStore）で入れられる構造にしておく。
+目的：100% ネイティブ品質の iOS アプリ・ホーム/ロック画面ウィジェット・Dynamic Island（Live Activity）・書類スキャン提出・オフライン高速動作を実現する。**今の機能は 1 つも削らない**。Web 版はそのまま残す。
+
+**配布（今の方針）：** Apple Developer Program（Team ID `7VUMJAXR55`）で App Store から配る。`appstore-v1.0.0` の形のタグを push すると `.github/workflows/ios-release.yml` が App Store Connect に送る（審査への提出は別の操作）。手順と申告内容は `docs/app_store.md`。以前の購入署名（GBox の `.p12` + `.mobileprovision`）でのサイドロード用の仕組み（`ios-build.yml`、GBox ソース）はコードに残っている。下の表と「変更理由」にある購入署名の話は当時の記録。
 
 **実装の正本（必ず読むこと）：** 各モジュールの型・テーブル定義・暗号仕様・Swift 実装コード骨格・エッジケースはすべて **`docs/ios_design.md`** に綿密に記載している。どのモデル・セッションで実装する場合も、各ステップの着手前に必ず `docs/ios_design.md` の該当章を読むこと。
 
@@ -1021,7 +1023,7 @@ Caddy は公開443では接続元、localhost の8080ではトンネルの CF-Co
 | 再起動後に通知が連投された | 課題1件ごとに1通送っていた | 1回の判定で1人1通にまとめる |
 | 新機能が動かなかった | `bot_state`テーブルが作られず、送信が静かに失敗した | Alembicで全テーブルを管理し、起動時に自動でマイグレーション |
 | デプロイ後に起動しなかった | rootでscpしたファイルの所有者 | Docker ComposeとGitでデプロイし、scpを使わない |
-| 手元にコードがなかった | サーバーにしか最新版がなかった | GitHubの非公開リポジトリで管理 |
+| 手元にコードがなかった | サーバーにしか最新版がなかった | GitHubのリポジトリ（公開）で管理 |
 | ミュートが全員に効いた | ミュートを課題そのものに付けていた | 提出済み・ミュートは人ごとに記録 |
 | Canvasキーがグループに見えた | `/api`コマンドをグループで送る方式 | メンバーのトークンは本人が画面から個別に登録し、暗号化して保存。誰にも表示しない |
 | クレジットが失効した | DigitalOceanがGitHub Student Packから撤退 | 期限のないOracle Cloud Always Freeを使う |
