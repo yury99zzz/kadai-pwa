@@ -41,6 +41,8 @@ targets:
         CFBundleName: $(PRODUCT_NAME)
         CFBundlePackageType: APPL
         CFBundleDisplayName: Strokely
+        # 高速表示（ProMotion）の iPhone で、アプリの動きも 120Hz で描く
+        CADisableMinimumFrameDurationOnPhone: true
         # アプリの最初の色（ダーク）の下地に合わせる。端末がライトでも起動で白く光らせない
         UILaunchScreen:
           UIColorName: LaunchBackground
