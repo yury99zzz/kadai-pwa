@@ -20,7 +20,8 @@ from . import apns_push
 from .canvas.token_crypto import decrypt_token, encrypt_token, is_available
 from .security import hash_token
 from .config import get_settings
-from .models import PushSubscription
+from .jobs.state import PUSH_FAILED_PREFIX
+from .models import PushSubscription, SyncState
 
 logger = logging.getLogger(__name__)
 
@@ -156,6 +157,19 @@ def send_to_user(
             sent += 1
         elif disabled:
             removed += 1
+
+    # 管理画面の「直近の通知を送れませんでした」に使う。送れたら消す
+    if subs or ios_devs:
+        key = f"{PUSH_FAILED_PREFIX}{user_id}"
+        row = db.get(SyncState, key)
+        if sent:
+            if row is not None:
+                db.delete(row)
+        else:
+            if row is None:
+                db.add(SyncState(key=key, value=datetime.now(timezone.utc).isoformat()))
+            else:
+                row.value = datetime.now(timezone.utc).isoformat()
 
     db.commit()
     return sent, removed

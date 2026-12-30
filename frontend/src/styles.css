@@ -3446,3 +3446,27 @@ header.pdf-top h1 { white-space: nowrap; text-overflow: ellipsis; overflow: hidd
   from { opacity: 0; transform: translateY(4px); }
   to { opacity: 1; transform: translateY(0); }
 }
+
+/* 管理画面：メンバーは1人1行にたたむ */
+details.member > summary {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+  gap: 4px;
+  min-height: 44px;
+  cursor: pointer;
+  list-style: none;
+}
+details.member > summary::-webkit-details-marker {
+  display: none;
+}
+details.member > summary .title,
+details.member > summary .meta {
+  margin: 0;
+}
+details.member[open] > summary {
+  margin-bottom: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}

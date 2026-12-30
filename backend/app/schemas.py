@@ -323,6 +323,46 @@ class AdminCoursePatch(BaseModel):
     is_hidden: bool | None = None
 
 
+class AdminDeviceOut(BaseModel):
+    kind: str
+    last_seen_at: datetime
+    app_version: str | None = None
+
+
+class AdminAttentionOut(BaseModel):
+    user_id: int
+    display_name: str
+    problems: list[str]
+
+
+class AdminScheduledOut(BaseModel):
+    user_id: int
+    display_name: str
+    title: str
+    submit_at: datetime
+    status: str
+    error: str | None = None
+
+
+class AdminQuizProblemOut(BaseModel):
+    user_id: int
+    display_name: str
+    title: str
+    created_at: datetime
+    status: str
+
+
+class AdminHealthOut(BaseModel):
+    problems: list[str]
+    attention: list[AdminAttentionOut]
+    scheduled: list[AdminScheduledOut]
+    quiz_problems: list[AdminQuizProblemOut]
+    backup_last_ok_at: datetime | None
+    backup_full_ok_at: datetime | None
+    materials_bytes: int
+    materials_max_bytes: int
+
+
 class AdminUserOut(BaseModel):
     id: int
     display_name: str
@@ -347,6 +387,11 @@ class AdminUserOut(BaseModel):
     # 小テストの自動提出：本人のオン／オフと、今このサーバーでその人が使えるか（止め弁・運用者限定）
     quiz_auto_submit: bool = False
     quiz_auto_available: bool = False
+    devices: list[AdminDeviceOut] = []
+    sync_last_at: datetime | None = None
+    sync_fail_count: int = 0
+    sync_error: str | None = None
+    problems: list[str] = []
 
 
 class AdminCanvasProfileOut(BaseModel):

@@ -1,6 +1,6 @@
 """運用者だけが使えるAPI（spec「機能要件（MVP）」の管理画面）。
 
-他のメンバーの提出状況は返さない。返すのは選択コースと登録の有無だけ。
+運用者は例外として、予約提出と小テストの自動提出の状態（名前と課題名）も見られる（CLAUDE.md）。
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..apns_push import push_target_filter
-from .. import scheduled
+from .. import admin_health, scheduled
 from ..canvas.client import CanvasAuthError, CanvasClient, CanvasError
 from ..canvas.token_crypto import TokenDecryptError, decrypt_token
 from ..config import get_settings
@@ -45,6 +45,7 @@ from ..schemas import (
     AdminCanvasProfileOut,
     AdminCourseOut,
     AdminCoursePatch,
+    AdminHealthOut,
     AdminStatusOut,
     AdminUserOut,
     AdminViewLogOut,
@@ -149,6 +150,22 @@ def get_status(db: Session = Depends(get_db)) -> AdminStatusOut:
         admin_token_last_extended_at=admin_last_extended_at(db),
         token_auto_extend_enabled=get_settings().token_auto_extend_enabled,
         admin_token_extend_state=state.get_value(db, ADMIN_EXTEND_STATE),
+    )
+
+
+@router.get("/health", response_model=AdminHealthOut)
+def get_health(db: Session = Depends(get_db)) -> AdminHealthOut:
+    now = datetime.now(timezone.utc)
+    problems = admin_health.user_problems(db, now)
+    names = db.execute(select(User.id, User.display_name).order_by(User.created_at)).all()
+    return AdminHealthOut(
+        attention=[
+            {"user_id": uid, "display_name": name, "problems": problems[uid]}
+            for uid, name in names if problems.get(uid)
+        ],
+        scheduled=admin_health.scheduled_rows(db),
+        quiz_problems=admin_health.quiz_problem_rows(db, now),
+        **admin_health.system_status(db, get_settings(), now),
     )
 
 
@@ -306,6 +323,8 @@ def list_users(db: Session = Depends(get_db)) -> list[AdminUserOut]:
     }
 
     settings = get_settings()
+    devices = admin_health.devices_by_user(db)
+    problems = admin_health.user_problems(db, datetime.now(timezone.utc))
     users = db.execute(select(User).order_by(User.created_at)).scalars()
     return [
         AdminUserOut(
@@ -326,6 +345,11 @@ def list_users(db: Session = Depends(get_db)) -> list[AdminUserOut]:
             canvas_extend_state=links[u.id].extend_state if u.id in links else None,
             quiz_auto_submit=u.quiz_auto_submit,
             quiz_auto_available=settings.quiz_auto_available_for(u.is_admin),
+            devices=devices.get(u.id, []),
+            sync_last_at=links[u.id].last_sync_at if u.id in links else None,
+            sync_fail_count=links[u.id].fail_count if u.id in links else 0,
+            sync_error=links[u.id].last_error if u.id in links else None,
+            problems=problems.get(u.id, []),
         )
         for u in users
     ]

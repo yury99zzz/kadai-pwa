@@ -4,6 +4,7 @@ import {
   api,
   type AdminCanvasProfile,
   type AdminCourse,
+  type AdminHealth,
   type AdminStatus,
   type AdminUser,
   type AdminViewLog,
@@ -12,6 +13,7 @@ import {
 } from './../api'
 import AcademicDaysCard from './AcademicDaysCard'
 import PortalCard from './PortalCard'
+import { AttentionCard, SubmitCard, BackupCard } from './AdminHealthCards'
 import { daysLeftText, formatFull } from './../time'
 import { adminExtendSummary, userExtendSummary } from './../tokenExtend'
 import Icon from '../Icon'
@@ -34,11 +36,18 @@ function AdminExtendRow({ status }: { status: AdminStatus }) {
   )
 }
 
+// iOS アプリにまだ入っていない人（LINE で移行を案内する相手）
+function isWebOnly(u: AdminUser): boolean {
+  return !u.devices.some((d) => d.kind === 'iOSアプリ')
+}
+
 type Tab = 'status' | 'courses' | 'users' | 'blocks' | 'quarters'
 
 export default function AdminPage() {
   const [tab, setTab] = useState<Tab>('status')
   const [status, setStatus] = useState<AdminStatus | null>(null)
+  const [health, setHealth] = useState<AdminHealth | null>(null)
+  const [memberFilter, setMemberFilter] = useState<'all' | 'attention' | 'web'>('all')
   const [courses, setCourses] = useState<AdminCourse[] | null>(null)
   const [users, setUsers] = useState<AdminUser[] | null>(null)
   const [blocks, setBlocks] = useState<number[] | null>(null)
@@ -85,11 +94,13 @@ export default function AdminPage() {
     setError(null)
     try {
       if (which === 'status') {
-        const [status, timetable, quarters] = await Promise.all([
+        const [status, timetable, quarters, health] = await Promise.all([
           api.adminStatus(),
           api.adminTimetable(),
           api.adminQuarters(),
+          api.adminHealth(),
         ])
+        setHealth(health)
         setStatus(status)
         setTimetable(timetable)
         setQuarters(quarters)
@@ -220,8 +231,8 @@ export default function AdminPage() {
         {(
           [
             ['status', '状況'],
-            ['courses', 'コース'],
             ['users', 'メンバー'],
+            ['courses', 'コース'],
             ['blocks', 'ブロック'],
             ['quarters', '授業日程'],
           ] as const
@@ -239,6 +250,18 @@ export default function AdminPage() {
           <Loading />
         ) : (
           <>
+            {health && (
+              <>
+                <AttentionCard
+                  health={health}
+                  onOpenMembers={() => {
+                    setMemberFilter('attention')
+                    setTab('users')
+                  }}
+                />
+                <SubmitCard health={health} />
+              </>
+            )}
             {status.token_invalid && (
               <div className="error">
                 Canvas のトークンが無効です。取得が止まっています。.env を差し替えてください。
@@ -363,6 +386,7 @@ export default function AdminPage() {
               </>
             )}
             <PortalCard onError={setError} />
+            {health && <BackupCard health={health} />}
             {quarters && !quarters.next_year_entered && new Date().getMonth() + 1 >= 2 &&
               new Date().getMonth() + 1 <= 4 && (
                 <div className="error">
@@ -395,47 +419,61 @@ export default function AdminPage() {
           </>
         ))}
 
-      {tab === 'users' && (
-        <div className="card">
-          <div className="btn-row">
-            <button disabled={canvasProfileListLoading} onClick={() => void loadAllCanvasProfiles()}>
-              {canvasProfileListLoading ? '確認中…' : 'Canvas連携済み全員の学籍番号一覧を表示'}
-            </button>
-          </div>
-          {canvasProfileList !== null && (
-            <table className="admin">
-              <thead>
-                <tr>
-                  <th>名前</th>
-                  <th>学籍番号</th>
-                  <th>メール</th>
-                </tr>
-              </thead>
-              <tbody>
-                {canvasProfileList.map((p) => (
-                  <tr key={p.user_id}>
-                    <td>{p.display_name}</td>
-                    <td>{p.error ? <span className="muted">{p.error}</span> : p.student_id ?? '（未設定）'}</td>
-                    <td>{p.error ? '' : p.email ?? '（未設定）'}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-          <ViewLogs />
-        </div>
-      )}
-
       {tab === 'users' &&
         (users === null ? (
           <Loading />
         ) : (
-          users.map((u) => (
-            <div className="card" key={u.id}>
-              <p className="title">
-                {u.display_name}
-                {u.is_admin && <span className="muted">（運用者）</span>}
-              </p>
+          <>
+            <div className="seg" role="group" aria-label="絞り込み">
+              {(
+                [
+                  ['all', `すべて ${users.length}`],
+                  ['attention', `要対応 ${users.filter((u) => u.problems.length > 0).length}`],
+                  ['web', `アプリ未移行 ${users.filter(isWebOnly).length}`],
+                ] as const
+              ).map(([key, label]) => (
+                <button key={key} className={memberFilter === key ? 'on' : ''} aria-pressed={memberFilter === key} onClick={() => setMemberFilter(key)}>
+                  {label}
+                </button>
+              ))}
+            </div>
+            {users
+              .filter((u) => (memberFilter === 'attention' ? u.problems.length > 0 : memberFilter === 'web' ? isWebOnly(u) : true))
+              .map((u) => (
+            <details className="card member" key={u.id}>
+              <summary>
+                <span className="title">
+                  {u.display_name}
+                  {u.is_admin && <span className="muted">（運用者）</span>}
+                </span>
+                <span className="meta">
+                  {u.devices.length === 0 && <span className="muted">ログイン中の端末なし</span>}
+                  {u.devices.map((d) => (
+                    <span className={d.kind === 'iOSアプリ' ? 'badge ok' : 'badge'} key={d.kind}>
+                      {d.kind}
+                    </span>
+                  ))}
+                  {u.problems.map((p) => (
+                    <span className="badge warn" key={p}>
+                      {p}
+                    </span>
+                  ))}
+                </span>
+              </summary>
+              <div className="meta">
+                {u.devices.map((d) => (
+                  <span key={d.kind}>
+                    {d.kind}{d.app_version ? ` ${d.app_version}` : ''}：最後に使った {formatFull(d.last_seen_at)}
+                  </span>
+                ))}
+                {u.canvas_status !== null && (
+                  <span>
+                    課題の取得：{u.sync_last_at ? formatFull(u.sync_last_at) : 'まだ'}
+                    {u.sync_fail_count > 0 && `（${u.sync_fail_count}回続けて失敗）`}
+                  </span>
+                )}
+                {u.sync_fail_count > 0 && u.sync_error && <span className="wrap-any">{u.sync_error}</span>}
+              </div>
               {!u.is_admin && (
                 <label>
                   <input type="checkbox" checked={!!u.textbook_allowed} onChange={async (event) => {
@@ -455,11 +493,7 @@ export default function AdminPage() {
               )}
               <div className="meta">
                 <span>登録 {formatFull(u.created_at)}</span>
-                {u.push_count === 0 ? (
-                  <span className="badge">通知オフ</span>
-                ) : (
-                  <span>通知先 {u.push_count}件</span>
-                )}
+                <span>通知先 {u.push_count}件</span>
                 <span>
                   最後に通知が届いた：{u.last_push_at ? formatFull(u.last_push_at) : 'まだ'}
                 </span>
@@ -557,9 +591,41 @@ export default function AdminPage() {
                   </button>
                 </div>
               )}
-            </div>
-          ))
+            </details>
+          ))}
+          </>
         ))}
+
+      {tab === 'users' && (
+        <div className="card">
+          <div className="btn-row">
+            <button disabled={canvasProfileListLoading} onClick={() => void loadAllCanvasProfiles()}>
+              {canvasProfileListLoading ? '確認中…' : 'Canvas連携済み全員の学籍番号一覧を表示'}
+            </button>
+          </div>
+          {canvasProfileList !== null && (
+            <table className="admin">
+              <thead>
+                <tr>
+                  <th>名前</th>
+                  <th>学籍番号</th>
+                  <th>メール</th>
+                </tr>
+              </thead>
+              <tbody>
+                {canvasProfileList.map((p) => (
+                  <tr key={p.user_id}>
+                    <td>{p.display_name}</td>
+                    <td>{p.error ? <span className="muted">{p.error}</span> : p.student_id ?? '（未設定）'}</td>
+                    <td>{p.error ? '' : p.email ?? '（未設定）'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+          <ViewLogs />
+        </div>
+      )}
 
       {tab === 'blocks' && blocks?.map(id => (
         <div className="card row" key={id}>

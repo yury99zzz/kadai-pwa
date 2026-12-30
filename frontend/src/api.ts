@@ -564,6 +564,24 @@ export type AdminCourse = {
   is_past: boolean
 }
 
+export type AdminHealth = {
+  problems: string[]
+  attention: { user_id: number; display_name: string; problems: string[] }[]
+  scheduled: {
+    user_id: number
+    display_name: string
+    title: string
+    submit_at: string
+    status: 'pending' | 'submitting' | 'done' | 'failed'
+    error: string | null
+  }[]
+  quiz_problems: { user_id: number; display_name: string; title: string; created_at: string; status: string }[]
+  backup_last_ok_at: string | null
+  backup_full_ok_at: string | null
+  materials_bytes: number
+  materials_max_bytes: number
+}
+
 export type AdminUser = {
   id: number
   display_name: string
@@ -585,6 +603,12 @@ export type AdminUser = {
   // 小テストの自動提出：本人のオン／オフと、今その人が使えるか（サーバーの止め弁・運用者限定）
   quiz_auto_submit: boolean
   quiz_auto_available: boolean
+  // ログイン中の端末（種類ごと）、課題の取得の状態、要対応
+  devices: { kind: string; last_seen_at: string; app_version: string | null }[]
+  sync_last_at: string | null
+  sync_fail_count: number
+  sync_error: string | null
+  problems: string[]
 }
 
 // 運用者が確認する、連携メンバー本人の Canvas profile。DB には保存されない
@@ -875,6 +899,7 @@ export const api = {
     request<{ refreshed: boolean }>(`/api/me/canvas/refresh${force ? '?force=true' : ''}`, { method: 'POST' }),
 
   adminStatus: () => request<AdminStatus>('/api/admin/status'),
+  adminHealth: () => request<AdminHealth>('/api/admin/health'),
   adminAcademicDays: () => request<AcademicDay[]>('/api/admin/academic-days'),
   adminPortal: () => request<PortalStatus>('/api/admin/portal/status'),
   adminPortalSync: () => request<{ status: string }>('/api/admin/portal/sync', { method: 'POST' }),

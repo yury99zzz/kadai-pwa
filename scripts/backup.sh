@@ -100,6 +100,20 @@ if [ -n "${OCI_BUCKET:-}" ] && command -v oci > /dev/null 2>&1; then
   fi
 fi
 
+# 管理画面に出すため、GitHub まで届いた日時を DB に書く。書けなくてもバックアップは成功のまま
+record_ok() {
+  docker compose -f "$PROJECT_DIR/docker-compose.yml" exec -T backend python - "$1" <<'PY' \
+    || echo "[$(date -Is)] 注意: バックアップの日時を管理画面用に記録できませんでした" >&2
+import sqlite3, sys
+from datetime import datetime, timezone
+now = datetime.now(timezone.utc)
+db = sqlite3.connect('/data/app.db', timeout=5)
+with db:
+    db.execute("insert or replace into sync_state (key, value, updated_at) values (?, ?, ?)",
+               (sys.argv[1], now.isoformat(), now.strftime('%Y-%m-%d %H:%M:%S.%f')))
+PY
+}
+
 # 非公開の GitHub リポジトリにも置く。暗号化したものだけを送る（docs/deploy.md「9. バックアップ」）
 if [ -n "$ENC_ENV" ] && [ -s /root/.kadai-github-token ] && [ -s /root/.kadai-github-repo ]; then
   SEND="$PROJECT_DIR/scripts/backup_to_github.py"
@@ -107,7 +121,9 @@ if [ -n "$ENC_ENV" ] && [ -s /root/.kadai-github-token ] && [ -s /root/.kadai-gi
   if [ "${1:-}" = "--full" ] || [ "$(date +%u)" = 7 ]; then
     MATERIALS="$(docker volume inspect -f '{{.Mountpoint}}' kadai-pwa_db_data)/materials"
     BACKUP_DIR="$BACKUP_DIR" python3 "$SEND" materials "$MATERIALS"
+    record_ok backup_full_ok_at
   fi
+  record_ok backup_last_ok_at
 else
   # VM の中にしか残っていない。VM が壊れると DB と .env（暗号化の鍵・VAPID 鍵）を同時に失う
   echo "[$(date -Is)] 注意: GitHub へ送る設定がないので、バックアップは VM の中だけです（docs/deploy.md「9. バックアップ」）" >&2

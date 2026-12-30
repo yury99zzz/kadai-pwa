@@ -25,6 +25,13 @@ MAX_INTERVAL_SEC = 600  # 10分
 FAIL_WARN_THRESHOLD = 10
 
 
+# 最後の通知をどの端末にも送れなかった人（値は日時。送れたら消す）
+PUSH_FAILED_PREFIX = "push_failed:"
+# scripts/backup.sh が GitHub まで送れた時に書く
+BACKUP_LAST_OK_AT = "backup_last_ok_at"
+BACKUP_FULL_OK_AT = "backup_full_ok_at"
+
+
 def get_value(db: Session, key: str) -> str | None:
     row = db.get(SyncState, key)
     return row.value if row else None
