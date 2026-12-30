@@ -1,3 +1,4 @@
+import { courseColor, courseTint } from '../appearance'
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 
@@ -13,14 +14,11 @@ export default function QuarterTimetable({
   quarter,
   onQuarter,
   onClose,
-  onWeek,
 }: {
   // 未指定なら今のQ（サーバーが決める）
   quarter: number | undefined
   onQuarter: (q: number) => void
   onClose: () => void
-  // 見出しの文を作るために、出しているQとコマ数を渡す
-  onWeek: (w: { quarter: number | null; count: number }) => void
 }) {
   const [week, setWeek] = useState<WeekTimetable | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -33,7 +31,6 @@ export default function QuarterTimetable({
       .then((w) => {
         if (alive) {
           setWeek(w)
-          onWeek({ quarter: w.quarter, count: w.cells.flat(2).length })
           setError(null)
         }
       })
@@ -41,7 +38,7 @@ export default function QuarterTimetable({
     return () => {
       alive = false
     }
-  }, [quarter, attempt, onWeek])
+  }, [quarter, attempt])
 
   const selected = week?.quarter ?? quarter
   const mark = useRef<HTMLElement>(null)
@@ -51,7 +48,7 @@ export default function QuarterTimetable({
   return (
     <>
       <div className="quarter-head">
-        <b>クォーターごとの時間割</b>
+        <b>クオーターごとの時間割</b>
         <button className="small" onClick={onClose}>
           日付の週に戻る
         </button>
@@ -65,7 +62,7 @@ export default function QuarterTimetable({
             className={selected === q ? 'on' : ''}
             onClick={() => onQuarter(q)}
           >
-            {q}Q{week?.current_quarter === q && <span className="seg-now">今</span>}
+            {q}Q{week?.current_quarter === q && <span className="seg-now">・今</span>}
           </button>
         ))}
         <i className="tab-mark" ref={mark} />
@@ -107,7 +104,7 @@ export default function QuarterTimetable({
                   <div className="week-cell" role="cell" key={d}>
                     {week.cells[di][pi].map((c) => (
                       <Link
-                        className={`${c.certain ? 'class' : 'class maybe'}${c.room_changed ? ' changed' : ''}`}
+                        style={{backgroundColor: courseTint(c.course_id), borderLeftColor: courseColor(c.course_id)}} className={`${c.certain ? 'class' : 'class maybe'}${c.room_changed ? ' changed' : ''}`}
                         key={c.course_id}
                         to={c.code && c.year ? `/syllabus/${c.year}/${c.code}` : '/syllabus'}
                         aria-label={`${c.name}のシラバス`}

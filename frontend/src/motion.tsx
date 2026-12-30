@@ -53,6 +53,7 @@ type Snap = {
   kind: Nav
   path: string
   spots: Map<string, Spot>
+  cover?: string
   hit: Box | null
   glyphs: Run[]
   clone: HTMLElement | null
@@ -143,8 +144,6 @@ function copyOf(root: HTMLElement, cls: string): HTMLElement {
   layer.inert = true
   layer.append(c)
   // 横に送ってあった日付の帯は、写しでも同じ所を見せる（画面に入れた後でないと効かない）
-  const x = root.querySelector('.strip')?.scrollLeft
-  if (x) requestAnimationFrame(() => c.querySelector('.strip')?.scrollTo(x, 0))
   return layer
 }
 
@@ -163,6 +162,7 @@ function take(kind: Nav, path: string): Snap | null {
   if (kind === 'open') {
     if (!pressed || performance.now() - pressed.at > 4000 || !pressed.row.isConnected) return null
     s.hit = pressed.row.getBoundingClientRect()
+    s.cover = pressed.row.querySelector<HTMLImageElement>('.textbook-cover')?.currentSrc
   } else s.paper = takePaper(root)
   s.glyphs = readGlyphs([root])
   // 前の画面の写し。退く間だけ見せて、すぐ捨てる
@@ -336,6 +336,17 @@ function depth(s: Snap): (() => void) | null {
   if (s.kind === 'open') {
     if (!s.hit) return null
     // 前の画面の文字が、開いた画面の同じ文字の場所へ飛ぶ。残りは押した行から広がる
+    if (s.cover) {
+      const cover = fly('book')
+      const image = document.createElement('img')
+      image.src = s.cover
+      cover.append(image)
+      gone(cover.animate([
+        { transform: 'perspective(1100px) rotateY(0deg)' },
+        { transform: 'perspective(1100px) rotateY(-105deg)' },
+      ], { duration: 520, easing: 'ease-in-out', fill: 'both' }), cover)
+      return null
+    }
     const more = flyGlyphs(s.glyphs, () => all('.app:not(.copy)'), OPEN, { row: s.hit, opening: true })
     if (s.clone) {
       const c = s.clone

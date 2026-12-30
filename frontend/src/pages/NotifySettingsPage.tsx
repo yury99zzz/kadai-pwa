@@ -100,7 +100,7 @@ export default function NotifySettingsPage({ me, onChange }: { me: Me; onChange:
         )}
         {pushState === 'unsupported' && <p>この端末のブラウザは通知に対応していません。</p>}
         {pushState === 'denied' && (
-          <p>通知が拒否されています。端末の設定（iPhone：設定 → 通知 → 課題）から許可してください。</p>
+          <p>通知が拒否されています。端末の設定（iPhone：設定 → 通知 → Strokely）から許可してください。</p>
         )}
 
         {pushState === 'granted' && (

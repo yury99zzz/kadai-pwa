@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
-import { useLocation, useNavigate, useParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 
 import { api, type Assignment, type AssignmentDetail } from './../api'
 import { readCache, recall } from './../cache'
-import Countdown from './../Countdown'
+import { plainName } from '../lead'
 import CourseNext from './../CourseNext'
 import { sanitizeHtml } from './../sanitize'
 import MySubmissionCard from './MySubmissionCard'
@@ -12,7 +12,7 @@ import QuizCard from './QuizCard'
 import CanvasOpenButton from '../CanvasOpenButton'
 import SubmissionPdfCard, { type SubmitMode } from './SubmissionPdfCard'
 import { parseSubmission } from './../submission'
-import { formatDue, urgency } from './../time'
+import { formatDue, remainingText, urgency } from './../time'
 import { useClock } from '../useClock'
 import Icon from '../Icon'
 import { LoadError, Loading, PageHeader, useBack } from '../ui'
@@ -82,7 +82,18 @@ export default function AssignmentDetailPage() {
   return (
     <>
       <PageHeader
-        title={seed?.title ?? '課題の詳細'}
+        title={seed ? plainName(seed.course_name) : '課題の詳細'}
+        action={item && (
+          <details className="more-actions">
+            <summary aria-label="その他の操作">•••</summary>
+            <button disabled={busy} onClick={e => {
+              e.currentTarget.closest('details')?.removeAttribute('open')
+              void toggle('muted')
+            }}>
+              {item.muted ? 'ミュートを外す' : 'ミュートする'}
+            </button>
+          </details>
+        )}
         back={{ label: '戻る', onClick: () => (location.state?.quizDirectReturn ? navigate('/', { replace: true }) : back()) }}
       />
 
@@ -116,21 +127,24 @@ export default function AssignmentDetailPage() {
             <button className={markIsPrimary ? 'primary' : ''} disabled={busy} onClick={() => void toggle('done')}>
               {item.done ? '未提出に戻す' : '提出済みにする'}
             </button>
-            <button disabled={busy} onClick={() => void toggle('muted')}>
-              {item.muted ? 'ミュートを外す' : 'ミュートする'}
-            </button>
+            <small className="muted">「提出済みにする」は自分の印だけで、Canvasには送りません。</small>
+            <Link className="btn wide" to={`/materials#course-${item.course_id}`}>
+              <Icon name="folder" />この授業の資料
+            </Link>
           </div>
 
           {item.done && submission}
 
-          <h2 className="section">説明</h2>
-          {item.description ? (
-            // Canvas の HTML は sanitizeHtml で script や on* を落としてから出す
-            <div className="desc" dangerouslySetInnerHTML={{ __html: sanitizeHtml(item.description) }} />
-          ) : (
-            <p className="muted">説明はありません。</p>
-          )}
+          <section className="card">
+            <h2>説明</h2>
+            {item.description ? (
+              // Canvas の HTML は sanitizeHtml で script や on* を落としてから出す
+              <div className="desc" dangerouslySetInnerHTML={{ __html: sanitizeHtml(item.description) }} />
+            ) : (
+              <p className="muted">説明はありません。</p>
+            )}
 
+          </section>
           {!item.done && submission}
           <CourseNext courseId={item.course_id} name={item.course_name} />
         </>
@@ -147,6 +161,7 @@ function DetailHead({ item }: { item: Assignment }) {
   const u = urgency(item.due_at)
   return (
     <div className="detail-head">
+      <h2>{item.title}</h2>
       <p className="detail-due">
         {item.due_at && <b data-m={`due:${item.id}`}>{formatDue(item.due_at)} 締切</b>}
         <span data-m={`course:${item.id}`}>{item.course_name}</span>
@@ -155,7 +170,7 @@ function DetailHead({ item }: { item: Assignment }) {
         {item.canvas_unsubmitted && <span className="badge warn">Canvasでは未提出</span>}
       </p>
       {!item.done && item.due_at && u !== 'overdue' ? (
-        <Countdown iso={item.due_at} className={`detail-left big ${u}`} link={`left:${item.id}`} />
+        <p className={`detail-left ${u}`} data-m={`left:${item.id}`}>{remainingText(item.due_at)}</p>
       ) : (
         <p className={`detail-left ${item.done ? 'done' : u}`}>
           {item.done ? (item.done_by_canvas ? 'Canvasで提出済み' : '提出済み') : item.due_at ? '締切を過ぎています' : '締切なし'}

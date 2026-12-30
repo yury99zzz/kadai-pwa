@@ -98,7 +98,7 @@ export default function RegisterPage({ onRegistered }: { onRegistered: (me: Me) 
           はじめて使う
         </button>
         <button type="button" role="tab" aria-selected={mode === 'device'} onClick={() => setMode('device')}>
-          端末を追加する
+          コードでログイン
         </button>
       </div>
 
@@ -148,7 +148,7 @@ export default function RegisterPage({ onRegistered }: { onRegistered: (me: Me) 
         {error && <div className="error">{error}</div>}
 
         <button className="primary" type="submit" disabled={busy} style={{ width: '100%' }}>
-          {busy ? '処理中…' : mode === 'register' ? '登録する' : 'ログインする'}
+          {busy ? '処理中…' : mode === 'register' ? '登録してはじめる' : 'ログイン'}
         </button>
       </form>
       <p><a href="/privacy.html">プライバシーポリシー</a></p>

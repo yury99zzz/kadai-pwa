@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { Link } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 
 import { api, type Course, type LatestMaterial, type Material, type Materials, type Textbook, type UnblockedMaterial } from './../api'
 import { readCache, recall, remember, writeCache } from './../cache'
 import { calm } from '../calm'
 import { fold } from './../fold'
-import { NEW_MS, materialsLead } from './../lead'
+import { NEW_MS } from './../lead'
 import { formatFull } from './../time'
 import { keepCourses, useLatest } from './../useAhead'
 import { slotOrder } from '../ClassroomLines'
@@ -54,7 +54,7 @@ export default function MaterialsPage({ allowed }: { allowed: boolean }) {
   return (
     <>
       {/* 下のタブ「授業」の最初の画面。教科書、今の授業の資料の順に出し、たまに使うシラバスは下に */}
-      <PageHeader title="授業" lead={files && now.length ? materialsLead(now.flatMap((c) => latest[c.id] ?? [])) : undefined} />
+      <PageHeader title="授業" />
       {allowed ? <Textbooks /> : <section><h2 className="section">教科書</h2><p className="muted">教科書は、運営者が許可した人だけが見られます</p></section>}
       {error ? (
         <LoadError message={error} onRetry={load} />
@@ -196,6 +196,15 @@ function CourseMaterials({ course, latest }: { course: Course; latest?: LatestMa
     }
   })
   const box = useRef<HTMLDetailsElement>(null)
+  const { hash } = useLocation()
+  useEffect(() => {
+    if (hash !== `#course-${course.id}` || !box.current) return
+    const group = box.current.closest('details.fold')
+    group?.setAttribute('open', '')
+    setOpen(true)
+    const frame = requestAnimationFrame(() => box.current?.scrollIntoView({ block: 'center' }))
+    return () => cancelAnimationFrame(frame)
+  }, [hash, course.id])
   const [data, setData] = useState<Materials | null>(() => recall(`materials.${course.id}`))
   const [error, setError] = useState<string | null>(null)
 

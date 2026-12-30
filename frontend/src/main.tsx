@@ -5,7 +5,7 @@ import { BrowserRouter } from 'react-router-dom'
 import App from './App'
 import ErrorBoundary from './ErrorBoundary'
 import './styles.css'
-import './design.css'
+import './appearance'
 import { setupAutoUpdate } from './update'
 
 setupAutoUpdate()

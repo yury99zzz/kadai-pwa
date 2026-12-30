@@ -14,8 +14,8 @@ export default function MySubmissionCard({ item, sub, error }: {
   if (!sub || !sub.available) return null
 
   return (
-    <section id="my-submission" className="submission">
-      <h2 className="section">Canvasでの提出</h2>
+    <section id="my-submission" className="card submission">
+      <h2>Canvasでの提出</h2>
       {sub.submitted_at ? (
         <>
           <p>
@@ -33,7 +33,7 @@ export default function MySubmissionCard({ item, sub, error }: {
           )}
         </>
       ) : (
-        <p>まだ提出していません。</p>
+        <p className="muted">まだ提出はありません。</p>
       )}
       {sub.grade !== null && (
         <p>

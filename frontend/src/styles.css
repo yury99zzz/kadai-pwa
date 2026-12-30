@@ -1,23 +1,36 @@
 :root {
-  --bg: #f6f7f9;
+  color-scheme: light;
+  --course-0: #2f6fd0;
+  --course-1: #1f8a70;
+  --course-2: #8250c4;
+  --course-3: #c0447f;
+  --course-4: #0f7f96;
+  --course-5: #5f7d1f;
+  --pink: #a21caf;
+  --t-xs: 11px;
+  --t-s: 13px;
+  --t-m: 15px;
+  --t-l: 17px;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --bg: #f7f7f8;
   --card: #ffffff;
   --text: #16191d;
-  --muted: #596070;
-  --line: #e3e6ea;
-  --accent: #1558c7;
+  --muted: #5e6267;
+  --line: #e4e5e7;
+  --accent: #4650c8;
   --red: #c4261c;
   --red-bg: #fdeceb;
   --yellow: #945500;
   --yellow-bg: #fff6e0;
-  --field-border: #868d98;
-  --due-soon: #cc2d23;
-  --due-near: #a05f00;
+  --field-border: #86898e;
+  --due-soon: #c4261c;
+  --due-near: #945500;
   --on-accent: #fff;
   --paper: #fff;
   --shadow: rgba(0, 0, 0, 0.18);
   --shadow-sm: rgba(0, 0, 0, 0.08);
-  --accent-soft: rgba(21, 88, 199, 0.16);
-  --accent-line: rgba(21, 88, 199, 0.45);
+  --accent-soft: rgba(70, 80, 200, 0.16);
+  --accent-line: rgba(70, 80, 200, 0.45);
   --surface-2: rgba(127, 127, 127, 0.07);
   --divider: rgba(127, 127, 127, 0.25);
   --mark: rgba(255, 200, 0, 0.35);
@@ -25,24 +38,9 @@
     'Yu Gothic UI', sans-serif;
   --safe-bottom: env(safe-area-inset-bottom, 0px);
 
-  /*
-   * デザインのルール（2026-12-11 そろえた。2026-12-22 一覧・スイッチ・赤の使い方を足した）
-   * - 色：--accent＝主ボタン・選択中・リンク・補講、--red＝締切が近い・休講・危険、--yellow＝教室変更・試験の目安（点線）
-   * - 文字：画面の見出し 20 / 区切りの見出し 15 太字 / 本文 16 / 補足 13 灰色 / タグ 12 太字 / カレンダーのマスの中だけ 11
-   * - 余白は 4 の倍数（4/8/12/16/24。カレンダーのマスの中とタグだけ、詰めるために 3 や 6 を使う）。カードの内側 16・カードの間 12・区切りの見出しの上 24
-   * - 角の丸み：カード 14 / ボタン・入力欄・中の枠 10 / マス・タグ 6
-   * - 影はカードに付けない（線で区切る）。浮いている物だけ --shadow-float
-   * - アイコンは Icon.tsx（線 1.75）。押せる所と状態だけに付け、見出しの飾りには使わない。大きさ 24 タブ / 20 メニューの行・見出しの横 / 18 ボタン / 16 行の中
-   * - 赤い文字は24時間以内の締切、黄は3日以内。背景は塗らない
-   * - 並ぶものは .card.list（1枚のカードの中を線で区切る）。1件ごとにカードにしない
-   * - 押すとすぐ変わる設定は SwitchRow（スイッチ）。あとで送る選択・同意はチェック欄
-   * - ボタン：主（青で塗る・1画面に1つ）/ 副（白地に線）/ 危険（赤い線）/ 文字ボタン。高さ 44・小 36
-   * - 切り替え（.tabs と .seg）は灰色の溝の中で選ばれた所だけ浮く形。青で塗るのは押すと何かが起きるボタンだけ
-   * - 時刻のある一覧は、左に決まった幅の「時刻の柱」（.when）を置く
-   */
-  --line-strong: #c3c9d1;
-  --radius-lg: 14px;
-  --radius: 10px;
+  --line-strong: #c6c8cb;
+  --radius-lg: 24px;
+  --radius: 12px;
   --radius-sm: 6px;
   --on-red: #fff;
   --track: rgba(127, 127, 127, 0.13);
@@ -53,37 +51,43 @@
   --shadow-float: 0 6px 20px rgba(0, 0, 0, 0.14), 0 1px 3px rgba(0, 0, 0, 0.08);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #14171a;
-    --card: #1d2125;
-    --text: #e7eaee;
-    --muted: #9aa4b2;
-    --line: #2c3238;
-    --accent: #5a9bff;
+:root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --course-0: #659eed;
+    --course-1: #43b499;
+    --course-2: #ba8ce6;
+    --course-3: #e88cbb;
+    --course-4: #4cc3d9;
+    --course-5: #9dbb5a;
+    --pink: #e879f9;
+    --bg: #000000;
+    --card: #16181c;
+    --text: #ffffff;
+    --muted: #8e9296;
+    --line: #2f3336;
+    --accent: #8f98ff;
     --red: #ff6b5e;
     --red-bg: #3a1f1d;
     --yellow: #f0b429;
     --yellow-bg: #3a2f14;
-    --field-border: #6f7885;
+    --field-border: #71767b;
     --due-soon: #ff6b5e;
     --due-near: #f0b429;
-    --on-accent: #0b1b33;
+    --on-accent: #0b1026;
     --paper: #fff;
     --shadow: rgba(0, 0, 0, 0.5);
     --shadow-sm: rgba(0, 0, 0, 0.3);
-    --accent-soft: rgba(90, 155, 255, 0.16);
-    --accent-line: rgba(90, 155, 255, 0.45);
+    --accent-soft: rgba(143, 152, 255, 0.16);
+    --accent-line: rgba(143, 152, 255, 0.45);
     --surface-2: rgba(127, 127, 127, 0.07);
     --divider: rgba(127, 127, 127, 0.25);
     --mark: rgba(255, 200, 0, 0.35);
     --on-red: #2a0d0a;
-    --line-strong: #46505b;
+    --line-strong: #4a4d52;
     --track: rgba(127, 127, 127, 0.16);
     --raised: #2c333a;
     --green: #7bc67f;
     --shadow-float: 0 6px 24px rgba(0, 0, 0, 0.55), 0 1px 3px rgba(0, 0, 0, 0.4);
-  }
 }
 
 * {
@@ -107,14 +111,14 @@ body {
 }
 
 .app {
-  max-width: 720px;
+  max-width: 560px;
   margin: 0 auto;
-  padding: 0 16px calc(76px + var(--safe-bottom));
+  padding: var(--safe-top) max(16px, env(safe-area-inset-right)) calc(104px + var(--safe-bottom)) max(16px, env(safe-area-inset-left));
 }
 
 header.top {
   position: sticky;
-  top: 0;
+  top: var(--safe-top);
   z-index: 10;
   background: var(--bg);
   padding: 12px 0 8px;
@@ -129,7 +133,7 @@ header.top h1:focus {
 }
 
 header.top h1 {
-  font-size: 20px;
+  font-size: 28px;
   line-height: 1.4;
   margin: 0;
   flex: 1;
@@ -138,26 +142,25 @@ header.top h1 {
   overflow-wrap: anywhere;
 }
 
-/* 見出しの上の「‹ 親の画面」 */
-header.top .back {
-  flex-basis: 100%;
-  display: inline-flex;
-  align-items: center;
-  justify-content: flex-start;
-  gap: 2px;
-  width: fit-content;
-  max-width: 100%;
-  /* 見た目の高さは27px、押せる範囲は44px */
-  margin: -8px 0 -8px -8px;
-  padding: 8px;
-  min-height: 44px;
-  border: 0;
-  background: none;
-  color: var(--accent);
-  font-size: 15px;
-  text-decoration: none;
+header.top.child {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) 40px;
+  margin-bottom: 12px;
 }
-
+header.top.child h1 { font-size: 16px; text-align: center; }
+header.top .back, header.top .icon-btn {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  min-height: 40px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--accent);
+}
+header.top .back { color: var(--text); }
 /* 見出しの横のアイコンだけのボタン（更新など） */
 .icon-btn {
   flex: none;
@@ -166,44 +169,30 @@ header.top .back {
   padding: 0;
 }
 
-/* 切り替え：灰色の溝の中で、選ばれた所だけが浮く（課題のタブ・月／週・Q・予定の種類） */
-.tabs,
-.seg {
+/* 課題、期間、設定の切り替え */
+.tabs, .seg {
+  position: relative;
   display: flex;
-  gap: 2px;
-  margin: 4px 0 16px;
-  padding: 4px;
-  border-radius: var(--radius);
-  background: var(--track);
+  margin: 6px 0 18px;
+  padding: 2px;
+  background: color-mix(in srgb, var(--text) 11%, var(--bg));
+  border-radius: 24px;
 }
-
-.tabs button,
-.seg button {
+.tabs button, .seg button {
   flex: 1;
   min-width: 0;
-  min-height: 44px;
-  padding: 4px;
-  border: 1px solid transparent;
-  border-radius: 8px;
+  min-height: 26px;
+  padding: 3px;
+  border: 0;
+  border-radius: 22px;
+  font-size: 12px;
   background: transparent;
-  color: var(--muted);
-  font-size: 14px;
+}
+.tabs button[aria-selected=true], .seg button.on, .seg button[aria-selected=true] {
+  background: var(--accent);
+  color: var(--on-accent);
   font-weight: 600;
 }
-
-.tabs button[aria-selected='true'],
-.seg button.on {
-  background: var(--raised);
-  border-color: var(--line);
-  color: var(--accent);
-  box-shadow: 0 1px 2px var(--shadow-sm);
-}
-
-.tabs button:not(:disabled):active,
-.seg button:not(:disabled):active {
-  transform: none;
-}
-
 .card {
   background: var(--card);
   border: 1px solid var(--line);
@@ -371,7 +360,7 @@ button,
   line-height: 1.5;
   min-height: 44px;
   padding: 8px 16px;
-  border-radius: var(--radius);
+  border-radius: 999px;
   border: 1px solid var(--line-strong);
   background: var(--card);
   color: var(--text);
@@ -459,6 +448,7 @@ summary:focus-visible {
 }
 
 input[type='text'],
+input[type='password'],
 input[type='number'],
 input[type='search'],
 input[type='date'],
@@ -477,7 +467,7 @@ select {
 /* 検索欄の×・日付のカレンダー記号を、ダークでも見えるようにする（この2つだけ） */
 input[type='search'],
 input[type='date'] {
-  color-scheme: light dark;
+  color-scheme: inherit;
 }
 
 /* iPhone の Safari は日付・時刻の欄に独自の幅と中央寄せを付けるので、枠の幅に収めて左寄せにする */
@@ -825,32 +815,37 @@ label.field span {
 
 nav.bottom {
   position: fixed;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  display: flex;
-  background: var(--card);
-  border-top: 1px solid var(--line);
-  padding-bottom: var(--safe-bottom);
+  z-index: 20;
+  left: 50%;
+  bottom: max(16px, var(--safe-bottom));
+  transform: translateX(-50%);
+  width: min(528px, calc(100% - 36px));
+  border-radius: 40px;
+  padding: 4px;
+  background: color-mix(in srgb, var(--card) 82%, transparent);
+  border: 1px solid var(--line);
+  -webkit-backdrop-filter: blur(18px) saturate(1.5);
+  backdrop-filter: blur(18px) saturate(1.5);
 }
-
+.nav-row { display: flex; position: relative; isolation: isolate; }
 nav.bottom a {
-  flex: 1;
   display: flex;
+  flex: 1;
   flex-direction: column;
   align-items: center;
-  gap: 2px;
-  padding: 8px 0 10px;
-  font-size: 12px;
-  line-height: 1.4;
-  color: var(--muted);
+  justify-content: center;
+  height: 48px;
+  font-size: 10px;
+  color: var(--text);
   text-decoration: none;
 }
+nav.bottom a[aria-current=page] {
 
-nav.bottom a[aria-current='page'] {
+  border-radius: 28px;
   color: var(--accent);
   font-weight: 600;
 }
+
 
 .desc {
   font-size: 15px;
@@ -1600,7 +1595,7 @@ h2.section {
   place-items: center;
   width: 28px;
   height: 28px;
-  border: 1.5px solid var(--field-border);
+  border: 1.5px solid var(--accent);
   border-radius: 50%;
   color: transparent;
 }
@@ -1747,86 +1742,30 @@ h2.section {
   color: var(--muted);
 }
 .cal-day {
-  position: relative;
-  min-height: 60px;
-  display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  justify-content: flex-start;
-  gap: 1px;
-  padding: 3px 4px;
-  border-radius: var(--radius-sm);
-  border: 1px solid transparent;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  overflow: hidden;
+  gap: 3px;
+  min-width: 0;
+  min-height: 54px;
+  padding: 3px 0;
+  background: none;
+  border: 0;
+  border-radius: var(--radius);
 }
-.cal-day:not(:disabled):active {
-  transform: none;
-}
-.cal-day.class {
-  background: var(--card);
-  border-color: var(--line);
-}
-.cal-day.no_class {
-  background: repeating-linear-gradient(135deg, var(--surface-2) 0 6px, transparent 6px 12px);
-  border-color: var(--line);
-}
-.cal-day.off {
-  color: var(--muted);
-}
-.cal-day.other {
-  opacity: 0.7;
-}
-.cal-day.sel {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 1px var(--accent);
-}
+.cal-day.other { opacity: .45; }
 .cal-num {
-  font-size: 13px;
-  font-weight: 700;
-  line-height: 1.4;
-  font-variant-numeric: tabular-nums;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  font-size: 15px;
+  font-weight: 600;
+  border-radius: 50%;
 }
-.cal-day.today .cal-num {
-  min-width: 1.6em;
-  padding: 0 4px;
-  border-radius: 999px;
-  background: var(--accent);
-  color: var(--on-accent);
-  text-align: center;
-}
-.cal-note {
-  width: 100%;
-  font-size: 11px;
-  line-height: 1.25;
-  color: var(--muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.cal-count {
-  position: absolute;
-  right: 3px;
-  bottom: 3px;
-  min-width: 16px;
-  height: 16px;
-  padding: 0 4px;
-  border-radius: 999px;
-  background: var(--due-soon);
-  color: var(--on-red);
-  font-size: 11px;
-  font-weight: 700;
-  line-height: 16px;
-  text-align: center;
-  font-variant-numeric: tabular-nums;
-}
-.cal-count.done {
-  background: var(--track);
-  color: var(--muted);
-}
+.cal-day.today .cal-num { background: var(--accent); color: var(--on-accent); }
+.cal-day.sel .cal-num { outline: 2px solid var(--accent); outline-offset: 1px; }
+.cal-day .sqs { height: 6px; margin-top: 3px; gap: 3px; }
+.schedule-mark { width: 14px; height: 3px; background: var(--muted); border-radius: 3px; }
+.schedule-mark[hidden] { display: block; visibility: hidden; }
 .cal-legend {
   display: flex;
   flex-wrap: wrap;
@@ -1834,23 +1773,6 @@ h2.section {
   gap: 4px 8px;
   font-size: 12px;
   margin: 8px 0 12px;
-}
-.cal-key {
-  display: inline-block;
-  width: 12px;
-  height: 12px;
-  border-radius: 3px;
-  border: 1px solid var(--line);
-  margin-left: 4px;
-}
-.cal-key.class {
-  background: var(--card);
-}
-.cal-key.no_class {
-  background: repeating-linear-gradient(135deg, var(--divider) 0 3px, transparent 3px 6px);
-}
-.cal-key.off {
-  border-style: dashed;
 }
 .cal-dot {
   display: inline-block;
@@ -1964,9 +1886,6 @@ h2.section {
 }
 .cal-wk-today {
   background: var(--accent-soft);
-}
-.cal-quarter {
-  width: 100%;
 }
 .quarter-head {
   display: flex;
@@ -2205,36 +2124,6 @@ body:has(dialog[open]) {
 }
 
 /* カレンダーの予定（第2段階）。色は spec の通り：自分だけ＝青、メンバーと＝黄、授業＝濃い青、休講＝赤 */
-.cal-chip {
-  display: block;
-  width: 100%;
-  padding: 0 3px;
-  border-radius: 3px;
-  font-size: 11px;
-  line-height: 1.4;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  color: var(--accent);
-  background: var(--accent-soft);
-}
-.cal-chip.members {
-  color: var(--text);
-  background: var(--yellow-bg);
-}
-.cal-chip.course {
-  color: var(--on-accent);
-  background: var(--accent);
-}
-.cal-chip.cancel {
-  color: var(--red);
-  background: var(--red-bg);
-}
-.cal-chip.hint {
-  color: var(--yellow);
-  background: none;
-  border: 1px dashed var(--yellow);
-}
 .ev-item {
   border-bottom: 1px solid var(--line);
   border-left: 3px solid var(--accent);
@@ -2321,7 +2210,7 @@ body:has(dialog[open]) {
   border-radius: var(--radius);
   background: var(--card);
   color: var(--text);
-  color-scheme: light dark;
+  color-scheme: inherit;
 }
 .ev-field select,
 .ev-field input[type='date'] {
@@ -2442,7 +2331,7 @@ body:has(dialog[open]) {
 /* 操作のボタンの並び：2列。大事なもの（.wide）は横いっぱい */
 .actions {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
   margin: 12px 0;
 }
@@ -2840,16 +2729,16 @@ header.top h1.one-line {
 }
 
 /* PDF の閲覧：見出しは1段、操作は下の帯（タブの代わり） */
-.pdf-top {
+header.pdf-top {
   flex-wrap: nowrap;
   gap: 8px;
   padding: 4px 0;
 }
-.pdf-top h1 {
+header.pdf-top h1 {
   font-size: 16px;
 }
 .pdf-top .icon-btn {
-  margin-left: -12px;
+  margin-left: 0;
   border: 0;
   background: none;
   color: var(--accent);
@@ -2916,4 +2805,644 @@ header.top h1.one-line {
 }
 .class-badge.hint {
   background: var(--card);
+}
+
+/* ---- 四角：1つが課題1件 ---- */
+.sq {
+  flex: none;
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  background: var(--accent);
+}
+.sq.soon {
+  background: var(--due-soon);
+}
+.sq.near {
+  background: var(--due-near);
+}
+.sq.overdue {
+  background: none;
+  border: 1px dashed var(--due-soon);
+}
+.sq.done {
+  background: none;
+  border: 1.5px solid var(--muted);
+}
+.sqs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+}
+.sqs small {
+  font-size: var(--t-xs);
+  line-height: 9px;
+}
+
+
+/* ---- 案内の枠 ---- */
+.notify-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 8px;
+  min-height: 52px;
+  margin-bottom: 8px;
+  border-block: 1px solid var(--line);
+  font-size: var(--t-s);
+}
+.notify-line > .icon {
+  flex: none;
+}
+.notify-line > span {
+  flex: 1;
+  min-width: 0;
+  line-height: 1.4;
+}
+.notify-close {
+  width: 44px;
+  margin: 0 -14px 0 -10px;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.notify-line > .error {
+  flex: 0 0 100%;
+  margin: 0 0 8px;
+}
+
+/* ---- 下のメニュー ---- */
+/* 受験中は出さない。場所は残すので、戻した時に印がずれない */
+html.taking :is(nav.bottom, .nav-fade) {
+  visibility: hidden;
+}
+/* バーの横や下から、一覧の文字が半端に見えないようにする。上半分はガラスごしに見えるまま */
+.nav-fade {
+  position: fixed;
+  z-index: 19;
+  inset: auto 0 0;
+  height: calc(96px + var(--safe-bottom));
+  background: linear-gradient(transparent, var(--bg) 60%);
+  pointer-events: none;
+}
+
+/* ---- 授業 ---- */
+/* 授業1つ：名前と最新の資料 */
+.course > details > summary > .course-name {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+}
+/* 資料一覧を開く行が主。最新の資料への近道より大きくし、押せる範囲を重ねない */
+.course > details > summary {
+  min-height: 60px;
+  padding: 8px 16px;
+}
+/* 線は次の授業の上に付ける（開閉の時に、線も一緒に滑る） */
+.course {
+  position: relative;
+  border-bottom: 0;
+}
+.course + .course {
+  border-top: 1px solid var(--line);
+}
+.course > details[open] + .course-latest {
+  display: none;
+}
+.fold-layer.fold-layer {
+  position: absolute;
+  z-index: 1;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  /* 親と同じクラスを付けるので、.app の高さと地の色まで引き継がないように消す */
+  min-height: 0;
+  max-width: none;
+  background: none;
+  overflow: hidden;
+  pointer-events: none;
+}
+.fold-layer * {
+  animation: none !important;
+  transition: none !important;
+}
+.course > details > summary:active {
+  opacity: 0.6;
+}
+.course-name {
+  font-size: var(--t-l);
+}
+.course-open {
+  flex: none;
+  color: var(--text);
+  font-size: var(--t-s);
+}
+.classroom {
+  font-size: var(--t-s);
+}
+.course-latest {
+  margin-top: 0;
+  padding: 0;
+  color: var(--muted);
+  font-size: var(--t-s);
+}
+/* 押せる名前は白。灰色は説明だけに使う */
+.course-latest [data-title] {
+  color: var(--text);
+}
+.course-body {
+  padding: 0 16px 12px;
+}
+.file-name {
+  font-size: var(--t-m);
+}
+.file-meta {
+  font-size: var(--t-s);
+}
+.course-next {
+  margin-top: 24px;
+}
+.rel-row + .rel-row {
+  border-top: 1px solid var(--line);
+}
+.rel-row {
+  padding: 0 16px;
+  border-radius: var(--radius-lg);
+  background: var(--card);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 56px;
+  color: inherit;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.notice-row {
+  display: flex;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+  color: inherit;
+  text-decoration: none;
+}
+.next-notices {
+  padding-bottom: 0;
+}
+.next-notices.off .notice-row {
+  color: var(--muted);
+}
+.notice-what {
+  min-width: 0;
+  font-weight: 600;
+  line-height: 1.45;
+}
+.notice-what > span {
+  display: inline-block;
+}
+.notice-what small {
+  display: block;
+  color: var(--muted);
+  font-size: var(--t-s);
+  font-weight: 400;
+}
+
+/* 分かっている正解（実線）と、多数派・候補（点線。正解とは限らない） */
+.quiz-known {
+  margin: 8px 0 16px;
+  padding: 2px 0 2px 12px;
+  border-left: 3px solid var(--green);
+  font-size: var(--t-m);
+}
+.quiz-known.unsure {
+  border-left: 3px dotted var(--muted);
+}
+.quiz-known p {
+  margin: 2px 0;
+}
+/* 一括入力の結果。押したボタンのすぐ下。問題の行を押すと、その問題へ移る */
+.quiz-at {
+  scroll-margin-top: 64px;
+}
+.quiz-at:focus {
+  outline: none;
+}
+.quiz-fill {
+  margin: 16px 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--text);
+  scroll-margin-top: 72px;
+}
+.quiz-fill > p {
+  margin: 0;
+}
+.quiz-fill > .quiz-fill-title {
+  margin-top: 16px;
+  font-size: var(--t-s);
+  font-weight: 700;
+}
+.quiz-fill ul {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.quiz-fill li button {
+  display: flex;
+  gap: 12px;
+  align-items: baseline;
+  justify-content: flex-start;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 0;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: none;
+  color: var(--text);
+  font-size: var(--t-m);
+  font-weight: 400;
+  text-align: left;
+}
+.quiz-fill li strong {
+  flex: none;
+  min-width: 42px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.quiz-shared > div > p {
+  margin: 12px 0 0;
+}
+.quiz-shared .quiz-known {
+  margin: 4px 0 0;
+  font-weight: 600;
+}
+/* 受ける前の条件：3列の升目。左端は本文、列の幅は時刻や教室と関係なく等分 */
+.quiz-facts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin: 12px 0 16px;
+}
+.quiz-facts dt {
+  color: var(--muted);
+  font-size: var(--t-s);
+  line-height: 1.5;
+}
+.quiz-facts dd {
+  margin: 0;
+  font-weight: 600;
+  line-height: 1.5;
+}
+.notice > p:first-child {
+  margin-top: 0;
+}
+.quiz-canvas {
+  margin: 0 0 24px;
+}
+.quiz-members {
+  margin-top: 12px;
+}
+.quiz-members summary {
+  gap: 12px;
+}
+.quiz-members summary span {
+  margin-left: auto;
+  font-weight: 400;
+  white-space: nowrap;
+}
+.quiz-members details > p {
+  margin: 0 0 12px;
+  font-size: var(--t-m);
+}
+.quiz-members details > p > span {
+  display: block;
+}
+.quiz-members details > p strong {
+  margin-left: 8px;
+}
+
+.page-squares {
+  order: -1;
+  flex: 0 0 100%;
+  display: flex;
+  align-items: center;
+  height: 20px;
+  cursor: pointer;
+}
+.page-squares i {
+  flex: 1 1 0;
+  height: 9px;
+  max-width: 24px;
+  border: solid var(--bg);
+  border-width: 0 1px;
+  background: var(--line);
+  transition: background-color 0.15s;
+}
+.page-squares i.on {
+  background: var(--text);
+}
+.page-squares.line {
+  position: relative;
+}
+.page-squares.line::before {
+  content: '';
+  position: absolute;
+  inset: 9px 0 auto;
+  height: 1px;
+  background: var(--line);
+}
+.page-squares.line i {
+  position: absolute;
+  width: 9px;
+  border: 0;
+  background: var(--text);
+}
+.slide-overlay {
+  bottom: var(--pdf-bar-h, calc(84px + var(--safe-bottom)));
+  border-color: var(--text);
+}
+.pdf-answers {
+  bottom: calc(var(--pdf-bar-h, calc(84px + var(--safe-bottom))) + var(--slide-h, 0px));
+  padding: 14px;
+  border: 1px solid var(--text);
+  background: var(--bg);
+}
+
+/* ---- 画面が変わる時の動き（motion.tsx が作る物） ----
+   動かすのは transform と opacity だけ。ほかを動かすと iPhone でカクつく */
+/* 指で左右に送る所（Pager.tsx）。縦の送りと拡大は端末に任せる */
+.pager {
+  position: relative;
+  touch-action: pan-y pinch-zoom;
+}
+.page.side {
+  position: absolute;
+  width: 100%;
+}
+.fly {
+  position: fixed;
+  z-index: 17;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+  transform-origin: 0 0;
+  will-change: transform;
+}
+.fly.layer {
+  inset: 0;
+  overflow: hidden;
+  will-change: transform, opacity;
+}
+.fly.layer.open,
+.fly.panel {
+  z-index: 0;
+}
+.fly.layer.slide {
+  z-index: 8;
+}
+.fly.layer.close {
+  z-index: 16;
+}
+html[data-nav='close'] .fly.panel {
+  z-index: 15;
+}
+html[data-nav='open'] .app:not(.copy) {
+  position: relative;
+  z-index: 1;
+  background: none;
+}
+.fly.layer .app {
+  min-height: 0;
+}
+.fly.panel {
+  background: var(--bg);
+}
+/* 資料の紙（行からページの場所へ） */
+.fly.leaf {
+  background: var(--paper);
+  overflow: hidden;
+}
+.fly.leaf canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+/* 暗い画面では、白い文字が通り過ぎるまで紙を暗くしておく */
+.fly.leaf i {
+  position: absolute;
+  inset: 0;
+  background: var(--bg);
+}
+.leaf-on .app:not(.copy) :is([data-paper], [data-pdf-page='1']) {
+  visibility: hidden;
+}
+.pdf-paper {
+  display: grid;
+  place-items: center;
+  margin-bottom: 8px;
+  background: var(--paper);
+  color: #595959;
+}
+.fly.edge {
+  height: 1px;
+  background: var(--text);
+}
+.fly.plate {
+  border: 1px solid var(--text);
+  background: var(--bg);
+}
+.fly.ghost,
+.fly.strike {
+  background: var(--text);
+}
+.fly.strike {
+  height: 2px;
+}
+/* 滑っている文字（glyphs.ts）。その間、本物の文字だけを透明にする */
+.glyphs {
+  position: fixed;
+  z-index: 18;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.glyphs span {
+  position: absolute;
+  white-space: pre;
+  transform-origin: 0 0;
+}
+.glyphs-on {
+  -webkit-text-fill-color: transparent;
+}
+.glyphs-on :is(select, input, textarea) {
+  -webkit-text-fill-color: currentColor;
+}
+html {
+  overflow-x: clip;
+}
+@media (prefers-reduced-motion: no-preference) {
+  /* 新しい画面のまとまりが、上から順にすっと現れる。飛んでいる物は上に重なっている */
+  html[data-nav='tab'] .app > :not(header) {
+    animation: appear 0.26s ease-out 0.04s backwards;
+  }
+  html[data-nav='tab'] .app > :nth-child(n + 4) {
+    animation-delay: 0.08s;
+  }
+  html[data-nav='same'] .pager > .page:not(.side) > :is(.week, .cal-month, .cal-detail) {
+    animation: appear 0.3s ease-out backwards;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  input[type='checkbox']::before,
+  summary::after {
+    transition: none !important;
+  }
+}
+
+/* 値が2つある行は、1つずつ改行する */
+.row > .lines {
+  white-space: pre-line;
+}
+/* 予定の時刻は、始まりと終わりの間だけで折る */
+.cal-when .to {
+  display: inline-block;
+}
+
+/* 確認のチェックと文を1行に */
+.card > label:has(> input[type='checkbox']:not(.switch)) {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  margin-bottom: 8px;
+}
+/* タブと画面上部の操作 */
+.nav-mark, .tab-mark {
+  position: absolute;
+  inset: 0 auto 0 0;
+  z-index: -1;
+  border-radius: 32px;
+  background: color-mix(in srgb, var(--text) 14%, transparent);
+  transform-origin: left center;
+  pointer-events: none;
+}
+.tabs, .seg { isolation: isolate; }
+.tab-mark { inset-block: 2px; background: var(--accent); }
+:is(.tabs,.seg):has(.tab-mark) button[aria-selected=true] { background: transparent; }
+.calendar-tools {
+  display: flex;
+  align-items: center;
+  border: 1px solid var(--line);
+  border-radius: 32px;
+  background: var(--card);
+}
+header.top .calendar-tools button {
+  background: transparent;
+  border: none;
+  min-height: 38px;
+  height: 38px;
+  color: var(--accent);
+  padding: 0 10px;
+}
+header.top .late-line {
+  order: 3;
+  min-height: 32px;
+  font-size: 13px;
+  color: var(--red);
+}
+.appearance { display: flex; align-items: center; justify-content: space-between; }
+.appearance select { width: auto; max-width: 70%; border: none; color: var(--accent); font-size: 14px; }
+.menu-row > .icon:not(.chev) { color: var(--accent); }
+.card.list, .card.menu, .pn-list { overflow: hidden; }
+.day-head { padding-inline: 16px; font-size: 14px; }
+.day .list { padding-inline: 14px; }
+.day .task-link { padding: 7px 0; gap: 8px; }
+.day .task-check { padding: 0; margin-right: -8px; width: 44px; }
+.task-check > span { width: 25px; height: 25px; }
+.task-body .title { font-size: 15px; font-weight: 600; line-height: 1.35; }
+.task-body .meta { line-height: 1.35; margin: 3px 0 0; gap: 3px; }
+.subject { width: 100%; padding-left: 6px; border-left: 3px solid; font-size: 13px; }
+.task-left { font-size: 13px; line-height: 1.4; font-weight: 600; }
+.task .badge { padding: 1px 5px; font-size: 11px; border-radius: var(--radius-sm); }
+.room { display: block; font-weight: 600; }
+.room.next, .class.next .class-room { color: var(--pink); }
+.room.changed { color: var(--yellow); }
+.detail-head { display: flex; flex-direction: column; gap: 6px; }
+.detail-head h2 { order: -2; font-size: 18px; margin: 0; }
+.detail-left { order: -1; font-size: 25px; }
+.detail-left i { font-style: normal; }
+.detail-due { font-size: 13px; color: var(--muted); }
+.detail-due > b { display: block; color: var(--text); font-size: 16px; font-weight: 400; }
+.actions, .submit-entry { display: grid; gap: 8px; }
+.actions small { font-size: 12px; }
+.week { --time-w: 32px; }
+.week-head, .week-row { gap: 3px; }
+.week-cell { min-height: 56px; background: transparent; }
+.week-cell .class { border: 0; border-left: 3px solid; padding: 4px 3px; color: var(--text); }
+.week-cell .class.maybe { border: 1px dashed var(--muted); border-left: 3px solid; }
+.week-cell .class.changed { outline: 2px solid var(--yellow); outline-offset: -2px; }
+.class-room { order: -1; font-size: 14px; }
+.class-room > span { display: block; }
+.class-name { font-size: 10px; }
+.cal-day-key { display: inline-flex; align-items: center; gap: 4px; }
+.cal-day-key i { color: var(--muted); font-style: normal; }
+.sq { border-radius: 50%; }
+.fly.book {
+  top: var(--safe-top);
+  left: max(0px, (100vw - 560px) / 2);
+  width: min(560px, 100vw);
+  height: calc(100dvh - var(--safe-top) - var(--safe-bottom));
+  transform-origin: left center;
+  background: var(--card);
+  z-index: 40;
+}
+.fly.book img { width: 100%; height: 100%; object-fit: contain; }
+@media (max-width: 360px) {
+  header.top:not(.child) h1 { font-size: 23px; }
+  .class-room { font-size: 12px; }
+  .week { --time-w: 28px; }
+}
+
+.more-actions { position: relative; }
+.more-actions > summary {
+  display: grid;
+  place-content: center;
+  min-height: 40px;
+  background: var(--card);
+  color: var(--accent);
+  border-radius: 50%;
+  height: 40px;
+  cursor: pointer;
+  list-style: none;
+}
+.more-actions > summary::after, .more-actions > summary::-webkit-details-marker { display: none; }
+.more-actions > button {
+  position: absolute;
+  right: 0;
+  top: 46px;
+  min-width: 180px;
+  box-shadow: var(--shadow-float);
+}
+
+.cal-week .week-head .sqs { flex-direction: row; gap: 2px; }
+.cal-wk-day { gap: 2px; min-height: 40px; }
+.week-cell .class-room > span { overflow-wrap: anywhere; }
+.app > h1 { font-size: 26px; line-height: 1.35; }
+.app > .tabs:has(> button:nth-child(5)) { flex-wrap: wrap; }
+.app > .tabs:has(> button:nth-child(5)) button { font-size: 11px; }
+header.top.child h1 { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+header.top.child:has(.more-actions) { z-index: 15; }
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  nav.bottom { background: var(--card); }
+}
+
+.card > h2 { font-size: 16px; line-height: 1.4; margin: 0 0 6px; }
+.card > .desc { font-size: 15px; line-height: 1.55; }
+.app:has(.quarter-head) > .muted { font-size: 12px; line-height: 1.5; }
+.quarter-head { font-size: 15px; }
+.quarter-head button.small { font-size: 12px; min-height: 32px; }
+header.pdf-top h1 { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.pdf-bar { flex-wrap: wrap; }
+@keyframes appear {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
 }

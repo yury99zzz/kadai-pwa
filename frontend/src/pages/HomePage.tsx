@@ -1,13 +1,14 @@
+import { courseColor } from '../appearance'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 
 import { dayHeading, groupByDay, nextClass, todayRows } from './../agenda'
 import { api, type Assignment, type CalendarClass, type CalendarEvent } from './../api'
 import { onClear, readCache, remember, writeCache } from './../cache'
-import { WEEKDAY_LABELS, addDays, dayTitle, todayJst, weekdayOf } from './../calendarDates'
+import { todayJst } from './../calendarDates'
 import Icon from './../Icon'
 import NotifyCard from './../NotifyCard'
-import { homeLead, plainName, roomKey } from './../lead'
+import { plainName, roomKey } from './../lead'
 import { closeUp, slideList, submitMotion, useMark } from './../motion'
 import { dueParts, nowMinutesJst, remainingText, urgency } from './../time'
 import { Empty, LoadError, Loading, PageHeader } from './../ui'
@@ -364,9 +365,7 @@ export default function HomePage({ pushOff, onPushEnabled }: { pushOff: boolean;
 
   // 締切を過ぎた分は一番下にたたんであるので、あることだけを見出しの横で知らせる。押すと開いてそこへ動く
   const showLate = tab === 'pending' && upcoming.length > 0 && overdue.length > 0
-  const lead = items ? homeLead(tab, items) : undefined
   // 同じ件数を見出しと横の両方に出さない
-  if (lead && showLate && lead[1].startsWith('過ぎた')) lead[1] = ''
 
   return (
     <>
@@ -382,7 +381,6 @@ export default function HomePage({ pushOff, onPushEnabled }: { pushOff: boolean;
       )}
       <PageHeader
         title="課題"
-        lead={lead}
         side={
           showLate ? (
             <button className="late-line" aria-label={`締切を過ぎた未提出 ${overdue.length}件`} onClick={showOverdue}>
@@ -413,14 +411,13 @@ export default function HomePage({ pushOff, onPushEnabled }: { pushOff: boolean;
         {TABS.map((t) => (
           <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)}>
             {TAB_LABEL[t]}
-            <span className="tab-count" data-count={t}>
+            <span className="sr-only" data-count={t}>
               {t === 'pending' && tab === t && items ? upcoming.length : counts[t]}
             </span>
           </button>
         ))}
         <i className="tab-mark" ref={tabMark} />
       </div>
-      {tab === 'pending' && items !== null && upcoming.some((a) => a.due_at) && <DayStrip items={upcoming} today={today} />}
 
       {error && (
         <LoadError
@@ -501,79 +498,6 @@ export default function HomePage({ pushOff, onPushEnabled }: { pushOff: boolean;
   )
 }
 
-// 2週間の日付の帯。四角1つが課題1件。押すとその日へ移り、一覧を動かすと印が付いてくる
-function DayStrip({ items, today }: { items: Assignment[]; today: string }) {
-  const [at, setAt] = useState(0)
-  const hold = useRef(0)
-  const bar = useRef<HTMLDivElement>(null)
-  const heads = () => [...document.querySelectorAll<HTMLElement>('.day[data-day]')]
-  const index = (d: string) => Math.max(0, Math.min(13, Math.round((Date.parse(d) - Date.parse(today)) / 86_400_000)))
-
-  useEffect(() => {
-    let raf = 0
-    const spy = () => {
-      raf = 0
-      if (performance.now() < hold.current) return
-      const line = (bar.current?.getBoundingClientRect().bottom ?? 0) + 40
-      let i = 0
-      if (window.scrollY > 40) for (const h of heads()) if (h.getBoundingClientRect().top < line) i = index(h.dataset.day!)
-      setAt(i)
-    }
-    const onScroll = () => {
-      if (!raf) raf = requestAnimationFrame(spy)
-    }
-    window.addEventListener('scroll', onScroll, { passive: true })
-    return () => {
-      window.removeEventListener('scroll', onScroll)
-      cancelAnimationFrame(raf)
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [today])
-
-  // 印が帯の見えている所から出たら、帯のほうを横に送る
-  useEffect(() => {
-    const el = bar.current
-    const b = el?.children[at] as HTMLElement | undefined
-    if (!el || !b || el.scrollWidth <= el.clientWidth) return
-    if (b.offsetLeft >= el.scrollLeft && b.offsetLeft + b.offsetWidth <= el.scrollLeft + el.clientWidth) return
-    const quick = matchMedia('(prefers-reduced-motion: reduce)').matches
-    el.scrollTo({ left: Math.max(0, b.offsetLeft - b.offsetWidth - 20), behavior: quick ? 'auto' : 'smooth' })
-  }, [at])
-
-  function jump(i: number) {
-    const list = heads()
-    const to = list.find((h) => h.dataset.day! >= addDays(today, i)) ?? list[list.length - 1]
-    if (!to) return
-    setAt(i)
-    hold.current = performance.now() + 800
-    const y = to.getBoundingClientRect().top + window.scrollY - (bar.current?.offsetHeight ?? 0) - 2
-    const quick = matchMedia('(prefers-reduced-motion: reduce)').matches
-    window.scrollTo({ top: i === 0 ? 0 : Math.max(0, y), behavior: quick ? 'auto' : 'smooth' })
-  }
-
-  return (
-    <div className="strip" ref={bar} role="group" aria-label="日付へ移動">
-      {Array.from({ length: 14 }, (_, i) => {
-        const d = addDays(today, i)
-        const due = items.filter((a) => a.due_at && todayJst(new Date(a.due_at)) === d)
-        const n = Number(d.slice(8))
-        return (
-          <button key={d} className={`${due.length ? 'has' : ''}${i === 0 ? ' now' : ''}`} aria-label={`${dayTitle(d)}、締切${due.length}件`} onClick={() => jump(i)}>
-            <small>{n === 1 ? `${Number(d.slice(5, 7))}月` : WEEKDAY_LABELS[weekdayOf(d)]}</small>
-            <b>{n}</b>
-            <span className="sqs">
-              {due.slice(0, 4).map((a) => (
-                <i key={a.id} className={`sq ${urgency(a.due_at)}`} />
-              ))}
-            </span>
-          </button>
-        )
-      })}
-      <i className="strip-mark" style={{ transform: `translateX(${at * 100}%)` }} />
-    </div>
-  )
-}
-
 function DaySection({ day, today, children }: { day: string | null; today: string; children: ReactNode }) {
   const { label, after } = dayHeading(day, today)
   return (
@@ -623,7 +547,7 @@ function TaskRow({ a, onDone, timeOnly, next }: { a: Assignment; onDone?: (a: As
             {a.title}
           </span>
           <span className="meta">
-            <span data-m={`course:${a.id}`}>{a.course_name}</span>
+            <span className="subject" style={{borderColor: courseColor(a.course_id)}} data-m={`course:${a.id}`}>{a.course_name}</span>
             {a.done && <span className="badge ok">{a.done_by_canvas ? 'Canvasで提出済み' : '提出済み'}</span>}
             {a.quiz_kind && <span className="badge">小テスト</span>}
             {a.form_urls.length > 0 && <span className="badge">フォームあり</span>}

@@ -1,12 +1,10 @@
+import { appearance, applyAppearance } from '../appearance'
 import { useEffect, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 
 import { api, type CanvasLink, type Me } from '../api'
 import Icon, { type IconName } from '../Icon'
 import { recall, remember } from '../cache'
-import { noticeLead } from '../NextNotices'
-import { usePending } from '../useAhead'
-import { useClock } from '../useClock'
 import { PageHeader } from '../ui'
 
 // メニューの行：アイコン＋名前と説明＋右端の山形
@@ -38,8 +36,6 @@ function quizDesc(me: Me): string {
 }
 
 export default function MenuPage({ me }: { me: Me }) {
-  const pending = usePending()
-  useClock()
   const [link, setLink] = useState<CanvasLink | null>(() => recall('canvas-link'))
   useEffect(() => {
     api
@@ -53,8 +49,7 @@ export default function MenuPage({ me }: { me: Me }) {
 
   return (
     <>
-      <PageHeader title="メニュー" lead={pending ? noticeLead(pending, me) : undefined} />
-      <p><a href="/privacy.html">プライバシーポリシー</a></p>
+      <PageHeader title="メニュー" />
 
       <div className="card menu">
         <Link to="/notices" className="menu-row">
@@ -80,8 +75,14 @@ export default function MenuPage({ me }: { me: Me }) {
         <Link to="/settings/account" className="menu-row">
           <RowBody icon="user" title="アカウント" desc={`${me.display_name}・ログインしている端末`} />
         </Link>
+        <label className="menu-row appearance">画面の色
+          <select defaultValue={appearance()} onChange={e => applyAppearance(e.target.value)}>
+            <option value="dark">ダーク</option>
+            <option value="light">ライト</option>
+            <option value="system">端末の設定に合わせる</option>
+          </select>
+        </label>
       </div>
-
       <h2 className="section">このアプリについて</h2>
       <div className="card menu">
         <Link to="/patch-notes" className="menu-row" data-testid="patch-notes-link">
@@ -94,6 +95,7 @@ export default function MenuPage({ me }: { me: Me }) {
         )}
       </div>
 
+      <p className="center"><a href="/privacy.html">プライバシーポリシー</a></p>
       <p className="muted center app-version" id="app-version">
         アプリの版：{__BUILD_TIME__}
       </p>

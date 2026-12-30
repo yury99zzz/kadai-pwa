@@ -6,13 +6,13 @@ const PATHS = {
     <>
       <rect x="5" y="4" width="14" height="17" rx="2" />
       <path d="M9 4V3h6v1" />
-      <path d="M9 13l2 2 4-4" />
+      <path d="M8 9h8M8 13h8M8 17h8" />
     </>
   ),
   calendar: (
     <>
       <rect x="3" y="5" width="18" height="16" rx="2" />
-      <path d="M3 10h18M8 3v4M16 3v4" />
+      <path d="M3 10h18M8 3v4M16 3v4M7 13h.2M12 13h.2M17 13h.2M7 17h.2M12 17h.2M17 17h.2" />
     </>
   ),
   quiz: (
@@ -84,14 +84,8 @@ const PATHS = {
   plus: <path d="M12 5v14M5 12h14" />,
   expand: <path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7" />,
   shrink: <path d="M20 10h-6V4M14 10l6-6M4 14h6v6M10 14l-6 6" />,
-  refresh: (
-    <>
-      <path d="M20 11a8 8 0 0 0-14.7-3.5L4 9" />
-      <path d="M4 4v5h5" />
-      <path d="M4 13a8 8 0 0 0 14.7 3.5L20 15" />
-      <path d="M20 20v-5h-5" />
-    </>
-  ),
+  folder: <path d="M2 6a2 2 0 0 1 2-2h5l2 2h9a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2zM2 9h20" />,
+  refresh: <path d="M12 2l4 4-4 4M16 6h-4a8 8 0 1 0 8 8" />,
   check: <path d="M5 12.5l4.5 4.5L19 7.5" />,
   trash: <path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" />,
   edit: (

@@ -1,9 +1,5 @@
-// 画面の上に出す一文（いま一番知りたいこと）と、次に届く通知の計算。日付はすべて日本時間
-import type { Assignment, CalendarDay, LatestMaterial, Me } from './api'
-import { WEEKDAY_LABELS, addDays, todayJst, weekdayOf } from './calendarDates'
-import { dueParts, remainingText } from './time'
-
-export type Lead = [string, string]
+import type { Assignment, Me } from './api'
+import { WEEKDAY_LABELS, addDays, weekdayOf } from './calendarDates'
 const H = 3_600_000
 
 export const plainName = (name: string) => name.replace(/\([1-4]Q\)$/, '')
@@ -15,54 +11,6 @@ export function nearDay(day: string, today: string): string {
   return `${Number(day.slice(5, 7))}/${Number(day.slice(8))}`
 }
 
-/** 課題の一覧の見出し */
-export function homeLead(tab: 'pending' | 'done' | 'muted', items: Assignment[], now = new Date()): Lead {
-  if (tab === 'done') return items.length ? [`提出済みは${items.length}件。`, ''] : ['提出済みは、まだありません。', '']
-  if (tab === 'muted') return items.length ? [`${items.length}件、ミュート中。`, '通知は届きません。'] : ['ミュート中の課題はありません。', '']
-  const today = todayJst(now)
-  const ahead = items.filter((a) => a.due_at && Date.parse(a.due_at) > now.getTime())
-  const n = ahead.filter((a) => todayJst(new Date(a.due_at!)) === today).length
-  const next = ahead.reduce<Assignment | null>((m, a) => (!m || a.due_at! < m.due_at! ? a : m), null)
-  if (!next) {
-    const late = items.filter((a) => a.due_at && !a.is_past && Date.parse(a.due_at) <= now.getTime()).length
-    return ['次の締切はありません。', late ? `過ぎた未提出が${late}件。` : '']
-  }
-  if (n) return [`今日の締切は${n}つ。`, `次まで${remainingText(next.due_at, now).slice(2)}。`]
-  return ['今日の締切はなし。', `次は${nearDay(todayJst(new Date(next.due_at!)), today)} ${dueParts(next.due_at!).time}。`]
-}
-
-/** カレンダーの見出し。休講・補講・教室変更があれば、それを先に知らせる */
-export function calendarLead(view: 'day' | 'week' | 'month', days: CalendarDay[], today: string): Lead {
-  if (!days.length) return ['カレンダー', '']
-  const has = days.some((d) => d.date === today)
-  const name =
-    view === 'month' ? `${Number(days[0].date.slice(5, 7))}月` : view === 'week' ? (has ? '今週' : 'この週') : has ? '今日' : nearDay(days[0].date, today)
-  const due = days.reduce((n, d) => n + d.deadlines.filter((a) => !a.done).length, 0)
-  const classes = days.flatMap((d) => d.classes)
-  const count = (label: string, n: number): [string, number][] => (n ? [[label, n]] : [])
-  const news = [
-    ...count('休講', classes.filter((c) => c.status === 'cancelled').length),
-    ...count('補講', classes.filter((c) => c.status === 'makeup').length),
-    ...count('教室変更', classes.filter((c) => c.status === 'normal' && c.room_changed).length),
-  ]
-  const items = days.reduce((n, d) => n + (d.items?.length ?? 0), 0)
-  return [
-    due ? `${name}の締切は${due}つ。` : `${name}の締切はなし。`,
-    // 見出しが長くならないように、1種類なら文で、2種類なら数だけ、3種類ならまとめて（内訳は下の一覧にある）
-    news.length === 1
-      ? `${news[0][0]}が${news[0][1]}つ。`
-      : news.length === 2
-        ? `${news.map((x) => x.join('')).join('、')}。`
-        : news.length
-          ? `授業の変更が${news.reduce((n, x) => n + x[1], 0)}つ。`
-          : items ? `予定が${items}つ。` : classes.length ? `授業は${classes.length}コマ。` : '授業も予定もありません。',
-  ]
-}
-
-/** クォーターごとの時間割の見出し。読み込む前は1行目だけ出し、2行分の高さは変えない */
-export function quarterLead(quarter: number | null, count: number | null): Lead {
-  return [`${quarter ? `${quarter}Q` : 'クォーター'}の時間割。`, count === null ? '' : count ? `授業は${count}コマ。` : '授業はありません。']
-}
 
 /** 週のマスに出す教室。同じ建物の候補は「14号館」「110か111」にまとめ、建物と部屋番号の間で折る */
 export function roomLines(rooms: string): string[] {
@@ -84,12 +32,6 @@ export function roomKey(name: string, day: string, period: number): string {
 
 /** 「新着」を付ける期間 */
 export const NEW_MS = 3 * 24 * H
-
-/** 授業の見出し。授業ごとの最新の資料だけを見るので、資料の数ではなく授業の数で言う */
-export function materialsLead(latest: LatestMaterial[], now = new Date()): Lead {
-  const n = latest.filter((x) => now.getTime() - Date.parse(x.backed_up_at) < NEW_MS).length
-  return n ? ['新しい資料があります。', `${n}つの授業に出ています。`] : ['新しい資料はありません。', '']
-}
 
 export type NextNotice = { a: Assignment; hours: 24 | 3 | 1; at: Date }
 
