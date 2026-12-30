@@ -1,6 +1,4 @@
-import { Link } from 'react-router-dom'
-
-import Icon from './Icon'
+import LatestFile from './LatestFile'
 import { plainName } from './lead'
 import { useLatest } from './useAhead'
 
@@ -11,12 +9,11 @@ export default function CourseNext({ courseId, name }: { courseId: number; name:
   return (
     <section className="course-next">
       <h2 className="section">{plainName(name)}</h2>
-      <Link className="rel-row" to={`/materials/view/${file.id}?k=backup&n=${encodeURIComponent(file.name)}`}>
+      <LatestFile file={file} className="rel-row">
         <span>
           最新の資料：<span data-title>{file.name}</span>
         </span>
-        <Icon name="chevronRight" className="chev" />
-      </Link>
+      </LatestFile>
     </section>
   )
 }

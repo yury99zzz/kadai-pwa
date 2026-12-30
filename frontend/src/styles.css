@@ -3470,3 +3470,13 @@ details.member[open] > summary {
   padding-bottom: 12px;
   border-bottom: 1px solid var(--line);
 }
+
+/* 「最新の資料」が PowerPoint の時は押して取り出す。見た目はリンクの行に合わせる */
+button.latest-button {
+  width: 100%;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  font-weight: inherit;
+  text-align: left;
+}

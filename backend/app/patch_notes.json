@@ -1,10 +1,18 @@
 [
   {
+    "id": "2026-12-31-latest-slides",
+    "date": "2026-12-31",
+    "title": "「最新の資料」にPowerPointも出るようにしました",
+    "summary": "PowerPointで配られる授業も、いちばん新しい回がすぐ分かります。",
+    "notify": true,
+    "items": ["Web版では「取り出す」を押してから保存・共有します"]
+  },
+  {
     "id": "2026-12-31-admin-health",
     "date": "2026-12-31",
     "title": "管理画面を見やすくしました",
     "summary": "運用者向けの管理画面の更新です。ほかの画面は変わりません。",
-    "notify": true,
+    "notify": false,
     "items": ["手を打つ必要があるものを一番上にまとめました"]
   },
   {

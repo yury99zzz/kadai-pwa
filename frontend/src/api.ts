@@ -771,7 +771,7 @@ export const api = {
   downloadTextbook: (name: string, signal: AbortSignal) => downloadFile(textbookUrl(name), `${name}.pdf`, signal),
   textbookAnswers: (name: string, signal: AbortSignal) =>
     request<TextbookAnswers>(`/api/textbooks/answers?name=${encodeURIComponent(name)}`, { signal }),
-  latestMaterials: () => request<LatestMaterial[]>('/api/materials/latest'),
+  latestMaterials: () => request<LatestMaterial[]>('/api/materials/latest?slides=1'),
   materials: (courseId: number) => request<Materials>(`/api/courses/${courseId}/materials`),
 
   register: (token: string, displayName: string) =>

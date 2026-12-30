@@ -220,10 +220,13 @@ public struct LatestMaterial: Codable, Sendable, Equatable {
     public var name: String
     public var backedUpAt: Date
 
-    /// サーバーは PDF だけを返す。大きさは分からないので付けない
+    /// サーバーは PDF と PowerPoint を返す。大きさは分からないので付けない
     public func toDocumentRef() -> MaterialDocumentRef {
-        MaterialDocumentRef(
-            kind: .backup, remoteId: id, name: name, contentType: "application/pdf", updatedAt: backedUpAt
+        let lower = name.lowercased()
+        let isSlides = lower.hasSuffix(".ppt") || lower.hasSuffix(".pptx")
+        return MaterialDocumentRef(
+            kind: .backup, remoteId: id, name: name, contentType: isSlides ? nil : "application/pdf",
+            updatedAt: backedUpAt
         )
     }
 }

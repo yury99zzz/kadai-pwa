@@ -260,10 +260,14 @@ def _backup_list(db: Session, user: User, course_id: int) -> list[BackupOut]:
 
 @router.get("/materials/latest", response_model=list[LatestMaterialOut])
 def latest_materials(
+    slides: bool = False,
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ) -> list[LatestMaterialOut]:
-    """選んでいるコースごとに、いちばん新しく保存した PDF を1件ずつ。
+    """選んでいるコースごとに、いちばん新しく保存した資料を1件ずつ。
+
+    slides=1 なら PowerPoint も選ぶ。付けない時は PDF だけ
+    （配布中の iOS 1.0.0 は、返したものを必ず PDF として開くため）。
 
     保存してあるコピーだけを見る（Canvas には問い合わせない。コースの数だけ取りに行くと重いため）。
     """
@@ -278,7 +282,8 @@ def latest_materials(
     ).scalars()
     latest: dict[int, LatestMaterialOut] = {}
     for r in rows:
-        if r.course_id not in latest and is_pdf(r.name, r.content_type):
+        readable = is_pdf(r.name, r.content_type) or (slides and r.name.lower().endswith((".ppt", ".pptx")))
+        if r.course_id not in latest and readable:
             latest[r.course_id] = LatestMaterialOut(
                 course_id=r.course_id, id=r.id, name=r.name, backed_up_at=r.created_at
             )

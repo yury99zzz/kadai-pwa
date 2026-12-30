@@ -294,6 +294,7 @@ struct NativePdfViewerView: View {
     @StateObject private var downloader: MaterialDownloader
     @StateObject private var controller = PDFViewerController()
 
+    @State private var didAutoPreview = false
     @State private var isPinned = false
     @State private var streamPage: Int
     @State private var confirmsRefetch = false
@@ -638,6 +639,14 @@ struct NativePdfViewerView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.bg)
+        // PowerPoint は「プレビュー」を押さなくても開く。閉じた後にもう一度開かないよう、画面ごとに1回だけ
+        .onAppear {
+            let lower = ref.name.lowercased()
+            if !didAutoPreview, lower.hasSuffix(".ppt") || lower.hasSuffix(".pptx") {
+                didAutoPreview = true
+                activeSheet = .quickLook(fileURL)
+            }
+        }
     }
 
     private var pageBadge: some View {

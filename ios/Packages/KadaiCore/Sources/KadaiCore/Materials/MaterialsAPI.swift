@@ -28,7 +28,8 @@ extension URLSessionKadaiAPI {
 
     /// サーバーに保存済みのコピーだけを見る（Canvas には問い合わせない）。
     public func fetchLatestMaterials() async throws -> [LatestMaterial] {
-        let (data, http) = try await perform(makeRequest(path: "api/materials/latest"))
+        let (data, http) = try await perform(makeRequest(
+            path: "api/materials/latest", query: [URLQueryItem(name: "slides", value: "1")]))
         try check(http)
         return try decode([LatestMaterial].self, from: data)
     }

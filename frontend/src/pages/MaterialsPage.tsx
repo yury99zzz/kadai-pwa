@@ -9,6 +9,7 @@ import { fold } from './../fold'
 import { NEW_MS } from './../lead'
 import { formatFull } from './../time'
 import { keepCourses, useLatest } from './../useAhead'
+import LatestFile from './../LatestFile'
 import { slotOrder } from '../ClassroomLines'
 import Icon from '../Icon'
 import { Empty, LoadError, Loading, PageHeader } from '../ui'
@@ -268,13 +269,12 @@ function CourseMaterials({ course, latest }: { course: Course; latest?: LatestMa
     </div>
   )
   const newest = latest && (
-    <Link className="course-latest" to={`/materials/view/${latest.id}?k=backup&n=${encodeURIComponent(latest.name)}`}>
+    <LatestFile file={latest} className="course-latest">
       <span className="one-line">
         最新の資料：<span data-title>{latest.name}</span>
       </span>
       {Date.now() - Date.parse(latest.backed_up_at) < NEW_MS && <span className="badge">新着</span>}
-      <Icon name="chevronRight" className="chev" />
-    </Link>
+    </LatestFile>
   )
   return (
     <li className="course">

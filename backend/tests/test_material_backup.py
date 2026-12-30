@@ -289,6 +289,11 @@ def test_コースごとに一番新しいPDFだけを返し_選んでいない�
     db.flush()
     got = client.get("/api/materials/latest").json()
     assert [(x["course_id"], x["name"]) for x in got] == [(10, "第02回.pdf")]
+    env["add"](10, 4, "第03回.pptx", b"pptx", ctype="application/vnd.ms-powerpoint")
+    env["run"](NOW + timedelta(days=2))
+    # 付けない時は今まで通り PDF だけ（配布中の iOS 版のため）
+    assert [x["name"] for x in client.get("/api/materials/latest").json()] == ["第02回.pdf"]
+    assert [x["name"] for x in client.get("/api/materials/latest?slides=1").json()] == ["第03回.pptx"]
 
 
 def test_PDF以外は保存だけで_表示させない(client: TestClient, db: Session, env: dict[str, Any]) -> None:
