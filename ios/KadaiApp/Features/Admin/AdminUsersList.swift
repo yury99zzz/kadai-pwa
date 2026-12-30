@@ -11,21 +11,50 @@ struct AdminUsersList: View {
     @State private var logs: [AdminViewLog]?
     @State private var error: String?
     @State private var loadingProfiles = false
+    @State private var filter: Filter = .all
+
+    private enum Filter: CaseIterable {
+        case all, attention, web
+
+        var label: String {
+            switch self {
+            case .all: "すべて"
+            case .attention: "要対応"
+            case .web: "アプリ未移行"
+            }
+        }
+
+        func includes(_ user: AdminUser) -> Bool {
+            switch self {
+            case .all: true
+            case .attention: user.needsAttention
+            case .web: user.isWebOnly
+            }
+        }
+    }
 
     var body: some View {
         AdminList(ready: users != nil, error: error, reload: load) {
-            ForEach(users ?? []) { user in
+            Section {
+                Picker("絞り込み", selection: $filter) {
+                    ForEach(Filter.allCases, id: \.self) { f in
+                        Text("\(f.label) \((users ?? []).filter(f.includes).count)").tag(f)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .listRowBackground(Color.clear)
+            }
+
+            ForEach((users ?? []).filter(filter.includes)) { user in
                 NavigationLink {
                     AdminUserDetail(user: user, courses: courses) { Task { await load() } }
                 } label: {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(user.displayName + (user.isAdmin ? "（運用者）" : "")).font(.body.weight(.semibold))
-                        HStack(spacing: 6) {
-                            if user.pushCount == 0 { TagLabel("通知オフ") }
-                            if user.canvasStatus == "invalid" { TagLabel("Canvas連携が切れています", .red) }
-                            if user.canvasStatus == "ok" { TagLabel("連携中", .blue) }
-                            Text("コース \(user.courseIds.count)件").font(.footnote).foregroundStyle(Theme.muted)
-                        }
+                        Text((user.devices ?? []).isEmpty ? "ログイン中の端末なし" : (user.devices ?? []).map(\.kind).joined(separator: "・"))
+                            .font(.footnote)
+                            .foregroundStyle(Theme.muted)
+                        ForEach(user.problems ?? [], id: \.self) { TagLabel($0, .red) }
                     }
                 }
                 .kadaiRow()
@@ -96,13 +125,29 @@ private struct AdminUserDetail: View {
             if let error {
                 Section { Text(error).font(.footnote).foregroundStyle(Theme.dangerRed) }.kadaiRow()
             }
+            if let devices = user.devices, !devices.isEmpty {
+                Section {
+                    ForEach(devices) { d in
+                        AdminRow(d.kind + (d.appVersion.map { " \($0)" } ?? ""), JSTFormat.full(d.lastSeenAt))
+                    }
+                } header: {
+                    SectionTitle("使っている端末（最後に使った日時）")
+                }
+                .kadaiRow()
+            }
+
             Section {
                 AdminRow("登録", JSTFormat.full(user.createdAt))
                 AdminRow("通知の送り先", user.pushCount == 0 ? "なし" : "\(user.pushCount)件", isError: user.pushCount == 0)
                 AdminRow("最後に通知が届いた", user.lastPushAt.map(JSTFormat.full) ?? "まだ")
                 AdminRow("最後に開いた", user.lastSeenAt.map(JSTFormat.full) ?? "—")
                 AdminRow("Canvas連携", canvasText, isError: user.canvasStatus == "invalid")
-                if user.canvasStatus != nil { Text(user.extendText).font(.footnote).foregroundStyle(Theme.muted) }
+                if user.canvasStatus != nil {
+                    let fails = user.syncFailCount ?? 0
+                    AdminRow("課題の取得", (user.syncLastAt.map(JSTFormat.full) ?? "まだ") + (fails > 0 ? "（\(fails)回続けて失敗）" : ""), isError: fails > 0)
+                    if fails > 0, let e = user.syncError { Text(e).font(.footnote).foregroundStyle(Theme.muted) }
+                    Text(user.extendText).font(.footnote).foregroundStyle(Theme.muted)
+                }
             }
             .kadaiRow()
 

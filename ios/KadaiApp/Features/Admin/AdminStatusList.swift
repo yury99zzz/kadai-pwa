@@ -6,6 +6,7 @@ struct AdminStatusList: View {
     @Binding var usesLock: Bool
     @EnvironmentObject private var model: AppModel
     @State private var status: AdminStatus?
+    @State private var health: AdminHealth?
     @State private var portal: AdminPortal?
     @State private var timetable: AdminTimetable?
     @State private var quarters: AdminQuarters?
@@ -17,9 +18,14 @@ struct AdminStatusList: View {
 
     var body: some View {
         AdminList(ready: status != nil, error: error, reload: load) {
+            if let h = health {
+                attentionSection(h)
+                submitSection(h)
+            }
             if let s = status { statusSections(s) }
             if let p = portal { portalSection(p) }
             if let t = timetable { timetableSection(t) }
+            if let h = health { backupSection(h) }
             Section {
                 Button("更新のお知らせを自分にだけ試しに送る") { Task { await testPush() } }
                     .disabled(busy)
@@ -35,6 +41,67 @@ struct AdminStatusList: View {
             }
             .kadaiRow()
         }
+    }
+
+    private func attentionSection(_ h: AdminHealth) -> some View {
+        Section {
+            if h.problems.isEmpty && h.attention.isEmpty {
+                Text("ありません。").font(.subheadline).foregroundStyle(Theme.muted)
+            }
+            ForEach(h.problems, id: \.self) { p in
+                Text(p).font(.subheadline).foregroundStyle(Theme.dangerRed)
+            }
+            ForEach(h.attention) { a in
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(a.displayName).font(.subheadline.weight(.semibold))
+                    Text(a.problems.joined(separator: "、")).font(.footnote).foregroundStyle(Theme.muted)
+                }
+                .accessibilityElement(children: .combine)
+            }
+        } header: {
+            SectionTitle("要対応" + (h.problems.count + h.attention.count > 0 ? " \(h.problems.count + h.attention.count)件" : ""))
+        }
+        .kadaiRow()
+    }
+
+    private func submitSection(_ h: AdminHealth) -> some View {
+        Section {
+            if h.scheduled.isEmpty && h.quizProblems.isEmpty {
+                Text("予約も、止まった自動提出もありません。").font(.subheadline).foregroundStyle(Theme.muted)
+            }
+            ForEach(Array(h.scheduled.enumerated()), id: \.offset) { _, s in
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("\(s.displayName)　\(s.title)").font(.subheadline)
+                    Text("\(s.statusText)（\(JSTFormat.full(s.submitAt))）")
+                        .font(.footnote)
+                        .foregroundStyle(s.status == "failed" ? Theme.dangerRed : Theme.muted)
+                    if let e = s.error { Text(e).font(.footnote).foregroundStyle(Theme.muted) }
+                }
+                .accessibilityElement(children: .combine)
+            }
+            ForEach(Array(h.quizProblems.enumerated()), id: \.offset) { _, q in
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("\(q.displayName)　\(q.title)").font(.subheadline)
+                    Text("\(q.statusText)（\(JSTFormat.full(q.createdAt))）").font(.footnote).foregroundStyle(Theme.dangerRed)
+                }
+                .accessibilityElement(children: .combine)
+            }
+        } header: {
+            SectionTitle("予約提出・小テスト自動提出")
+        }
+        .kadaiRow()
+    }
+
+    private func backupSection(_ h: AdminHealth) -> some View {
+        func gb(_ bytes: Int) -> String { String(format: "%.1fGB", Double(bytes) / 1_073_741_824) }
+        return Section {
+            AdminRow("GitHubに届いた日時", h.backupLastOkAt.map(JSTFormat.full) ?? "まだ記録がありません")
+            AdminRow("授業資料も含めた日時", h.backupFullOkAt.map(JSTFormat.full) ?? "まだ記録がありません")
+            AdminRow("授業資料の保存量", "\(gb(h.materialsBytes)) / \(gb(h.materialsMaxBytes))")
+        } header: {
+            SectionTitle("バックアップと保存")
+        }
+        .kadaiRow()
     }
 
     @ViewBuilder
@@ -147,6 +214,7 @@ struct AdminStatusList: View {
         guard let api = model.services.api() else { return }
         do {
             status = try await api.adminStatus()
+            health = try await api.adminHealth()
             portal = try await api.adminPortal()
             timetable = try await api.adminTimetable()
             quarters = try await api.adminQuarters()

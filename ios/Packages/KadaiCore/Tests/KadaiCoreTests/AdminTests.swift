@@ -28,4 +28,16 @@ final class AdminTests: XCTestCase {
     func testBlockedIDs() throws {
         XCTAssertEqual(try JSONDecoder().decode([Int].self, from: Data("[123,456]".utf8)), [123, 456])
     }
+
+    func testDecodesHealth() throws {
+        let health = try KadaiJSON.decoder.decode(AdminHealth.self, from: Data("""
+        {"problems":["x"],"attention":[{"user_id":2,"display_name":"a","problems":["通知オフ"]}],
+         "scheduled":[{"user_id":2,"display_name":"a","title":"t","submit_at":"2026-12-31T00:00:00Z","status":"failed","error":null}],
+         "quiz_problems":[],"backup_last_ok_at":null,"backup_full_ok_at":"2026-12-31T00:00:00.5Z",
+         "materials_bytes":1,"materials_max_bytes":2}
+        """.utf8))
+        XCTAssertEqual(health.attention.first?.userId, 2)
+        XCTAssertEqual(health.scheduled.first?.statusText, "失敗")
+        XCTAssertNotNil(health.backupFullOkAt)
+    }
 }

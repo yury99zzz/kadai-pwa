@@ -93,6 +93,55 @@ public struct AdminCourse: Codable, Sendable, Equatable, Identifiable {
     public var shownName: String { displayName?.isEmpty == false ? displayName! : name }
 }
 
+public struct AdminDevice: Codable, Sendable, Equatable, Identifiable {
+    public var kind: String
+    public var lastSeenAt: Date
+    public var appVersion: String?
+
+    public var id: String { kind }
+}
+
+public struct AdminHealth: Codable, Sendable, Equatable {
+    public struct Attention: Codable, Sendable, Equatable, Identifiable {
+        public var userId: Int
+        public var displayName: String
+        public var problems: [String]
+        public var id: Int { userId }
+    }
+
+    public struct Scheduled: Codable, Sendable, Equatable {
+        public var userId: Int
+        public var displayName: String
+        public var title: String
+        public var submitAt: Date
+        public var status: String
+        public var error: String?
+
+        public var statusText: String {
+            ["pending": "待機中", "submitting": "提出中", "done": "提出した", "failed": "失敗"][status] ?? status
+        }
+    }
+
+    public struct QuizProblem: Codable, Sendable, Equatable {
+        public var userId: Int
+        public var displayName: String
+        public var title: String
+        public var createdAt: Date
+        public var status: String
+
+        public var statusText: String { status == "stopped" ? "自動提出を停止" : "自動提出の結果が未確認" }
+    }
+
+    public var problems: [String]
+    public var attention: [Attention]
+    public var scheduled: [Scheduled]
+    public var quizProblems: [QuizProblem]
+    public var backupLastOkAt: Date?
+    public var backupFullOkAt: Date?
+    public var materialsBytes: Int
+    public var materialsMaxBytes: Int
+}
+
 public struct AdminUser: Codable, Sendable, Equatable, Identifiable {
     public var id: Int
     public var displayName: String
@@ -109,6 +158,16 @@ public struct AdminUser: Codable, Sendable, Equatable, Identifiable {
     public var canvasAutoExtend: Bool
     public var canvasLastExtendedAt: Date?
     public var canvasExtendState: String?
+    // ここから下は、古いサーバーでは返らない
+    public var devices: [AdminDevice]?
+    public var syncLastAt: Date?
+    public var syncFailCount: Int?
+    public var syncError: String?
+    public var problems: [String]?
+
+    /// iOS アプリにまだ入っていない人（移行を案内する相手）
+    public var isWebOnly: Bool { !(devices ?? []).contains { $0.kind == "iOSアプリ" } }
+    public var needsAttention: Bool { !(problems ?? []).isEmpty }
 
     public var extendText: String {
         if !canvasAutoExtend { return "自動延長：オフ" }
@@ -179,6 +238,7 @@ extension URLSessionKadaiAPI {
     }
 
     public func adminStatus() async throws -> AdminStatus { try await get(AdminStatus.self, "api/admin/status") }
+    public func adminHealth() async throws -> AdminHealth { try await get(AdminHealth.self, "api/admin/health") }
     public func adminTimetable() async throws -> AdminTimetable { try await get(AdminTimetable.self, "api/admin/timetable") }
     public func adminTimetableSync() async throws -> AdminTimetableSync {
         try await adminRequest(AdminTimetableSync.self, "api/admin/timetable/sync", method: "POST", timeout: 120)
