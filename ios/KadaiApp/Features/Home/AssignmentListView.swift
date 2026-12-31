@@ -10,6 +10,9 @@ struct AssignmentListView: View {
     @State private var completing: [String: CompletingRow] = [:]
     @State private var selected: AssignmentTab = .pending
     @State private var exitOffset: CGFloat = 0
+    /// 流れて入る動きは一覧ごとに持つ（未提出は、起動の演出と同じ `entrance`）
+    @State private var doneFlow = HomeEntrance(forFilter: true)
+    @State private var mutedFlow = HomeEntrance(forFilter: true)
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var animate: Bool {
@@ -33,9 +36,22 @@ struct AssignmentListView: View {
     var body: some View {
         NavigationStack(path: $path) {
             // 開いたままでも、残り時間と「今日」のこれからの授業が古くならないように 1 分ごとに描き直す
+            // 3 つの一覧は作ったままにして、切り替えは見せる一覧を替えるだけにする。
+            // 切り替えのたびに行を作り直すと、そこで引っかかる
             TimelineView(.everyMinute) { _ in
-                list(now: Date())
+                let now = Date()
+                ZStack {
+                    ForEach(AssignmentTab.allCases, id: \.self) { shown in
+                        list(shown, now: now)
+                            .offset(x: shown == tab ? exitOffset : 0)
+                            .opacity(shown == tab && exitOffset == 0 ? 1 : 0)
+                            .zIndex(shown == tab ? 1 : 0)
+                            .allowsHitTesting(shown == tab)
+                            .accessibilityHidden(shown != tab)
+                    }
+                }
             }
+            .safeAreaBar(edge: .top, spacing: 0) { filterPicker }
             .background(Theme.bg)
             .navigationTitle("課題")
             .toolbarTitleDisplayMode(.inlineLarge)
@@ -77,8 +93,7 @@ struct AssignmentListView: View {
             if !enabled {
                 completing.removeAll()
                 entrance.finish()
-                entrance.filterOffset = 0
-                exitOffset = 0
+                resetSlide()
                 tab = selected
             }
         }
@@ -102,71 +117,93 @@ struct AssignmentListView: View {
 
     // MARK: - 一覧
 
-    private func switchFilter(to next: AssignmentTab) async {
-        guard !Task.isCancelled, selected == next else { return }
-        guard next != tab, animate else {
-            if next != tab { entrance.finish() }
-            tab = next
-            entrance.filterOffset = 0
-            exitOffset = 0
-            return
-        }
-        await entrance.slide(from: tab, to: next, order: AssignmentTab.allCases, exit: $exitOffset) {
-            guard animate, selected == next else { return false }
-            completing.removeAll()
-            tab = next
-            return true
+    private func flow(_ shown: AssignmentTab) -> HomeEntrance {
+        switch shown {
+        case .pending: return entrance
+        case .done: return doneFlow
+        case .muted: return mutedFlow
         }
     }
 
-    private func list(now: Date) -> some View {
+    private func resetSlide() {
+        exitOffset = 0
+        for shown in AssignmentTab.allCases { flow(shown).filterOffset = 0 }
+    }
+
+    /// 古い一覧が横へ抜けてから、次の一覧の行を上から順に流し込む
+    private func switchFilter(to next: AssignmentTab) async {
+        guard !Task.isCancelled, selected == next else { return }
+        resetSlide()
+        guard next != tab else { return }
+        entrance.finish()
+        guard animate else {
+            tab = next
+            return
+        }
+        let order = AssignmentTab.allCases
+        let direction: CGFloat = (order.firstIndex(of: next) ?? 0) > (order.firstIndex(of: tab) ?? 0) ? 1 : -1
+        // 次の一覧の行は、見せる前に横で待たせる
+        flow(next).filterOffset = 90 * direction
+        withAnimation(.linear(duration: 0.15)) { exitOffset = -60 * direction }
+        do {
+            try await Task.sleep(for: .milliseconds(150))
+            guard animate, selected == next else { return }
+            completing.removeAll()
+            tab = next
+            exitOffset = 0
+            try await Task.sleep(for: .milliseconds(32))
+            flow(next).filterOffset = 0
+        } catch {}
+    }
+
+    private var filterPicker: some View {
+        Picker("表示する課題", selection: $selected) {
+            Text("未提出").tag(AssignmentTab.pending)
+            Text("提出済み").tag(AssignmentTab.done)
+            Text("ミュート").tag(AssignmentTab.muted)
+        }
+        .pickerStyle(.segmented)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 6)
+    }
+
+    private func list(_ shown: AssignmentTab, now: Date) -> some View {
         let snapshots = completing
         let items = snapshots.isEmpty ? model.assignments : model.assignments.map { snapshots[$0.id]?.item ?? $0 }
-        let sections = AssignmentListBuilder.build(items, tab: tab, now: now)
+        let sections = AssignmentListBuilder.build(items, tab: shown, now: now)
+        let entrance = flow(shown)
         return List {
-            if tab == .pending, model.notificationsAllowed == false,
+            if shown == .pending, model.notificationsAllowed == false,
                !NotifyCard.isHidden(hiddenAt: notifyCardHiddenAt, now: now) {
                 Section { NotifyCard().entranceRow(entrance) }.kadaiRow()
             }
 
-            statusSection(now: now)
+            statusSection(now: now, in: entrance)
 
-            if tab == .pending {
-                daySections(sections.upcoming, now: now)
+            if shown == .pending {
+                daySections(sections.upcoming, now: now, in: entrance)
             } else if !sections.upcoming.isEmpty {
                 Section {
                     ForEach(sections.upcoming, id: \.id) {
-                        row($0, now: now, line: $0.id == sections.upcoming.last?.id ? nil : .bottom)
+                        row($0, now: now, line: $0.id == sections.upcoming.last?.id ? nil : .bottom, in: entrance)
                     }
                 }
             }
 
-            if sections.upcoming.isEmpty { emptySection(sections) }
-            foldSections(sections, now: now)
+            if sections.upcoming.isEmpty { emptySection(sections, shown: shown, in: entrance) }
+            foldSections(sections, now: now, in: entrance)
         }
         .kadaiList()
         .onScrollPhaseChange { _, phase in
             if phase == .interacting { entrance.finish() }
         }
         .animation(Motion.quick, value: model.banner)
-        .offset(x: exitOffset)
-        .opacity(exitOffset == 0 ? 1 : 0)
         .refreshable { await model.refreshAfterAction(manual: true) }
-        .safeAreaBar(edge: .top, spacing: 0) {
-            Picker("表示する課題", selection: $selected) {
-                Text("未提出").tag(AssignmentTab.pending)
-                Text("提出済み").tag(AssignmentTab.done)
-                Text("ミュート").tag(AssignmentTab.muted)
-            }
-            .pickerStyle(.segmented)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 6)
-        }
     }
 
     /// 同期の失敗・Canvas の切れ・いつの内容か
     @ViewBuilder
-    private func statusSection(now: Date) -> some View {
+    private func statusSection(now: Date, in entrance: HomeEntrance) -> some View {
         let canvasBroken = model.canvasStatus == "invalid"
         let note = Freshness.note(
             lastSyncedAt: model.lastSyncedAt, now: now, hasProblem: canvasBroken || model.banner != nil
@@ -228,7 +265,7 @@ struct AssignmentListView: View {
 
     /// 締切の日ごとの見出し。今日だけは、これからの授業と予定も時刻順に混ぜて 1 本で出す
     @ViewBuilder
-    private func daySections(_ upcoming: [LocalAssignment], now: Date) -> some View {
+    private func daySections(_ upcoming: [LocalAssignment], now: Date, in entrance: HomeEntrance) -> some View {
         let today = DayAgenda.dayKey(now)
         let groups = DayAgenda.groupByDay(upcoming)
         let todayRows = DayAgenda.todayRows(
@@ -239,24 +276,24 @@ struct AssignmentListView: View {
         if !todayRows.isEmpty {
             Section {
                 ForEach(todayRows) {
-                    todayRow($0, now: now, line: $0.id == todayRows.last?.id ? nil : .bottom)
+                    todayRow($0, now: now, line: $0.id == todayRows.last?.id ? nil : .bottom, in: entrance)
                 }
             } header: {
-                dayHeader(today, today: today)
+                dayHeader(today, today: today, in: entrance)
             }
         }
         ForEach(groups.filter { $0.day != today }) { group in
             Section {
                 ForEach(group.items, id: \.id) {
-                    row($0, now: now, timeOnly: true, line: $0.id == group.items.last?.id ? nil : .bottom)
+                    row($0, now: now, timeOnly: true, line: $0.id == group.items.last?.id ? nil : .bottom, in: entrance)
                 }
             } header: {
-                dayHeader(group.day, today: today)
+                dayHeader(group.day, today: today, in: entrance)
             }
         }
     }
 
-    private func dayHeader(_ day: String?, today: String) -> some View {
+    private func dayHeader(_ day: String?, today: String, in entrance: HomeEntrance) -> some View {
         let h = DayAgenda.heading(day, today: today)
         return HStack(alignment: .firstTextBaseline, spacing: 8) {
             SectionTitle(h.label)
@@ -272,11 +309,11 @@ struct AssignmentListView: View {
     }
 
     @ViewBuilder
-    private func todayRow(_ item: TodayRow, now: Date, line: VerticalAlignment?) -> some View {
+    private func todayRow(_ item: TodayRow, now: Date, line: VerticalAlignment?, in entrance: HomeEntrance) -> some View {
         switch item {
-        case .lesson(let c): dayLink(now: now, line: line) { AgendaClassRow(lesson: c, nextLabel: nextLabel(for: c, now: now)) }
-        case .event(let e): dayLink(now: now, line: line) { AgendaEventRow(event: e) }
-        case .task(let a): row(a, now: now, timeOnly: true, line: line)
+        case .lesson(let c): dayLink(now: now, line: line, in: entrance) { AgendaClassRow(lesson: c, nextLabel: nextLabel(for: c, now: now)) }
+        case .event(let e): dayLink(now: now, line: line, in: entrance) { AgendaEventRow(event: e) }
+        case .task(let a): row(a, now: now, timeOnly: true, line: line, in: entrance)
         }
     }
 
@@ -289,7 +326,7 @@ struct AssignmentListView: View {
 
     /// 今日の授業・予定の行。押すと、カレンダーの今日を開く
     private func dayLink<Content: View>(
-        now: Date, line: VerticalAlignment?, @ViewBuilder content: () -> Content
+        now: Date, line: VerticalAlignment?, in entrance: HomeEntrance, @ViewBuilder content: () -> Content
     ) -> some View {
         let day = DayAgenda.dayKey(now)
         return Button {
@@ -304,7 +341,7 @@ struct AssignmentListView: View {
         .entranceRow(entrance, line: line)
     }
 
-    private func emptySection(_ sections: AssignmentSections) -> some View {
+    private func emptySection(_ sections: AssignmentSections, shown: AssignmentTab, in entrance: HomeEntrance) -> some View {
         Section {
             Group {
                 // 一度も取得できていない間は「ありません」と言い切らない
@@ -322,10 +359,10 @@ struct AssignmentListView: View {
                     )
                 } else if sections.overdue.isEmpty && sections.past.isEmpty {
                     ContentUnavailableView {
-                        Label(emptyText, systemImage: "list.clipboard")
+                        Label(emptyText(shown), systemImage: "list.clipboard")
                     }
                 } else {
-                    Text(noUpcomingText)
+                    Text(noUpcomingText(shown))
                         .font(.subheadline)
                         .foregroundStyle(Theme.muted)
                         .frame(maxWidth: .infinity)
@@ -336,16 +373,16 @@ struct AssignmentListView: View {
         }
     }
 
-    private var emptyText: String {
-        switch tab {
+    private func emptyText(_ shown: AssignmentTab) -> String {
+        switch shown {
         case .pending: return "未提出の課題はありません"
         case .done: return "提出済みにした課題はありません"
         case .muted: return "ミュートした課題はありません"
         }
     }
 
-    private var noUpcomingText: String {
-        switch tab {
+    private func noUpcomingText(_ shown: AssignmentTab) -> String {
+        switch shown {
         case .pending: return "これから締切の課題はありません。"
         case .done: return "今のQの提出済みはありません。"
         case .muted: return "今のQのミュートはありません。"
@@ -353,13 +390,13 @@ struct AssignmentListView: View {
     }
 
     @ViewBuilder
-    private func foldSections(_ sections: AssignmentSections, now: Date) -> some View {
+    private func foldSections(_ sections: AssignmentSections, now: Date, in entrance: HomeEntrance) -> some View {
         if !sections.overdue.isEmpty {
             Section {
                 MotionDisclosure(isExpanded: $overdueOpen) {
                     // 開いた中の行は、上に線を引く（見出しの行との境目にもなる）
                     ForEach(Array(sections.overdue.enumerated()), id: \.element.id) { index, item in
-                        row(item, now: now, line: .top).disclosureRow(index)
+                        row(item, now: now, line: .top, in: entrance).disclosureRow(index)
                     }
                 } label: {
                     Text("締切を過ぎた未提出（\(sections.overdue.count)件）")
@@ -374,7 +411,7 @@ struct AssignmentListView: View {
             Section {
                 MotionDisclosure(isExpanded: $pastOpen) {
                     ForEach(Array(sections.past.enumerated()), id: \.element.id) { index, item in
-                        row(item, now: now, line: .top).disclosureRow(index)
+                        row(item, now: now, line: .top, in: entrance).disclosureRow(index)
                     }
                 } label: {
                     Text("\(sections.pastLabel)（\(sections.past.count)件）")
@@ -390,7 +427,8 @@ struct AssignmentListView: View {
     // MARK: - 課題の 1 行
 
     private func row(
-        _ a: LocalAssignment, now: Date, timeOnly: Bool = false, line: VerticalAlignment?
+        _ a: LocalAssignment, now: Date, timeOnly: Bool = false, line: VerticalAlignment?,
+        in entrance: HomeEntrance
     ) -> some View {
         let progress = completing[a.id]
         return HStack(spacing: 4) {
