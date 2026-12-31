@@ -77,7 +77,6 @@ struct AssignmentListView: View {
             if !enabled {
                 completing.removeAll()
                 entrance.finish()
-                entrance.filterOffset = 0
                 exitOffset = 0
                 tab = selected
             }
@@ -102,21 +101,30 @@ struct AssignmentListView: View {
 
     // MARK: - 一覧
 
+    /// 絞り込みの切り替えは、一覧を 1 枚のまま横に入れ替える。
+    /// 行ごとに動かすと、一覧を作り直している最中に各行が位置を測り直してカクつく
     private func switchFilter(to next: AssignmentTab) async {
         guard !Task.isCancelled, selected == next else { return }
         guard next != tab, animate else {
             if next != tab { entrance.finish() }
             tab = next
-            entrance.filterOffset = 0
             exitOffset = 0
             return
         }
-        await entrance.slide(from: tab, to: next, order: AssignmentTab.allCases, exit: $exitOffset) {
-            guard animate, selected == next else { return false }
+        entrance.finish()
+        let order = AssignmentTab.allCases
+        let direction: CGFloat = (order.firstIndex(of: next) ?? 0) > (order.firstIndex(of: tab) ?? 0) ? 1 : -1
+        withAnimation(.linear(duration: 0.12)) { exitOffset = -60 * direction }
+        do {
+            try await Task.sleep(for: .milliseconds(120))
+            guard animate, selected == next else { return }
             completing.removeAll()
             tab = next
-            return true
-        }
+            exitOffset = 60 * direction
+            // 新しい一覧が並んでから動かし始める
+            try await Task.sleep(for: .milliseconds(32))
+            withAnimation(HomeMotion.smooth(0.3)) { exitOffset = 0 }
+        } catch {}
     }
 
     private func list(now: Date) -> some View {
