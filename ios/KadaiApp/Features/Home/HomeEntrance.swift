@@ -87,15 +87,15 @@ final class HomeEntrance {
 
 struct HomeEntranceItem: ViewModifier {
     let entrance: HomeEntrance
-    var isBackground = false
     /// 画面の上からの位置。上にあるものほど早く動かす
     @State private var top: CGFloat = 0
 
     func body(content: Content) -> some View {
         let waiting = entrance.waiting
         let variant = PerfProbe.shared.variant
-        let shift = isBackground && variant == .noBackground ? 0 : entrance.filterOffset
-        let unmeasured = variant == .noMeasure
+        let shift = entrance.filterOffset
+        // 箱を動かさない形では、出ていく時も行が動く
+        let leaving: Animation? = variant == .rowsOnly ? .linear(duration: 0.15) : nil
         let stagger = min(8, max(0, Double(top - 120) / 70).rounded()) * 0.07
         // 約 70pt を 1 段として、段ごとに遅らせる
         let delay = min(max(0, Double(top - 120) / 70) * HomeEntrance.interval, HomeEntrance.maxDelay)
@@ -106,10 +106,10 @@ struct HomeEntranceItem: ViewModifier {
             .animation(HomeEntrance.curve.delay(delay), value: waiting)
             .offset(x: shift)
             .opacity(shift == 0 ? 1 : 0)
-            .animation(shift == 0 ? HomeMotion.spring(0.46).delay(stagger) : nil, value: shift)
+            .animation(shift == 0 ? HomeMotion.spring(0.46).delay(stagger) : leaving, value: shift)
             // 位置は、ずらす前の枠で測る。動き出した後は測らない（スクロールのたびに描き直さないため）
             .onGeometryChange(for: CGFloat?.self) { proxy in
-                (waiting || shift != 0) && !unmeasured ? proxy.frame(in: .global).minY : nil
+                waiting || shift != 0 ? proxy.frame(in: .global).minY : nil
             } action: { new in
                 if let new { top = new }
             }
@@ -134,7 +134,7 @@ struct EntranceRowBackground<Fill: View>: View {
                     Theme.line.frame(height: 1).padding(.leading, leading).padding(.trailing, 20)
                 }
             }
-            .modifier(HomeEntranceItem(entrance: entrance, isBackground: true))
+            .modifier(HomeEntranceItem(entrance: entrance))
     }
 }
 

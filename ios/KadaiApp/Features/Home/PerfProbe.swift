@@ -12,10 +12,11 @@ final class PerfProbe {
 
     enum Variant: String, CaseIterable {
         case now = "A 今のまま"
-        case block = "B 1かたまりで動かす"
-        case noBackground = "C 下地は動かさない"
-        case noMeasure = "D 位置を測らない"
+        case block = "B 箱ごと 横移動と透明"
         case noMotion = "E 動きなし"
+        case rowsOnly = "F 箱は止めて行だけ"
+        case fadeOnly = "G 箱の透明だけ"
+        case moveOnly = "H 箱の横移動だけ"
     }
 
     struct Stat {

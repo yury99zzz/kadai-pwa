@@ -143,14 +143,20 @@ struct AssignmentListView: View {
         let order = AssignmentTab.allCases
         let direction: CGFloat = (order.firstIndex(of: next) ?? 0) > (order.firstIndex(of: current) ?? 0) ? 1 : -1
         // 次の一覧の行は、見せる前に横で待たせる
-        if variant != .block { flow(next).filterOffset = 90 * direction }
-        withAnimation(.linear(duration: 0.15)) { switcher.exit = -60 * direction }
+        // 箱ごと動かす形（行は動かさない）
+        let box = variant == .block || variant == .fadeOnly || variant == .moveOnly
+        if !box { flow(next).filterOffset = 90 * direction }
+        if variant == .rowsOnly {
+            flow(current).filterOffset = -60 * direction
+        } else {
+            withAnimation(.linear(duration: 0.15)) { switcher.exit = -60 * direction }
+        }
         do {
             try await Task.sleep(for: .milliseconds(150))
             guard animate, switcher.selected == next else { return }
             if !completing.isEmpty { completing.removeAll() }
             switcher.tab = next
-            if variant == .block {
+            if box {
                 switcher.exit = 90 * direction
                 try await Task.sleep(for: .milliseconds(32))
                 withAnimation(HomeMotion.spring(0.46)) { switcher.exit = 0 }
@@ -624,9 +630,10 @@ private struct ListPage: ViewModifier {
 
     func body(content: Content) -> some View {
         let front = switcher.tab == shown
+        let variant = PerfProbe.shared.variant
         content
-            .offset(x: front ? switcher.exit : 0)
-            .opacity(front && switcher.exit == 0 ? 1 : 0)
+            .offset(x: front && variant != .fadeOnly ? switcher.exit : 0)
+            .opacity(front && (variant == .moveOnly || switcher.exit == 0) ? 1 : 0)
             .zIndex(front ? 1 : 0)
             .allowsHitTesting(front)
             .accessibilityHidden(!front)
@@ -703,9 +710,7 @@ struct AssignmentRow: View {
                         .scaleEffect(x: struck ? 1 : 0, y: 1, anchor: .leading)
                         .accessibilityHidden(true)
                 }
-                .onGeometryChange(for: CGPoint.self) { [off = PerfProbe.shared.variant == .noMeasure] proxy in
-                    off ? .zero : proxy.frame(in: .global).origin
-                } action: { point in
+                .onGeometryChange(for: CGPoint.self) { $0.frame(in: .global).origin } action: { point in
                     titles.origins[assignment.id] = point
                 }
             HStack(alignment: .firstTextBaseline, spacing: 6) {
