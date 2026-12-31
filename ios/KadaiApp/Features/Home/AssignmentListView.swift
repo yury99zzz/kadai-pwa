@@ -69,6 +69,7 @@ struct AssignmentListView: View {
                     }
                 }
             }
+            .safeAreaInset(edge: .bottom) { PerfPanel() }
             .safeAreaBar(edge: .bottom) { undoBar }
             .onChange(of: path) { _, new in markOpened(new.last) }
             .sensoryFeedback(.success, trigger: model.feedbackTick)
@@ -133,20 +134,28 @@ struct AssignmentListView: View {
         let current = switcher.tab
         guard next != current else { return }
         entrance.finish()
-        guard animate else {
+        let variant = PerfProbe.shared.variant
+        PerfProbe.shared.begin()
+        guard animate, variant != .noMotion else {
             switcher.tab = next
             return
         }
         let order = AssignmentTab.allCases
         let direction: CGFloat = (order.firstIndex(of: next) ?? 0) > (order.firstIndex(of: current) ?? 0) ? 1 : -1
         // 次の一覧の行は、見せる前に横で待たせる
-        flow(next).filterOffset = 90 * direction
+        if variant != .block { flow(next).filterOffset = 90 * direction }
         withAnimation(.linear(duration: 0.15)) { switcher.exit = -60 * direction }
         do {
             try await Task.sleep(for: .milliseconds(150))
             guard animate, switcher.selected == next else { return }
             if !completing.isEmpty { completing.removeAll() }
             switcher.tab = next
+            if variant == .block {
+                switcher.exit = 90 * direction
+                try await Task.sleep(for: .milliseconds(32))
+                withAnimation(HomeMotion.spring(0.46)) { switcher.exit = 0 }
+                return
+            }
             switcher.exit = 0
             try await Task.sleep(for: .milliseconds(32))
             flow(next).filterOffset = 0
@@ -694,7 +703,9 @@ struct AssignmentRow: View {
                         .scaleEffect(x: struck ? 1 : 0, y: 1, anchor: .leading)
                         .accessibilityHidden(true)
                 }
-                .onGeometryChange(for: CGPoint.self) { $0.frame(in: .global).origin } action: { point in
+                .onGeometryChange(for: CGPoint.self) { [off = PerfProbe.shared.variant == .noMeasure] proxy in
+                    off ? .zero : proxy.frame(in: .global).origin
+                } action: { point in
                     titles.origins[assignment.id] = point
                 }
             HStack(alignment: .firstTextBaseline, spacing: 6) {
