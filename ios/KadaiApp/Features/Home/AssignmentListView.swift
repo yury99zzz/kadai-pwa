@@ -9,6 +9,7 @@ struct AssignmentListView: View {
     @State private var source: (id: String, origin: CGPoint)?
     @State private var completing: [String: CompletingRow] = [:]
     @State private var selected: AssignmentTab = .pending
+    @State private var exitOffset: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var animate: Bool {
@@ -32,22 +33,9 @@ struct AssignmentListView: View {
     var body: some View {
         NavigationStack(path: $path) {
             // 開いたままでも、残り時間と「今日」のこれからの授業が古くならないように 1 分ごとに描き直す
-            // 3 つの一覧は作ったままにして、切り替えは横に動かすだけにする。
-            // 切り替えのたびに行を作り直すと、そこで引っかかって動きも飛ぶ
             TimelineView(.everyMinute) { _ in
-                let now = Date()
-                ZStack {
-                    ForEach(AssignmentTab.allCases, id: \.self) { shown in
-                        list(shown, now: now)
-                            .offset(x: shift(of: shown))
-                            .opacity(shown == tab ? 1 : 0)
-                            .zIndex(shown == tab ? 1 : 0)
-                            .allowsHitTesting(shown == tab)
-                            .accessibilityHidden(shown != tab)
-                    }
-                }
+                list(now: Date())
             }
-            .safeAreaBar(edge: .top, spacing: 0) { filterPicker }
             .background(Theme.bg)
             .navigationTitle("課題")
             .toolbarTitleDisplayMode(.inlineLarge)
@@ -84,11 +72,13 @@ struct AssignmentListView: View {
             try? await Task.sleep(for: .seconds(6))
             if !Task.isCancelled { closeUndo() }
         }
-        .onChange(of: selected) { _, next in switchFilter(to: next) }
+        .task(id: selected) { await switchFilter(to: selected) }
         .onChange(of: animate) { _, enabled in
             if !enabled {
                 completing.removeAll()
                 entrance.finish()
+                entrance.filterOffset = 0
+                exitOffset = 0
                 tab = selected
             }
         }
@@ -112,44 +102,36 @@ struct AssignmentListView: View {
 
     // MARK: - 一覧
 
-    private func switchFilter(to next: AssignmentTab) {
-        guard next != tab else { return }
-        entrance.finish()
-        completing.removeAll()
-        withAnimation(animate ? HomeMotion.smooth(0.32) : nil) { tab = next }
-    }
-
-    /// 選んでいない一覧は、並びの順に左右へ少しずらして待たせる
-    private func shift(of shown: AssignmentTab) -> CGFloat {
-        let order = AssignmentTab.allCases
-        let gap = (order.firstIndex(of: shown) ?? 0) - (order.firstIndex(of: tab) ?? 0)
-        return animate ? CGFloat(gap.signum()) * 60 : 0
-    }
-
-    private var filterPicker: some View {
-        Picker("表示する課題", selection: $selected) {
-            Text("未提出").tag(AssignmentTab.pending)
-            Text("提出済み").tag(AssignmentTab.done)
-            Text("ミュート").tag(AssignmentTab.muted)
+    private func switchFilter(to next: AssignmentTab) async {
+        guard !Task.isCancelled, selected == next else { return }
+        guard next != tab, animate else {
+            if next != tab { entrance.finish() }
+            tab = next
+            entrance.filterOffset = 0
+            exitOffset = 0
+            return
         }
-        .pickerStyle(.segmented)
-        .padding(.horizontal, 16)
-        .padding(.vertical, 6)
+        await entrance.slide(from: tab, to: next, order: AssignmentTab.allCases, exit: $exitOffset) {
+            guard animate, selected == next else { return false }
+            completing.removeAll()
+            tab = next
+            return true
+        }
     }
 
-    private func list(_ shown: AssignmentTab, now: Date) -> some View {
+    private func list(now: Date) -> some View {
         let snapshots = completing
         let items = snapshots.isEmpty ? model.assignments : model.assignments.map { snapshots[$0.id]?.item ?? $0 }
-        let sections = AssignmentListBuilder.build(items, tab: shown, now: now)
+        let sections = AssignmentListBuilder.build(items, tab: tab, now: now)
         return List {
-            if shown == .pending, model.notificationsAllowed == false,
+            if tab == .pending, model.notificationsAllowed == false,
                !NotifyCard.isHidden(hiddenAt: notifyCardHiddenAt, now: now) {
                 Section { NotifyCard().entranceRow(entrance) }.kadaiRow()
             }
 
             statusSection(now: now)
 
-            if shown == .pending {
+            if tab == .pending {
                 daySections(sections.upcoming, now: now)
             } else if !sections.upcoming.isEmpty {
                 Section {
@@ -159,7 +141,7 @@ struct AssignmentListView: View {
                 }
             }
 
-            if sections.upcoming.isEmpty { emptySection(sections, shown: shown) }
+            if sections.upcoming.isEmpty { emptySection(sections) }
             foldSections(sections, now: now)
         }
         .kadaiList()
@@ -167,7 +149,19 @@ struct AssignmentListView: View {
             if phase == .interacting { entrance.finish() }
         }
         .animation(Motion.quick, value: model.banner)
+        .offset(x: exitOffset)
+        .opacity(exitOffset == 0 ? 1 : 0)
         .refreshable { await model.refreshAfterAction(manual: true) }
+        .safeAreaBar(edge: .top, spacing: 0) {
+            Picker("表示する課題", selection: $selected) {
+                Text("未提出").tag(AssignmentTab.pending)
+                Text("提出済み").tag(AssignmentTab.done)
+                Text("ミュート").tag(AssignmentTab.muted)
+            }
+            .pickerStyle(.segmented)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 6)
+        }
     }
 
     /// 同期の失敗・Canvas の切れ・いつの内容か
@@ -310,7 +304,7 @@ struct AssignmentListView: View {
         .entranceRow(entrance, line: line)
     }
 
-    private func emptySection(_ sections: AssignmentSections, shown: AssignmentTab) -> some View {
+    private func emptySection(_ sections: AssignmentSections) -> some View {
         Section {
             Group {
                 // 一度も取得できていない間は「ありません」と言い切らない
@@ -328,10 +322,10 @@ struct AssignmentListView: View {
                     )
                 } else if sections.overdue.isEmpty && sections.past.isEmpty {
                     ContentUnavailableView {
-                        Label(emptyText(shown), systemImage: "list.clipboard")
+                        Label(emptyText, systemImage: "list.clipboard")
                     }
                 } else {
-                    Text(noUpcomingText(shown))
+                    Text(noUpcomingText)
                         .font(.subheadline)
                         .foregroundStyle(Theme.muted)
                         .frame(maxWidth: .infinity)
@@ -342,16 +336,16 @@ struct AssignmentListView: View {
         }
     }
 
-    private func emptyText(_ shown: AssignmentTab) -> String {
-        switch shown {
+    private var emptyText: String {
+        switch tab {
         case .pending: return "未提出の課題はありません"
         case .done: return "提出済みにした課題はありません"
         case .muted: return "ミュートした課題はありません"
         }
     }
 
-    private func noUpcomingText(_ shown: AssignmentTab) -> String {
-        switch shown {
+    private var noUpcomingText: String {
+        switch tab {
         case .pending: return "これから締切の課題はありません。"
         case .done: return "今のQの提出済みはありません。"
         case .muted: return "今のQのミュートはありません。"
