@@ -49,6 +49,15 @@ final class PerfProbe {
         let rounds = 6
         let all = Variant.allCases
         do {
+            // 起動直後の処理や初回の描画で、最初に測る形が損をしないように、記録しない慣らしを入れる
+            progress = "慣らし中　触らないでください"
+            for _ in 0..<2 {
+                select(true)
+                try await Task.sleep(for: .seconds(1.8))
+                select(false)
+                try await Task.sleep(for: .seconds(1.8))
+            }
+            stats = [:]
             for round in 0..<rounds {
                 // 同じ順番の偏りが出ないように、毎回ずらす
                 for i in all.indices {
