@@ -93,20 +93,25 @@ final class AppModel: ObservableObject {
         if !loggedIn { Task { await SpotlightIndex.clear() } }
     }
 
+    /// 変わった時だけ書く。同じ値でも書くと画面が組み直され、課題の一覧（3 つ）の切り替えが引っかかる
+    private func update<V: Equatable>(_ key: ReferenceWritableKeyPath<AppModel, V>, _ value: V) {
+        if self[keyPath: key] != value { self[keyPath: key] = value }
+    }
+
     /// 端末内 DB から表示用の状態を読み直す（通信はしない。圏外でも 0.0 秒で出る）。
     func reload() {
         let db = services.db
         // 読み出しに失敗した時は前の値を残す（空にすると「課題はありません」と出てしまう）
         do {
-            assignments = try db.assignments()
-            courses = try db.courses()
+            update(\.assignments, try db.assignments())
+            update(\.courses, try db.courses())
             let days = try db.calendarDays().compactMap { AgendaDay(json: $0) }
-            agendaDays = Dictionary(days.map { ($0.date, $0) }, uniquingKeysWith: { _, new in new })
-            me = try db.me()
-            canvasLinked = (try db.meta("canvas_linked") ?? "0") == "1"
-            canvasStatus = try db.meta("canvas_status") ?? ""
-            pendingCount = try db.pendingMutations().count
-            lastSyncedAt = try db.lastSyncedAt()
+            update(\.agendaDays, Dictionary(days.map { ($0.date, $0) }, uniquingKeysWith: { _, new in new }))
+            update(\.me, try db.me())
+            update(\.canvasLinked, (try db.meta("canvas_linked") ?? "0") == "1")
+            update(\.canvasStatus, try db.meta("canvas_status") ?? "")
+            update(\.pendingCount, try db.pendingMutations().count)
+            update(\.lastSyncedAt, try db.lastSyncedAt())
         } catch {
             Self.log.error("端末の読み出しに失敗: \(String(describing: error), privacy: .private)")
         }
@@ -123,7 +128,7 @@ final class AppModel: ObservableObject {
         if seen == nil && !ids.isEmpty {
             UserDefaults.standard.set(NoticeUnread.merged(seen: nil, adding: ids), forKey: seenNoticesKey)
         }
-        unreadNoticeIds = NoticeUnread.unread(ids: ids, seen: seen)
+        update(\.unreadNoticeIds, NoticeUnread.unread(ids: ids, seen: seen))
     }
 
     /// お知らせの一覧を出した。今回はじめて見た番号を返す
@@ -377,7 +382,7 @@ final class AppModel: ObservableObject {
             let outcome = try await engine.sync(onApplied: { @MainActor in self.reload() })
             switch outcome {
             case .synced, .rejected:
-                banner = nil
+                update(\.banner, nil)
                 if let firstSync, !firstSync.isAwaitingFirstSync { finishFirstSync(firstSync) }
                 lastSyncSucceededAt = Date()
                 await reportLocalState()
