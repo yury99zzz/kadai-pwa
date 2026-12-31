@@ -69,7 +69,11 @@ struct AssignmentListView: View {
                     }
                 }
             }
-            .safeAreaInset(edge: .bottom) { PerfPanel() }
+            .safeAreaInset(edge: .bottom) {
+                PerfPanel {
+                    await PerfProbe.shared.runAll { switcher.selected = $0 ? .done : .pending }
+                }
+            }
             .safeAreaBar(edge: .bottom) { undoBar }
             .onChange(of: path) { _, new in markOpened(new.last) }
             .sensoryFeedback(.success, trigger: model.feedbackTick)

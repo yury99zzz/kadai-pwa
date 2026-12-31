@@ -20,13 +20,20 @@ final class PerfProbe {
     }
 
     struct Stat {
-        var runs = 0
-        var total = 0.0
-        var worst = 0.0
+        var totals: [Double] = []
+        var worsts: [Double] = []
+
+        static func median(_ values: [Double]) -> Double {
+            let sorted = values.sorted()
+            guard !sorted.isEmpty else { return 0 }
+            return (sorted[(sorted.count - 1) / 2] + sorted[sorted.count / 2]) / 2
+        }
     }
 
     var variant: Variant = .now
     private(set) var stats: [Variant: Stat] = [:]
+    /// 自動で測っている間の進み具合。測っていなければ nil
+    private(set) var progress: String?
 
     @ObservationIgnored private var link: CADisplayLink?
     @ObservationIgnored private var expected: CFTimeInterval = 0
@@ -34,6 +41,30 @@ final class PerfProbe {
     @ObservationIgnored private var total = 0.0
     @ObservationIgnored private var worst = 0.0
     @ObservationIgnored private var measuring: Variant = .now
+
+    /// 形を順に混ぜながら、自動で何度も切り替える。`select` は「提出済みか」を受けて切り替える
+    func runAll(select: (Bool) -> Void) async {
+        guard progress == nil else { return }
+        stats = [:]
+        let rounds = 6
+        let all = Variant.allCases
+        do {
+            for round in 0..<rounds {
+                // 同じ順番の偏りが出ないように、毎回ずらす
+                for i in all.indices {
+                    variant = all[(i + round) % all.count]
+                    progress = "測定中 \(round * all.count + i + 1)/\(rounds * all.count)　触らないでください"
+                    try await Task.sleep(for: .seconds(0.4))
+                    select(true)
+                    try await Task.sleep(for: .seconds(1.8))
+                    select(false)
+                    try await Task.sleep(for: .seconds(1.8))
+                }
+            }
+        } catch {}
+        variant = .now
+        progress = nil
+    }
 
     func begin() {
         link?.invalidate()
@@ -62,9 +93,8 @@ final class PerfProbe {
         link.invalidate()
         self.link = nil
         var stat = stats[measuring] ?? Stat()
-        stat.runs += 1
-        stat.total += total
-        stat.worst = max(stat.worst, worst)
+        stat.totals.append(total)
+        stat.worsts.append(worst)
         stats[measuring] = stat
     }
 }
@@ -77,16 +107,20 @@ private final class PerfTicker: NSObject {
 }
 
 struct PerfPanel: View {
+    let run: () async -> Void
+
     var body: some View {
         @Bindable var probe = PerfProbe.shared
         VStack(alignment: .leading, spacing: 2) {
-            Picker("試す形", selection: $probe.variant) {
-                ForEach(PerfProbe.Variant.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            if let progress = probe.progress {
+                Text(progress)
+            } else {
+                Button("自動で測る（約2分半）") { Task { await run() } }
+                    .buttonStyle(.borderedProminent)
             }
-            .pickerStyle(.menu)
             ForEach(PerfProbe.Variant.allCases, id: \.self) { v in
                 if let s = probe.stats[v] {
-                    Text("\(String(v.rawValue.prefix(1)))：\(s.runs)回　遅れ平均 \(Int(s.total / Double(s.runs)))ms　最大 \(Int(s.worst))ms")
+                    Text("\(String(v.rawValue.prefix(1)))：\(s.totals.count)回　遅れ \(Int(PerfProbe.Stat.median(s.totals)))ms　最大 \(Int(PerfProbe.Stat.median(s.worsts)))ms")
                 }
             }
         }
