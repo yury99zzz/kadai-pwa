@@ -53,8 +53,9 @@ final class HomeEntrance {
 
     func finish() {
         cancelled = true
-        waiting = false
-        pulseID = nil
+        // 同じ値でも書くと、読んでいる画面が組み直される
+        if waiting { waiting = false }
+        if pulseID != nil { pulseID = nil }
     }
 
     func start(allowed: Bool, hasData: () -> Bool, nearest: () -> String?) async {

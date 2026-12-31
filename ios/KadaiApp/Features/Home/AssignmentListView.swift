@@ -8,8 +8,8 @@ struct AssignmentListView: View {
     @State private var titles = HomeTitleFrames()
     @State private var source: (id: String, origin: CGPoint)?
     @State private var completing: [String: CompletingRow] = [:]
-    @State private var selected: AssignmentTab = .pending
-    @State private var exitOffset: CGFloat = 0
+    /// 切り替えの状態。この画面の body では読まない（読むと、3 つの一覧の全行を組み直してしまう）
+    @State private var switcher = ListSwitch()
     /// 流れて入る動きは一覧ごとに持つ（未提出は、起動の演出と同じ `entrance`）
     @State private var doneFlow = HomeEntrance(forFilter: true)
     @State private var mutedFlow = HomeEntrance(forFilter: true)
@@ -18,7 +18,6 @@ struct AssignmentListView: View {
     private var animate: Bool {
         !reduceMotion && !UIAccessibility.isReduceMotionEnabled && !voiceOver && !switchControl
     }
-    @State private var tab: AssignmentTab = .pending
     @State private var path: [String] = []
     /// 提出済み・ミュートにした直後の「元に戻す」（押し間違いをその場で戻せるようにする）
     @State private var undo: UndoOffer?
@@ -43,15 +42,13 @@ struct AssignmentListView: View {
                 ZStack {
                     ForEach(AssignmentTab.allCases, id: \.self) { shown in
                         list(shown, now: now)
-                            .offset(x: shown == tab ? exitOffset : 0)
-                            .opacity(shown == tab && exitOffset == 0 ? 1 : 0)
-                            .zIndex(shown == tab ? 1 : 0)
-                            .allowsHitTesting(shown == tab)
-                            .accessibilityHidden(shown != tab)
+                            .modifier(ListPage(switcher: switcher, shown: shown))
                     }
                 }
             }
-            .safeAreaBar(edge: .top, spacing: 0) { filterPicker }
+            .safeAreaBar(edge: .top, spacing: 0) {
+                ListFilterPicker(switcher: switcher) { await switchFilter(to: $0) }
+            }
             .background(Theme.bg)
             .navigationTitle("課題")
             .toolbarTitleDisplayMode(.inlineLarge)
@@ -88,13 +85,12 @@ struct AssignmentListView: View {
             try? await Task.sleep(for: .seconds(6))
             if !Task.isCancelled { closeUndo() }
         }
-        .task(id: selected) { await switchFilter(to: selected) }
         .onChange(of: animate) { _, enabled in
             if !enabled {
                 completing.removeAll()
                 entrance.finish()
                 resetSlide()
-                tab = selected
+                switcher.tab = switcher.selected
             }
         }
         .onChange(of: model.pendingTarget) { _, target in openIfNeeded(target) }
@@ -126,45 +122,35 @@ struct AssignmentListView: View {
     }
 
     private func resetSlide() {
-        exitOffset = 0
-        for shown in AssignmentTab.allCases { flow(shown).filterOffset = 0 }
+        if switcher.exit != 0 { switcher.exit = 0 }
+        for shown in AssignmentTab.allCases where flow(shown).filterOffset != 0 { flow(shown).filterOffset = 0 }
     }
 
     /// 古い一覧が横へ抜けてから、次の一覧の行を上から順に流し込む
     private func switchFilter(to next: AssignmentTab) async {
-        guard !Task.isCancelled, selected == next else { return }
+        guard !Task.isCancelled, switcher.selected == next else { return }
         resetSlide()
-        guard next != tab else { return }
+        let current = switcher.tab
+        guard next != current else { return }
         entrance.finish()
         guard animate else {
-            tab = next
+            switcher.tab = next
             return
         }
         let order = AssignmentTab.allCases
-        let direction: CGFloat = (order.firstIndex(of: next) ?? 0) > (order.firstIndex(of: tab) ?? 0) ? 1 : -1
+        let direction: CGFloat = (order.firstIndex(of: next) ?? 0) > (order.firstIndex(of: current) ?? 0) ? 1 : -1
         // 次の一覧の行は、見せる前に横で待たせる
         flow(next).filterOffset = 90 * direction
-        withAnimation(.linear(duration: 0.15)) { exitOffset = -60 * direction }
+        withAnimation(.linear(duration: 0.15)) { switcher.exit = -60 * direction }
         do {
             try await Task.sleep(for: .milliseconds(150))
-            guard animate, selected == next else { return }
-            completing.removeAll()
-            tab = next
-            exitOffset = 0
+            guard animate, switcher.selected == next else { return }
+            if !completing.isEmpty { completing.removeAll() }
+            switcher.tab = next
+            switcher.exit = 0
             try await Task.sleep(for: .milliseconds(32))
             flow(next).filterOffset = 0
         } catch {}
-    }
-
-    private var filterPicker: some View {
-        Picker("表示する課題", selection: $selected) {
-            Text("未提出").tag(AssignmentTab.pending)
-            Text("提出済み").tag(AssignmentTab.done)
-            Text("ミュート").tag(AssignmentTab.muted)
-        }
-        .pickerStyle(.segmented)
-        .padding(.horizontal, 16)
-        .padding(.vertical, 6)
     }
 
     private func list(_ shown: AssignmentTab, now: Date) -> some View {
@@ -608,6 +594,50 @@ struct AssignmentListView: View {
         source = nil
         push([id], immediately: reduceMotion || UIAccessibility.isReduceMotionEnabled)
         model.pendingTarget = nil
+    }
+}
+
+@MainActor
+@Observable
+private final class ListSwitch {
+    /// 上の切り替えで選んだもの
+    var selected: AssignmentTab = .pending
+    /// いま見せている一覧
+    var tab: AssignmentTab = .pending
+    /// 古い一覧が横へ抜ける量
+    var exit: CGFloat = 0
+}
+
+/// 重ねた一覧のうち、見せる 1 つを決める
+private struct ListPage: ViewModifier {
+    let switcher: ListSwitch
+    let shown: AssignmentTab
+
+    func body(content: Content) -> some View {
+        let front = switcher.tab == shown
+        content
+            .offset(x: front ? switcher.exit : 0)
+            .opacity(front && switcher.exit == 0 ? 1 : 0)
+            .zIndex(front ? 1 : 0)
+            .allowsHitTesting(front)
+            .accessibilityHidden(!front)
+    }
+}
+
+private struct ListFilterPicker: View {
+    @Bindable var switcher: ListSwitch
+    let changed: (AssignmentTab) async -> Void
+
+    var body: some View {
+        Picker("表示する課題", selection: $switcher.selected) {
+            Text("未提出").tag(AssignmentTab.pending)
+            Text("提出済み").tag(AssignmentTab.done)
+            Text("ミュート").tag(AssignmentTab.muted)
+        }
+        .pickerStyle(.segmented)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 6)
+        .task(id: switcher.selected) { await changed(switcher.selected) }
     }
 }
 
